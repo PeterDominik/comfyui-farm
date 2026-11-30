@@ -1031,14 +1031,18 @@ machine needs `sam3.1_multiplex_fp16.safetensors` in a `checkpoints` folder Comf
 ### Parameters for `birefnet_comfy`
 
 ComfyUI Local › Masking › BiRefNet background removal: the third of the licence-cleared masking
-menu. One image in, the same image with its background made transparent out.
+menu. An image, a sequence or a movie in; the same frames with their background made
+transparent out.
 
 | Param | Default | Notes |
 |---|---|---|
-| `input` | required | One image: a file, or a sequence or movie with its frame after it |
-| `output_path` | show default | Root folder: the image goes to `<this>/<shot>/<source>.cutout_vNNN.<frame>.png` |
+| `input` | required | An image, a sequence with an optional `first-last` range, or a `.mov`/`.mp4` (timecode frame numbers). Up to 200 frames a job |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.cutout_vNNN.<frame>.png` |
 
-The cut-out comes out as an 8-bit RGBA PNG at the input's size. It has no other settings
+The cut-outs come out as 8-bit RGBA PNGs numbered like the input, at its size. Each frame is
+cut out on its own, so edges can flicker. The whole batch goes to the GPU at once, so a job
+is held to 200 frames (about 20 GB for a UHD plate); give a longer shot as ranges. The
+exported workflow's *ComfyFarm Load Image* was swapped for *ComfyFarm Load Images* for this. It has no other settings
 because ComfyUI's own BiRefNet nodes have none: one weights file (`birefnet.safetensors`, the
 general model, MIT, in `models/background_removal`), always run at 1024 × 1024, the matte
 scaled to the image, no edge refinement. fal.ai › Masking › BiRefNet (`birefnet_v2_fal`) has

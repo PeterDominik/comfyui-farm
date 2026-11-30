@@ -31,7 +31,7 @@ class Fit(unittest.TestCase):
                           "sam3_ltx_alpha": (True, False, False),         # the subject has to be named
                           "sam3_mask": (True, False, False),              # so has the prompt
                           "sam31_mask": (True, False, False),             # and SAM 3.1's
-                          "birefnet_comfy": (True, False, False),         # one image: its frame has to be picked
+                          "birefnet_comfy": (True, True, True),           # frames, nothing else needed
                           "flux2_klein_edit": (True, False, False),       # one image, and its prompt
                           "wan22_i2i": (True, False, False)})             # one image: its frame has to be picked
         self.assertEqual(got["ltx25_layout_render"]["why"], "it also needs Reference frame; it needs Prompt")
@@ -95,7 +95,9 @@ class Items(unittest.TestCase):
         self.assertEqual(m["problems"], ["show bri3: there's no workflow nope"])
         rows = [(i["folder"], i["title"], i["entity_type"], ",".join(i["shows"])) for i in m["items"]]
         self.assertEqual(rows, [
+            ("ComfyFarm Submit", "BiRefNet background removal", "Version", "raa"),
             ("ComfyFarm Submit", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
+            ("ComfyFarm Submit + Publish", "BiRefNet background removal", "Version", "raa"),
             ("ComfyFarm Submit + Publish", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
             ("ComfyFarm Open", "BiRefNet background removal", "Version", "raa"),
             ("ComfyFarm Open", "BiRefNet background removal", "Playlist", "raa"),
@@ -115,8 +117,8 @@ class Items(unittest.TestCase):
             ("ComfyFarm Open", "SAM3 mask", "Playlist", "raa"),
             ("ComfyFarm Open", "Wan 2.2 image to image", "Version", "raa"),
             ("ComfyFarm Open", "Wan 2.2 image to image", "Playlist", "raa")])
-        self.assertEqual(m["items"][1]["url"], FARM + "/api/v1/shotgrid/ami?action=publish&workflow=ltx25_alpha_gen")
-        self.assertEqual([i["list_order"] for i in m["items"][:3]], [103, 203, 300])          # Submit, + Publish, Open
+        self.assertEqual(m["items"][3]["url"], FARM + "/api/v1/shotgrid/ami?action=publish&workflow=ltx25_alpha_gen")
+        self.assertEqual([i["list_order"] for i in m["items"][:5]], [100, 103, 200, 203, 300])  # Submit, + Publish, Open
         self.assertEqual(m["folders"], ["ComfyFarm Submit", "ComfyFarm Submit + Publish", "ComfyFarm Open"])
         self.assertEqual(M.build(wfs, publishes, {}, FARM)["items"], [])                      # no shows: no menu
         only = M.build(wfs, publishes, {"raa": "all"}, FARM)                                 # the default: Open only

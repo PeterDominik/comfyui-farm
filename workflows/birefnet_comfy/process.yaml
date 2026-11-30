@@ -5,14 +5,17 @@
 # `python -m comfyfarm check` instead of writing into the wrong node.
 #
 # Peter's export from the 3090 (utility_birefnet_remove_background, 30 November 2026): the
-# third of the licence-cleared masking menu (docs/plan.md, 26 November's order, item 3).
+# third of the licence-cleared masking menu (docs/plan.md, 26 November's order, item 3). Its
+# loader is ComfyFarm Load Images, not Load Image as exported, so it takes a whole sequence or
+# movie: ComfyUI's Remove Background goes through a batch one frame at a time.
 
 id: birefnet_comfy
 label: BiRefNet background removal
 description: >
-  Cuts the subject out of one image: BiRefNet finds the foreground and the background is made
-  transparent. Outputs an 8-bit RGBA PNG at the input's size. ComfyUI's own BiRefNet, so it has
-  no settings: the general model, at 1024 x 1024 (fal.ai > Masking > BiRefNet has the others).
+  Cuts the subject out of an image, a sequence or a movie: BiRefNet finds the foreground on
+  each frame and the background is made transparent. Outputs 8-bit RGBA PNGs numbered like the
+  input, at its size. Each frame on its own, so edges can flicker. ComfyUI's own BiRefNet, so it
+  has no settings: the general model, at 1024 x 1024 (fal.ai > Masking > BiRefNet has the others).
 tag: cutout                     # in the output file names: <source>.cutout_vNNN.<frame>.png
 task: masking                   # in the menus: ComfyUI Local > Masking > BiRefNet background removal
 
@@ -23,28 +26,31 @@ models:
   - {file: birefnet.safetensors, licence: mit}
 
 params:
-  # One image (takes: image). A sequence or movie must name its frame; the Nuke panel fills
-  # in the current frame.
+  # A batch of frames (takes: images): a still is a batch of one. Every frame goes to the GPU
+  # at once (ComfyUI's Remove Background moves the whole batch before scaling it to 1024), so
+  # a run is held to 200 frames: about 5 GB of a 3090's 24 GB for an HD plate, 20 GB for UHD.
   input:
     type: input
-    takes: image
-    label: Input image
+    takes: images
+    label: Input
     required: true
+    frames: {max: 200}
     help: >
-      The image to cut out: a file, or a sequence or movie with the frame to use after it,
-      e.g. /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the
-      shot's OCIO look first.
+      An image, a sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from
+      its timecode). EXRs are converted with the shot's OCIO look first. Up to 200 frames: give
+      a longer shot as ranges (1001-1200, 1201-1350).
 
   output_path:
     type: output_folder
     label: Output folder
     help: >
-      The image goes into a folder named after the shot inside this one, as
+      Frames go into a folder named after the shot inside this one, as
       <source>.cutout_vNNN.<frame>.png. Each run takes the next free version. Its parent
       folder must exist. Leave empty for the show's renders folder. Never inside .published.
 
 writes:
-  # The cut-out, renamed to paths.frame_name with the input's frame number.
+  # The cut-outs, renamed to paths.frame_name with the input's frame numbers.
   frames: {ext: png}
 
 runner:
@@ -59,8 +65,8 @@ runner:
 
   params:
     input:
-      loader: {node: "26", class: ComfyFarmLoadImage}                  # ComfyFarm Load Image
+      loader: {node: "26", class: ComfyFarmLoadImages}                 # ComfyFarm Load Images
 
   outputs:
-    # Writes the image. The farm points it at the job's folder, then renames it.
+    # Writes the frames. The farm points it at the job's folder, then renames them.
     frames: {node: "27", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}
