@@ -786,7 +786,7 @@ convert:
         self.assertEqual([p["label"] for p in cat["providers"]], ["ComfyUI Local"])        # the tests are hidden
         tasks = {t["label"]: [w["name"] for w in t["workflows"]] for t in cat["providers"][0]["tasks"]}
         self.assertEqual(list(tasks), ["Masking", "Video", "Image", "Textures"])
-        self.assertEqual(sorted(tasks["Masking"]), ["ltx25_alpha_gen", "sam3_ltx_alpha"])
+        self.assertEqual(sorted(tasks["Masking"]), ["ltx25_alpha_gen", "sam3_ltx_alpha", "sam3_mask"])
         self.assertTrue(all(w["allowed"] for t in cat["providers"][0]["tasks"] for w in t["workflows"]))  # policy off
         everything = farm.catalog(hidden=True)
         self.assertEqual([p["label"] for p in everything["providers"]], ["ComfyUI Local", "Python Local"])
@@ -962,7 +962,8 @@ convert:
                          ("http://wrk1125l.rodeofx.com:9090", ["ComfyFarm Open"], True))
         self.assertEqual(sorted({(i["entity_type"], i["workflow"]) for i in menu["items"]}),
                          [(t, w) for t in ("Playlist", "Version")
-                          for w in ("chord_pbr", "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "wan22_i2i")])
+                          for w in ("chord_pbr", "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha",
+                                    "sam3_mask", "wan22_i2i")])
         self.assertEqual((menu["sync"]["enabled"], menu["sync"]["last"]), (False, None))  # the manager doesn't sync it here
         req = urllib.request.Request(f"{base}/api/v1/shotgrid/menu/sync", data=b"", method="POST")
         with self.assertRaises(urllib.error.HTTPError) as e:
