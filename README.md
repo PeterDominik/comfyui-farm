@@ -79,7 +79,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/nuke/` | Nuke panel: the dashboard's form and job list inside Nuke |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -990,6 +990,23 @@ python comfyfarm_client.py submit wan22_i2i \
 Fixed in the workflow: 544 on the shorter side then upscaled 2×, 24 fps, seed 42. LTX
 keeps lengths of 8×n + 1 frames (97, 121, …): with another length the job may come back
 with fewer frames than the layout, and says so in its warnings.
+
+### Parameters for `sam3_mask`
+
+ComfyUI Local › Masking › SAM3 mask: the first of the licence-cleared masking menu (decision
+0070). SAM3 alone, no LTX, so any machine runs it.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | The plate: a sequence with an optional `first-last` range, or a `.mov`/`.mp4` (timecode frame numbers) |
+| `prompt` | required | What to mask: a word or a short phrase SAM3 knows (`person`, `car`, `red car`). It must be visible on the first frame |
+| `threshold` | 0.5 | How sure SAM3 must be: lower finds more, higher less |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.sam3mask_vNNN.<frame>.png` |
+
+The mask comes out as 8-bit black-and-white PNGs, one per input frame, at the input's size.
+Fixed in the workflow: the prompt looked for on the first frame and tracked both ways
+through the shot, and the mask of SAM3's object 0. It needs the comfyui-sam3 pack and
+SAM3's weights, as `sam3_ltx_alpha` does (below).
 
 ### Parameters for `sam3_ltx_alpha`
 

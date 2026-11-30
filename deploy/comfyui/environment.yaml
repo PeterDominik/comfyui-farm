@@ -57,7 +57,7 @@ node_packs:
     version: 0.1.21
     registry: true
     id: comfyui-sam3
-    for: [sam3_ltx_alpha]
+    for: [sam3_ltx_alpha, sam3_mask]
   comfyui-easy-use:
     shared: false
     url: https://github.com/yolain/ComfyUI-Easy-Use

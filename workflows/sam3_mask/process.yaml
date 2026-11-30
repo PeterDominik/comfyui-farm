@@ -1,0 +1,90 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Every node is named with its class_type too, so a re-export that renumbers nodes fails
+# `python -m comfyfarm check` instead of writing into the wrong node.
+#
+# Peter's export from the 3090 (SAM3 - Multimasking - API v01, 30 November 2026): the first
+# of the licence-cleared masking menu (docs/plan.md, 26 November's order, item 3).
+
+id: sam3_mask
+label: SAM3 mask
+description: >
+  Masks what a prompt names (person, car, red car) through a shot: SAM3 finds it on the first
+  frame and tracks it forward and backward through every frame. Outputs a black-and-white
+  8-bit PNG mask sequence numbered like the input, at the input's size. Quick, for a first
+  matte or a holdout; the edges are SAM3's, not refined.
+tag: sam3mask                   # in the output file names: <source>.sam3mask_vNNN.<frame>.png
+task: masking                   # in the menus: ComfyUI Local > Masking > SAM3 mask
+
+# The weights it loads and their licence (decisions 0044, 0070): SAM 3 is Meta's SAM License,
+# commercial use with conditions and no cap, cleared for production. Downloaded once from
+# facebook/sam3 by the pack's loader, into the machine's ComfyUI/models/sam3.
+models:
+  - {file: sam3/sam3.safetensors, licence: sam-license}
+
+params:
+  input:
+    type: input
+    takes: images
+    label: Input sequence
+    required: true
+    help: >
+      The plate: an image sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from
+      its timecode). EXRs are converted with the shot's OCIO look first.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    pattern: "[A-Za-z0-9][A-Za-z0-9 ,'-]{0,79}"
+    invalid: a word or a short phrase SAM3 knows, e.g. person, car, red car
+    help: >
+      What to mask: a word or a short phrase (person, car, red car). It must be visible on
+      the first frame: SAM3 looks for it there and tracks it from there.
+
+  threshold:
+    type: float
+    label: Threshold
+    default: 0.5
+    min: 0.05
+    max: 0.95
+    help: >
+      How sure SAM3 must be that what it finds is what the prompt names. Lower finds more,
+      and more that isn't it; higher finds less.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.sam3mask_vNNN.<frame>.png. Each run takes the next free version. Its parent
+      folder must exist. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  # The masks, renamed to paths.frame_name with the input's frame numbers.
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # SAM3's nodes (LoadSAM3Model, SAM3VideoSegmentation, SAM3Propagate, SAM3VideoOutput) are
+  # the comfyui-sam3 pack's, already the farm's for sam3_ltx_alpha. Fixed in the workflow: the
+  # text prompt looked for on the first frame (frame_idx 0), tracked both ways over the whole
+  # shot, the mask of object 0 (SAM3VideoOutput obj_id 0), and an 8-bit PNG.
+  node_packs: [comfyui-sam3]
+
+  params:
+    input:
+      loader: {node: "64", class: ComfyFarmLoadImages}                 # ComfyFarm Load Images
+    prompt:
+      targets:
+        - {node: "65", input: value, class: PrimitiveString}            # INPUT Prompt
+    threshold:
+      targets:
+        - {node: "66", input: value, class: PrimitiveFloat}             # INPUT Threshold
+
+  outputs:
+    # Writes the masks. The farm points it at the job's folder, then renames them.
+    frames: {node: "67", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}
