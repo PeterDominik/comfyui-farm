@@ -79,7 +79,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/nuke/` | Nuke panel: the dashboard's form and job list inside Nuke |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -1027,6 +1027,23 @@ Fixed in the workflow: two refinement passes, every match joined into one mask. 
 ComfyUI's own SAM3 nodes (*SAM3 Detect*, in the farm's pinned ComfyUI), no node pack. Each
 machine needs `sam3.1_multiplex_fp16.safetensors` in a `checkpoints` folder ComfyUI reads
 (Meta's SAM License, gated: download it from Meta's or Comfy-Org's repository, not a mirror).
+
+### Parameters for `birefnet_comfy`
+
+ComfyUI Local › Masking › BiRefNet background removal: the third of the licence-cleared masking
+menu. One image in, the same image with its background made transparent out.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | One image: a file, or a sequence or movie with its frame after it |
+| `output_path` | show default | Root folder: the image goes to `<this>/<shot>/<source>.cutout_vNNN.<frame>.png` |
+
+The cut-out comes out as an 8-bit RGBA PNG at the input's size. It has no other settings
+because ComfyUI's own BiRefNet nodes have none: one weights file (`birefnet.safetensors`, the
+general model, MIT, in `models/background_removal`), always run at 1024 × 1024, the matte
+scaled to the image, no edge refinement. fal.ai › Masking › BiRefNet (`birefnet_v2_fal`) has
+the other models (Light 2K, Heavy, Matting, Portrait, Dynamic), the 2048 working size and
+edge refinement, and runs at fal.ai.
 
 ### Parameters for `sam3_ltx_alpha`
 
