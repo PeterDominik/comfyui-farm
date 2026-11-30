@@ -49,9 +49,10 @@ class Picks(unittest.TestCase):
         pick, = self.run_js(["catalogPick", [farm_tree(), None, None, None]])
         self.assertEqual([o["label"] for o in pick["providers"]], ["ComfyUI Local", "Python Local"])
         self.assertEqual([o["label"] for o in pick["tasks"]], ["Masking", "Video", "Image", "Textures"])
-        self.assertEqual([o["value"] for o in pick["workflows"]], ["ltx25_alpha_gen", "sam31_mask", "sam3_mask", "sam3_ltx_alpha"])
+        self.assertEqual([o["value"] for o in pick["workflows"]], ["birefnet_comfy", "ltx25_alpha_gen", "sam31_mask", "sam3_mask",
+                                                                  "sam3_ltx_alpha"])
         self.assertEqual((pick["provider"], pick["task"], pick["workflow"]),
-                         ("comfyui-local", "masking", "ltx25_alpha_gen"))
+                         ("comfyui-local", "masking", "birefnet_comfy"))
 
     def test_a_provider_then_its_tasks(self):
         tree = farm_tree()
@@ -63,7 +64,7 @@ class Picks(unittest.TestCase):
                          ["Batch test (process runner) (hidden from artists)",
                           "GPU test (process runner) (hidden from artists)"])
         self.assertEqual((textures["task"], textures["workflow"]), ("textures", "chord_pbr"))
-        self.assertEqual((gone["task"], gone["workflow"]), ("masking", "ltx25_alpha_gen"))   # gone: the first
+        self.assertEqual((gone["task"], gone["workflow"]), ("masking", "birefnet_comfy"))    # gone: the first
 
     def test_a_workflow_by_name(self):
         tree = farm_tree()
