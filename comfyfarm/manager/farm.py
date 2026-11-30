@@ -1024,7 +1024,12 @@ class Farm:
     # ================================================================ what agents report
     def lost(self, job: dict, reason: str) -> None:
         """An agent lost a job's run (its ComfyUI restarted, the agent restarted or stopped
-        checking in): queue it again, or give up after farm.max_attempts runs in ComfyUI.
+        checking in): queue it again, or give up after farm.max_attempts runs.
+
+        A run counts once it reaches ComfyUI (dispatched); one lost before that, while it was
+        given out or preparing, counts here. Otherwise a job whose agent loses it every time
+        before it reaches ComfyUI (the agent fails as it takes it, or restarts while
+        converting) would go round queued -> preparing for ever.
 
         Only about the run the job is on now (job["prompt_id"] is the run's attempt id).
         The caller's view of the job can be stale: the job may have been queued again and
@@ -1045,17 +1050,21 @@ class Farm:
             self._fail(job["id"], f"{reason} It costs money at {label}, where it may have run, so it isn't queued "
                                   f"again (it would be paid for twice): look for it in {label}'s request history, "
                                   f"and submit it again if it isn't there.", HELD, only_prompt=pid)
-        elif job["attempts"] < self.cfg.farm.max_attempts:
-            j = self.store.transition(job["id"], HELD, only_prompt=pid, status="queued", worker=None,
-                                      prompt_id=None, progress=0, stage="requeued", started_at=None,
-                                      dispatched_at=None, lease_until=None, warnings=job["warnings"] + [reason])
-            if j is None:
-                return
-            log.warning("job %s requeued: %s", job["id"][:8], reason)
-            self._emit(j)
-            self.wake()
         else:
-            self._fail(job["id"], f"{reason} Gave up after {job['attempts']} attempts.", HELD, only_prompt=pid)
+            tries = job["attempts"] + (0 if job["dispatched_at"] else 1)
+            if tries < self.cfg.farm.max_attempts:
+                j = self.store.transition(job["id"], HELD, only_prompt=pid, status="queued", worker=None,
+                                          prompt_id=None, progress=0, stage="requeued", started_at=None,
+                                          dispatched_at=None, lease_until=None, attempts=tries,
+                                          warnings=job["warnings"] + [reason])
+                if j is None:
+                    return
+                log.warning("job %s requeued: %s", job["id"][:8], reason)
+                self._emit(j)
+                self.wake()
+            else:
+                where = f" {job['worker']}'s log (logs/agent-{job['worker']}.log) says why." if job.get("worker") else ""
+                self._fail(job["id"], f"{reason} Gave up after {tries} attempts.{where}", HELD, only_prompt=pid)
 
     def preempted(self, job: dict, why: str | None) -> dict | None:
         """A batch job's run stopped as asked, having saved what it resumes from (decision
