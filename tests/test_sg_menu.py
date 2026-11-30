@@ -32,6 +32,7 @@ class Fit(unittest.TestCase):
                           "sam3_mask": (True, False, False),              # so has the prompt
                           "sam31_mask": (True, False, False),             # and SAM 3.1's
                           "birefnet_comfy": (True, False, False),         # one image: its frame has to be picked
+                          "flux2_klein_edit": (True, False, False),       # one image, and its prompt
                           "wan22_i2i": (True, False, False)})             # one image: its frame has to be picked
         self.assertEqual(got["ltx25_layout_render"]["why"], "it also needs Reference frame; it needs Prompt")
         self.assertEqual(got["sam3_ltx_alpha"]["why"], "it needs Subject")
@@ -100,6 +101,8 @@ class Items(unittest.TestCase):
             ("ComfyFarm Open", "BiRefNet background removal", "Playlist", "raa"),
             ("ComfyFarm Open", "CHORD PBR maps from a diffuse texture", "Version", "raa"),
             ("ComfyFarm Open", "CHORD PBR maps from a diffuse texture", "Playlist", "raa"),
+            ("ComfyFarm Open", "Flux 2 Klein 4B edit", "Version", "raa"),
+            ("ComfyFarm Open", "Flux 2 Klein 4B edit", "Playlist", "raa"),
             ("ComfyFarm Open", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
             ("ComfyFarm Open", "LTX 2.5 alpha generation", "Playlist", "raa,bri3"),
             ("ComfyFarm Open", "LTX 2.5 layout to render", "Version", "raa"),
@@ -113,11 +116,11 @@ class Items(unittest.TestCase):
             ("ComfyFarm Open", "Wan 2.2 image to image", "Version", "raa"),
             ("ComfyFarm Open", "Wan 2.2 image to image", "Playlist", "raa")])
         self.assertEqual(m["items"][1]["url"], FARM + "/api/v1/shotgrid/ami?action=publish&workflow=ltx25_alpha_gen")
-        self.assertEqual([i["list_order"] for i in m["items"][:3]], [102, 202, 300])          # Submit, + Publish, Open
+        self.assertEqual([i["list_order"] for i in m["items"][:3]], [103, 203, 300])          # Submit, + Publish, Open
         self.assertEqual(m["folders"], ["ComfyFarm Submit", "ComfyFarm Submit + Publish", "ComfyFarm Open"])
         self.assertEqual(M.build(wfs, publishes, {}, FARM)["items"], [])                      # no shows: no menu
         only = M.build(wfs, publishes, {"raa": "all"}, FARM)                                 # the default: Open only
-        self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 16))
+        self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 18))
         self.assertEqual([i["list_order"] for i in only["items"]][:2], [300, 300])          # as with the other folders on
 
 

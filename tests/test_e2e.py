@@ -963,8 +963,8 @@ convert:
                          ("http://wrk1125l.rodeofx.com:9090", ["ComfyFarm Open"], True))
         self.assertEqual(sorted({(i["entity_type"], i["workflow"]) for i in menu["items"]}),
                          [(t, w) for t in ("Playlist", "Version")
-                          for w in ("birefnet_comfy", "chord_pbr", "ltx25_alpha_gen", "ltx25_layout_render", "sam31_mask",
-                                    "sam3_ltx_alpha", "sam3_mask", "wan22_i2i")])
+                          for w in ("birefnet_comfy", "chord_pbr", "flux2_klein_edit", "ltx25_alpha_gen",
+                                    "ltx25_layout_render", "sam31_mask", "sam3_ltx_alpha", "sam3_mask", "wan22_i2i")])
         self.assertEqual((menu["sync"]["enabled"], menu["sync"]["last"]), (False, None))  # the manager doesn't sync it here
         req = urllib.request.Request(f"{base}/api/v1/shotgrid/menu/sync", data=b"", method="POST")
         with self.assertRaises(urllib.error.HTTPError) as e:
