@@ -79,7 +79,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/nuke/` | Nuke panel: the dashboard's form and job list inside Nuke |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -1044,6 +1044,26 @@ general model, MIT, in `models/background_removal`), always run at 1024 × 1024,
 scaled to the image, no edge refinement. fal.ai › Masking › BiRefNet (`birefnet_v2_fal`) has
 the other models (Light 2K, Heavy, Matting, Portrait, Dynamic), the 2048 working size and
 edge refinement, and runs at fal.ai.
+
+### Parameters for `flux2_klein_edit`
+
+ComfyUI Local › Image › Flux 2 Klein 4B edit: one image edited from a prompt, on the farm's own
+GPUs (fal.ai's Flux 2 Pro and Nano Banana edits run at fal.ai).
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | One image: a file, or a sequence or movie with its frame after it |
+| `prompt` | required | What to change, and what to keep (position, pose, framing) |
+| `negative` | empty | What the image should not have |
+| `megapixels` | 1.0 | The output's size (0.25–4), keeping the input's shape: 1 ≈ 1024 × 1024 |
+| `seed` | the workflow's | The same seed and prompt give the same image; change it for another take |
+| `output_path` | show default | Root folder: the image goes to `<this>/<shot>/<source>.kleinedit_vNNN.<frame>.png` |
+
+The edit comes out as an 8-bit PNG at the size asked for, not the input's. Fixed in the
+workflow: 20 steps of euler at CFG 5, the input as the model's reference. Only ComfyUI's own
+nodes. Each machine needs `Flux2/flux-2-klein-base-4b-fp8.safetensors` (diffusion_models),
+`Qwen/qwen_3_4b.safetensors` (text_encoders) and `full_encoder_small_decoder.safetensors`
+(vae), all Apache-2.0.
 
 ### Parameters for `sam3_ltx_alpha`
 

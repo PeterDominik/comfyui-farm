@@ -223,9 +223,9 @@ class AllTheWay(unittest.TestCase):
         sync = MenuSync(cfg, menu, REPO / "tools" / "sg_ami.py", d / "data")
         r = asyncio.run(sync.check(reason="the manager started"))
         self.assertTrue(r["ok"], r["output"])
-        self.assertEqual((r["created"], r["changed"], r["deleted"]), (16, 0, 1))
+        self.assertEqual((r["created"], r["changed"], r["deleted"]), (18, 0, 1))
         items = json.loads(store.read_text())
-        self.assertEqual(len(items), 16)
+        self.assertEqual(len(items), 18)
         self.assertEqual({v["folder"] for v in items.values()}, {"ComfyFarm Open"})
         r = asyncio.run(sync.check(force=True))                                  # again: nothing to do
         self.assertEqual((r["ok"], r["created"], r["changed"], r["deleted"]), (True, 0, 0, 0))
@@ -233,7 +233,7 @@ class AllTheWay(unittest.TestCase):
         none = MenuSync(cfg, lambda: menu({}), REPO / "tools" / "sg_ami.py", d / "data")
         r = asyncio.run(none.check(reason="the manager started"))
         self.assertTrue(r["ok"], r["output"])
-        self.assertEqual((r["created"], r["changed"], r["deleted"]), (0, 0, 16))
+        self.assertEqual((r["created"], r["changed"], r["deleted"]), (0, 0, 18))
         self.assertEqual(json.loads(store.read_text()), {})
 
 

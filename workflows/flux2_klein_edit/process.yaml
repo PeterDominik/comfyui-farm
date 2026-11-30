@@ -1,0 +1,109 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Every node is named with its class_type too, so a re-export that renumbers nodes fails
+# `python -m comfyfarm check` instead of writing into the wrong node.
+#
+# Peter's export from the 3090 (image_flux2_klein_image_edit_4b_base, 30 November 2026).
+
+id: flux2_klein_edit
+label: Flux 2 Klein 4B edit
+description: >
+  Edits one image from a prompt (change the background, the light, an object) with FLUX.2
+  [klein] 4B, on the farm's own GPUs. The image is scaled to the megapixels asked for, keeping
+  its shape. Outputs an 8-bit PNG.
+tag: kleinedit                  # in the output file names: <source>.kleinedit_vNNN.<frame>.png
+task: image                     # in the menus: ComfyUI Local > Image > Flux 2 Klein 4B edit
+
+# The weights it loads and their licence (decisions 0044, 0070), all Apache-2.0 and cleared for
+# production: FLUX.2 [klein] base 4B (Black Forest Labs; the 9B is non-commercial, not this),
+# Qwen3-4B as its text encoder, and BFL's FLUX.2 small decoder as the VAE.
+models:
+  - {file: Flux2/flux-2-klein-base-4b-fp8.safetensors, licence: apache-2.0}
+  - {file: Qwen/qwen_3_4b.safetensors, licence: apache-2.0}
+  - {file: full_encoder_small_decoder.safetensors, licence: apache-2.0}
+
+params:
+  # One image (takes: image). A sequence or movie must name its frame; the Nuke panel fills
+  # in the current frame.
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    help: >
+      The image to edit: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's
+      OCIO look first.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What to change, and what to keep: e.g. "Change the background to a softly lit interior.
+      Keep the person in the same position, pose and framing."
+
+  negative:
+    type: text
+    label: Negative prompt
+    default: ''
+    help: What the image should not have. Usually left empty.
+
+  megapixels:
+    type: float
+    label: Megapixels
+    default: 1.0
+    min: 0.25
+    max: 4.0
+    help: >
+      The output's size, in millions of pixels, keeping the input's shape: 1 is about
+      1024 x 1024, 4 about 2048 x 2048. Larger is slower.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and prompt give the same image again. Leave empty for the
+      workflow's own seed (the same each run); change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The image goes into a folder named after the shot inside this one, as
+      <source>.kleinedit_vNNN.<frame>.png. Each run takes the next free version. Its parent
+      folder must exist. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  # The image, renamed to paths.frame_name with the input's frame number.
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (Flux2Scheduler, EmptyFlux2LatentImage, ReferenceLatent and the
+  # rest are in the farm's pinned ComfyUI), so no node pack. Fixed in the workflow: 20 steps of
+  # euler, CFG 5, the input given to the model as its reference latent, an 8-bit PNG.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "131", class: ComfyFarmLoadImage}                 # ComfyFarm Load Image
+    prompt:
+      targets:
+        - {node: "143", input: text, class: CLIPTextEncode}             # CLIP Text Encode (Positive Prompt)
+    negative:
+      targets:
+        - {node: "144", input: text, class: CLIPTextEncode}             # CLIP Text Encode (Negative Prompt)
+    megapixels:
+      targets:
+        - {node: "152", input: value, class: PrimitiveFloat}            # INPUT Megapixels
+    seed:
+      targets:
+        - {node: "153", input: value, class: PrimitiveInt}              # INPUT Seed
+
+  outputs:
+    # Writes the image. The farm points it at the job's folder, then renames it.
+    frames: {node: "132", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

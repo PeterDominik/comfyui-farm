@@ -26,7 +26,8 @@ if str(REPO / "client") not in sys.path:
 client = importlib.import_module("comfyfarm_client")
 # The farm's own definitions. fal.ai's are more each time one is reviewed in (decision 0065): the
 # tests check them all alike, so a new one needs no test changed.
-TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
+TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures",
+            "flux2_klein_edit": "image", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
             "ltx25_layout_render": "video", "sam3_ltx_alpha": "masking", "sam3_mask": "masking",
             "sam31_mask": "masking", "wan22_i2i": "image"}
 BEFORE = ("chord_pbr", "gpu_test", "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "wan22_i2i")
@@ -297,7 +298,8 @@ class TreeTests(unittest.TestCase):
             ("ComfyUI Local", "Masking", "birefnet_comfy"),
             ("ComfyUI Local", "Masking", "ltx25_alpha_gen"), ("ComfyUI Local", "Masking", "sam31_mask"),
             ("ComfyUI Local", "Masking", "sam3_mask"),
-            ("ComfyUI Local", "Masking", "sam3_ltx_alpha"), ("ComfyUI Local", "Video", "ltx25_layout_render"), ("ComfyUI Local", "Image", "wan22_i2i"),
+            ("ComfyUI Local", "Masking", "sam3_ltx_alpha"), ("ComfyUI Local", "Video", "ltx25_layout_render"), ("ComfyUI Local", "Image", "flux2_klein_edit"),
+            ("ComfyUI Local", "Image", "wan22_i2i"),
             ("ComfyUI Local", "Textures", "chord_pbr")])
         # fal.ai's last (its order: 30), each under its task: as many as are reviewed in.
         self.assertEqual(sorted(fal), sorted(("fal.ai", cat.tasks[wf.task].label, n) for n, wf in reg.workflows.items()
