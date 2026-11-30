@@ -79,7 +79,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/nuke/` | Nuke panel: the dashboard's form and job list inside Nuke |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -1007,6 +1007,26 @@ The mask comes out as 8-bit black-and-white PNGs, one per input frame, at the in
 Fixed in the workflow: the prompt looked for on the first frame and tracked both ways
 through the shot, and the mask of SAM3's object 0. It needs the comfyui-sam3 pack and
 SAM3's weights, as `sam3_ltx_alpha` does (below).
+
+### Parameters for `sam31_mask`
+
+ComfyUI Local › Masking › SAM 3.1 mask (every match): the second of the licence-cleared masking
+menu. Unlike `sam3_mask` it looks on every frame on its own and keeps every match, so a subject
+that enters later or several of them (all the people in a shot) are masked; nothing ties one
+frame to the next, so edges can flicker.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | The plate: a sequence with an optional `first-last` range, or a `.mov`/`.mp4` (timecode frame numbers) |
+| `prompt` | required | What to mask: a word or a short phrase (`person`, `car`, `red car`). Every match on every frame is in the mask |
+| `threshold` | 0.5 | How sure SAM 3.1 must be: lower finds more, higher less |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.sam31mask_vNNN.<frame>.png` |
+
+The mask comes out as 8-bit black-and-white PNGs, one per input frame, at the input's size.
+Fixed in the workflow: two refinement passes, every match joined into one mask. It uses only
+ComfyUI's own SAM3 nodes (*SAM3 Detect*, in the farm's pinned ComfyUI), no node pack. Each
+machine needs `sam3.1_multiplex_fp16.safetensors` in a `checkpoints` folder ComfyUI reads
+(Meta's SAM License, gated: download it from Meta's or Comfy-Org's repository, not a mirror).
 
 ### Parameters for `sam3_ltx_alpha`
 

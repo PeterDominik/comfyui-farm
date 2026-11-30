@@ -49,7 +49,7 @@ class Picks(unittest.TestCase):
         pick, = self.run_js(["catalogPick", [farm_tree(), None, None, None]])
         self.assertEqual([o["label"] for o in pick["providers"]], ["ComfyUI Local", "Python Local"])
         self.assertEqual([o["label"] for o in pick["tasks"]], ["Masking", "Video", "Image", "Textures"])
-        self.assertEqual([o["value"] for o in pick["workflows"]], ["ltx25_alpha_gen", "sam3_mask", "sam3_ltx_alpha"])
+        self.assertEqual([o["value"] for o in pick["workflows"]], ["ltx25_alpha_gen", "sam31_mask", "sam3_mask", "sam3_ltx_alpha"])
         self.assertEqual((pick["provider"], pick["task"], pick["workflow"]),
                          ("comfyui-local", "masking", "ltx25_alpha_gen"))
 
