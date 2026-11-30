@@ -30,6 +30,7 @@ class Fit(unittest.TestCase):
                           "ltx25_layout_render": (True, False, False),    # two inputs and a prompt
                           "sam3_ltx_alpha": (True, False, False),         # the subject has to be named
                           "sam3_mask": (True, False, False),              # so has the prompt
+                          "sam31_mask": (True, False, False),             # and SAM 3.1's
                           "wan22_i2i": (True, False, False)})             # one image: its frame has to be picked
         self.assertEqual(got["ltx25_layout_render"]["why"], "it also needs Reference frame; it needs Prompt")
         self.assertEqual(got["sam3_ltx_alpha"]["why"], "it needs Subject")
@@ -100,6 +101,8 @@ class Items(unittest.TestCase):
             ("ComfyFarm Open", "LTX 2.5 alpha generation", "Playlist", "raa,bri3"),
             ("ComfyFarm Open", "LTX 2.5 layout to render", "Version", "raa"),
             ("ComfyFarm Open", "LTX 2.5 layout to render", "Playlist", "raa"),
+            ("ComfyFarm Open", "SAM 3.1 mask (every match)", "Version", "raa"),
+            ("ComfyFarm Open", "SAM 3.1 mask (every match)", "Playlist", "raa"),
             ("ComfyFarm Open", "SAM3 x LTX alpha (one subject)", "Version", "raa"),
             ("ComfyFarm Open", "SAM3 x LTX alpha (one subject)", "Playlist", "raa"),
             ("ComfyFarm Open", "SAM3 mask", "Version", "raa"),
@@ -111,7 +114,7 @@ class Items(unittest.TestCase):
         self.assertEqual(m["folders"], ["ComfyFarm Submit", "ComfyFarm Submit + Publish", "ComfyFarm Open"])
         self.assertEqual(M.build(wfs, publishes, {}, FARM)["items"], [])                      # no shows: no menu
         only = M.build(wfs, publishes, {"raa": "all"}, FARM)                                 # the default: Open only
-        self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 12))
+        self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 14))
         self.assertEqual([i["list_order"] for i in only["items"]][:2], [300, 300])          # as with the other folders on
 
 

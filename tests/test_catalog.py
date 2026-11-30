@@ -27,7 +27,8 @@ client = importlib.import_module("comfyfarm_client")
 # The farm's own definitions. fal.ai's are more each time one is reviewed in (decision 0065): the
 # tests check them all alike, so a new one needs no test changed.
 TASKS_OF = {"batch_test": "tests", "chord_pbr": "textures", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
-            "ltx25_layout_render": "video", "sam3_ltx_alpha": "masking", "sam3_mask": "masking", "wan22_i2i": "image"}
+            "ltx25_layout_render": "video", "sam3_ltx_alpha": "masking", "sam3_mask": "masking",
+            "sam31_mask": "masking", "wan22_i2i": "image"}
 BEFORE = ("chord_pbr", "gpu_test", "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "wan22_i2i")
 
 
@@ -293,7 +294,8 @@ class TreeTests(unittest.TestCase):
         shown = flat(cat.tree(reg.workflows.values()))
         fal = [x for x in shown if x[0] == "fal.ai"]
         self.assertEqual(shown[:len(shown) - len(fal)], [
-            ("ComfyUI Local", "Masking", "ltx25_alpha_gen"), ("ComfyUI Local", "Masking", "sam3_mask"),
+            ("ComfyUI Local", "Masking", "ltx25_alpha_gen"), ("ComfyUI Local", "Masking", "sam31_mask"),
+            ("ComfyUI Local", "Masking", "sam3_mask"),
             ("ComfyUI Local", "Masking", "sam3_ltx_alpha"), ("ComfyUI Local", "Video", "ltx25_layout_render"), ("ComfyUI Local", "Image", "wan22_i2i"),
             ("ComfyUI Local", "Textures", "chord_pbr")])
         # fal.ai's last (its order: 30), each under its task: as many as are reviewed in.
@@ -308,7 +310,7 @@ class TreeTests(unittest.TestCase):
                           "offsite": False})
         self.assertEqual({k: tree[0]["tasks"][0][k] for k in ("name", "label", "description")},
                          {"name": "masking", "label": "Masking", "description": "Mattes and alphas of a plate."})
-        sam3 = tree[0]["tasks"][0]["workflows"][2]              # after SAM3 mask, by label
+        sam3 = tree[0]["tasks"][0]["workflows"][3]              # after SAM 3.1 and SAM3 mask, by label
         self.assertEqual(sam3, {
             "name": "sam3_ltx_alpha", "label": "SAM3 x LTX alpha (one subject)",
             "description": reg.workflows["sam3_ltx_alpha"].description, "task": "masking",
