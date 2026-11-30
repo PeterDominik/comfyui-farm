@@ -55,11 +55,12 @@
   "26": {
     "inputs": {
       "path": "",
+      "frames": "",
       "optional": false
     },
-    "class_type": "ComfyFarmLoadImage",
+    "class_type": "ComfyFarmLoadImages",
     "_meta": {
-      "title": "ComfyFarm Load Image"
+      "title": "ComfyFarm Load Images"
     }
   },
   "27": {
