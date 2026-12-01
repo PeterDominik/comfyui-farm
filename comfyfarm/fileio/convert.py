@@ -9,8 +9,9 @@ reads from there.
 - Movies (.mov/.mp4/...): ffmpeg, numbered from the movie's timecode. Treated as
   display-referred already (look baked in), so no colour transform.
 - work_resolution (a workflow's manifest, e.g. CHORD's 1024): EXRs are scaled down to
-  it as they're converted, and png/jpg/tif inputs larger than it are scaled into the
-  scratch folder too (kind "image"; no colour change). Inputs that fit are untouched.
+  it as they're converted, movies as their frames are extracted, and png/jpg/tif inputs
+  larger than it are scaled into the scratch folder too (kind "image"; no colour change).
+  Inputs that fit are untouched.
 """
 
 from __future__ import annotations
@@ -160,8 +161,14 @@ async def convert_image(c: dict, cc: ConvertConfig, progress) -> None:
 async def convert_movie(c: dict, cc: ConvertConfig, first: int, count: int, progress) -> None:
     ffmpeg = require_tool(cc, "ffmpeg")
     vf = f"select='between(n,{c['index_first']},{c['index_last']})'"
+    scale = []
+    if c.get("scale_to"):                      # work_resolution: the size resolve_movie worked out
+        w, h = c["scale_to"]
+        scale += [f"w={w}", f"h={h}", "flags=lanczos"]
     if not c.get("color_space") or c["color_space"] in ("unknown", "reserved"):
-        vf += ",scale=in_color_matrix=bt709"   # untagged HD: ffmpeg would otherwise assume BT.601
+        scale.append("in_color_matrix=bt709")   # untagged HD: ffmpeg would otherwise assume BT.601
+    if scale:
+        vf += ",scale=" + ":".join(scale)
     cmd = [*ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", c["src"], "-vf", vf,
            "-fps_mode", "passthrough", "-start_number", str(first), "-pix_fmt", "rgb24",
            "-progress", "pipe:1", c["dst_dir"] + c["dst_pattern"]]

@@ -316,7 +316,9 @@ def texture_input(raw: str, cfg: PathsConfig, listdir=os.listdir, isfile=os.path
     return folder_input(raw, cfg, listdir, isfile, texture=True)
 
 def resolve_movie(raw: str, pc: PathsConfig, cc: ConvertConfig, show: str | None = None,
-                  shot: str | None = None) -> Sequence:
+                  shot: str | None = None, work_resolution: int | None = None) -> Sequence:
+    """A movie -> a Sequence numbered from its timecode. With `work_resolution`, a movie whose
+    longer side is larger is scaled down to it as its frames are extracted (aspect kept)."""
     path, first, last = parse_input(raw)
     farm_path = to_farm(path, pc.mappings)
     if not os.path.isfile(farm_path):
@@ -351,9 +353,14 @@ def resolve_movie(raw: str, pc: PathsConfig, cc: ConvertConfig, show: str | None
                    first=first, last=last, frame_count=last - first + 1, skip=0, cap=0,
                    show=show or ctx.get("show"), shot=shot or ctx.get("shot"), seq_name=ctx.get("seq"),
                    source=source_stem(filename, ""), kind="movie")
+    size = (info["width"], info["height"]) if info.get("width") and info.get("height") else None
+    limit = work_resolution or None
+    scaled = scaled_text([size], limit) if limit else None
     seq.convert = {"kind": "movie", "src": farm_path, "start": start, "end": end,
                    "slate_frame": tc_start if slate else None,
-                   "index_first": first - tc_start, "index_last": last - tc_start, "notes": notes, **info}
+                   "index_first": first - tc_start, "index_last": last - tc_start, "notes": notes, **info,
+                   "work_resolution": limit, "scaled": scaled,
+                   "scale_to": list(fit_size(size, limit)) if scaled else None}
     return seq
 
 
@@ -399,8 +406,9 @@ def resolve_input(raw: str, pc: PathsConfig, cc: ConvertConfig, show: str | None
 
     `work_resolution` (the workflow's manifest): images larger than this many pixels on
     their longer side are scaled down to it before the workflow, keeping their aspect.
-    EXRs are scaled as they're converted; png/jpg/tif inputs that are too large are
-    converted for it too (kind "image"), and read as they are when they fit.
+    EXRs are scaled as they're converted, movies as their frames are extracted; png/jpg/tif
+    inputs that are too large are converted for it too (kind "image"), and read as they
+    are when they fit.
 
     Texture inputs have every tile's size read (UDIM tiles may differ), into seq.sizes;
     a `preview` (the dashboard's live destination) reads only the first, which is enough
@@ -411,7 +419,7 @@ def resolve_input(raw: str, pc: PathsConfig, cc: ConvertConfig, show: str | None
     if os.path.splitext(path)[1].lower() in MOVIE_EXTENSIONS:
         if texture:
             raise SequenceError("This workflow takes texture images (png, jpg, tif or exr), not movies.")
-        return resolve_movie(raw, pc, cc, show, shot)
+        return resolve_movie(raw, pc, cc, show, shot, work_resolution)
     if pc.validate_inputs:
         raw = folder_input(raw, pc, texture=texture)
     seq = resolve_sequence(raw, pc, show=show, shot=shot, allow_gaps=texture, listing=listing)
@@ -560,4 +568,5 @@ def summary(seq: Sequence | None, pc: PathsConfig) -> dict | None:
         return {"kind": "image", "work_resolution": c["work_resolution"], "scaled": c["scaled"]}
     return {"kind": "movie", "timecode": c.get("timecode"), "fps": c["fps"], "start": c["start"],
             "end": c["end"], "slate_frame": c.get("slate_frame"), "codec": c.get("codec"),
-            "width": c.get("width"), "height": c.get("height")}
+            "width": c.get("width"), "height": c.get("height"),
+            "work_resolution": c.get("work_resolution"), "scaled": c.get("scaled")}

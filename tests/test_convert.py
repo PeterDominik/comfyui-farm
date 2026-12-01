@@ -283,6 +283,36 @@ class MovieTests(unittest.TestCase):
         with open(f"{full}/f.1000.png", "rb") as a, open(seq.convert["dst_dir"] + "plate.1001.png", "rb") as b:
             self.assertNotEqual(a.read(), b.read())
 
+    def test_work_resolution_scales_a_movie_as_its_frames_are_extracted(self):
+        """Decision 0072: movies follow work_resolution like EXRs and images."""
+        import asyncio
+        from PIL import Image
+        posix = "/rdo/shows/raa/.published/bpash/bpash_1545/edit/ref.mov 1001-1002"
+        seq = resolve_input(posix, self.pc, ConvertConfig(), work_resolution=32)      # the movie is 64x36
+        c = seq.convert
+        self.assertEqual((c["work_resolution"], c["scaled"], c["scale_to"]), (32, "64×36 → 32×18", [32, 18]))
+        self.assertEqual(summary(seq, self.pc)["scaled"], "64×36 → 32×18")
+        point_loader_at_scratch(seq, f"{self.root}/scratch", "job")
+        os.makedirs(c["dst_dir"])
+        asyncio.run(convert.convert_movie(c, ConvertConfig(), seq.first, seq.frame_count, lambda *a: None))
+        names = sorted(os.listdir(c["dst_dir"]))
+        self.assertEqual(len(names), 2)
+        with Image.open(c["dst_dir"] + names[0]) as im:
+            self.assertEqual(im.size, (32, 18))
+
+    def test_a_movie_that_fits_is_extracted_at_its_size(self):
+        import asyncio
+        from PIL import Image
+        for limit in (None, 64, 1920):
+            seq = resolve_input("/rdo/shows/raa/.published/bpash/bpash_1545/edit/ref.mov 1001-1001", self.pc,
+                                ConvertConfig(), work_resolution=limit)
+            self.assertEqual((seq.convert["scaled"], seq.convert["scale_to"]), (None, None))
+        point_loader_at_scratch(seq, f"{self.root}/scratch", "job")
+        os.makedirs(seq.convert["dst_dir"])
+        asyncio.run(convert.convert_movie(seq.convert, ConvertConfig(), seq.first, seq.frame_count, lambda *a: None))
+        with Image.open(seq.convert["dst_dir"] + os.listdir(seq.convert["dst_dir"])[0]) as im:
+            self.assertEqual(im.size, (64, 36))
+
     def test_resolve(self):
         seq = resolve_input("/rdo/shows/raa/.published/bpash/bpash_1545/edit/ref.mov 1003-1005", self.pc, ConvertConfig())
         self.assertEqual((seq.kind, seq.first, seq.last, seq.frame_count, seq.shot, seq.source),

@@ -17,10 +17,14 @@ label: BiRefNet background removal
 description: >
   Cuts the subject out of an image, a sequence or a movie: BiRefNet finds the foreground on
   each frame and the background is made transparent. Outputs 8-bit RGBA PNGs numbered like the
-  input, at its size. Each frame on its own, so edges can flicker. ComfyUI's own BiRefNet, so it
+  input, at most 1920 on its longer side. Each frame on its own, so edges can flicker. ComfyUI's own BiRefNet, so it
   has no settings: the general model, at 1024 x 1024 (fal.ai > Masking > BiRefNet has the others).
 tag: cutout                     # in the output file names: <source>.cutout_vNNN.<frame>.png
 task: masking                   # in the menus: ComfyUI Local > Masking > BiRefNet background removal
+# Plates are often far larger than the model works at: inputs whose longer side is over 1920
+# are scaled down to 1920 first, by the farm as it converts them (EXR, movie or image), so
+# the output is at that size too, not the plate's (decision 0072).
+work_resolution: 1920
 
 # The weights it loads and their licence (decisions 0044, 0070): BiRefNet is MIT, cleared for
 # production. birefnet.safetensors is Comfy-Org's copy of ZhengPeng7/BiRefNet (the general

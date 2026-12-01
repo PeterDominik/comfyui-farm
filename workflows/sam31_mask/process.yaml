@@ -13,9 +13,13 @@ description: >
   Masks everything a prompt names (person, car, red car) on every frame: SAM 3.1 looks for it
   on each frame on its own and writes all it finds as one mask. Finds what enters later in the
   shot, but nothing ties one frame to the next, so edges can flicker. Outputs a black-and-white
-  8-bit PNG mask sequence numbered like the input, at the input's size.
+  8-bit PNG mask sequence numbered like the input, at most 1920 on its longer side.
 tag: sam31mask                  # in the output file names: <source>.sam31mask_vNNN.<frame>.png
 task: masking                   # in the menus: ComfyUI Local > Masking > SAM 3.1 mask (every match)
+# Plates are often far larger than the model works at: inputs whose longer side is over 1920
+# are scaled down to 1920 first, by the farm as it converts them (EXR, movie or image), so
+# the output is at that size too, not the plate's (decision 0072).
+work_resolution: 1920
 
 # The weights it loads and their licence (decisions 0044, 0070): SAM 3.1 is Meta's SAM License,
 # like SAM 3: commercial use with conditions and no cap, cleared for production. One file in

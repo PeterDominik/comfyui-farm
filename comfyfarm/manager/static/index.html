@@ -945,7 +945,7 @@ function convertLine(c) {
   if (c.kind === "movie")
     return `<br>Movie: ${esc(c.codec || "")} ${c.width || "?"}×${c.height || "?"} at ${+c.fps.toFixed(3)} fps, `
       + (c.timecode ? `timecode <code>${esc(c.timecode)}</code> → frames ${c.start}-${c.end}` : `frames ${c.start}-${c.end}`)
-      + (c.slate_frame != null ? `, first frame (${c.slate_frame}) is a slate and is skipped` : "");
+      + (c.slate_frame != null ? `, first frame (${c.slate_frame}) is a slate and is skipped` : "") + scaled;
   return "";
 }
 // The form's values as Submit sends them: an empty field is left out (the farm applies its default).
