@@ -1,0 +1,111 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Every node is named with its class_type too, so a re-export that renumbers nodes fails
+# `python -m comfyfarm check` instead of writing into the wrong node.
+#
+# Peter's export from the 3090 (MultiMatte v01, 1 December 2026): the fourth of the
+# licence-cleared masking menu (docs/plan.md, 26 November's order, item 3). Its nodes that
+# scaled the plate to 1920 (Get Image Size, two Math Expressions, INPUT Largest Size, Scale
+# Image to Max Dimension) are left out: the farm scales it instead (work_resolution below).
+
+id: multimatte
+label: MultiMatte (soft matte from a prompt)
+description: >
+  A soft alpha matte of what a prompt names (person, woman in red, flowing hair, glass bottle),
+  or of the main subject when the prompt is empty: MultiMatte, a matting LoRA on SAM 3, keeps
+  hair and semi-transparent edges. Each frame on its own, so edges can flicker. Outputs an 8-bit
+  black-and-white PNG sequence numbered like the input, at most 1920 on its longer side.
+tag: mmatte                     # in the output file names: <source>.mmatte_vNNN.<frame>.png
+task: masking                   # in the menus: ComfyUI Local > Masking > MultiMatte
+# Plates are often far larger than the model works at: inputs whose longer side is over 1920
+# are scaled down to 1920 first, by the farm as it converts them (EXR, movie or image), so
+# the output is at that size too, not the plate's (decision 0072).
+work_resolution: 1920
+
+# The weights it loads and their licence (decisions 0044, 0070). MultiMatte is Apache-2.0
+# (Feyn Research; 1038lab/MultiMatte is ComfyUI-RMBG's safetensors copy), a LoRA on SAM 3, so
+# Meta's SAM License applies too: listed as sam-license, the stricter, cleared for production.
+# ComfyUI-RMBG downloads it into models/RMBG/MultiMatte the first time it runs; the pack's other
+# models (RMBG-2.0 and 3.0, not cleared) are never loaded: no farm definition uses their nodes.
+models:
+  - {file: RMBG/MultiMatte/MultiMatte-bf16.safetensors, licence: sam-license}
+
+params:
+  # A batch of frames (takes: images): a still is a batch of one. MultiMatte goes through the
+  # batch one frame at a time on the GPU, but the whole shot is held in the machine's memory
+  # (in, and the matte, cut-out and mask out), so a run is held to 200 frames.
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    frames: {max: 200}
+    help: >
+      An image, a sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from
+      its timecode). EXRs are converted with the shot's OCIO look first. Up to 200 frames: give
+      a longer shot as ranges (1001-1200, 1201-1350).
+
+  prompt:
+    type: text
+    label: Prompt
+    pattern: "[A-Za-z0-9][A-Za-z0-9 ,'-]{0,119}"
+    invalid: a short description in English, e.g. person, woman in red dress, flowing hair, glass bottle
+    help: >
+      What to matte, in English: person, woman in red dress, flowing hair, glass bottle, veil.
+      Leave empty for the main foreground subject.
+
+  edge_offset:
+    type: int
+    label: Edge offset
+    default: 0
+    min: -64
+    max: 64
+    help: Grows (positive) or shrinks (negative) the matte by this many pixels.
+
+  edge_blur:
+    type: int
+    label: Edge blur
+    default: 0
+    min: 0
+    max: 64
+    help: Softens the matte's edge by this many pixels. 0 keeps MultiMatte's own edge.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.mmatte_vNNN.<frame>.png. Each run takes the next free version. Its parent
+      folder must exist. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  # The mattes, renamed to paths.frame_name with the input's frame numbers.
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # MultiMatte (RMBG) is ComfyUI-RMBG's node (folder comfyui-rmbg in custom_nodes, from the
+  # Comfy registry). Fixed in the workflow: the bf16 weights, foreground refinement, the model
+  # kept loaded between jobs, and its third output (MASK_IMAGE, the matte as a black-and-white
+  # image) saved as an 8-bit PNG.
+  node_packs: [comfyui-rmbg]
+
+  params:
+    input:
+      loader: {node: "15", class: ComfyFarmLoadImages}                 # ComfyFarm Load Images
+    prompt:
+      targets:
+        - {node: "2", input: prompt, class: AILab_MultiMatte}          # MultiMatte (RMBG)
+    edge_offset:
+      targets:
+        - {node: "2", input: mask_offset, class: AILab_MultiMatte}
+    edge_blur:
+      targets:
+        - {node: "2", input: mask_blur, class: AILab_MultiMatte}
+
+  outputs:
+    # Writes the mattes. The farm points it at the job's folder, then renames them.
+    frames: {node: "16", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

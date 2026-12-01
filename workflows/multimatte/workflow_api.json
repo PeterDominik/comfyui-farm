@@ -1,0 +1,49 @@
+{
+  "2": {
+    "inputs": {
+      "model": "MultiMatte-bf16 (1.57GB)",
+      "prompt": "",
+      "mask_blur": 0,
+      "mask_offset": 0,
+      "invert_output": false,
+      "refine_foreground": true,
+      "unload_model": false,
+      "background": "Alpha",
+      "image": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "AILab_MultiMatte",
+    "_meta": {
+      "title": "MultiMatte (RMBG)"
+    }
+  },
+  "15": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "ComfyFarm Load Images"
+    }
+  },
+  "16": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "8",
+      "images": [
+        "2",
+        2
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  }
+}

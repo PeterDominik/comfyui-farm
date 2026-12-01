@@ -79,7 +79,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/nuke/` | Nuke panel: the dashboard's form and job list inside Nuke |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -1054,6 +1054,27 @@ general model, MIT, in `models/background_removal`), always run at 1024 × 1024,
 scaled to the image, no edge refinement. fal.ai › Masking › BiRefNet (`birefnet_v2_fal`) has
 the other models (Light 2K, Heavy, Matting, Portrait, Dynamic), the 2048 working size and
 edge refinement, and runs at fal.ai.
+
+### Parameters for `multimatte`
+
+ComfyUI Local › Masking › MultiMatte (soft matte from a prompt): the fourth of the
+licence-cleared masking menu. A soft alpha matte, hair and semi-transparent edges kept, of what
+a prompt names, or of the main subject.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | An image, a sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 200 frames a job |
+| `prompt` | the main subject | What to matte, in English: `person`, `woman in red dress`, `flowing hair`, `glass bottle` |
+| `edge_offset` | 0 | Grows (positive) or shrinks (negative) the matte, in pixels (−64 to 64) |
+| `edge_blur` | 0 | Softens its edge, in pixels (0 to 64) |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.mmatte_vNNN.<frame>.png` |
+
+The matte comes out as 8-bit black-and-white PNGs numbered like the input, at most 1920 on its
+longer side (`work_resolution`, decision 0072). Each frame is matted on its own, so edges can
+flicker. It needs the ComfyUI-RMBG node pack (`comfyui-rmbg` in the environment, v3.4.0), which
+downloads `MultiMatte-bf16.safetensors` into `models/RMBG/MultiMatte` the first time it runs.
+MultiMatte is Apache-2.0, a LoRA on SAM 3, so Meta's SAM License applies too: cleared. The
+pack's other models (RMBG-2.0 and 3.0) aren't cleared, and no farm definition uses them.
 
 ### Parameters for `flux2_klein_edit`
 

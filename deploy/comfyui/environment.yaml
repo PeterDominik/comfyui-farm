@@ -51,6 +51,13 @@ node_packs:
     commit: 7781c768db324b5724f42ae17beb1d0dcd860e93
     hash: 45a491d5ed32
     for: [ltx25_alpha_gen]
+  comfyui-rmbg:
+    shared: true
+    url: https://github.com/1038lab/ComfyUI-RMBG
+    version: 3.4.0
+    registry: true
+    id: comfyui-rmbg
+    for: [multimatte]
   comfyui-sam3:
     shared: true
     url: https://github.com/PozzettiAndrea/ComfyUI-SAM3

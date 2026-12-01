@@ -237,7 +237,7 @@ class SpecTests(unittest.TestCase):
         # No ComfyUI to say which pack has a node: only the packs the manifests name.
         self.assertEqual(need["packs"], {"ComfyUI-Comfy-Pro-Alpha-Generator": ["sam3_ltx_alpha"],
                                          "ComfyUI-LTXVideo": ["sam3_ltx_alpha"], "comfyui-sam3": ["sam3_ltx_alpha", "sam3_mask"],
-                                         "RES4LYF": ["wan22_i2i"]})
+                                         "RES4LYF": ["wan22_i2i"], "comfyui-rmbg": ["multimatte"]})
 
     def test_named_packs(self):
         """A pack a manifest names (node_packs) counts without a node of its own, and is
