@@ -1,0 +1,92 @@
+# Drafted by `comfyfarm fal draft fal-ai/kling-video/v3/pro/text-to-video` on 2026-12-01, from
+# fal.ai's description of the endpoint and its pricing API (decision 0065; Peter's live draft).
+# Reviewed by Claude for Peter, 1 December 2026, against fal.ai's page (llms.txt).
+#
+# An API definition (decisions 0055, 0056): the job runs at fal.ai, sent by the farm's
+# gateway, never on a farm GPU. Full reference: "API definitions and the gateway" in README.md.
+
+id: kling3_pro_t2v_fal
+label: Kling 3.0 Pro (text to video)
+description: >
+  Makes a video of 3 to 15 seconds from a prompt alone, with Kuaishou's Kling 3.0 Pro at fal.ai,
+  at 16:9, 9:16 or 1:1. No soundtrack. The result is a PNG sequence from frame 1001, with a
+  preview movie, for Nuke. The prompt leaves Rodeo's network: it is sent to fal.ai.
+tag: kling3protxt               # in the output file names: <shot>.kling3protxt_vNNN.1001.png
+task: video                     # in the menus: fal.ai > Video > Kling 3.0 Pro (text to video)
+provider: fal                   # providers/fal.yaml: off-site, through the gateway
+family: kling-3-pro-text-to-video       # the same model at other providers, for comparing prices (later)
+class: interactive
+limits: {max_minutes: 30}       # at fal.ai, queue included; then it is cancelled there
+models: [{file: fal-ai/kling-video/v3/pro/text-to-video, licence: fal-commercial}]
+# What a job costs (decisions 0059, 0073): fal.ai's pricing API says $0.14 a second (Peter's
+# live draft, 1 December 2026), a blend of its page's prices: $0.112 a second with the soundtrack
+# off, as it always is here, $0.168 with it, $0.196 with voice control. A job is held at $0.14,
+# never under what's charged, and fal.ai's bill settles it at $0.112.
+cost:
+  unit: second
+  price: 0.14
+  quantity: {param: duration}   # the seconds asked for: 5 seconds is held at $0.70, billed $0.56
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: false                 # not offered on ShotGrid Versions during the pilot
+
+params:
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What the shot shows and what happens in it: the subject, the action, the camera's move,
+      the light. Kling follows a plain, precise description best.
+
+  negative_prompt:
+    type: text
+    label: Negative prompt
+    help: What the video should not have. Empty is fal.ai's own, "blur, distort, and low quality".
+
+  duration:
+    type: choice
+    label: Seconds
+    choices: ["3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
+    default: "5"
+    help: The video's length. fal.ai charges $0.112 a second, so 5 seconds is $0.56 (held at $0.70).
+
+  aspect_ratio:
+    type: choice
+    label: Aspect ratio
+    choices: ["16:9", "9:16", "1:1"]
+    default: "16:9"
+    help: The frame's shape.
+
+  cfg_scale:
+    type: float
+    label: Prompt strength
+    default: 0.5
+    min: 0
+    max: 1
+    help: How closely it keeps to the prompt (fal.ai's cfg_scale), from 0 to 1.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the frames go, on show storage, e.g. /rdo/shows/<show>/_project_ref/_cg/comfyui/renders:
+      with no input image, it says which show the job is for. They are named after the folder's
+      shot, else its show, as <shot>.kling3protxt_vNNN.1001.png on, with a preview movie. Each
+      run takes the next free version. Never inside .published.
+
+writes:
+  # fal.ai's video, written by the gateway as its frames, for Nuke (decision 0074).
+  frames: {ext: png, video: true}
+
+runner:
+  type: api
+  endpoint: fal-ai/kling-video/v3/pro/text-to-video
+  upload: {}
+  send: {prompt: prompt, negative_prompt: negative_prompt, duration: duration, aspect_ratio: aspect_ratio,
+         cfg_scale: cfg_scale}
+  # Left to fal.ai's defaults: shot_type (customize; intelligent is for several shots in one,
+  # multi_prompt, which isn't offered), elements and enable_safety_checker.
+  # Never the artist's (decisions 0062, 0073): no soundtrack.
+  fixed:
+    generate_audio: false

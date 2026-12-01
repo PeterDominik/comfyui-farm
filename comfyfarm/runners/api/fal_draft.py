@@ -16,7 +16,7 @@ into a process.yaml written the way the farm's fal.ai definitions are
 - a model's finer knobs (temperature, safety levels, conversation history...) are left to
   fal.ai's defaults, and named in the draft;
 - an `images` or `image` result is frames; the job writes PNGs into the output folder picked;
-  a `video` result is a movie, the MP4 named after the job (decision 0073), with no soundtrack;
+  a `video` result is its frames, PNGs numbered for the shot, with no soundtrack (decision 0074);
 - the cost block is the pricing API's price and unit. What the page says on top of it (a
   multiple at 4K) is the reviewer's to add.
 
@@ -135,12 +135,23 @@ def filed_as(endpoint: str, paths: dict) -> str:
     """The name fal.ai's schema files an endpoint under: its own, or, for a model fal.ai runs
     for its maker (openai/gpt-image-2, google/nano-banana-2.1), fal.ai's own owner with the
     same app and path (fal-ai/gpt-image-2), as its model API described them on 26 November
-    2026. Jobs still go to the endpoint's own name, as fal.ai's clients send them."""
+    2026. Or, when the app's name differs too (bytedance/seedance-2.0/image-to-video filed as
+    fal-ai/seedance-2/image-to-video, alibaba/wan-3.0 as fal-ai/wan-3; Peter's drafts, 1 December
+    2026), the one POST whose path after the app is the endpoint's (image-to-video). Jobs still
+    go to the endpoint's own name, as fal.ai's clients send them."""
     if f"/{endpoint}" in paths or "/" not in endpoint:
         return endpoint
+    posts = [p[1:] for p, ops in paths.items() if isinstance(ops, dict) and "post" in ops and p.count("/") >= 2]
     rest = endpoint.split("/", 1)[1]
-    named = [p[1:] for p, ops in paths.items()
-             if isinstance(ops, dict) and "post" in ops and p.count("/") >= 2 and p.split("/", 2)[2] == rest]
+    named = [p for p in posts if p.split("/", 1)[1] == rest]
+    if len(named) == 1:
+        return named[0]
+    app, tail = (endpoint.split("/", 2) + [""])[1:3]
+
+    def same(p: str) -> bool:           # the same path after the app, and an app named like ours
+        other, other_tail = (p.split("/", 2) + [""])[1:3]
+        return other_tail == tail and (app.startswith(other) or other.startswith(app))
+    named = [p for p in posts if same(p)]
     return named[0] if len(named) == 1 else endpoint
 
 
@@ -261,7 +272,7 @@ def writes(gives: dict, comps: dict) -> tuple[dict, list[str]]:
     if "images" in props or "image" in props:
         return {"frames": {"ext": "png"}}, []
     if "video" in props or "videos" in props:
-        return {"movie": {"ext": "mp4"}}, []        # decision 0073
+        return {"video": True}, []                  # its frames, for Nuke (decisions 0073, 0074)
     if "audio" in props:
         return {}, ["it returns audio, which the farm's fal.ai definitions don't bring back yet"]
     return {}, [f"it returns {', '.join(props) or 'nothing the draft knows'}: say what the job writes"]
@@ -456,9 +467,12 @@ def draft(model: dict, price: dict | None, today: str) -> Draft:
                 L.append(f"    max: {_q(f.maximum)}")
         L += _block("help", f.help, 4)
         L.append("")
-    movie = "movie" in wr
-    named = (f"<source>.{tag_for(name)}_vNNN.mp4" if movie else f"<source>.{tag_for(name)}_vNNN.<frame>.png") \
-        if inputs else (f"<shot>.{tag_for(name)}_vNNN.mp4" if movie else f"<shot>.{tag_for(name)}_vNNN.1001.png")
+    video = bool(wr.get("video"))
+    named = f"<source>.{tag_for(name)}_vNNN.<frame>.png" if inputs else f"<shot>.{tag_for(name)}_vNNN.1001.png"
+    if video:
+        named = ("<source>.{0}_vNNN.<frame>.png, numbered on from the input's frame" if inputs else
+                 "<shot>.{0}_vNNN.1001.png on").format(tag_for(name)) + ", one per frame of the video, " \
+            "and a preview movie of them"
     if inputs:
         L += ["  output_path:", "    type: output_folder", "    label: Output folder",
               *_block("help", f"The result goes into a folder named after the shot inside this one, as {named}. "
@@ -469,8 +483,8 @@ def draft(model: dict, price: dict | None, today: str) -> Draft:
                               f"comfyui/renders: with no input image, it says which show the job is for. It is "
                               f"named after the folder's shot, else its show, as {named}. "
                               f"Each run takes the next free version. Never inside .published.", 4), ""]
-    if movie:
-        L += ["writes:", "  movie: {ext: mp4}             # fal.ai's video, named after the job (decision 0073)", ""]
+    if video:
+        L += ["writes:", "  frames: {ext: png, video: true}   # fal.ai's video as its frames (decisions 0073, 0074)", ""]
     elif wr:
         L += ["writes:", "  frames: {ext: png}", ""]
     L += ["runner:", "  type: api", f"  endpoint: {endpoint}", *_mapping("upload", upload, 2),

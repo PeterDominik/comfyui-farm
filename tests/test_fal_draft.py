@@ -153,9 +153,10 @@ class TheDraft(unittest.TestCase):
         self.assertEqual(loaded(text_only.text)["cost"], {"unit": "second", "price": 0.1,
                                                           "quantity": {"param": "duration"}})
         self.assertEqual(loaded(text_only.text)["task"], "video")
-        # Decision 0073: a video comes back as the job's movie.
-        self.assertEqual(loaded(text_only.text)["writes"], {"movie": {"ext": "mp4"}})
-        self.assertIn("<shot>.bytedancesomevideote_vNNN.mp4", " ".join(text_only.text.split()))
+        # Decisions 0073 and 0074: a video comes back as its frames, for Nuke.
+        self.assertEqual(loaded(text_only.text)["writes"], {"frames": {"ext": "png", "video": True}})
+        self.assertIn("<shot>.bytedancesomevideote_vNNN.1001.png on, one per frame of the video",
+                      " ".join(text_only.text.split()))
         self.assertEqual(FD.check(text_only.text, text_only.name), [])
 
     def test_image_to_video(self):
@@ -181,7 +182,7 @@ class TheDraft(unittest.TestCase):
         self.assertEqual(y["runner"]["fixed"], {"generate_audio": False})
         self.assertEqual(y["params"]["duration"]["choices"][:3], ["3", "4", "5"])
         self.assertEqual(y["cost"], {"unit": "second", "price": 0.112, "quantity": {"param": "duration"}})
-        self.assertEqual((y["task"], y["writes"]), ("video", {"movie": {"ext": "mp4"}}))
+        self.assertEqual((y["task"], y["writes"]), ("video", {"frames": {"ext": "png", "video": True}}))
         self.assertEqual(FD.check(d.text, d.name), [])
 
     def test_text_to_image(self):
@@ -251,6 +252,14 @@ class TheDraft(unittest.TestCase):
         self.assertEqual(FD.filed_as("openai/gpt-image-2/edit", paths), "fal-ai/gpt-image-2/edit")
         self.assertEqual(FD.filed_as("fal-ai/gpt-image-2", paths), "fal-ai/gpt-image-2")     # its own name
         self.assertEqual(FD.filed_as("openai/sora", paths), "openai/sora")                  # none: as it is
+        # Its app named differently too (Peter's drafts, 1 December 2026): the one POST with its path.
+        seedance = {"/fal-ai/seedance-2/image-to-video": {"post": {}},
+                    "/fal-ai/seedance-2/requests/{request_id}": {"get": {}}}
+        self.assertEqual(FD.filed_as("bytedance/seedance-2.0/image-to-video", seedance),
+                         "fal-ai/seedance-2/image-to-video")
+        self.assertEqual(FD.filed_as("bytedance/seedance-2.0/text-to-video", seedance),
+                         "bytedance/seedance-2.0/text-to-video")                          # not that one
+        self.assertEqual(FD.filed_as("alibaba/wan-3.0", {"/fal-ai/wan-3": {"post": {}}}), "fal-ai/wan-3")
         with self.assertRaises(FD.DraftError) as e:
             FD.schemas({"endpoint_id": "openai/sora", "openapi": {"paths": paths}})
         self.assertEqual(str(e.exception), "openai/sora's schema has no POST /openai/sora with a JSON body (it "

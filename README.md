@@ -2574,18 +2574,24 @@ runner:
   0071): `gpt_image2_fal` and `gpt_image2_edit_fal`, OpenAI's GPT Image 2 from a prompt and
   as an edit with an optional mask, at sizes up to 3840 x 2160; `nano_banana2_1_fal`, Nano
   Banana 2.1 from a prompt, about half Nano Banana 2's price.
-- **Videos** (decision 0073). A video model's definition writes a movie instead of frames:
+- **Videos** (decisions 0073, 0074). A video model's definition writes its video's frames,
+  for Nuke:
 
   ```yaml
-  writes: {movie: {ext: mp4}}
+  writes: {frames: {ext: png, video: true}}
   ```
 
-  The gateway downloads fal.ai's video (`{"video": {"url": ...}}`) into the job's Output
-  folder, checks it is an MP4, and the movie handler names it after the job
-  (`<source>.<tag>_vNNN.mp4`, or `<shot>.<tag>_vNNN.mp4` with no input image); the dashboard
-  plays it. An API definition writes frames or a movie, one of them. `kling3_pro_i2v_fal` is
-  the first: Kling 3.0 Pro from a start frame, an optional end frame and a prompt, 3 to 15
-  seconds, no soundtrack (fal.ai > Video > Kling 3.0 Pro), at $0.112 a second.
+  The gateway downloads fal.ai's video (`{"video": {"url": ...}}`) into the run's folder,
+  checks it is an MP4, and writes every frame of it with ffmpeg as an 8-bit PNG; the frames
+  handler renames them for the shot, numbered on from the start frame (from 1001 with no
+  input), as many as the video has, and makes its preview movie. The video itself stays in
+  the gateway's run folder. A definition can keep the video as it is instead, `writes: {movie:
+  {ext: mp4}}`: one MP4 named after the job, played by the dashboard. An API definition writes
+  frames or a movie, one of them. `kling3_pro_i2v_fal` is Kling 3.0 Pro from a start frame, an
+  optional end frame and a prompt, 3 to 15 seconds, no soundtrack (fal.ai > Video > Kling 3.0
+  Pro (start frame to video)); `kling3_pro_t2v_fal` the same from a prompt alone, at 16:9, 9:16
+  or 1:1. fal.ai's pricing API says $0.14 a second for both, its page $0.112 with no
+  soundtrack: a job is held at $0.14 and billed at $0.112.
 - **What it costs** (decision 0059). An API definition has a `cost` block, from its
   provider's page for the model, reviewed like the rest of the definition:
   - `unit`: the provider's billing unit (image);
@@ -2750,8 +2756,11 @@ What the draft makes of them:
   answer (`sync_mode`), no web search; a video with no soundtrack (`generate_audio: false`).
 - A model's finer knobs (temperature, safety levels, a conversation, a video's several shots
   or elements, its encoder) are left to fal.ai's defaults, named in a comment.
-- An `images` or `image` result is frames; a `video` result is a movie (`writes: {movie: {ext:
-  mp4}}`, decision 0073).
+- An `images` or `image` result is frames; a `video` result is its frames too (`writes: {frames:
+  {ext: png, video: true}}`, decision 0074).
+- A partner's endpoint that fal.ai's schema files under another name (`bytedance/seedance-2.0/
+  image-to-video` as `fal-ai/seedance-2/image-to-video`) is found by its path after the app; the
+  job still goes to the name asked for.
 - `cost` has the pricing API's price and unit; by the second, with a `duration` param, its
   quantity is that param.
 
