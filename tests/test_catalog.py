@@ -26,7 +26,7 @@ if str(REPO / "client") not in sys.path:
 client = importlib.import_module("comfyfarm_client")
 # The farm's own definitions. fal.ai's are more each time one is reviewed in (decision 0065): the
 # tests check them all alike, so a new one needs no test changed.
-TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures", "multimatte": "masking",
+TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures", "multimatte": "masking", "birefnet_ll": "masking",
             "flux2_klein_edit": "image", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
             "ltx25_layout_render": "video", "sam3_ltx_alpha": "masking", "sam3_mask": "masking",
             "sam31_mask": "masking", "wan22_i2i": "image"}
@@ -295,7 +295,7 @@ class TreeTests(unittest.TestCase):
         shown = flat(cat.tree(reg.workflows.values()))
         fal = [x for x in shown if x[0] == "fal.ai"]
         self.assertEqual(shown[:len(shown) - len(fal)], [
-            ("ComfyUI Local", "Masking", "birefnet_comfy"),
+            ("ComfyUI Local", "Masking", "birefnet_comfy"), ("ComfyUI Local", "Masking", "birefnet_ll"),
             ("ComfyUI Local", "Masking", "ltx25_alpha_gen"), ("ComfyUI Local", "Masking", "multimatte"),
             ("ComfyUI Local", "Masking", "sam31_mask"),
             ("ComfyUI Local", "Masking", "sam3_mask"),
@@ -314,7 +314,7 @@ class TreeTests(unittest.TestCase):
                           "offsite": False})
         self.assertEqual({k: tree[0]["tasks"][0][k] for k in ("name", "label", "description")},
                          {"name": "masking", "label": "Masking", "description": "Mattes and alphas of a plate."})
-        sam3 = tree[0]["tasks"][0]["workflows"][5]              # the last of Masking's six, by label
+        sam3 = tree[0]["tasks"][0]["workflows"][6]              # the last of Masking's seven, by label
         self.assertEqual(sam3, {
             "name": "sam3_ltx_alpha", "label": "SAM3 x LTX alpha (one subject)",
             "description": reg.workflows["sam3_ltx_alpha"].description, "task": "masking",

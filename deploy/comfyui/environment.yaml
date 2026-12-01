@@ -45,6 +45,13 @@ node_packs:
     version: 1.1.0
     hash: ff5ba4b88470
     for: [wan22_i2i]
+  ComfyUI_BiRefNet_ll:
+    shared: true
+    url: https://github.com/lldacing/ComfyUI_BiRefNet_ll
+    version: 1.1.4
+    registry: true
+    id: comfyui_birefnet_ll
+    for: [birefnet_ll]
   comfyui-custom-nodes:
     shared: true
     url: https://github.com/PeterDominik/comfyui-custom-nodes

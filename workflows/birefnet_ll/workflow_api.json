@@ -1,0 +1,72 @@
+{
+  "1": {
+    "inputs": {
+      "model_name": "General-HR",
+      "device": "AUTO",
+      "dtype": "float32"
+    },
+    "class_type": "AutoDownloadBiRefNetModel",
+    "_meta": {
+      "title": "INPUT MODEL NAME"
+    }
+  },
+  "2": {
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "upscale_method": "bilinear",
+      "mask_threshold": 0,
+      "model": [
+        "1",
+        0
+      ],
+      "images": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "GetMaskByBiRefNet",
+    "_meta": {
+      "title": "GetMaskByBiRefNet"
+    }
+  },
+  "5": {
+    "inputs": {
+      "mask": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "MaskToImage",
+    "_meta": {
+      "title": "Convert Mask to Image"
+    }
+  },
+  "6": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "8",
+      "images": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  },
+  "7": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "ComfyFarm Load Images"
+    }
+  }
+}

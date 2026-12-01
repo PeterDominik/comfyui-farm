@@ -79,7 +79,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/nuke/` | Nuke panel: the dashboard's form and job list inside Nuke |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -1075,6 +1075,26 @@ flicker. It needs the ComfyUI-RMBG node pack (`comfyui-rmbg` in the environment,
 downloads `MultiMatte-bf16.safetensors` into `models/RMBG/MultiMatte` the first time it runs.
 MultiMatte is Apache-2.0, a LoRA on SAM 3, so Meta's SAM License applies too: cleared. The
 pack's other models (RMBG-2.0 and 3.0) aren't cleared, and no farm definition uses them.
+
+### Parameters for `birefnet_ll`
+
+ComfyUI Local › Masking › BiRefNet matte (pick the model): BiRefNet through the
+ComfyUI_BiRefNet_ll node pack, with its models to choose from and the size it works at, which
+ComfyUI's own BiRefNet (`birefnet_comfy`) doesn't have.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | An image, a sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 200 frames a job |
+| `model` | General-HR | General, General-HR, General-Lite, General-Lite-2K, General-dynamic, Portrait, Matting, Matting-HR, Matting-Lite, HRSOD, DIS |
+| `working_size` | 2048 | The square size the model sees each frame at (512–2048): 2048 for the HR models and Dynamic, 1024 for the others |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.brnmatte_vNNN.<frame>.png` |
+
+The matte comes out as 8-bit black-and-white PNGs numbered like the input, at most 1920 on its
+longer side (`work_resolution`, decision 0072). Each frame is matted on its own, so edges can
+flicker. The pack downloads the model picked from Hugging Face (`ZhengPeng7/<repo>`) into
+`models/BiRefNet/<Model>.safetensors` the first time it's used; all are MIT. The export's
+*RembgByBiRefNet* was swapped for the pack's *GetMaskByBiRefNet*: the first always works at
+1024, so the HR models never got the 2048 they were trained at.
 
 ### Parameters for `flux2_klein_edit`
 

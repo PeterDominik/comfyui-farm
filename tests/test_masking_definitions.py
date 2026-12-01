@@ -6,7 +6,7 @@ from pathlib import Path
 from comfyfarm.runners.comfyui_workflow import Workflow
 
 REPO = Path(__file__).resolve().parents[1]
-MASKING = ("sam3_mask", "sam31_mask", "birefnet_comfy", "multimatte")
+MASKING = ("sam3_mask", "sam31_mask", "birefnet_comfy", "multimatte", "birefnet_ll")
 
 
 class WorkResolutionTests(unittest.TestCase):
@@ -42,6 +42,35 @@ class MultiMatteTests(unittest.TestCase):
         for bad in ({"prompt": "-x"}, {"edge_offset": "65"}, {"edge_blur": "-1"}):
             with self.assertRaises(Exception):
                 self.wf.validate({"input": "x", **bad})
+
+
+class BiRefNetLlTests(unittest.TestCase):
+    """Peter asked for the pack's model dropdown to be the artist's choice (1 December 2026)."""
+    def setUp(self):
+        self.wf = Workflow(REPO / "workflows" / "birefnet_ll")
+
+    def test_the_mask_node_takes_the_working_size(self):
+        g = self.wf.template
+        self.assertEqual(g["2"]["class_type"], "GetMaskByBiRefNet")          # not RembgByBiRefNet: always 1024
+        self.assertEqual((g["2"]["inputs"]["model"], g["2"]["inputs"]["images"]), (["1", 0], ["7", 0]))
+        self.assertEqual(g["5"]["inputs"]["mask"], ["2", 0])
+        self.assertEqual(self.wf.node_packs, ["ComfyUI_BiRefNet_ll"])
+
+    def test_the_model_and_the_size(self):
+        p = self.wf.build(self.wf.validate({"input": "x"}))
+        self.assertEqual((p["1"]["inputs"]["model_name"], p["2"]["inputs"]["width"], p["2"]["inputs"]["height"]),
+                         ("General-HR", 2048, 2048))
+        p = self.wf.build(self.wf.validate({"input": "x", "model": "Matting", "working_size": "1024"}))
+        self.assertEqual((p["1"]["inputs"]["model_name"], p["2"]["inputs"]["width"], p["2"]["inputs"]["height"]),
+                         ("Matting", 1024, 1024))
+        for bad in ({"model": "General-legacy"}, {"working_size": "4096"}, {"working_size": "1000"}):
+            with self.assertRaises(Exception):
+                self.wf.validate({"input": "x", **bad})
+
+    def test_every_model_on_offer_is_listed_with_its_licence(self):
+        choices = next(p for p in self.wf.schema()["params"] if p["name"] == "model")["choices"]
+        self.assertEqual(sorted(m["file"] for m in self.wf.models), sorted(f"BiRefNet/{c}.safetensors" for c in choices))
+        self.assertEqual({m["licence"] for m in self.wf.models}, {"mit"})
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ class Fit(unittest.TestCase):
                           "sam3_mask": (True, False, False),              # so has the prompt
                           "sam31_mask": (True, False, False),             # and SAM 3.1's
                           "birefnet_comfy": (True, True, True),           # frames, nothing else needed
+                          "birefnet_ll": (True, True, True),              # and its model has a default
                           "flux2_klein_edit": (True, False, False),       # one image, and its prompt
                           "multimatte": (True, True, True),               # frames; its prompt may be empty
                           "wan22_i2i": (True, False, False)})             # one image: its frame has to be picked
@@ -97,13 +98,17 @@ class Items(unittest.TestCase):
         rows = [(i["folder"], i["title"], i["entity_type"], ",".join(i["shows"])) for i in m["items"]]
         self.assertEqual(rows, [
             ("ComfyFarm Submit", "BiRefNet background removal", "Version", "raa"),
+            ("ComfyFarm Submit", "BiRefNet matte (pick the model)", "Version", "raa"),
             ("ComfyFarm Submit", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
             ("ComfyFarm Submit", "MultiMatte (soft matte from a prompt)", "Version", "raa"),
             ("ComfyFarm Submit + Publish", "BiRefNet background removal", "Version", "raa"),
+            ("ComfyFarm Submit + Publish", "BiRefNet matte (pick the model)", "Version", "raa"),
             ("ComfyFarm Submit + Publish", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
             ("ComfyFarm Submit + Publish", "MultiMatte (soft matte from a prompt)", "Version", "raa"),
             ("ComfyFarm Open", "BiRefNet background removal", "Version", "raa"),
             ("ComfyFarm Open", "BiRefNet background removal", "Playlist", "raa"),
+            ("ComfyFarm Open", "BiRefNet matte (pick the model)", "Version", "raa"),
+            ("ComfyFarm Open", "BiRefNet matte (pick the model)", "Playlist", "raa"),
             ("ComfyFarm Open", "CHORD PBR maps from a diffuse texture", "Version", "raa"),
             ("ComfyFarm Open", "CHORD PBR maps from a diffuse texture", "Playlist", "raa"),
             ("ComfyFarm Open", "Flux 2 Klein 4B edit", "Version", "raa"),
@@ -122,12 +127,12 @@ class Items(unittest.TestCase):
             ("ComfyFarm Open", "SAM3 mask", "Playlist", "raa"),
             ("ComfyFarm Open", "Wan 2.2 image to image", "Version", "raa"),
             ("ComfyFarm Open", "Wan 2.2 image to image", "Playlist", "raa")])
-        self.assertEqual(m["items"][4]["url"], FARM + "/api/v1/shotgrid/ami?action=publish&workflow=ltx25_alpha_gen")
-        self.assertEqual([i["list_order"] for i in m["items"][:7]][::3], [100, 200, 300])     # Submit, + Publish, Open
+        self.assertEqual(m["items"][6]["url"], FARM + "/api/v1/shotgrid/ami?action=publish&workflow=ltx25_alpha_gen")
+        self.assertEqual([i["list_order"] for i in m["items"][:9]][::4], [100, 200, 300])     # Submit, + Publish, Open
         self.assertEqual(m["folders"], ["ComfyFarm Submit", "ComfyFarm Submit + Publish", "ComfyFarm Open"])
         self.assertEqual(M.build(wfs, publishes, {}, FARM)["items"], [])                      # no shows: no menu
         only = M.build(wfs, publishes, {"raa": "all"}, FARM)                                 # the default: Open only
-        self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 20))
+        self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 22))
         self.assertEqual([i["list_order"] for i in only["items"]][:2], [300, 300])          # as with the other folders on
 
 

@@ -1,0 +1,119 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Every node is named with its class_type too, so a re-export that renumbers nodes fails
+# `python -m comfyfarm check` instead of writing into the wrong node.
+#
+# Peter's export from the 3090 (masking_BiRefNet_ll_v01, 1 December 2026), with one node
+# swapped: its RembgByBiRefNet always works at 1024 x 1024, so the HR models (trained at 2048)
+# never got their size, and it also builds a cut-out the graph doesn't save. GetMaskByBiRefNet,
+# from the same pack, is the same model call with the working size as inputs, mask only.
+
+id: birefnet_ll
+label: BiRefNet matte (pick the model)
+description: >
+  A matte of the main subject with the BiRefNet model you pick: General, HR (2K plates),
+  Lite, Dynamic, Portrait, Matting (soft edges: hair, smoke) and others. Each frame on its own,
+  so edges can flicker. Outputs an 8-bit black-and-white PNG sequence numbered like the input,
+  at most 1920 on its longer side.
+tag: brnmatte                   # in the output file names: <source>.brnmatte_vNNN.<frame>.png
+task: masking                   # in the menus: ComfyUI Local > Masking > BiRefNet matte (pick the model)
+# Plates are often far larger than the model works at: inputs whose longer side is over 1920
+# are scaled down to 1920 first, by the farm as it converts them (EXR, movie or image), so
+# the output is at that size too, not the plate's (decision 0072).
+work_resolution: 1920
+
+# The weights it may load and their licence (decisions 0044, 0070): every BiRefNet from
+# ZhengPeng7 is MIT, cleared. The pack downloads the one picked from Hugging Face
+# (ZhengPeng7/<repo>/model.safetensors) into models/BiRefNet/<Model>.safetensors the first
+# time it's used. Caveat from the licence check (26 November): the matting variants' training
+# sets include academic ones; legal may want their provenance before they go to shows.
+models:
+  - {file: BiRefNet/General.safetensors, licence: mit}
+  - {file: BiRefNet/General-HR.safetensors, licence: mit}
+  - {file: BiRefNet/General-Lite.safetensors, licence: mit}
+  - {file: BiRefNet/General-Lite-2K.safetensors, licence: mit}
+  - {file: BiRefNet/General-dynamic.safetensors, licence: mit}
+  - {file: BiRefNet/Portrait.safetensors, licence: mit}
+  - {file: BiRefNet/Matting.safetensors, licence: mit}
+  - {file: BiRefNet/Matting-HR.safetensors, licence: mit}
+  - {file: BiRefNet/Matting-Lite.safetensors, licence: mit}
+  - {file: BiRefNet/HRSOD.safetensors, licence: mit}
+  - {file: BiRefNet/DIS.safetensors, licence: mit}
+
+params:
+  # A batch of frames (takes: images): a still is a batch of one. The pack scales the whole
+  # batch to the working size in memory, then runs the model one frame at a time on the GPU,
+  # so a run is held to 200 frames.
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    frames: {max: 200}
+    help: >
+      An image, a sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from
+      its timecode). EXRs are converted with the shot's OCIO look first. Up to 200 frames: give
+      a longer shot as ranges (1001-1200, 1201-1350).
+
+  model:
+    type: choice
+    label: Model
+    # The names are the pack's (AutoDownloadBiRefNetModel's model_name). Left out: General-reso_512,
+    # General-legacy, COD (camouflaged objects) and DIS-TR_TEs, which have nothing a plate needs.
+    choices: [General, General-HR, General-Lite, General-Lite-2K, General-dynamic, Portrait, Matting,
+              Matting-HR, Matting-Lite, HRSOD, DIS]
+    default: General-HR
+    help: >
+      Which BiRefNet. General: the original, at 1024. General-HR and Matting-HR: trained at
+      2048, best on plates (set Working size to 2048). Lite and Lite-2K: faster. Dynamic: any
+      size up to 2304. Portrait: people. Matting: soft edges (hair, smoke, motion blur). HRSOD
+      and DIS: sharp outlines of high-resolution and very detailed objects.
+
+  working_size:
+    type: int
+    label: Working size
+    default: 2048
+    min: 512
+    max: 2048
+    multiple_of: 32
+    help: >
+      The square size BiRefNet sees each frame at; the matte is scaled back to the frame. 2048
+      for the HR models and Dynamic, 1024 for the others (what they were trained at). Larger
+      is slower.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.brnmatte_vNNN.<frame>.png. Each run takes the next free version. Its parent
+      folder must exist. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  # The mattes, renamed to paths.frame_name with the input's frame numbers.
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # ComfyUI_BiRefNet_ll's nodes (folder comfyui_birefnet_ll in custom_nodes, from the Comfy
+  # registry). Fixed in the workflow: float32 on the GPU, bilinear scaling, no threshold (the
+  # soft matte as the model gives it), saved as an 8-bit PNG.
+  node_packs: [ComfyUI_BiRefNet_ll]
+
+  params:
+    input:
+      loader: {node: "7", class: ComfyFarmLoadImages}                  # ComfyFarm Load Images
+    model:
+      targets:
+        - {node: "1", input: model_name, class: AutoDownloadBiRefNetModel}   # INPUT MODEL NAME
+    working_size:
+      targets:
+        - {node: "2", input: width, class: GetMaskByBiRefNet}
+        - {node: "2", input: height, class: GetMaskByBiRefNet}
+
+  outputs:
+    # Writes the mattes. The farm points it at the job's folder, then renames them.
+    frames: {node: "6", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}
