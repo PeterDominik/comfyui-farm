@@ -8,6 +8,11 @@
 # swapped: its RembgByBiRefNet always works at 1024 x 1024, so the HR models (trained at 2048)
 # never got their size, and it also builds a cut-out the graph doesn't save. GetMaskByBiRefNet,
 # from the same pack, is the same model call with the working size as inputs, mask only.
+#
+# Rebatch Images (node 8, added to the export, 1 December 2026) cuts the shot into batches
+# of batch_size frames (INPUT Batch Size, node 9), and each goes through the graph and Save
+# on its own, as in birefnet_comfy: Save numbers on from the files already there, so the frames
+# still come out in order as one sequence.
 
 id: birefnet_ll
 label: BiRefNet matte (pick the model)
@@ -83,6 +88,16 @@ params:
       for the HR models and Dynamic, 1024 for the others (what they were trained at). Larger
       is slower.
 
+  batch_size:
+    type: int
+    label: Frames at once
+    default: 4
+    min: 1
+    max: 32
+    help: >
+      How many frames go through the model together. 4 fits any plate on the 24 GB 3090;
+      lower it if the job runs out of memory.
+
   output_path:
     type: output_folder
     label: Output folder
@@ -106,6 +121,9 @@ runner:
   params:
     input:
       loader: {node: "7", class: ComfyFarmLoadImages}                  # ComfyFarm Load Images
+    batch_size:
+      targets:
+        - {node: "9", input: value, class: PrimitiveInt}             # INPUT Batch Size
     model:
       targets:
         - {node: "1", input: model_name, class: AutoDownloadBiRefNetModel}   # INPUT MODEL NAME

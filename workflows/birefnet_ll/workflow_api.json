@@ -21,7 +21,7 @@
         0
       ],
       "images": [
-        "7",
+        "8",
         0
       ]
     },
@@ -67,6 +67,31 @@
     "class_type": "ComfyFarmLoadImages",
     "_meta": {
       "title": "ComfyFarm Load Images"
+    }
+  },
+  "8": {
+    "inputs": {
+      "batch_size": [
+        "9",
+        0
+      ],
+      "images": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "RebatchImages",
+    "_meta": {
+      "title": "Rebatch Images"
+    }
+  },
+  "9": {
+    "inputs": {
+      "value": 4
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Batch Size"
     }
   }
 }

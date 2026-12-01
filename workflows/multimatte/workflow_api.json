@@ -10,7 +10,7 @@
       "unload_model": false,
       "background": "Alpha",
       "image": [
-        "15",
+        "17",
         0
       ]
     },
@@ -44,6 +44,31 @@
     "class_type": "ComfyFarmSaveImage",
     "_meta": {
       "title": "ComfyFarm Save Image"
+    }
+  },
+  "17": {
+    "inputs": {
+      "batch_size": [
+        "18",
+        0
+      ],
+      "images": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "RebatchImages",
+    "_meta": {
+      "title": "Rebatch Images"
+    }
+  },
+  "18": {
+    "inputs": {
+      "value": 4
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Batch Size"
     }
   }
 }
