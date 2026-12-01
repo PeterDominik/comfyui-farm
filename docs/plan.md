@@ -563,3 +563,7 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   drafts video endpoints (no soundtrack), and Kling 3.0 Pro from a start frame, reviewed from
   fal.ai's page. Next: Peter's live drafts of Seedance 2.0 and Wan 3.0 (and text to video),
   reviewed; then video editing and upscaling (video inputs).
+
+  After Peter's first Kling job (1 December): a video model's result comes back as its frames,
+  PNGs numbered for the shot with a preview movie, for Nuke (0074); Kling 3.0 Pro from a prompt
+  too; the draft tool finds Seedance's and Wan's endpoints, which fal.ai files under renamed apps.

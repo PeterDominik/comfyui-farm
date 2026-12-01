@@ -22,6 +22,10 @@ from pathlib import Path
 from unittest import mock
 
 import yaml
+try:
+    from PIL import Image
+except ImportError:                     # the gateway tests need it only for the video frames
+    Image = None
 
 from comfyfarm.config import AgentConfig, Config, load_agent_config
 from comfyfarm.definitions import Definition, DefinitionRegistry, ParamError
@@ -821,49 +825,95 @@ class TheGateway(Tmp):
         self.assertEqual((later["cost"]["source"], later["cost"]["amount"]), ("provider", 0.0115))
 
     def test_a_video_kling_3_pro_from_a_start_frame(self):
-        """Decision 0073: the start frame goes up, fal.ai's video comes back as the job's MP4,
-        named after it; no frames. Held by the second of video asked for, with no soundtrack."""
+        """Decisions 0073 and 0074: the start frame goes up, and fal.ai's video comes back as its
+        frames, PNGs numbered on from the start frame, with the farm's preview movie, for Nuke.
+        Held by the second of video asked for, with no soundtrack."""
         self.with_definitions("kling3_pro_i2v_fal")
         g = self.gateway()
         jid = self.farm.submit("kling3_pro_i2v_fal", {"input": f"{self.root}/shows/plate.png",
                                                       "prompt": "the camera pushes in slowly", "duration": "8",
                                                       "output_path": f"{self.root}/shows/out"}, "ann", show="rnd")["id"]
         cost = self.job(jid)["info"]["cost"]
-        self.assertEqual((cost["quantity"], cost["unit"], cost["amount"]), (8, "second", 0.896))
+        self.assertEqual((cost["quantity"], cost["unit"], round(cost["amount"], 4)), (8, "second", 1.12))
+        self.assertIsNone(self.job(jid)["info"]["expected_frames"])              # as many as the video has
         self.beat(g)
         j = self.ended(jid)
-        movie = Path(j["outputs"]["movie"]["files"][0])
-        self.assertEqual((movie.name, movie.parent.as_posix()), ("plate.kling3pro_v001.mp4", f"{self.root}/shows/out"))
-        self.assertEqual(movie.read_bytes()[4:8], b"ftyp")
-        self.assertEqual(j["outputs"]["preview"], str(movie).replace("\\", "/"))     # the dashboard plays it
-        self.assertNotIn("frames", j["outputs"])
+        out = j["outputs"]
+        self.assertEqual((out["frames"], out["first"]), (24, 1))                 # the stand-in's second of video
+        first, last = Path(out["frame_pattern"] % 1), Path(out["frame_pattern"] % 24)
+        self.assertEqual((first.name, last.name), ("plate.kling3pro_v001.0001.png", "plate.kling3pro_v001.0024.png"))
+        with Image.open(first) as im:
+            self.assertEqual((im.size, im.mode), ((64, 36), "RGB"))
+        # The farm's preview movie of them, when previews are on (they're off in these tests).
+        self.assertTrue(self.farm.registry.workflows["kling3_pro_i2v_fal"].makes_preview)
+        self.assertNotIn("Got 24 output frames", " ".join(j["warnings"]))
+        self.assertFalse([n for n in os.listdir(first.parent) if n.startswith("_comfyfarm_")])
         body = next(iter(self.mock.requests.values()))["input"]
         self.assertTrue(body.pop("start_image_url").startswith(BASE + "/files/b/"))
         self.assertEqual(body, {"prompt": "the camera pushes in slowly", "duration": "8", "cfg_scale": 0.5,
                                 "generate_audio": False})
         self.assertEqual(self.mock.charges()[-1]["quantity"], 8.0)            # no soundtrack: x1
-        self.assertEqual(self.store.spend_of(jid)["amount"], 0.896)
+        self.assertEqual(round(self.store.spend_of(jid)["amount"], 4), 1.12)       # the stand-in bills at $0.14
         # The next run takes the next version.
         again = self.farm.submit("kling3_pro_i2v_fal", {"input": f"{self.root}/shows/plate.png", "prompt": "a pan",
                                                         "output_path": f"{self.root}/shows/out"}, "ann", show="rnd")["id"]
         self.beat(g)
-        self.assertEqual(Path(self.ended(again)["outputs"]["movie"]["files"][0]).name, "plate.kling3pro_v002.mp4")
+        self.assertEqual(Path(self.ended(again)["outputs"]["frame_pattern"] % 1).name, "plate.kling3pro_v002.0001.png")
 
-    def test_a_download_that_isnt_a_movie_fails_the_job(self):
+    def test_a_video_from_a_prompt_from_frame_1001(self):
+        """Decision 0074 with no input (0068): the frames start at the studio's first frame, in
+        the Output folder, which says the show."""
+        self.with_definitions("kling3_pro_t2v_fal")
+        (self.tmp / "shows" / "rnd" / "boards").mkdir(parents=True)
+        g = self.gateway()
+        folder = f"{self.root}/shows/rnd/boards"
+        jid = self.farm.submit("kling3_pro_t2v_fal", {"prompt": "a red barn at dusk, slow dolly in",
+                                                      "aspect_ratio": "9:16", "output_path": folder}, "ann")["id"]
+        self.beat(g)
+        out = self.ended(jid)["outputs"]
+        self.assertEqual((out["frames"], out["first"]), (24, 1001))
+        self.assertEqual(Path(out["frame_pattern"] % 1024).name, "rnd.kling3protxt_v001.1024.png")
+        body = next(iter(self.mock.requests.values()))["input"]
+        self.assertEqual(body, {"prompt": "a red barn at dusk, slow dolly in", "duration": "5", "aspect_ratio": "9:16",
+                                "cfg_scale": 0.5, "generate_audio": False})
+
+    def test_a_video_that_isnt_one_fails_the_job_and_leaves_no_frames(self):
         self.with_definitions("kling3_pro_i2v_fal")
         g = self.gateway()
         real = mock_fal.tiny_mp4
-        mock_fal.tiny_mp4 = lambda: b"<html>not a video</html>"
-        try:
-            jid = self.farm.submit("kling3_pro_i2v_fal", {"input": f"{self.root}/shows/plate.png", "prompt": "x",
-                                                          "output_path": f"{self.root}/shows/out"}, "ann",
-                                   show="rnd")["id"]
-            self.beat(g)
-            j = self.ended(jid, "failed")
-        finally:
-            mock_fal.tiny_mp4 = real
-        self.assertIn("video 1 isn't a MP4 file, which the definition writes (writes.movie.ext)", j["error"])
-        self.assertEqual([p.name for p in (self.tmp / "shows" / "out").glob("*")], [])   # nothing half-written left
+        for made, said in ((b"<html>not a video</html>", "the video it returned isn't an MP4 file"),
+                           (real()[:40] + b"\0" * 64, "ffmpeg couldn't read fal.ai's video")):
+            mock_fal.tiny_mp4 = lambda made=made: made
+            try:
+                jid = self.farm.submit("kling3_pro_i2v_fal", {"input": f"{self.root}/shows/plate.png", "prompt": "x",
+                                                              "output_path": f"{self.root}/shows/out"}, "ann",
+                                       show="rnd")["id"]
+                self.beat(g)
+                j = self.ended(jid, "failed")
+            finally:
+                mock_fal.tiny_mp4 = real
+            self.assertIn(said, j["error"])
+            self.assertEqual([p.name for p in (self.tmp / "shows" / "out").rglob("*.png")], [])
+
+    def test_a_video_as_the_jobs_movie(self):
+        """Decision 0073: a definition may keep the video as it is, writes: {movie: {ext: mp4}},
+        named after the job and played by the dashboard."""
+        folder = self.tmp / "workflows" / "kling_movie"
+        shutil.copytree(REPO / "workflows" / "kling3_pro_i2v_fal", folder)
+        p = yaml.safe_load((folder / "process.yaml").read_text(encoding="utf-8"))
+        p["id"], p["writes"] = "kling_movie", {"movie": {"ext": "mp4"}}
+        (folder / "process.yaml").write_text(yaml.safe_dump(p, sort_keys=False), encoding="utf-8")
+        self.farm.registry.reload()
+        g = self.gateway()
+        jid = self.farm.submit("kling_movie", {"input": f"{self.root}/shows/plate.png", "prompt": "x",
+                                               "output_path": f"{self.root}/shows/out"}, "ann", show="rnd")["id"]
+        self.beat(g)
+        j = self.ended(jid)
+        movie = Path(j["outputs"]["movie"]["files"][0])
+        self.assertEqual((movie.name, movie.parent.as_posix()), ("plate.kling3pro_v001.mp4", f"{self.root}/shows/out"))
+        self.assertEqual(movie.read_bytes(), mock_fal.tiny_mp4())
+        self.assertEqual(j["outputs"]["preview"], str(movie).replace("\\", "/"))
+        self.assertNotIn("frames", j["outputs"])
 
     def test_flux_a_size_as_its_width_and_height_by_the_megapixel(self):
         """Decision 0069: the artist picks "2048 x 1152 (16:9)", fal.ai is sent its width and

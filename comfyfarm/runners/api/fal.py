@@ -106,6 +106,9 @@ def check(wf) -> list[str]:
     elif not ext:
         problems.append("writes: an API definition for fal.ai writes frames (images) or a movie (a video), e.g. "
                         "writes: {frames: {ext: png}}")
+    elif getattr(wf, "frames_from_video", False):
+        if ext != "png":                # decision 0074: the gateway writes a video's frames as PNGs
+            problems.append(f"writes.frames.ext: a video's frames are written as PNGs, not {ext}")
     elif ext not in FORMATS:
         problems.append(f"writes.frames.ext: fal.ai makes png, jpeg or webp images, not {ext}")
     else:

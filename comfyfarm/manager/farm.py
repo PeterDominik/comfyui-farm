@@ -839,7 +839,8 @@ class Farm:
             "inputs_posix": {n: (P.to_posix(x.farm_path, pc.mappings) if x else None)
                              for n, x in (plan.get("inputs") or {}).items()},
             "first_frame": plan.get("first_frame"),
-            "expected_frames": seq.frame_count if seq else None,
+            # A video model's frames (decision 0074) are as many as its video has, not its input's.
+            "expected_frames": seq.frame_count if seq and not wf.frames_from_video else None,
             "output_dir": out_dir, "output_dir_picked": plan["picked"],
             "output_dir_posix": P.to_posix(out_dir, pc.mappings) if out_dir else None,
             "notes": plan["notes"], "input_kind": seq.kind if seq else None,

@@ -26,8 +26,8 @@ image (fal-ai/nano-banana-2, fal-ai/nano-banana-pro) and to edit one (.../edit),
 second, and GPT Image 2 (openai/gpt-image-2, and its /edit) and Nano Banana 2.1
 (google/nano-banana-2.1), by the token: its pricing says $1 a unit for those, as fal.ai's does. One video
 model (decision 0073): Kling 3.0 Pro from a start image (fal-ai/kling-video/v3/pro/image-to-video),
-by the second of video, more with its soundtrack; it returns a small file that starts like an MP4
-but doesn't play. To make a job go
+by the second of video, more with its soundtrack; it returns one second of grey (24 frames)
+whatever the duration. To make a job go
 wrong, put in the prompt: MOCK_FAIL (the model fails), MOCK_POLICY (the content check
 refuses it), MOCK_SLOW (it runs a minute).
 
@@ -150,12 +150,19 @@ MODELS = {
         "shot_type": ((ENUM, ("customize", "intelligent")), False), "negative_prompt": (str, False),
         "cfg_scale": (float, False), "enable_safety_checker": (bool, False),
     },
+    "fal-ai/kling-video/v3/pro/text-to-video": {
+        "prompt": (str, True), "duration": ((ENUM, tuple(str(s) for s in range(3, 16))), False),
+        "generate_audio": (bool, False), "shot_type": ((ENUM, ("customize", "intelligent")), False),
+        "aspect_ratio": ((ENUM, ("16:9", "9:16", "1:1")), False), "negative_prompt": (str, False),
+        "cfg_scale": (float, False), "enable_safety_checker": (bool, False),
+    },
 }
 # What each returns, when it isn't a list of images: BiRefNet's one image.
-OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/kling-video/v3/pro/image-to-video": "video"}
+OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/kling-video/v3/pro/image-to-video": "video",
+          "fal-ai/kling-video/v3/pro/text-to-video": "video"}
 # A video model's price with its soundtrack, as a multiple of its price without (Kling 3.0 Pro:
 # $0.168 against $0.112 a second; fal.ai's page, 1 December 2026).
-AUDIO = {"fal-ai/kling-video/v3/pro/image-to-video": 1.5}
+AUDIO = {"fal-ai/kling-video/v3/pro/image-to-video": 1.5, "fal-ai/kling-video/v3/pro/text-to-video": 1.5}
 # What the model API says of each, beside its schema (fal.ai's model pages, 25 November 2026).
 ABOUT = {
     "fal-ai/nano-banana-2/edit": {"display_name": "Nano Banana 2", "category": "image-to-image",
@@ -174,6 +181,12 @@ ABOUT = {
                                                  "license_type": "commercial", "status": "active",
                                                  "description": "Kling 3.0 Pro: cinematic videos from a start "
                                                                 "image, with native audio."},
+    "fal-ai/kling-video/v3/pro/text-to-video": {"display_name": "Kling Video v3 Text to Video [Pro]",
+                                                "category": "text-to-video", "license_type": "commercial",
+                                                "status": "active",
+                                                "description": "Kling 3.0 Pro: Top-tier text-to-video with cinematic "
+                                                               "visuals, fluid motion, and native audio generation, "
+                                                               "with multi-shot support."},
     "fal-ai/flux-2-pro": {"display_name": "Flux 2 Pro", "category": "text-to-image", "license_type": "commercial",
                           "status": "active", "description": "Image editing with FLUX.2 [pro] from Black Forest "
                           "Labs. Ideal for high-quality image manipulation, style transfer, and sequential editing "
@@ -212,7 +225,12 @@ DEFAULTS_BY = {"fal-ai/nano-banana-pro": {"aspect_ratio": "1:1", "thinking_level
                "fal-ai/kling-video/v3/pro/image-to-video": {"duration": "5", "generate_audio": True,
                                                             "shot_type": "customize", "cfg_scale": 0.5,
                                                             "negative_prompt": "blur, distort, and low quality",
-                                                            "enable_safety_checker": True}}
+                                                            "enable_safety_checker": True},
+               "fal-ai/kling-video/v3/pro/text-to-video": {"duration": "5", "generate_audio": True,
+                                                           "shot_type": "customize", "aspect_ratio": "16:9",
+                                                           "cfg_scale": 0.5,
+                                                           "negative_prompt": "blur, distort, and low quality",
+                                                           "enable_safety_checker": True}}
 SAID = {"prompt": "The prompt for image editing.",
         "image_urls": "The URLs of the images to use for image-to-image generation or image editing.",
         "aspect_ratio": "The aspect ratio of the generated image.", "resolution": "The resolution of the image to "
@@ -241,7 +259,10 @@ PRICES = {"fal-ai/nano-banana-2/edit": (0.08, "images", "USD"),      # "images",
           "openai/gpt-image-2": (1.0, "unit", "USD"),
           "openai/gpt-image-2/edit": (1.0, "unit", "USD"),
           "google/nano-banana-2.1": (1.0, "unit", "USD"),
-          "fal-ai/kling-video/v3/pro/image-to-video": (0.112, "seconds", "USD")}     # audio off (0073)
+          # fal.ai's pricing API said $0.14 a second on 1 December 2026 (Peter's draft); its page
+          # says $0.112 with the soundtrack off, $0.168 with it (0073).
+          "fal-ai/kling-video/v3/pro/image-to-video": (0.14, "seconds", "USD"),
+          "fal-ai/kling-video/v3/pro/text-to-video": (0.14, "seconds", "USD")}
 
 
 def token_cost(endpoint: str, data: dict) -> float | None:
@@ -318,12 +339,46 @@ def openapi(endpoint: str) -> dict:
                     "application/json": {"schema": {"$ref": f"{ref}{base}Output"}}}}}}}}}
 
 
+# One second of grey at 64 x 36, 24 frames a second, H.264 in an MP4: what the stand-in's video
+# models return, so the gateway's ffmpeg has frames to write (decision 0074). Made with ffmpeg
+# 6.1 (lavfi color, libx264, yuv420p, faststart), 2.2 KB.
+TINY_MP4 = (
+    "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAARRbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAA"
+    "AAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAA"
+    "A3t0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAA"
+    "AAAAAAAAAAAAAABAAAAAAEAAAAAkAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAEAAABAAAAAALzbWRpYQAAACBtZGhk"
+    "AAAAAAAAAAAAAAAAAAAwAAAAMABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAACnm1p"
+    "bmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAl5zdGJsAAAAvnN0c2QA"
+    "AAAAAAAAAQAAAK5hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAJABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGli"
+    "eDI2NAAAAAAAAAAAAAAAGP//AAAANGF2Y0MBZAAK/+EAGWdkAAqs2UR/nwEQAAADABAAAAMDAPEiWWABAARo74/L/fj4AAAAABBw"
+    "YXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAACDYAAAg2AAAABhzdHRzAAAAAAAAAAEAAAAYAAACAAAAABRzdHNzAAAAAAAAAAEAAAAB"
+    "AAAAyGN0dHMAAAAAAAAAFwAAAAEAAAQAAAAAAQAACgAAAAABAAAEAAAAAAEAAAAAAAAAAQAAAgAAAAABAAAKAAAAAAEAAAQAAAAA"
+    "AQAAAAAAAAABAAACAAAAAAEAAAoAAAAAAQAABAAAAAABAAAAAAAAAAEAAAIAAAAAAQAACgAAAAABAAAEAAAAAAEAAAAAAAAAAQAA"
+    "AgAAAAABAAAKAAAAAAEAAAQAAAAAAQAAAAAAAAABAAACAAAAAAEAAAgAAAAAAgAAAgAAAAAcc3RzYwAAAAAAAAABAAAAAQAAABgA"
+    "AAABAAAAdHN0c3oAAAAAAAAAAAAAABgAAALVAAAADwAAAA0AAAANAAAADQAAABAAAAAPAAAADQAAAA0AAAAQAAAADwAAAA0AAAAN"
+    "AAAAEAAAAA8AAAANAAAADQAAABAAAAAPAAAADQAAAA0AAAAQAAAADwAAAA0AAAAUc3RjbwAAAAAAAAABAAAEgQAAAGJ1ZHRhAAAA"
+    "Wm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABM"
+    "YXZmNjAuMTYuMTAwAAAACGZyZWUAAAQjbWRhdAAAAq0GBf//qdxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjQgcjMxMDgg"
+    "MzFlMTlmOSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjMgLSBodHRwOi8vd3d3LnZpZGVvbGFu"
+    "Lm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0xIHJlZj0xIGRlYmxvY2s9MTotMzotMyBhbmFseXNlPTB4MzoweDMgbWU9"
+    "aGV4IHN1Ym1lPTIgcHN5PTEgcHN5X3JkPTIuMDA6MC43MCBtaXhlZF9yZWY9MCBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVs"
+    "bGlzPTAgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9MCB0aHJlYWRz"
+    "PTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5"
+    "X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0zIGJfcHlyYW1pZD0yIGJfYWRhcHQ9MSBiX2JpYXM9MCBkaXJl"
+    "Y3Q9MSB3ZWlnaHRiPTEgb3Blbl9nb3A9MCB3ZWlnaHRwPTEga2V5aW50PTI1MCBrZXlpbnRfbWluPTI0IHNjZW5lY3V0PTQwIGlu"
+    "dHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9MTAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBtaW49MCBx"
+    "cG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4yMACAAAAAIGWIhAARzn/6f9v8b/4hN7xp5pLUF1g3Yxd63JYd"
+    "Wd2BAAAAC0GaJBiCGc/+qnKwAAAACUGeQkIdnP8K+QAAAAkBnmFENzn/DegAAAAJAZ5jRDc5/w3pAAAADEGaaDRMQQzn/qpysQAA"
+    "AAtBnoZFESw7Of8K+QAAAAkBnqVENzn/DekAAAAJAZ6nRDc5/w3oAAAADEGarDRMQQzn/qpysAAAAAtBnspFFSw7Of8K+QAAAAkB"
+    "nulENzn/DegAAAAJAZ7rRDc5/w3oAAAADEGa8DRMQQzn/qpysQAAAAtBnw5FFSw7Of8K+QAAAAkBny1ENzn/DekAAAAJAZ8vRDc5"
+    "/w3oAAAADEGbNDRMQ/Of/qnToAAAAAtBn1JFFSw7Of8K+QAAAAkBn3FENzn/DegAAAAJAZ9zRDc5/w3oAAAADEGbdzRMQ3Of/qfu"
+    "QQAAAAtBn5VFFSw3Of8N6AAAAAkBn7ZENzn/Dek="
+)
+
+
 def tiny_mp4() -> bytes:
-    """A small file that starts as an MP4 does (its "ftyp" box), for the gateway's check; it holds
-    no video, so it doesn't play."""
-    ftyp = b"ftyp" + b"isom" + struct.pack(">I", 512) + b"isomiso2avc1mp41"
-    free = b"free" + b"stand-in for fal.ai: no video"
-    return struct.pack(">I", 4 + len(ftyp)) + ftyp + struct.pack(">I", 4 + len(free)) + free
+    """A real MP4, 24 grey frames, whatever the duration asked for."""
+    return base64.b64decode(TINY_MP4)
 
 
 def grey_png(width: int, height: int) -> bytes:

@@ -102,6 +102,16 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 
+
+def _remove_frames(folder: str, prefix: str) -> None:
+    """A half-written video's frames, so a failed job leaves none on show storage."""
+    for n in os.listdir(folder):
+        if n.startswith(prefix + "_"):
+            try:
+                os.remove(os.path.join(folder, n))
+            except OSError:
+                pass
+
 def _is(ext: str, head: bytes) -> bool:
     """Whether a downloaded file's first bytes are those of its extension's format."""
     if ext in BOXED:
@@ -408,7 +418,8 @@ class ApiRunner:
         job = {"contract": CONTRACT, "job": h.id, "attempt": h.attempt, "definition": wf.name, "digest": wf.digest,
                "provider": provider, "account": self.gc.account, "endpoint": wf.api["endpoint"], "params": values,
                "files": files, "output_dir": request.get("out_dir"), "frames_prefix": request.get("frames_prefix"),
-               "ext": wf.frames_ext, "writes": request.get("writes") or {}, "seconds": self._seconds(wf)}
+               "ext": wf.frames_ext, "video_frames": wf.frames_from_video, "writes": request.get("writes") or {},
+               "seconds": self._seconds(wf)}
         await asyncio.to_thread(self._make_folder, run, job)
         h.pid = h.attempt
         h.rt = ApiRun(job_id=h.id, started=time.time())
@@ -614,7 +625,8 @@ class ApiRunner:
         urls = adapter.outputs(result)
         job = _read_json(run / "job.json") or {}
         movie = (job.get("writes") or {}).get("movie")
-        what = "video" if movie else "image"
+        frames_of_video = bool(job.get("video_frames")) and not movie     # decision 0074
+        what = "video" if movie or frames_of_video else "image"
         if not urls:
             await self._fail(h, f"{label} finished, but returned no {what}.")
             return
@@ -627,6 +639,18 @@ class ApiRunner:
             return
         h.rt.stage = f"downloading from {label}"
         await self.host.run_progress(h, h.rt.stage, force=True)
+        if frames_of_video:
+            try:
+                count = await self._video_frames(h, run, urls[0], adapter, out_dir, prefix, label)
+            except (ApiError, OSError) as ex:
+                await self._fail(h, f"Couldn't bring back what {label} made: {ex}")
+                return
+            ended = {"reason": "done", "request_id": req["id"], "videos": 1, "frames": count,
+                     "metrics": st.get("metrics") or {}}
+            await asyncio.to_thread(self._ended, h.pid, ended)
+            h.rt.ended = True
+            await self.host.run_succeeded(h, ended)
+            return
         for i, url in enumerate(urls, 1):
             name = (f"{prefix}.{ext}" if i == 1 else f"{prefix}_{i}.{ext}") if movie else f"{prefix}_{i:05d}.{ext}"
             dest = os.path.join(out_dir, name)
@@ -656,6 +680,48 @@ class ApiRunner:
         await asyncio.to_thread(self._ended, h.pid, ended)
         h.rt.ended = True
         await self.host.run_succeeded(h, ended)
+
+    async def _video_frames(self, h, run: Path, url: str, adapter, out_dir: str, prefix: str, label: str) -> int:
+        """A video model's video as frames (decision 0074): downloaded into the run's folder,
+        checked to be an MP4, and written into the output folder by ffmpeg as
+        <prefix>_00001.png on, every frame as it is, for the frames handler to rename and number
+        on from the first input frame. The video is kept in the run's folder, not on show storage."""
+        video = run / "video.mp4"
+        part = str(video) + ".part"
+        try:
+            for attempt in range(3):
+                try:
+                    await adapter.download(url, part)
+                    break
+                except ApiError as e:
+                    if e.kind == "refused" or attempt == 2:
+                        raise
+                    await asyncio.sleep(2 ** attempt)
+            if not _is("mp4", await asyncio.to_thread(_head, part)):
+                raise ApiError("the video it returned isn't an MP4 file")
+            await asyncio.to_thread(os.replace, part, video)
+        finally:
+            await asyncio.to_thread(lambda: os.path.exists(part) and os.remove(part))
+        h.rt.stage = "writing the video's frames"
+        await self.host.run_progress(h, h.rt.stage, force=True)
+        from ...fileio.tools import require_tool
+        try:
+            ffmpeg = require_tool(self.cfg.convert, "ffmpeg")
+        except Exception as e:
+            raise ApiError(str(e)) from None
+        pattern = os.path.join(out_dir, f"{prefix}_%05d.png")
+        proc = await asyncio.create_subprocess_exec(
+            *ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", str(video), "-map", "0:v:0",
+            "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-start_number", "1", pattern,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        written = await asyncio.to_thread(lambda: sum(
+            1 for n in os.listdir(out_dir) if n.startswith(prefix + "_") and n.endswith(".png")))
+        if proc.returncode != 0 or not written:
+            await asyncio.to_thread(_remove_frames, out_dir, prefix)
+            raise ApiError(f"ffmpeg couldn't read {label}'s video: "
+                           f"{err.decode(errors='replace').strip()[-400:] or f'exit {proc.returncode}'}")
+        return written
 
     async def _fail(self, h, message: str, reason: str = "failed") -> None:
         if h.rt is not None:
