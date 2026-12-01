@@ -11,8 +11,9 @@ speaks to it; this runner does the rest for every provider alike:
    as soon as the provider gives it. Nothing is ever sent twice: a job the gateway can't
    tell was received fails, saying so, rather than being paid for again;
 3. its status is asked every poll_seconds until it ends or its time limit passes;
-4. what it made is downloaded at once into the output folder, as <frames_prefix>_<n>.<ext>,
-   for the frames handler to rename (providers keep results only a while).
+4. what it made is downloaded at once into the output folder (providers keep results only a
+   while): images as <frames_prefix>_<n>.<ext>, for the frames handler to rename; a video as
+   <writes.movie.prefix>.<ext>, for the movie handler to name after the job (decision 0073).
 
 Each run has a folder (gateway.runs_dir/<attempt id>): job.json (its params and files),
 request.json (what was sent and the request's id), result.json (what the provider said it
@@ -40,7 +41,7 @@ from ...definitions import Definition, DefinitionRegistry
 from ...fileio.ocio import REPO
 from ..base import Host, RunRejected
 from ..process import with_files
-from . import ApiError, module
+from . import ApiError, module, writes_problems
 
 log = logging.getLogger("comfyfarm")
 
@@ -49,6 +50,8 @@ KEEP_DAYS = 7                           # run folders left by failed runs, kept 
 RESULT_TRIES = 6                        # asking for what it made, when the provider stumbles
 MAGIC = {"png": (b"\x89PNG\r\n\x1a\n",), "jpg": (b"\xff\xd8\xff",), "jpeg": (b"\xff\xd8\xff",),
          "webp": (b"RIFF",)}
+# An MP4 or a QuickTime movie: its first box is "ftyp", 4 bytes in (ISO base media format).
+BOXED = ("mp4", "mov", "m4v")
 # The job may have reached the provider, but the gateway can't tell: it is never sent again.
 NOT_SENT_AGAIN = ("It wasn't sent again, so it is never paid for twice: look for it in {provider}'s request history, "
                   "and submit it again if it isn't there.")
@@ -97,6 +100,13 @@ def _write_json(path: Path, data: dict) -> None:
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, path)
 
+
+
+def _is(ext: str, head: bytes) -> bool:
+    """Whether a downloaded file's first bytes are those of its extension's format."""
+    if ext in BOXED:
+        return head[4:8] == b"ftyp"
+    return head.startswith(MAGIC.get(ext, (b"",)))
 
 def _head(path: str) -> bytes:
     with open(path, "rb") as f:         # closed before the file is renamed (Windows)
@@ -342,10 +352,7 @@ class ApiRunner:
         if mod is None:
             return [f"provider: {wf.provider} has no adapter on this farm"]
         problems = list(mod.check(wf))
-        other = sorted(set(wf.writes) - {"frames"})
-        if other:
-            problems.append(f"writes.{other[0]}: an API definition writes frames only, for now")
-        return problems
+        return problems + [p for p in writes_problems(wf) if p not in problems]
 
     def processes(self) -> dict:
         """Each API definition of this checkout, what this gateway lacks for it (no lanes for its
@@ -401,7 +408,7 @@ class ApiRunner:
         job = {"contract": CONTRACT, "job": h.id, "attempt": h.attempt, "definition": wf.name, "digest": wf.digest,
                "provider": provider, "account": self.gc.account, "endpoint": wf.api["endpoint"], "params": values,
                "files": files, "output_dir": request.get("out_dir"), "frames_prefix": request.get("frames_prefix"),
-               "ext": wf.frames_ext, "seconds": self._seconds(wf)}
+               "ext": wf.frames_ext, "writes": request.get("writes") or {}, "seconds": self._seconds(wf)}
         await asyncio.to_thread(self._make_folder, run, job)
         h.pid = h.attempt
         h.rt = ApiRun(job_id=h.id, started=time.time())
@@ -605,18 +612,24 @@ class ApiRunner:
         run = self._folder(h.pid)
         await asyncio.to_thread(_write_json, run / "result.json", _short(result))
         urls = adapter.outputs(result)
-        if not urls:
-            await self._fail(h, f"{label} finished, but returned no image.")
-            return
         job = _read_json(run / "job.json") or {}
-        out_dir, prefix, ext = job.get("output_dir"), job.get("frames_prefix"), (job.get("ext") or "png").lower()
+        movie = (job.get("writes") or {}).get("movie")
+        what = "video" if movie else "image"
+        if not urls:
+            await self._fail(h, f"{label} finished, but returned no {what}.")
+            return
+        if movie:                       # the video: named <prefix>.<ext>, for the movie handler (0073)
+            out_dir, prefix, ext = movie.get("dir"), movie.get("prefix"), (movie.get("ext") or "mp4").lower()
+        else:
+            out_dir, prefix, ext = job.get("output_dir"), job.get("frames_prefix"), (job.get("ext") or "png").lower()
         if not (out_dir and prefix):
             await self._fail(h, "The job has no output folder to download what it made into.")
             return
         h.rt.stage = f"downloading from {label}"
         await self.host.run_progress(h, h.rt.stage, force=True)
         for i, url in enumerate(urls, 1):
-            dest = os.path.join(out_dir, f"{prefix}_{i:05d}.{ext}")
+            name = (f"{prefix}.{ext}" if i == 1 else f"{prefix}_{i}.{ext}") if movie else f"{prefix}_{i:05d}.{ext}"
+            dest = os.path.join(out_dir, name)
             part = dest + ".part"
             try:
                 for attempt in range(3):
@@ -628,16 +641,18 @@ class ApiRunner:
                             raise
                         await asyncio.sleep(2 ** attempt)
                 head = await asyncio.to_thread(_head, part)
-                if not head.startswith(MAGIC.get(ext, (b"",))):
-                    raise ApiError(f"image {i} isn't a {ext.upper()} file, which the definition writes "
-                                   f"(writes.frames.ext; output_format in its runner block)")
+                if not _is(ext, head):
+                    raise ApiError(f"{what} {i} isn't a {ext.upper()} file, which the definition writes "
+                                   + ("(writes.movie.ext)" if movie else
+                                      "(writes.frames.ext; output_format in its runner block)"))
                 await asyncio.to_thread(os.replace, part, dest)
             except (ApiError, OSError) as e:
                 await asyncio.to_thread(lambda p=part: os.path.exists(p) and os.remove(p))
                 await self._fail(h, f"{label} finished, but the gateway couldn't download what it made: "
                                     f"{getattr(e, 'strerror', None) or e}")
                 return
-        ended = {"reason": "done", "request_id": req["id"], "images": len(urls), "metrics": st.get("metrics") or {}}
+        ended = {"reason": "done", "request_id": req["id"], ("videos" if movie else "images"): len(urls),
+                 "metrics": st.get("metrics") or {}}
         await asyncio.to_thread(self._ended, h.pid, ended)
         h.rt.ended = True
         await self.host.run_succeeded(h, ended)
@@ -760,7 +775,17 @@ class ApiRunner:
                 "request_id": (r.get("request") or {}).get("id"), "account": r.get("account")}
 
     def files(self, h, result, kind: str, spec: dict) -> list:
-        return []                       # frames only: they are downloaded where they go
+        """A movie's files (decision 0073): what _complete downloaded into writes.movie.dir,
+        named <prefix>.<ext>, for the movie handler to move to the job's name. Frames are
+        downloaded where they go, and the frames handler finds them itself."""
+        folder, prefix = spec.get("dir"), spec.get("prefix")
+        if kind == "frames" or not (folder and prefix):
+            return []
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return []
+        return [os.path.join(folder, n) for n in sorted(names) if n.startswith(prefix) and not n.endswith(".part")]
 
     async def fetch(self, entry, dest) -> None:
         await asyncio.to_thread(os.replace, entry, dest)

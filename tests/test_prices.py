@@ -51,7 +51,8 @@ class TheCostBlock(Tmp):
             "cost.provider_price: true (the estimate uses the provider's price that day) or false (its pricing "
             "doesn't price a job, so the reviewed one; decision 0071)": {"cost__provider_price": "no"},
             "cost.quantity: a number of units, 1 or more, or {param: <a number param>}": {"cost__quantity": 0},
-            "cost.quantity: a number of units, or {param: <a number param>} (e.g. a video's seconds)":
+            "cost.quantity: a number of units, or {param: <a number param, or a choice of numbers>} (e.g. a "
+            "video's seconds)":
                 {"cost__quantity": {"param": "prompt"}},
             "cost.by: {param: <a choice param>, factors: {<each choice>: <its multiple of the price>}}, e.g. "
             "{param: resolution, factors: {1K: 1, 2K: 1.5}}": {"cost__by": {"param": "prompt", "factors": {}}},

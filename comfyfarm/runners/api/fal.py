@@ -97,8 +97,15 @@ def check(wf) -> list[str]:
             problems.append(f"runner.upload: {field} takes one URL, and {' and '.join(params)} can give more "
                             f"(fal.ai names a field that takes several ..._urls)")
     ext = (wf.frames_ext or "").lower()
-    if not ext:
-        problems.append("writes: an API definition for fal.ai writes frames, e.g. writes: {frames: {ext: png}}")
+    movie = (wf.writes or {}).get("movie")
+    if movie is not None:               # a video model (decision 0073): fal.ai's are MP4s
+        mext = str((movie or {}).get("ext") or "").lower()
+        if mext != "mp4":
+            problems.append(f"writes.movie.ext: fal.ai's video models make MP4s: writes: {{movie: {{ext: mp4}}}}"
+                            + (f", not {mext}" if mext else ""))
+    elif not ext:
+        problems.append("writes: an API definition for fal.ai writes frames (images) or a movie (a video), e.g. "
+                        "writes: {frames: {ext: png}}")
     elif ext not in FORMATS:
         problems.append(f"writes.frames.ext: fal.ai makes png, jpeg or webp images, not {ext}")
     else:
@@ -414,8 +421,10 @@ class Adapter:
 
     @staticmethod
     def outputs(result: dict) -> list[str]:
+        """The files it made: an image model's images, or a video model's video (decision 0073;
+        {"video": {"url", "content_type", ...}}, as Kling, Seedance and Wan return it)."""
         files = []
-        for key in ("images", "image"):
+        for key in ("images", "image", "videos", "video"):
             v = result.get(key)
             for x in v if isinstance(v, list) else [v] if isinstance(v, dict) else []:
                 if isinstance(x, dict) and isinstance(x.get("url"), str):

@@ -399,6 +399,40 @@ class WhatIsSent(Tmp):
                 self.assertEqual(F.check(self.definition(change, message[:5].replace(".", ""))), [message])
         self.assertEqual(F.check(self.definition(webp_both, "webp")), [])
 
+    def test_what_a_video_model_writes(self):
+        """Decision 0073: a movie, an MP4; frames or a movie, not both, nor anything else."""
+        from comfyfarm.runners.api import writes_problems
+
+        def movie(ext):
+            def change(p):
+                p["writes"] = {"movie": {"ext": ext}} if ext else {"movie": {}}
+            return change
+
+        def both(p):
+            p["writes"]["movie"] = {"ext": "mp4"}
+
+        def model(p):
+            p["writes"] = {"model": {"ext": "safetensors"}}
+        mp4 = self.definition(movie("mp4"), "mp4")
+        self.assertEqual((F.check(mp4), writes_problems(mp4)), ([], []))
+        self.assertEqual(F.check(self.definition(movie("mov"), "mov")),
+                         ["writes.movie.ext: fal.ai's video models make MP4s: writes: {movie: {ext: mp4}}, not mov"])
+        self.assertEqual(F.check(self.definition(movie(None), "noext")),
+                         ["writes.movie.ext: fal.ai's video models make MP4s: writes: {movie: {ext: mp4}}"])
+        self.assertEqual(writes_problems(self.definition(both, "both")),
+                         ["writes: an API definition writes frames or a movie, not both: what a model returns is "
+                          "one or the other"])
+        self.assertEqual(writes_problems(self.definition(model, "model")),
+                         ["writes.model: an API definition writes frames (images) or a movie (a video)"])
+
+    def test_what_fal_made(self):
+        """Its images, or its video (Kling, Seedance and Wan answer {"video": {"url", ...}})."""
+        self.assertEqual(F.Adapter.outputs({"images": [{"url": "u1"}, {"url": "u2"}], "description": "x"}),
+                         ["u1", "u2"])
+        self.assertEqual(F.Adapter.outputs({"image": {"url": "u1"}, "mask_image": {"url": "m"}}), ["u1"])
+        self.assertEqual(F.Adapter.outputs({"video": {"url": "v", "content_type": "video/mp4"}, "seed": 3}), ["v"])
+        self.assertEqual(F.Adapter.outputs({"seed": 3}), [])
+
 
 class Keys(Tmp):
     def test_a_key_file(self):
@@ -785,6 +819,51 @@ class TheGateway(Tmp):
         later = self.farm.plan("birefnet_v2_fal", {"input": f"{self.root}/shows/plate.png",
                                                    "output_path": f"{self.root}/shows/out"}, show="rnd")
         self.assertEqual((later["cost"]["source"], later["cost"]["amount"]), ("provider", 0.0115))
+
+    def test_a_video_kling_3_pro_from_a_start_frame(self):
+        """Decision 0073: the start frame goes up, fal.ai's video comes back as the job's MP4,
+        named after it; no frames. Held by the second of video asked for, with no soundtrack."""
+        self.with_definitions("kling3_pro_i2v_fal")
+        g = self.gateway()
+        jid = self.farm.submit("kling3_pro_i2v_fal", {"input": f"{self.root}/shows/plate.png",
+                                                      "prompt": "the camera pushes in slowly", "duration": "8",
+                                                      "output_path": f"{self.root}/shows/out"}, "ann", show="rnd")["id"]
+        cost = self.job(jid)["info"]["cost"]
+        self.assertEqual((cost["quantity"], cost["unit"], cost["amount"]), (8, "second", 0.896))
+        self.beat(g)
+        j = self.ended(jid)
+        movie = Path(j["outputs"]["movie"]["files"][0])
+        self.assertEqual((movie.name, movie.parent.as_posix()), ("plate.kling3pro_v001.mp4", f"{self.root}/shows/out"))
+        self.assertEqual(movie.read_bytes()[4:8], b"ftyp")
+        self.assertEqual(j["outputs"]["preview"], str(movie).replace("\\", "/"))     # the dashboard plays it
+        self.assertNotIn("frames", j["outputs"])
+        body = next(iter(self.mock.requests.values()))["input"]
+        self.assertTrue(body.pop("start_image_url").startswith(BASE + "/files/b/"))
+        self.assertEqual(body, {"prompt": "the camera pushes in slowly", "duration": "8", "cfg_scale": 0.5,
+                                "generate_audio": False})
+        self.assertEqual(self.mock.charges()[-1]["quantity"], 8.0)            # no soundtrack: x1
+        self.assertEqual(self.store.spend_of(jid)["amount"], 0.896)
+        # The next run takes the next version.
+        again = self.farm.submit("kling3_pro_i2v_fal", {"input": f"{self.root}/shows/plate.png", "prompt": "a pan",
+                                                        "output_path": f"{self.root}/shows/out"}, "ann", show="rnd")["id"]
+        self.beat(g)
+        self.assertEqual(Path(self.ended(again)["outputs"]["movie"]["files"][0]).name, "plate.kling3pro_v002.mp4")
+
+    def test_a_download_that_isnt_a_movie_fails_the_job(self):
+        self.with_definitions("kling3_pro_i2v_fal")
+        g = self.gateway()
+        real = mock_fal.tiny_mp4
+        mock_fal.tiny_mp4 = lambda: b"<html>not a video</html>"
+        try:
+            jid = self.farm.submit("kling3_pro_i2v_fal", {"input": f"{self.root}/shows/plate.png", "prompt": "x",
+                                                          "output_path": f"{self.root}/shows/out"}, "ann",
+                                   show="rnd")["id"]
+            self.beat(g)
+            j = self.ended(jid, "failed")
+        finally:
+            mock_fal.tiny_mp4 = real
+        self.assertIn("video 1 isn't a MP4 file, which the definition writes (writes.movie.ext)", j["error"])
+        self.assertEqual([p.name for p in (self.tmp / "shows" / "out").glob("*")], [])   # nothing half-written left
 
     def test_flux_a_size_as_its_width_and_height_by_the_megapixel(self):
         """Decision 0069: the artist picks "2048 x 1152 (16:9)", fal.ai is sent its width and
