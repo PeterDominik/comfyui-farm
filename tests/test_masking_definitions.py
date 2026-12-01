@@ -27,8 +27,10 @@ class MultiMatteTests(unittest.TestCase):
 
     def test_the_loader_feeds_multimatte_and_its_matte_is_saved(self):
         g = self.wf.template
-        self.assertEqual(sorted(g), ["15", "16", "2"])
-        self.assertEqual(g["2"]["inputs"]["image"], ["15", 0])
+        self.assertEqual(sorted(g), ["15", "16", "17", "18", "2"])
+        self.assertEqual(g["17"]["class_type"], "RebatchImages")                # 4 frames at a time by default
+        self.assertEqual((g["17"]["inputs"]["images"], g["17"]["inputs"]["batch_size"]), (["15", 0], ["18", 0]))
+        self.assertEqual(g["2"]["inputs"]["image"], ["17", 0])
         self.assertEqual(g["16"]["inputs"]["images"], ["2", 2])               # MASK_IMAGE: the black-and-white matte
         # refine_foreground only cleans the cut-out (output 0, not saved), on the CPU, minutes a frame
         self.assertIs(g["2"]["inputs"]["refine_foreground"], False)
@@ -54,7 +56,8 @@ class BiRefNetLlTests(unittest.TestCase):
     def test_the_mask_node_takes_the_working_size(self):
         g = self.wf.template
         self.assertEqual(g["2"]["class_type"], "GetMaskByBiRefNet")          # not RembgByBiRefNet: always 1024
-        self.assertEqual((g["2"]["inputs"]["model"], g["2"]["inputs"]["images"]), (["1", 0], ["7", 0]))
+        self.assertEqual((g["2"]["inputs"]["model"], g["2"]["inputs"]["images"]), (["1", 0], ["8", 0]))
+        self.assertEqual((g["8"]["class_type"], g["8"]["inputs"]["images"]), ("RebatchImages", ["7", 0]))
         self.assertEqual(g["5"]["inputs"]["mask"], ["2", 0])
         self.assertEqual(self.wf.node_packs, ["ComfyUI_BiRefNet_ll"])
 
@@ -73,6 +76,26 @@ class BiRefNetLlTests(unittest.TestCase):
         choices = next(p for p in self.wf.schema()["params"] if p["name"] == "model")["choices"]
         self.assertEqual(sorted(m["file"] for m in self.wf.models), sorted(f"BiRefNet/{c}.safetensors" for c in choices))
         self.assertEqual({m["licence"] for m in self.wf.models}, {"mit"})
+
+
+class FramesAtOnceTests(unittest.TestCase):
+    """Peter, 1 December 2026: MultiMatte and BiRefNet_ll take the shot 4 frames at a time, like
+    birefnet_comfy. SAM3 mask and SAM 3.1 don't: SAM3 mask tracks through the whole shot."""
+    def test_the_batch_size(self):
+        for name, node in (("multimatte", "18"), ("birefnet_ll", "9"), ("birefnet_comfy", "29")):
+            with self.subTest(workflow=name):
+                wf = Workflow(REPO / "workflows" / name)
+                self.assertEqual(wf.build(wf.validate({"input": "x"}))[node]["inputs"]["value"], 4)
+                self.assertEqual(wf.build(wf.validate({"input": "x", "batch_size": "1"}))[node]["inputs"]["value"], 1)
+                with self.assertRaises(Exception):
+                    wf.validate({"input": "x", "batch_size": "33"})
+
+    def test_sam3_sees_the_whole_shot(self):
+        for name in ("sam3_mask", "sam31_mask"):
+            with self.subTest(workflow=name):
+                wf = Workflow(REPO / "workflows" / name)
+                self.assertNotIn("RebatchImages", {n["class_type"] for n in wf.template.values()})
+                self.assertNotIn("batch_size", [p["name"] for p in wf.schema()["params"]])
 
 
 if __name__ == "__main__":

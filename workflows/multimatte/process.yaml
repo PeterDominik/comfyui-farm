@@ -8,6 +8,11 @@
 # licence-cleared masking menu (docs/plan.md, 26 November's order, item 3). Its nodes that
 # scaled the plate to 1920 (Get Image Size, two Math Expressions, INPUT Largest Size, Scale
 # Image to Max Dimension) are left out: the farm scales it instead (work_resolution below).
+#
+# Rebatch Images (node 17, added to the export, 1 December 2026) cuts the shot into batches
+# of batch_size frames (INPUT Batch Size, node 18), and each goes through the graph and Save
+# on its own, as in birefnet_comfy: Save numbers on from the files already there, so the frames
+# still come out in order as one sequence.
 
 id: multimatte
 label: MultiMatte (soft matte from a prompt)
@@ -72,6 +77,16 @@ params:
     max: 64
     help: Softens the matte's edge by this many pixels. 0 keeps MultiMatte's own edge.
 
+  batch_size:
+    type: int
+    label: Frames at once
+    default: 4
+    min: 1
+    max: 32
+    help: >
+      How many frames go through the model together. 4 fits any plate on the 24 GB 3090;
+      lower it if the job runs out of memory.
+
   output_path:
     type: output_folder
     label: Output folder
@@ -98,6 +113,9 @@ runner:
   params:
     input:
       loader: {node: "15", class: ComfyFarmLoadImages}                 # ComfyFarm Load Images
+    batch_size:
+      targets:
+        - {node: "18", input: value, class: PrimitiveInt}            # INPUT Batch Size
     prompt:
       targets:
         - {node: "2", input: prompt, class: AILab_MultiMatte}          # MultiMatte (RMBG)

@@ -1065,6 +1065,7 @@ a prompt names, or of the main subject.
 |---|---|---|
 | `input` | required | An image, a sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 200 frames a job |
 | `prompt` | the main subject | What to matte, in English: `person`, `woman in red dress`, `flowing hair`, `glass bottle` |
+| `batch_size` | 4 | Frames through the model together (1–32); lower it if a job runs out of memory |
 | `edge_offset` | 0 | Grows (positive) or shrinks (negative) the matte, in pixels (−64 to 64) |
 | `edge_blur` | 0 | Softens its edge, in pixels (0 to 64) |
 | `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.mmatte_vNNN.<frame>.png` |
@@ -1087,6 +1088,7 @@ ComfyUI's own BiRefNet (`birefnet_comfy`) doesn't have.
 | `input` | required | An image, a sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 200 frames a job |
 | `model` | General-HR | General, General-HR, General-Lite, General-Lite-2K, General-dynamic, Portrait, Matting, Matting-HR, Matting-Lite, HRSOD, DIS |
 | `working_size` | 2048 | The square size the model sees each frame at (512–2048): 2048 for the HR models and Dynamic, 1024 for the others |
+| `batch_size` | 4 | Frames through the model together (1–32); lower it if a job runs out of memory |
 | `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.brnmatte_vNNN.<frame>.png` |
 
 The matte comes out as 8-bit black-and-white PNGs numbered like the input, at most 1920 on its
