@@ -7,7 +7,10 @@
 # Peter's export from the 3090 (utility_birefnet_remove_background, 30 November 2026): the
 # third of the licence-cleared masking menu (docs/plan.md, 26 November's order, item 3). Its
 # loader is ComfyFarm Load Images, not Load Image as exported, so it takes a whole sequence or
-# movie: ComfyUI's Remove Background goes through a batch one frame at a time.
+# movie. ComfyUI's Remove Background moves its whole batch to the GPU at full size before it
+# scales it to 1024, so a 106-frame 4K plate asked the 3090 for 11 GB more than it had (30
+# November 2026): Rebatch Images (node 28, added to the export) cuts the batch into small ones
+# first, and each goes through Remove Background, Join Image with Alpha and Save on its own.
 
 id: birefnet_comfy
 label: BiRefNet background removal
@@ -26,9 +29,9 @@ models:
   - {file: birefnet.safetensors, licence: mit}
 
 params:
-  # A batch of frames (takes: images): a still is a batch of one. Every frame goes to the GPU
-  # at once (ComfyUI's Remove Background moves the whole batch before scaling it to 1024), so
-  # a run is held to 200 frames: about 5 GB of a 3090's 24 GB for an HD plate, 20 GB for UHD.
+  # A batch of frames (takes: images): a still is a batch of one. The frames are cut out
+  # batch_size at a time on the GPU, but the whole shot is held in the machine's memory (about
+  # 25 GB for 200 4K frames in and out), so a run is held to 200 frames.
   input:
     type: input
     takes: images
@@ -40,6 +43,16 @@ params:
       /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from
       its timecode). EXRs are converted with the shot's OCIO look first. Up to 200 frames: give
       a longer shot as ranges (1001-1200, 1201-1350).
+
+  batch_size:
+    type: int
+    label: Frames at once
+    default: 4
+    min: 1
+    max: 32
+    help: >
+      How many frames go to the GPU together. 4 fits any plate on the 24 GB 3090; more is a
+      little faster on HD plates. Lower it if the job runs out of GPU memory.
 
   output_path:
     type: output_folder
@@ -60,12 +73,17 @@ runner:
   # comfy_extras/nodes_bg_removal.py of the farm's pinned ComfyUI), so no node pack. ComfyUI's
   # BiRefNet has no settings: it always works at 1024 x 1024 (comfy/background_removal/
   # birefnet.json) and scales the matte to the image, with no edge refinement. The matte is
-  # inverted before Join Image with Alpha, which inverts it again, and saved as RGBA.
+  # inverted before Join Image with Alpha, which inverts it again, and saved as RGBA. Save is
+  # called once a batch and numbers on from the files already there, so the frames come out
+  # in order as one sequence.
   node_packs: []
 
   params:
     input:
       loader: {node: "26", class: ComfyFarmLoadImages}                 # ComfyFarm Load Images
+    batch_size:
+      targets:
+        - {node: "29", input: value, class: PrimitiveInt}               # INPUT Batch Size
 
   outputs:
     # Writes the frames. The farm points it at the job's folder, then renames them.
