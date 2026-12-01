@@ -39,7 +39,7 @@ PRICE = {"unit_price": 0.15, "unit": "images", "currency": "USD"}
 
 def described(endpoint: str = PRO) -> dict:
     """What fal.ai's model API says of one of the stand-in's models (expand=openapi-3.0)."""
-    return {"endpoint_id": endpoint, "metadata": dict(M.ABOUT[endpoint]), "openapi": M.openapi(endpoint)}
+    return {"endpoint_id": endpoint, "metadata": dict(M.ABOUT.get(endpoint) or {}), "openapi": M.openapi(endpoint)}
 
 
 def reshaped(takes: dict, gives: dict | None = None, endpoint: str = "fal-ai/some/model", **meta) -> dict:
@@ -309,8 +309,12 @@ class TheReviewedDefinitions(unittest.TestCase):
                 self.assertLessEqual(set(draft["runner"]["fixed"].items()), set(api["fixed"].items()))
                 # A review may name a param for artists (FLUX's size): the fields it sends are the draft's.
                 self.assertLessEqual(set(api["send"].values()), set(draft["runner"]["send"].values()))
-                self.assertEqual(wf.cost["unit"], draft["cost"]["unit"])
-                if wf.cost.get("provider_price") is False:      # billed by the token (decision 0071)
+                if endpoint not in M.UNPRICED:                  # no price: the draft's unit is a guess
+                    self.assertEqual(wf.cost["unit"], draft["cost"]["unit"])
+                if endpoint in M.UNPRICED:                      # fal.ai doesn't price it (404): reviewed alone
+                    self.assertIs(wf.cost.get("provider_price"), False)
+                    self.assertGreater(wf.cost["price"], 0)
+                elif wf.cost.get("provider_price") is False:    # billed by the token (decision 0071)
                     self.assertIs(draft["cost"]["provider_price"], False)
                     self.assertGreater(wf.cost["price"], 0)
                 else:

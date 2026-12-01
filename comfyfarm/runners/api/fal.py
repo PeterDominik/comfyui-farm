@@ -471,12 +471,19 @@ class Adapter:
 
     async def prices(self, endpoints: list[str]) -> dict[str, dict]:
         """Each endpoint's price as fal.ai's pricing API gives it: {endpoint: {unit_price, unit,
-        currency}}. An endpoint it doesn't price is left out."""
+        currency}}. An endpoint it doesn't price is left out. fal.ai answers 404 for an endpoint
+        it doesn't know there (Seedance 2.0's, 1 December 2026): a batch it refuses so is asked
+        again one endpoint at a time, so one such endpoint can't keep the others' prices away."""
         out = {}
         for i in range(0, len(endpoints), 50):          # 50 endpoints a call, at most
             batch = endpoints[i:i + 50]
             r = await self._call("GET", f"{self.api}/v1/models/pricing", auth=self._keyed(), to="key",
                                  params={"endpoint_id": ",".join(batch)})
+            if r.status_code == 404:
+                if len(batch) > 1:
+                    for one in batch:
+                        out.update(await self.prices([one]))
+                continue                                # this one: unpriced, left out
             if not r.is_success:
                 raise self._refusal(r, "reading its prices")
             for p in self._json(r, "reading its prices").get("prices") or []:

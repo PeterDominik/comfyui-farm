@@ -2591,7 +2591,14 @@ runner:
   optional end frame and a prompt, 3 to 15 seconds, no soundtrack (fal.ai > Video > Kling 3.0
   Pro (start frame to video)); `kling3_pro_t2v_fal` the same from a prompt alone, at 16:9, 9:16
   or 1:1. fal.ai's pricing API says $0.14 a second for both, its page $0.112 with no
-  soundtrack: a job is held at $0.14 and billed at $0.112.
+  soundtrack: a job is held at $0.14 and billed at $0.112. `wan3_i2v_fal` and `wan3_t2v_fal`:
+  Alibaba's Wan 3.0, 2 to 30 seconds at 480p, 720p or 1080p, $0.05, $0.10 or $0.20 a second
+  (`cost.by` the resolution). `seedance2_i2v_fal` and `seedance2_t2v_fal`: ByteDance's Seedance
+  2.0, 4 to 15 seconds at 480p to 4K. fal.ai bills it by the token and its pricing API doesn't
+  price it, so its estimate is its reviewed price (`provider_price: false`): $0.31 a second at
+  720p, a factor for each size, rounded up from fal.ai's token formula; "auto" seconds, which
+  nothing could price beforehand, aren't offered. A pricing call fal.ai refuses (404) is asked
+  again one endpoint at a time, so one it doesn't price keeps no other price away.
 - **What it costs** (decision 0059). An API definition has a `cost` block, from its
   provider's page for the model, reviewed like the rest of the definition:
   - `unit`: the provider's billing unit (image);
