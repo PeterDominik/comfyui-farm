@@ -1037,12 +1037,15 @@ transparent out.
 | Param | Default | Notes |
 |---|---|---|
 | `input` | required | An image, a sequence with an optional `first-last` range, or a `.mov`/`.mp4` (timecode frame numbers). Up to 200 frames a job |
+| `batch_size` | 4 | Frames at once on the GPU (1–32): 4 fits any plate on a 24 GB card; lower it if a job runs out of GPU memory |
 | `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.cutout_vNNN.<frame>.png` |
 
 The cut-outs come out as 8-bit RGBA PNGs numbered like the input, at its size. Each frame is
-cut out on its own, so edges can flicker. The whole batch goes to the GPU at once, so a job
-is held to 200 frames (about 20 GB for a UHD plate); give a longer shot as ranges. The
-exported workflow's *ComfyFarm Load Image* was swapped for *ComfyFarm Load Images* for this. It has no other settings
+cut out on its own, so edges can flicker. ComfyUI's *Remove Background* moves its whole batch
+to the GPU at full size, so *Rebatch Images* (added to the export) feeds it `batch_size` frames
+at a time; the shot is still held in the machine's memory, so a job is held to 200 frames:
+give a longer shot as ranges. The exported workflow's *ComfyFarm Load Image* was swapped for
+*ComfyFarm Load Images* for this. It has no other settings
 because ComfyUI's own BiRefNet nodes have none: one weights file (`birefnet.safetensors`, the
 general model, MIT, in `models/background_removal`), always run at 1024 × 1024, the matte
 scaled to the image, no edge refinement. fal.ai › Masking › BiRefNet (`birefnet_v2_fal`) has
