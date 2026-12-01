@@ -2899,6 +2899,9 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   - Manager restarts mid-job: agents carry on, and report what finished meanwhile when it's back.
   - Agent (or `standalone`) restarts mid-job: it reads its ComfyUI's queue and history and finishes the job.
   - ComfyUI crashes mid-job: the job is requeued once (`farm.max_attempts`), with a warning on the job.
+  - An agent loses a job before it reaches ComfyUI (it fails as it takes it, or restarts while
+    converting): that counts as an attempt too, so the job fails after `farm.max_attempts`
+    instead of going between queued and preparing for ever. The error names the agent's log.
   - Jobs of an agent that stops checking in, or whose ComfyUI stays unreachable, for 5
     minutes are requeued.
 - **Pin WAS Node Suite.** `ltx25_alpha_gen` saves frames with WAS *Image Save* using its

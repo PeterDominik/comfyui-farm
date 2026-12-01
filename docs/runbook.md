@@ -102,6 +102,9 @@ What happens to its jobs meanwhile:
   them.
 - **A job whose ComfyUI crashed mid-run:** it is queued again once (`farm.max_attempts`),
   with a warning on the job. After that it fails.
+- **A job going between queued and preparing:** the agent loses it before it reaches ComfyUI
+  ("doesn't have the job"). It fails after `farm.max_attempts`; the reason is in that agent's
+  `logs/agent-<name>.log` (look for "manager loop error" or a traceback near the job's id).
 - **After a restart:** a restarted agent finds its running jobs in ComfyUI's queue and
   history and finishes them.
 

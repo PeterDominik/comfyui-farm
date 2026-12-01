@@ -747,6 +747,35 @@ class AgentTests(unittest.TestCase):
         self.until(lambda: self.job(job["id"])["status"] == "failed")   # farm.max_attempts is 2
         self.assertIn("Gave up after 2 attempts", self.job(job["id"])["error"])
 
+    def test_a_run_lost_before_comfyui_counts_so_it_cant_go_round_for_ever(self):
+        """Peter's BiRefNet job, 30 November 2026: the agent lost it every time before it reached
+        ComfyUI, and the job went queued -> preparing -> queued until it was cancelled."""
+        a = self.ready(self.agent())
+
+        async def never_takes(payload):
+            pass                                                # handed the job, never has it
+        a._take = never_takes
+        job = self.submit()
+        self.beat(a)                                            # given out
+        self.assertEqual(self.job(job["id"])["status"], "preparing")
+        first = self.job(job["id"])["prompt_id"]
+        self.beat(a)                                            # not listed: lost, and given out again
+        j = self.job(job["id"])
+        self.assertEqual((j["status"], j["attempts"]), ("preparing", 1))
+        self.assertNotEqual(j["prompt_id"], first)
+        self.assertIn("gpu1 doesn't have the job", j["warnings"][-1])
+        self.beat(a)                                            # lost again: farm.max_attempts is 2
+        j = self.job(job["id"])
+        self.assertEqual(j["status"], "failed")
+        self.assertIn("Gave up after 2 attempts. gpu1's log (logs/agent-gpu1.log) says why.", j["error"])
+
+    def test_a_run_lost_after_comfyui_counts_once(self):
+        a = self.ready(self.agent())
+        job = self.submit()
+        self.dispatched(a, job)                                 # attempts 1, as it reached ComfyUI
+        self.farm.lost(self.job(job["id"]), "ComfyUI lost the job.")
+        self.assertEqual((self.job(job["id"])["status"], self.job(job["id"])["attempts"]), ("queued", 1))
+
     def test_overlapping_checks_requeue_a_lost_run_once(self):
         a = self.ready(self.agent())
         job = self.submit()
@@ -874,7 +903,7 @@ class AgentTests(unittest.TestCase):
         reply = self.wait(a._heartbeat())                      # its next check-in doesn't list it:
         j = self.job(job["id"])                                # requeued, and offered again as a new run
         self.assertIn("doesn't have the job", j["warnings"][-1])
-        self.assertEqual((j["status"], j["attempts"]), ("preparing", 0))
+        self.assertEqual((j["status"], j["attempts"]), ("preparing", 1))     # the lost run counts
         self.assertNotEqual(j["prompt_id"], first)
         self.assertEqual([x["attempt"] for x in reply["jobs"]], [j["prompt_id"]])
         self.wait(a._obey(reply))
