@@ -30,6 +30,8 @@ class MultiMatteTests(unittest.TestCase):
         self.assertEqual(sorted(g), ["15", "16", "2"])
         self.assertEqual(g["2"]["inputs"]["image"], ["15", 0])
         self.assertEqual(g["16"]["inputs"]["images"], ["2", 2])               # MASK_IMAGE: the black-and-white matte
+        # refine_foreground only cleans the cut-out (output 0, not saved), on the CPU, minutes a frame
+        self.assertIs(g["2"]["inputs"]["refine_foreground"], False)
         self.assertEqual(self.wf.node_packs, ["comfyui-rmbg"])
 
     def test_the_form(self):

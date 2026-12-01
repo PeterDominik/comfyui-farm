@@ -88,9 +88,11 @@ runner:
   type: comfyui
   template: workflow_api.json
   # MultiMatte (RMBG) is ComfyUI-RMBG's node (folder comfyui-rmbg in custom_nodes, from the
-  # Comfy registry). Fixed in the workflow: the bf16 weights, foreground refinement, the model
-  # kept loaded between jobs, and its third output (MASK_IMAGE, the matte as a black-and-white
-  # image) saved as an 8-bit PNG.
+  # Comfy registry). Fixed in the workflow: the bf16 weights, the model kept loaded between
+  # jobs, and its third output (MASK_IMAGE, the matte as a black-and-white image) saved as an
+  # 8-bit PNG. refine_foreground is off (on in the export): it only cleans the colour cut-out
+  # (output 0), which isn't saved, and does it on the CPU with 181-pixel box blurs, minutes a
+  # frame at 1920. Peter's 106-frame job sat at "MultiMatte 33%" for it (1 December 2026).
   node_packs: [comfyui-rmbg]
 
   params:
