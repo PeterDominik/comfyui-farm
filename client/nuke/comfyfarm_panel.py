@@ -526,6 +526,7 @@ class PanelModel:
                     else f"frames {c['start']}-{c['end']}")
             if c.get("slate_frame") is not None:
                 out += f", first frame ({c['slate_frame']}) is a slate and is skipped"
+            out += scaled
         for name, v in (plan.get("sources") or {}).items():     # ShotGrid Versions given as inputs
             label = e((labels or {}).get(name) or name)
             rng = "" if v.get("first") is None else (f" {v['first']}" if v["first"] == v.get("last")

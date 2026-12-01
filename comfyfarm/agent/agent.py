@@ -593,7 +593,7 @@ class Agent:
         conv = seq_info["convert"]
         kind, to = conv.get("kind", "?"), conv.get("to") or "PNG"
         at = f" at {conv['work_resolution']} px" if conv.get("scaled") else ""
-        label = {"exr": f"converting EXR to {to}{at}", "movie": "extracting movie frames",
+        label = {"exr": f"converting EXR to {to}{at}", "movie": f"extracting movie frames{at}",
                  "image": f"scaling the input to {conv.get('work_resolution')} px"}.get(kind, kind)
         if what:
             label = f"{what}: {label}"

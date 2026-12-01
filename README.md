@@ -1003,7 +1003,8 @@ ComfyUI Local › Masking › SAM3 mask: the first of the licence-cleared maskin
 | `threshold` | 0.5 | How sure SAM3 must be: lower finds more, higher less |
 | `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.sam3mask_vNNN.<frame>.png` |
 
-The mask comes out as 8-bit black-and-white PNGs, one per input frame, at the input's size.
+The mask comes out as 8-bit black-and-white PNGs, one per input frame, at most 1920 on its
+longer side: larger plates are scaled down to 1920 first (`work_resolution`, decision 0072).
 Fixed in the workflow: the prompt looked for on the first frame and tracked both ways
 through the shot, and the mask of SAM3's object 0. It needs the comfyui-sam3 pack and
 SAM3's weights, as `sam3_ltx_alpha` does (below).
@@ -1022,7 +1023,8 @@ frame to the next, so edges can flicker.
 | `threshold` | 0.5 | How sure SAM 3.1 must be: lower finds more, higher less |
 | `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.sam31mask_vNNN.<frame>.png` |
 
-The mask comes out as 8-bit black-and-white PNGs, one per input frame, at the input's size.
+The mask comes out as 8-bit black-and-white PNGs, one per input frame, at most 1920 on its
+longer side: larger plates are scaled down to 1920 first (`work_resolution`, decision 0072).
 Fixed in the workflow: two refinement passes, every match joined into one mask. It uses only
 ComfyUI's own SAM3 nodes (*SAM3 Detect*, in the farm's pinned ComfyUI), no node pack. Each
 machine needs `sam3.1_multiplex_fp16.safetensors` in a `checkpoints` folder ComfyUI reads
@@ -1040,7 +1042,8 @@ transparent out.
 | `batch_size` | 4 | Frames at once on the GPU (1–32): 4 fits any plate on a 24 GB card; lower it if a job runs out of GPU memory |
 | `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.cutout_vNNN.<frame>.png` |
 
-The cut-outs come out as 8-bit RGBA PNGs numbered like the input, at its size. Each frame is
+The cut-outs come out as 8-bit RGBA PNGs numbered like the input, at most 1920 on its longer
+side (`work_resolution`, decision 0072: larger plates are scaled down first). Each frame is
 cut out on its own, so edges can flicker. ComfyUI's *Remove Background* moves its whole batch
 to the GPU at full size, so *Rebatch Images* (added to the export) feeds it `batch_size` frames
 at a time; the shot is still held in the machine's memory, so a job is held to 200 frames:
@@ -2086,7 +2089,9 @@ in `config.yaml`.
   input picks frames by those numbers. With no timecode, numbering starts at
   `convert.movie.default_start` (1001) and the job carries a warning. Movies are assumed
   to be display-referred with the look already baked in, like the PNG preprocess, so
-  they get no colour transform. Untagged movies are decoded as BT.709.
+  they get no colour transform. Untagged movies are decoded as BT.709. If the workflow
+  has a `work_resolution` and the movie is larger, its frames are scaled down to it as
+  they're extracted (lanczos, aspect kept).
   - **Slates:** in `.mov` files inside a `movhistory` folder, the first frame is a slate,
     so it's dropped. The plate keeps its timecode frame numbers: a slate at 1000 means
     the plate is 1001 onwards. Set by `convert.movie.slate` in `config.yaml`.
@@ -2832,8 +2837,9 @@ outputs:                       # nodes the gateway points at each job's versione
 - **`work_resolution`** (pixels, 64 or more): for workflows that work at a fixed size
   anyway, like CHORD at 1024. Larger inputs are scaled down to it before the workflow
   runs, so nothing around the workflow handles pixels it would throw away. Inputs that fit
-  are untouched. Leave it out to pass inputs at their own size. Applies to images and
-  EXRs; movies aren't scaled.
+  are untouched. Leave it out to pass inputs at their own size. Applies to images, EXRs
+  and movies (decision 0072). The masking workflows set 1920: plates are often far larger
+  than their models work at, and their output then comes out at that size.
 - **Texture workflows** have a `textures` section instead of `outputs.frames`: the file
   name template, and per map its save node (`node`, `class`), TEX `channel`,
   `colorspace` token (default `acescg`), `color: true` for a colour map (color_picking → scene_linear), and `bits`

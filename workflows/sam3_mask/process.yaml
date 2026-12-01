@@ -12,10 +12,14 @@ label: SAM3 mask
 description: >
   Masks what a prompt names (person, car, red car) through a shot: SAM3 finds it on the first
   frame and tracks it forward and backward through every frame. Outputs a black-and-white
-  8-bit PNG mask sequence numbered like the input, at the input's size. Quick, for a first
+  8-bit PNG mask sequence numbered like the input, at most 1920 on its longer side. Quick, for a first
   matte or a holdout; the edges are SAM3's, not refined.
 tag: sam3mask                   # in the output file names: <source>.sam3mask_vNNN.<frame>.png
 task: masking                   # in the menus: ComfyUI Local > Masking > SAM3 mask
+# Plates are often far larger than the model works at: inputs whose longer side is over 1920
+# are scaled down to 1920 first, by the farm as it converts them (EXR, movie or image), so
+# the output is at that size too, not the plate's (decision 0072).
+work_resolution: 1920
 
 # The weights it loads and their licence (decisions 0044, 0070): SAM 3 is Meta's SAM License,
 # commercial use with conditions and no cap, cleared for production. Downloaded once from
