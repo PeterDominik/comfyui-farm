@@ -10,16 +10,18 @@
 # movie. ComfyUI's Remove Background moves its whole batch to the GPU at full size before it
 # scales it to 1024, so a 106-frame 4K plate asked the 3090 for 11 GB more than it had (30
 # November 2026): Rebatch Images (node 28, added to the export) cuts the batch into small ones
-# first, and each goes through Remove Background, Join Image with Alpha and Save on its own.
+# first, and each goes through Remove Background and Save on its own. Since 1 December 2026 it
+# writes the matte, like the other masking workflows, not an RGBA cut-out (Peter's graph).
 
 id: birefnet_comfy
 label: BiRefNet background removal
 description: >
-  Cuts the subject out of an image, a sequence or a movie: BiRefNet finds the foreground on
-  each frame and the background is made transparent. Outputs 8-bit RGBA PNGs numbered like the
-  input, at most 1920 on its longer side. Each frame on its own, so edges can flicker. ComfyUI's own BiRefNet, so it
-  has no settings: the general model, at 1024 x 1024 (fal.ai > Masking > BiRefNet has the others).
-tag: cutout                     # in the output file names: <source>.cutout_vNNN.<frame>.png
+  A matte of the main subject of an image, a sequence or a movie: BiRefNet finds the
+  foreground on each frame. Outputs 8-bit black-and-white PNGs (subject white) numbered like the
+  input, at most 1920 on its longer side. Each frame on its own, so edges can flicker. ComfyUI's
+  own BiRefNet, so it has no model to pick: the general model, at 1024 x 1024 (BiRefNet matte
+  has the others).
+tag: bgmatte                    # in the output file names: <source>.bgmatte_vNNN.<frame>.png
 task: masking                   # in the menus: ComfyUI Local > Masking > BiRefNet background removal
 # Plates are often far larger than the model works at: inputs whose longer side is over 1920
 # are scaled down to 1920 first, by the farm as it converts them (EXR, movie or image), so
@@ -63,11 +65,11 @@ params:
     label: Output folder
     help: >
       Frames go into a folder named after the shot inside this one, as
-      <source>.cutout_vNNN.<frame>.png. Each run takes the next free version. Its parent
+      <source>.bgmatte_vNNN.<frame>.png. Each run takes the next free version. Its parent
       folder must exist. Leave empty for the show's renders folder. Never inside .published.
 
 writes:
-  # The cut-outs, renamed to paths.frame_name with the input's frame numbers.
+  # The mattes, renamed to paths.frame_name with the input's frame numbers.
   frames: {ext: png}
 
 runner:
@@ -76,10 +78,12 @@ runner:
   # Only ComfyUI's own nodes (Load Background Removal Model and Remove Background are in
   # comfy_extras/nodes_bg_removal.py of the farm's pinned ComfyUI), so no node pack. ComfyUI's
   # BiRefNet has no settings: it always works at 1024 x 1024 (comfy/background_removal/
-  # birefnet.json) and scales the matte to the image, with no edge refinement. The matte is
-  # inverted before Join Image with Alpha, which inverts it again, and saved as RGBA. Save is
-  # called once a batch and numbers on from the files already there, so the frames come out
-  # in order as one sequence.
+  # birefnet.json) and scales the matte to the image, with no edge refinement. Remove
+  # Background's mask is the foreground (subject 1), so it goes straight to Convert Mask to
+  # Image (node 30) and is saved as an 8-bit PNG; Peter's graph had an Invert Mask before it,
+  # left over from the RGBA version, where Join Image with Alpha inverted it back. Save is called
+  # once a batch and numbers on from the files already there, so the frames come out in order
+  # as one sequence.
   node_packs: []
 
   params:

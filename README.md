@@ -1033,27 +1033,24 @@ machine needs `sam3.1_multiplex_fp16.safetensors` in a `checkpoints` folder Comf
 ### Parameters for `birefnet_comfy`
 
 ComfyUI Local › Masking › BiRefNet background removal: the third of the licence-cleared masking
-menu. An image, a sequence or a movie in; the same frames with their background made
-transparent out.
+menu. An image, a sequence or a movie in; a matte of its main subject out.
 
 | Param | Default | Notes |
 |---|---|---|
 | `input` | required | An image, a sequence with an optional `first-last` range, or a `.mov`/`.mp4` (timecode frame numbers). Up to 200 frames a job |
 | `batch_size` | 4 | Frames at once on the GPU (1–32): 4 fits any plate on a 24 GB card; lower it if a job runs out of GPU memory |
-| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.cutout_vNNN.<frame>.png` |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.bgmatte_vNNN.<frame>.png` |
 
-The cut-outs come out as 8-bit RGBA PNGs numbered like the input, at most 1920 on its longer
-side (`work_resolution`, decision 0072: larger plates are scaled down first). Each frame is
-cut out on its own, so edges can flicker. ComfyUI's *Remove Background* moves its whole batch
-to the GPU at full size, so *Rebatch Images* (added to the export) feeds it `batch_size` frames
-at a time; the shot is still held in the machine's memory, so a job is held to 200 frames:
-give a longer shot as ranges. The exported workflow's *ComfyFarm Load Image* was swapped for
-*ComfyFarm Load Images* for this. It has no other settings
-because ComfyUI's own BiRefNet nodes have none: one weights file (`birefnet.safetensors`, the
-general model, MIT, in `models/background_removal`), always run at 1024 × 1024, the matte
-scaled to the image, no edge refinement. fal.ai › Masking › BiRefNet (`birefnet_v2_fal`) has
-the other models (Light 2K, Heavy, Matting, Portrait, Dynamic), the 2048 working size and
-edge refinement, and runs at fal.ai.
+The matte comes out as 8-bit black-and-white PNGs (subject white) numbered like the input, at
+most 1920 on its longer side (`work_resolution`, decision 0072: larger plates are scaled down
+first). Until 1 December it wrote RGBA cut-outs (`.cutout_`). Each frame is matted on its own,
+so edges can flicker. ComfyUI's *Remove Background* moves its whole batch to the GPU at full
+size, so *Rebatch Images* (added to the export) feeds it `batch_size` frames at a time; the
+shot is still held in the machine's memory, so a job is held to 200 frames: give a longer shot
+as ranges. It has no model to pick because ComfyUI's own BiRefNet nodes have none: one weights
+file (`birefnet.safetensors`, the general model, MIT, in `models/background_removal`), always
+run at 1024 × 1024, the matte scaled to the image, no edge refinement. ComfyUI Local ›
+Masking › BiRefNet matte (`birefnet_ll`) has the other models and the 2048 working size.
 
 ### Parameters for `multimatte`
 

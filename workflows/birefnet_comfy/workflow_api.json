@@ -24,34 +24,6 @@
       "title": "Load Background Removal Model"
     }
   },
-  "24": {
-    "inputs": {
-      "mask": [
-        "22",
-        0
-      ]
-    },
-    "class_type": "InvertMask",
-    "_meta": {
-      "title": "Invert Mask"
-    }
-  },
-  "25": {
-    "inputs": {
-      "image": [
-        "28",
-        0
-      ],
-      "alpha": [
-        "24",
-        0
-      ]
-    },
-    "class_type": "JoinImageWithAlpha",
-    "_meta": {
-      "title": "Join Image with Alpha"
-    }
-  },
   "26": {
     "inputs": {
       "path": "",
@@ -70,7 +42,7 @@
       "compress_level": 0,
       "bit_depth": "8",
       "images": [
-        "25",
+        "30",
         0
       ]
     },
@@ -102,6 +74,18 @@
     "class_type": "PrimitiveInt",
     "_meta": {
       "title": "INPUT Batch Size"
+    }
+  },
+  "30": {
+    "inputs": {
+      "mask": [
+        "22",
+        0
+      ]
+    },
+    "class_type": "MaskToImage",
+    "_meta": {
+      "title": "Convert Mask to Image"
     }
   }
 }
