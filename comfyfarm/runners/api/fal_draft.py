@@ -16,6 +16,7 @@ into a process.yaml written the way the farm's fal.ai definitions are
 - a model's finer knobs (temperature, safety levels, conversation history...) are left to
   fal.ai's defaults, and named in the draft;
 - an `images` or `image` result is frames; the job writes PNGs into the output folder picked;
+  a `video` result is a movie, the MP4 named after the job (decision 0073), with no soundtrack;
 - the cost block is the pricing API's price and unit. What the page says on top of it (a
   multiple at 4K) is the reviewer's to add.
 
@@ -34,11 +35,16 @@ import textwrap
 from dataclasses import dataclass, field
 
 FIXED = {"num_images": 1, "num_outputs": 1, "sync_mode": True, "enable_web_search": False,
-         "enable_image_search": False}
+         "enable_image_search": False,
+         # A video model's (decision 0073): no soundtrack (a plate needs none, and it costs more at
+         # Kling), and no extra last-frame image beside the video.
+         "generate_audio": False, "audio": False, "return_last_frame": False}
 # Left to fal.ai's defaults: a model's finer knobs, a conversation, and its content checks.
 LEFT_OUT = ("history", "context", "return_history", "system_prompt", "thinking_level", "include_thoughts",
             "temperature", "top_p", "max_output_tokens", "limit_generations", "output_compression",
-            "safety_tolerance", "enable_safety_checker", "safety_checker", "enable_prompt_expansion")
+            "safety_tolerance", "enable_safety_checker", "safety_checker", "enable_prompt_expansion",
+            # a video model's: shots and elements of its own, its encoder, and a user id for its records
+            "multi_prompt", "elements", "codec", "bitrate_mode", "end_user_id", "enable_thinking")
 PROMPTS = ("prompt", "negative_prompt")
 FORMATS = ("png", "jpeg", "webp")
 TASKS = {"text-to-image": "image", "image-to-image": "image", "text-to-video": "video", "image-to-video": "video",
@@ -174,7 +180,7 @@ def fields(takes: dict, comps: dict) -> tuple[list[Field], dict, list[str], list
     for name, raw in props.items():
         s = _resolve(raw, comps)
         media = _media(name)
-        if name in FIXED:
+        if name in FIXED and (not isinstance(FIXED[name], bool) or s.get("type") == "boolean"):
             fixed[name] = FIXED[name]
         elif name == "output_format":
             if "png" in (s.get("enum") or []):
@@ -254,9 +260,10 @@ def writes(gives: dict, comps: dict) -> tuple[dict, list[str]]:
     props = gives.get("properties") or {}
     if "images" in props or "image" in props:
         return {"frames": {"ext": "png"}}, []
-    for kind in ("video", "audio"):
-        if kind in props:
-            return {}, [f"it returns a {kind}, which the farm's fal.ai definitions don't bring back yet"]
+    if "video" in props or "videos" in props:
+        return {"movie": {"ext": "mp4"}}, []        # decision 0073
+    if "audio" in props:
+        return {}, ["it returns audio, which the farm's fal.ai definitions don't bring back yet"]
     return {}, [f"it returns {', '.join(props) or 'nothing the draft knows'}: say what the job writes"]
 
 
@@ -290,6 +297,15 @@ def _unit(unit: str) -> str:
     ("compute seconds" is compute-second), as manager/prices.same_unit reads it."""
     u = "-".join(w for w in re.split(r"[\s_-]+", str(unit or "").lower()) if w)
     return u[:-1] if len(u) > 3 and u.endswith("s") and not u.endswith("ss") else u
+
+
+def _number(v) -> bool:
+    """Whether a choice is a number, as fal.ai gives a video's seconds ("5")."""
+    try:
+        float(v)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _q(v) -> str:
@@ -374,8 +390,9 @@ def draft(model: dict, price: dict | None, today: str) -> Draft:
     elif price and price.get("currency", "USD") == "USD" and price.get("unit_price"):
         unit, amount = _unit(price.get("unit") or ""), float(price["unit_price"])
         cost = [f"  unit: {_q(unit)}", f"  price: {amount:g}"]
-        if unit == "second" and any(f.param == "duration" and f.kind in ("int", "float") for f in params):
-            cost.append("  quantity: {param: duration}")
+        if unit == "second" and any(f.param == "duration" and (f.kind in ("int", "float") or (
+                f.kind == "choice" and all(_number(c) for c in f.choices or []))) for f in params):
+            cost.append("  quantity: {param: duration}")         # its seconds (decision 0073)
         elif unit == "image":
             cost.append("  quantity: 1                   # num_images, fixed below")
         else:
@@ -439,25 +456,33 @@ def draft(model: dict, price: dict | None, today: str) -> Draft:
                 L.append(f"    max: {_q(f.maximum)}")
         L += _block("help", f.help, 4)
         L.append("")
+    movie = "movie" in wr
+    named = (f"<source>.{tag_for(name)}_vNNN.mp4" if movie else f"<source>.{tag_for(name)}_vNNN.<frame>.png") \
+        if inputs else (f"<shot>.{tag_for(name)}_vNNN.mp4" if movie else f"<shot>.{tag_for(name)}_vNNN.1001.png")
     if inputs:
         L += ["  output_path:", "    type: output_folder", "    label: Output folder",
-              *_block("help", f"The result goes into a folder named after the shot inside this one, as <source>."
-                              f"{tag_for(name)}_vNNN.<frame>.png. Leave empty for the show's renders folder. Never "
-                              f"inside .published.", 4), ""]
+              *_block("help", f"The result goes into a folder named after the shot inside this one, as {named}. "
+                              f"Leave empty for the show's renders folder. Never inside .published.", 4), ""]
     else:                               # no input: the folder says the job's show (decision 0068)
         L += ["  output_path:", "    type: output_folder", "    label: Output folder", "    required: true",
               *_block("help", f"Where the result goes, on show storage, e.g. /rdo/shows/<show>/_project_ref/_cg/"
                               f"comfyui/renders: with no input image, it says which show the job is for. It is "
-                              f"named after the folder's shot, else its show, as <shot>.{tag_for(name)}_vNNN.1001.png. "
+                              f"named after the folder's shot, else its show, as {named}. "
                               f"Each run takes the next free version. Never inside .published.", 4), ""]
-    if wr:
+    if movie:
+        L += ["writes:", "  movie: {ext: mp4}             # fal.ai's video, named after the job (decision 0073)", ""]
+    elif wr:
         L += ["writes:", "  frames: {ext: png}", ""]
     L += ["runner:", "  type: api", f"  endpoint: {endpoint}", *_mapping("upload", upload, 2),
           *_mapping("send", sends, 2)]
     if left:
         L += _comments(f"Left to fal.ai's defaults: {', '.join(left)}.", "  # ", "  #   ")
     if fixed:
-        L.append("  # Never the artist's (decision 0062): the result comes back in fal.ai's answer (sync_mode).")
+        why = [w for k, w in (("sync_mode", "the result comes back in fal.ai's answer (sync_mode)"),
+                               ("generate_audio", "a video has no soundtrack (0073)"),
+                               ("audio", "a video has no soundtrack (0073)")) if k in fixed]
+        L += _comments(f"Never the artist's (decision 0062){': ' + ', '.join(dict.fromkeys(why)) if why else ''}.",
+                       "  # ", "  #   ")
         L += ["  fixed:", *[f"    {k}: {_q(v)}" for k, v in fixed.items()]]
     else:
         L.append("  fixed: {}")
@@ -483,9 +508,8 @@ def check(text: str, name: str) -> list[str]:
         problems = list(wf.problems)
         if wf.api:
             problems += [p for p in fal.check(wf) if p not in problems]
-            other = sorted(set(wf.writes) - {"frames"})
-            if other:                   # the gateway's API runner says the same (ApiRunner.wiring)
-                problems.append(f"writes.{other[0]}: an API definition writes frames only, for now")
+            from . import writes_problems  # the gateway's API runner says the same (ApiRunner.wiring)
+            problems += [p for p in writes_problems(wf) if p not in problems]
         return problems
 
 

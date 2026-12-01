@@ -19,7 +19,7 @@ An adapter module has
       status(request) -> {"state": queued | running | done | failed, "position", "error",
                           "error_type", "metrics"}
       result(request) -> dict                what the provider says it made
-      outputs(result) -> [url]               the files it made, in order
+      outputs(result) -> [url]               the files it made, in order: images, or a video
       cancel(request) -> removed | requested | completed | unknown
       download(url, dest)
       close()
@@ -32,6 +32,7 @@ again, so it is never paid for twice)."""
 from __future__ import annotations
 
 ADAPTERS = ("fal",)
+WRITES = ("frames", "movie")            # what an API definition may write: images, or a video (decision 0073)
 
 
 class ApiError(Exception):
@@ -40,6 +41,20 @@ class ApiError(Exception):
     def __init__(self, message: str, kind: str = "refused"):
         super().__init__(message)
         self.kind = kind                # refused | transient | unknown
+
+
+def writes_problems(wf) -> list[str]:
+    """What's wrong with what an API definition writes, for every provider: frames (the images
+    it makes, renamed to the shot's frames) or a movie (the video it makes, named after the
+    job), one of them (decision 0073)."""
+    # The head's writes: frames in its outputs, the generic kinds (decision 0036) in its writes.
+    kinds = sorted({*(wf.writes or {}), *(["frames"] if getattr(wf, "frames_ext", None) else [])})
+    other = [k for k in kinds if k not in WRITES]
+    if other:
+        return [f"writes.{other[0]}: an API definition writes frames (images) or a movie (a video)"]
+    if len(kinds) > 1:
+        return ["writes: an API definition writes frames or a movie, not both: what a model returns is one or the other"]
+    return []
 
 
 def module(name: str):
@@ -51,4 +66,4 @@ def module(name: str):
     return import_module(f"{__name__}.{name}")
 
 
-__all__ = ["ADAPTERS", "ApiError", "module"]
+__all__ = ["ADAPTERS", "WRITES", "ApiError", "module", "writes_problems"]

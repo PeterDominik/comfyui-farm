@@ -148,14 +148,41 @@ class TheDraft(unittest.TestCase):
                                       endpoint="bytedance/some-video/text-to-video", category="text-to-video"),
                              {"unit_price": 0.1, "unit": "seconds", "currency": "USD"}, "2026-11-25")
         self.assertEqual(text_only.name, "bytedance_some_video_text_to_video_fal")
-        self.assertEqual(text_only.todo[:2], [
-            "video_url: a video input, which the farm's fal.ai definitions don't take yet: left out",
-            "it returns a video, which the farm's fal.ai definitions don't bring back yet"])
+        self.assertEqual(text_only.todo[:1], [
+            "video_url: a video input, which the farm's fal.ai definitions don't take yet: left out"])
         self.assertEqual(loaded(text_only.text)["cost"], {"unit": "second", "price": 0.1,
                                                           "quantity": {"param": "duration"}})
         self.assertEqual(loaded(text_only.text)["task"], "video")
-        self.assertIn("writes: an API definition for fal.ai writes frames, e.g. writes: {frames: {ext: png}}",
-                      FD.check(text_only.text, text_only.name))
+        # Decision 0073: a video comes back as the job's movie.
+        self.assertEqual(loaded(text_only.text)["writes"], {"movie": {"ext": "mp4"}})
+        self.assertIn("<shot>.bytedancesomevideote_vNNN.mp4", " ".join(text_only.text.split()))
+        self.assertEqual(FD.check(text_only.text, text_only.name), [])
+
+    def test_image_to_video(self):
+        """Decision 0073, as Kling 3.0 Pro's schema has it: the start frame is the input, its
+        seconds a choice of numbers that prices the job, and no soundtrack."""
+        d = FD.draft(reshaped({"start_image_url": {"type": "string", "required": True},
+                               "prompt": {"type": "string"},
+                               "multi_prompt": {"type": "array", "items": {"type": "object"}},
+                               "end_image_url": {"type": "string"},
+                               "duration": {"type": "string", "enum": [str(s) for s in range(3, 16)],
+                                            "default": "5"},
+                               "generate_audio": {"type": "boolean", "default": True},
+                               "negative_prompt": {"type": "string", "default": "blur, distort, and low quality"},
+                               "cfg_scale": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
+                               "enable_safety_checker": {"type": "boolean", "default": True}},
+                              {"video": {"$ref": "#/components/schemas/ImageFile"}},
+                              endpoint="fal-ai/kling-video/v3/pro/image-to-video", category="image-to-video"),
+                     {"unit_price": 0.112, "unit": "seconds", "currency": "USD"}, "2026-12-01")
+        y = loaded(d.text)
+        self.assertEqual(list(y["params"]), ["input", "end_image", "prompt", "negative_prompt", "duration",
+                                             "cfg_scale", "output_path"])
+        self.assertEqual(y["runner"]["upload"], {"input": "start_image_url", "end_image": "end_image_url"})
+        self.assertEqual(y["runner"]["fixed"], {"generate_audio": False})
+        self.assertEqual(y["params"]["duration"]["choices"][:3], ["3", "4", "5"])
+        self.assertEqual(y["cost"], {"unit": "second", "price": 0.112, "quantity": {"param": "duration"}})
+        self.assertEqual((y["task"], y["writes"]), ("video", {"movie": {"ext": "mp4"}}))
+        self.assertEqual(FD.check(d.text, d.name), [])
 
     def test_text_to_image(self):
         """Decision 0068: no image in, so the Output folder is required: it says the job's show."""

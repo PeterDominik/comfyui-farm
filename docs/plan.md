@@ -540,3 +540,26 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   a unit" for the token-billed ones, so `cost.provider_price: false` holds a job at its
   reviewed price. GPT Image 2, its edit and Nano Banana 2.1, reviewed. Next: the ComfyUI Local
   masking menu (item 3 of 26 November's order).
+
+  The masking menu, from Peter's exports on the 3090 (29 November to 1 December), each licence-
+  cleared and tested by Peter on the pilot:
+  - SAM3 mask (tracked through the shot from a prompt) and SAM 3.1 mask (every match, each
+    frame on its own, ComfyUI's own SAM3 nodes);
+  - BiRefNet background removal (ComfyUI's own BiRefNet, the general model at 1024) and
+    BiRefNet matte (the ComfyUI_BiRefNet_ll pack, the model and its working size to pick);
+  - MultiMatte (a soft matte from a prompt, the ComfyUI-RMBG pack; its CPU foreground
+    refinement off, which stalled it);
+  - all write black-and-white mattes; the BiRefNets and MultiMatte take a shot 4 frames at a
+    time (Rebatch Images), SAM3 and SAM 3.1 the whole shot;
+  - plates are scaled to 1920 on their longer side by the farm, movies included (0072);
+  - a job its agent loses before it reaches ComfyUI now counts as an attempt, so it fails
+    instead of going between queued and preparing for ever.
+  Also from Peter's exports: Flux 2 Klein 4B edit (ComfyUI Local > Image). CorridorKey waits
+  for legal's sign-off. Splitting a shot across GPUs as CHORD splits a texture set isn't
+  possible for frames yet.
+
+  Step 9's third pull request, video generation (0073): an API definition writes frames or a
+  movie, fal.ai's video comes back as the job's MP4, a video's seconds price it, the draft tool
+  drafts video endpoints (no soundtrack), and Kling 3.0 Pro from a start frame, reviewed from
+  fal.ai's page. Next: Peter's live drafts of Seedance 2.0 and Wan 3.0 (and text to video),
+  reviewed; then video editing and upscaling (video inputs).

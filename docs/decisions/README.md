@@ -78,3 +78,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0070](0070-licences-cleared-for-production.md) | Licences cleared for production: every model listed, the rest on rnd only | accepted |
 | [0071](0071-a-price-by-the-token.md) | A price by the token: the reviewed one, never fal.ai's "$1 a unit" | accepted |
 | [0072](0072-work-resolution-for-plates.md) | work_resolution scales movies too; the masking workflows work at 1920 | accepted |
+| [0073](0073-videos-from-an-api-provider.md) | Videos from an API provider: the job's movie | accepted |

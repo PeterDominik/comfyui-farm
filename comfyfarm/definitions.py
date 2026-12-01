@@ -427,6 +427,17 @@ def folder_digest(directory: Path, skip: tuple = ("process.yaml", "manifest.yaml
     return out
 
 
+
+def _number(v) -> bool:
+    """Whether a choice is a number ("5"), as a video's seconds are offered."""
+    if isinstance(v, bool):
+        return False
+    try:
+        float(v)
+    except (TypeError, ValueError):
+        return False
+    return True
+
 class ParamError(ValueError):
     """Bad job parameter; the message is shown to the artist."""
 
@@ -814,9 +825,11 @@ class Definition:
         q = c.get("quantity", 1)
         if isinstance(q, dict):
             p = self.params.get(q.get("param") or "") if set(q) == {"param"} else None
-            if p is None or p.type not in ("int", "float"):
-                problems.append("cost.quantity: a number of units, or {param: <a number param>} (e.g. a video's "
-                                "seconds)")
+            # A number param, or a choice of numbers (fal.ai gives a video's seconds as "5", "10"; 0073).
+            if p is None or not (p.type in ("int", "float") or (p.type == "choice" and p.choices
+                                                                 and all(_number(x) for x in p.choices))):
+                problems.append("cost.quantity: a number of units, or {param: <a number param, or a choice of "
+                                "numbers>} (e.g. a video's seconds)")
         elif isinstance(q, bool) or not isinstance(q, int) or q < 1:
             problems.append("cost.quantity: a number of units, 1 or more, or {param: <a number param>}")
         by = c.get("by")

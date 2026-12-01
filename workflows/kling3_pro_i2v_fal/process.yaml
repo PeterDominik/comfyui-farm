@@ -1,0 +1,101 @@
+# Drafted by `comfyfarm fal draft fal-ai/kling-video/v3/pro/image-to-video` on 2026-12-01, from
+# the stand-in's copy of fal.ai's description (its page, llms.txt, 1 December 2026) and fal.ai's
+# price on that page (decision 0065). Reviewed by Claude for Peter, 1 December 2026: the first
+# video model of step 9 (decision 0073).
+#
+# An API definition (decisions 0055, 0056): the job runs at fal.ai, sent by the farm's
+# gateway, never on a farm GPU. Full reference: "API definitions and the gateway" in README.md.
+
+id: kling3_pro_i2v_fal
+label: Kling 3.0 Pro (start frame to video)
+description: >
+  Makes a video of 3 to 15 seconds from a start frame and a prompt, with Kuaishou's Kling 3.0 Pro
+  at fal.ai, optionally ending on an end frame. No soundtrack. The result is an MP4 in the Output
+  folder, named after the shot. The frames and the prompt leave Rodeo's network: they are sent
+  to fal.ai, which keeps the uploaded frames an hour and neither the job nor its result in its
+  request history.
+tag: kling3pro                  # in the output file names: <source>.kling3pro_vNNN.mp4
+task: video                     # in the menus: fal.ai > Video > Kling 3.0 Pro
+provider: fal                   # providers/fal.yaml: off-site, through the gateway
+family: kling-3-pro-image-to-video      # the same model at other providers, for comparing prices (later)
+class: interactive
+limits: {max_minutes: 30}       # at fal.ai, queue included; then it is cancelled there
+models: [{file: fal-ai/kling-video/v3/pro/image-to-video, licence: fal-commercial}]
+# What a job costs (decisions 0059, 0073): fal.ai's page, 1 December 2026: $0.112 a second of
+# video with the soundtrack off, as it always is here ($0.168 with it). Its pricing API is read
+# each day and must still say seconds.
+cost:
+  unit: second
+  price: 0.112
+  quantity: {param: duration}   # the seconds asked for: 5 seconds is about $0.56
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: false                 # not offered on ShotGrid Versions during the pilot
+work_resolution: 2048           # frames over this are scaled down first: a smaller upload is quicker
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Start frame
+    required: true
+    primary: true
+    help: >
+      The frame the video starts from: a file, or a sequence or movie with the frame to use after
+      it, e.g. /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the
+      shot's OCIO look first, and frames over 2048 pixels are scaled down.
+
+  end_image:
+    type: input
+    takes: image
+    label: End frame
+    help: "Optional: the frame the video ends on, given the same way."
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What happens in the shot: the action, the camera's move, the mood. Kling follows a plain,
+      precise description best.
+
+  negative_prompt:
+    type: text
+    label: Negative prompt
+    help: What the video should not have. Empty is fal.ai's own, "blur, distort, and low quality".
+
+  duration:
+    type: choice
+    label: Seconds
+    choices: ["3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
+    default: "5"
+    help: The video's length. fal.ai charges $0.112 a second, so 5 seconds is about $0.56.
+
+  cfg_scale:
+    type: float
+    label: Prompt strength
+    default: 0.5
+    min: 0
+    max: 1
+    help: How closely it keeps to the prompt (fal.ai's cfg_scale), from 0 to 1.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The video goes into a folder named after the shot inside this one, as
+      <source>.kling3pro_vNNN.mp4. Each run takes the next free version. Leave empty for the
+      show's renders folder. Never inside .published.
+
+writes:
+  movie: {ext: mp4}             # fal.ai's video, named after the job (decision 0073)
+
+runner:
+  type: api
+  endpoint: fal-ai/kling-video/v3/pro/image-to-video
+  upload: {input: start_image_url, end_image: end_image_url}
+  send: {prompt: prompt, negative_prompt: negative_prompt, duration: duration, cfg_scale: cfg_scale}
+  # Left to fal.ai's defaults: shot_type (customize; intelligent is for several shots in one,
+  # multi_prompt, which isn't offered), elements and enable_safety_checker.
+  # Never the artist's (decisions 0062, 0073): no soundtrack.
+  fixed:
+    generate_audio: false

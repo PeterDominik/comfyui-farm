@@ -2574,12 +2574,25 @@ runner:
   0071): `gpt_image2_fal` and `gpt_image2_edit_fal`, OpenAI's GPT Image 2 from a prompt and
   as an edit with an optional mask, at sizes up to 3840 x 2160; `nano_banana2_1_fal`, Nano
   Banana 2.1 from a prompt, about half Nano Banana 2's price.
+- **Videos** (decision 0073). A video model's definition writes a movie instead of frames:
+
+  ```yaml
+  writes: {movie: {ext: mp4}}
+  ```
+
+  The gateway downloads fal.ai's video (`{"video": {"url": ...}}`) into the job's Output
+  folder, checks it is an MP4, and the movie handler names it after the job
+  (`<source>.<tag>_vNNN.mp4`, or `<shot>.<tag>_vNNN.mp4` with no input image); the dashboard
+  plays it. An API definition writes frames or a movie, one of them. `kling3_pro_i2v_fal` is
+  the first: Kling 3.0 Pro from a start frame, an optional end frame and a prompt, 3 to 15
+  seconds, no soundtrack (fal.ai > Video > Kling 3.0 Pro), at $0.112 a second.
 - **What it costs** (decision 0059). An API definition has a `cost` block, from its
   provider's page for the model, reviewed like the rest of the definition:
   - `unit`: the provider's billing unit (image);
   - `price`: one unit's price in US dollars when it was reviewed;
-  - `quantity`: how many units a job is, a number or `{param: <a number param>}` (a
-    video's seconds), 1 if left out. A provider that bills by the compute second can't say
+  - `quantity`: how many units a job is, a number or `{param: <a param>}`, a number param or
+    a choice of numbers (a video's seconds, which fal.ai offers as "5", "10"; decision 0073),
+    1 if left out. A provider that bills by the compute second can't say
     beforehand how many a job takes, so the definition holds more than one takes (BiRefNet:
     20), and the provider's bill says what it was. By the megapixel, a size's factor is its
     megapixels, rounded up (FLUX 2 Pro: 3 at 2048 x 1152), each at the full price, though
@@ -2734,11 +2747,13 @@ What the draft makes of them:
 - The label is fal.ai's name for the model, with what the endpoint does when the name doesn't
   say (`Nano Banana Pro edit`): a model's endpoints share one name.
 - What the farm decides is fixed, never the artist's: one image, a PNG, the result in fal.ai's
-  answer (`sync_mode`), no web search.
-- A model's finer knobs (temperature, safety levels, a conversation) are left to fal.ai's
-  defaults, named in a comment.
-- An `images` or `image` result is frames.
-- `cost` has the pricing API's price and unit.
+  answer (`sync_mode`), no web search; a video with no soundtrack (`generate_audio: false`).
+- A model's finer knobs (temperature, safety levels, a conversation, a video's several shots
+  or elements, its encoder) are left to fal.ai's defaults, named in a comment.
+- An `images` or `image` result is frames; a `video` result is a movie (`writes: {movie: {ext:
+  mp4}}`, decision 0073).
+- `cost` has the pricing API's price and unit; by the second, with a `duration` param, its
+  quantity is that param.
 
 What it couldn't decide is a `TODO` line at its top, and `comfyfarm fal draft` also lists them,
 with what the farm says of the draft as it is. A price it couldn't read is 0, which the farm
@@ -2754,8 +2769,8 @@ The review, before the pull request:
 
 fal.ai's endpoints the farm can't run yet are drafted too, with a `TODO` saying why:
 
-- one that takes a video or audio;
-- one that returns a video.
+- one that takes a video or audio (video inputs are step 9's next pull request);
+- one that returns audio.
 
 The tests check that every reviewed fal.ai definition the stand-in knows sends only the fields
 fal.ai's schema has, and fixes what its draft fixes (`tests/test_fal_draft.py`).

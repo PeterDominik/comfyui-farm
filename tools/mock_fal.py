@@ -24,7 +24,10 @@ definition shows here. Its models (PNG only): Nano Banana 2 and Nano Banana Pro,
 image (fal-ai/nano-banana-2, fal-ai/nano-banana-pro) and to edit one (.../edit), FLUX.2 [pro]
 (fal-ai/flux-2-pro), priced by the megapixel, BiRefNet (fal-ai/birefnet/v2), by the compute
 second, and GPT Image 2 (openai/gpt-image-2, and its /edit) and Nano Banana 2.1
-(google/nano-banana-2.1), by the token: its pricing says $1 a unit for those, as fal.ai's does. To make a job go
+(google/nano-banana-2.1), by the token: its pricing says $1 a unit for those, as fal.ai's does. One video
+model (decision 0073): Kling 3.0 Pro from a start image (fal-ai/kling-video/v3/pro/image-to-video),
+by the second of video, more with its soundtrack; it returns a small file that starts like an MP4
+but doesn't play. To make a job go
 wrong, put in the prompt: MOCK_FAIL (the model fails), MOCK_POLICY (the content check
 refuses it), MOCK_SLOW (it runs a minute).
 
@@ -140,9 +143,19 @@ MODELS = {
         "refine_foreground": (bool, False), "output_mask": (bool, False), "mask_only": (bool, False),
         "sync_mode": (bool, False), "output_format": ((ENUM, ("webp", "png", "gif")), False),
     },
+    # As fal.ai's page describes it (1 December 2026, its llms.txt): a start frame in, a video out.
+    "fal-ai/kling-video/v3/pro/image-to-video": {
+        "start_image_url": (str, True), "prompt": (str, False), "end_image_url": (str, False),
+        "duration": ((ENUM, tuple(str(s) for s in range(3, 16))), False), "generate_audio": (bool, False),
+        "shot_type": ((ENUM, ("customize", "intelligent")), False), "negative_prompt": (str, False),
+        "cfg_scale": (float, False), "enable_safety_checker": (bool, False),
+    },
 }
 # What each returns, when it isn't a list of images: BiRefNet's one image.
-OUTPUT = {"fal-ai/birefnet/v2": "image"}
+OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/kling-video/v3/pro/image-to-video": "video"}
+# A video model's price with its soundtrack, as a multiple of its price without (Kling 3.0 Pro:
+# $0.168 against $0.112 a second; fal.ai's page, 1 December 2026).
+AUDIO = {"fal-ai/kling-video/v3/pro/image-to-video": 1.5}
 # What the model API says of each, beside its schema (fal.ai's model pages, 25 November 2026).
 ABOUT = {
     "fal-ai/nano-banana-2/edit": {"display_name": "Nano Banana 2", "category": "image-to-image",
@@ -157,6 +170,10 @@ ABOUT = {
     "fal-ai/nano-banana-pro": {"display_name": "Nano Banana Pro", "category": "text-to-image",
                                "license_type": "commercial", "status": "active",
                                "description": "Google's state-of-the-art image generation model."},
+    "fal-ai/kling-video/v3/pro/image-to-video": {"display_name": "Kling 3.0", "category": "image-to-video",
+                                                 "license_type": "commercial", "status": "active",
+                                                 "description": "Kling 3.0 Pro: cinematic videos from a start "
+                                                                "image, with native audio."},
     "fal-ai/flux-2-pro": {"display_name": "Flux 2 Pro", "category": "text-to-image", "license_type": "commercial",
                           "status": "active", "description": "Image editing with FLUX.2 [pro] from Black Forest "
                           "Labs. Ideal for high-quality image manipulation, style transfer, and sequential editing "
@@ -191,7 +208,11 @@ DEFAULTS_BY = {"fal-ai/nano-banana-pro": {"aspect_ratio": "1:1", "thinking_level
                "fal-ai/nano-banana-2": {"thinking_level": "minimal"},
                "openai/gpt-image-2": {"image_size": "landscape_4_3", "quality": "high", "background": "auto"},
                "openai/gpt-image-2/edit": {"image_size": "auto", "quality": "high", "background": "auto"},
-               "google/nano-banana-2.1": {"thinking_level": "medium", "safety_tolerance": "4"}}
+               "google/nano-banana-2.1": {"thinking_level": "medium", "safety_tolerance": "4"},
+               "fal-ai/kling-video/v3/pro/image-to-video": {"duration": "5", "generate_audio": True,
+                                                            "shot_type": "customize", "cfg_scale": 0.5,
+                                                            "negative_prompt": "blur, distort, and low quality",
+                                                            "enable_safety_checker": True}}
 SAID = {"prompt": "The prompt for image editing.",
         "image_urls": "The URLs of the images to use for image-to-image generation or image editing.",
         "aspect_ratio": "The aspect ratio of the generated image.", "resolution": "The resolution of the image to "
@@ -219,7 +240,8 @@ PRICES = {"fal-ai/nano-banana-2/edit": (0.08, "images", "USD"),      # "images",
           # Billed by the token: fal.ai's pricing API says $1 a "unit" (Peter's drafts, 27 November).
           "openai/gpt-image-2": (1.0, "unit", "USD"),
           "openai/gpt-image-2/edit": (1.0, "unit", "USD"),
-          "google/nano-banana-2.1": (1.0, "unit", "USD")}
+          "google/nano-banana-2.1": (1.0, "unit", "USD"),
+          "fal-ai/kling-video/v3/pro/image-to-video": (0.112, "seconds", "USD")}     # audio off (0073)
 
 
 def token_cost(endpoint: str, data: dict) -> float | None:
@@ -273,6 +295,7 @@ def openapi(endpoint: str) -> dict:
     # schema says POST /fal-ai/gpt-image-2 (26 November 2026). Jobs go to the endpoint's name.
     filed = endpoint if endpoint.startswith("fal-ai/") else "fal-ai/" + endpoint.split("/", 1)[1]
     made = ({"image": {"$ref": ref + "ImageFile"}, "mask_image": {"$ref": ref + "ImageFile"}} if gives == "image" else
+            {"video": {"$ref": ref + "File"}} if gives == "video" else
             {"images": {"title": "Images", "type": "array", "items": {"$ref": ref + "ImageFile"}},
              "description": {"title": "Description", "type": "string"}})
     return {"openapi": "3.0.4", "info": {"title": "Queue OpenAPI for " + endpoint, "version": "1.0.0"},
@@ -283,6 +306,8 @@ def openapi(endpoint: str) -> dict:
                 "ImageSize": {"type": "object", "properties": {
                     "width": {"title": "Width", "type": "integer", "default": 512, "exclusiveMaximum": 14142},
                     "height": {"title": "Height", "type": "integer", "default": 512, "exclusiveMaximum": 14142}}},
+                "File": {"type": "object", "required": ["url"], "properties": {
+                    "url": {"type": "string"}, "content_type": {"anyOf": [{"type": "string"}, {"type": "null"}]}}},
                 "ImageFile": {"type": "object", "required": ["url"], "properties": {
                     "url": {"type": "string"}, "content_type": {"anyOf": [{"type": "string"}, {"type": "null"}]},
                     "width": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}}}},
@@ -291,6 +316,14 @@ def openapi(endpoint: str) -> dict:
                     "application/json": {"schema": {"$ref": f"{ref}{base}Input"}}}}}},
                 f"/{filed}/requests/{{request_id}}": {"get": {"responses": {"200": {"content": {
                     "application/json": {"schema": {"$ref": f"{ref}{base}Output"}}}}}}}}}
+
+
+def tiny_mp4() -> bytes:
+    """A small file that starts as an MP4 does (its "ftyp" box), for the gateway's check; it holds
+    no video, so it doesn't play."""
+    ftyp = b"ftyp" + b"isom" + struct.pack(">I", 512) + b"isomiso2avc1mp41"
+    free = b"free" + b"stand-in for fal.ai: no video"
+    return struct.pack(">I", 4 + len(ftyp)) + ftyp + struct.pack(">I", 4 + len(free)) + free
 
 
 def grey_png(width: int, height: int) -> bytes:
@@ -445,7 +478,8 @@ class MockFal:
                              "type": "extra_forbidden"})
         urls = [("image_urls", i, u) for i, u in enumerate(data.get("image_urls") or []
                                                          if isinstance(data.get("image_urls"), list) else [])]
-        urls += [("image_url", None, data["image_url"])] if isinstance(data.get("image_url"), str) else []
+        urls += [(f, None, data[f]) for f in ("image_url", "start_image_url", "end_image_url")
+                 if isinstance(data.get(f), str)]
         for field, i, u in urls:
             if not (isinstance(u, str) and (u.startswith("data:") or urlsplit(u).path in self.files)):
                 problems.append({"loc": ["body", field] + ([] if i is None else [i]), "msg": "The stand-in can't "
@@ -517,7 +551,12 @@ class MockFal:
             price, unit, _ = self.prices.get(r["endpoint"], (0.0, "image", "USD"))
             factor = FACTORS.get(r["endpoint"], {}).get(r["input"].get("resolution") or "1K", 1.0)
             quantity = factor * int(r["input"].get("num_images") or 1)
-            if "second" in unit:        # by the compute second: the time it ran, a second at least
+            if OUTPUT.get(r["endpoint"]) == "video":     # by the second of video, more with its sound
+                defaults = DEFAULTS_BY.get(r["endpoint"], {})
+                quantity = float(r["input"].get("duration") or defaults.get("duration") or 5)
+                if r["input"].get("generate_audio", defaults.get("generate_audio", False)):
+                    quantity *= AUDIO.get(r["endpoint"], 1.0)
+            elif "second" in unit:      # by the compute second: the time it ran, a second at least
                 quantity = max(float(r["run"]), 1.0)
             elif "megapixel" in unit:   # fal.ai's page: the first at the price, the rest at half, rounded up
                 w, h = _size(r["input"])
@@ -565,6 +604,12 @@ class MockFal:
         return _ok({"billing_events": page, "next_cursor": nxt, "has_more": nxt is not None})
 
     def _made(self, r: dict) -> dict:
+        if "made" not in r and OUTPUT.get(r["endpoint"]) == "video":
+            mp4 = tiny_mp4()
+            path = f"/files/b/{uuid.uuid4().hex[:12]}/output.mp4"
+            self.files[path] = (mp4, "video/mp4")
+            r["made"] = {"video": {"url": self.base + path, "content_type": "video/mp4", "file_name": "output.mp4",
+                                   "file_size": len(mp4)}}
         if "made" not in r:
             data = r["input"]
             w, h = _size(data)
