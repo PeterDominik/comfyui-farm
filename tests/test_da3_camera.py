@@ -130,6 +130,8 @@ class TheSpike(unittest.TestCase):
         self.assertEqual(p["110"]["inputs"], {"filename_prefix": "_cfj1_file", "da3_geometry": ["93", 0],
                                               "frame_numbers": ["97", 3]})
         self.assertEqual((p["108"]["inputs"]["bit_depth"], p["92"]["inputs"]["output.normalization"]), ("32", "raw"))
+        # ComfyUI's DA3 camera decoder casts its input to float32, not its weights: fp32 or it stops.
+        self.assertEqual(p["94"]["inputs"]["weight_dtype"], "fp32")
         with self.assertRaises(Exception):
             wf.validate({"input": "x", "resolution": "500"})                  # not a multiple of 14
 
