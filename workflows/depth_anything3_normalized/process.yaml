@@ -1,0 +1,81 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Every node is named with its class_type too, so a re-export that renumbers nodes fails
+# `python -m comfyfarm check` instead of writing into the wrong node.
+#
+# Peter's export from the 3090 (utility_depth_anything3_video_normalized_mono_api, 1 December
+# 2026): docs/plan.md's Depth Anything 3 step, the depth half. Nothing to set but the input
+# (Peter, 1 December 2026). Changed from the export, as agreed with Peter the same day:
+#   - Its Scale Image to Max Dimension (node 98) is gone: the farm scales plates to 1920 itself
+#     (work_resolution), and Run Depth Anything 3 reads the frames straight from the loader.
+#   - Run Depth Anything 3 (node 93) works with upper_bound_resize: the frame's longer side at
+#     its own size (Get Image Size, max, min with 1920: nodes 100, 101, 99, 102), each side
+#     rounded to DA3's patch of 14, so 1920 x 1080 runs at 1918 x 1078. The export's
+#     lower_bound_resize scaled the shorter side to that number, about 3416 x 1918.
+#   - Saved as 16-bit PNGs (bit_depth 16) rather than 8, so the gradients don't band.
+
+id: depth_anything3_normalized
+label: Depth Anything 3 depth (normalised)
+description: >
+  A depth map of each frame of an image, a sequence or a movie, from Depth Anything 3
+  (Mono-Large): near is white, far is black, the sky black. Outputs 16-bit greyscale PNGs numbered
+  like the input, at most 1920 on its longer side. Each frame is scaled to 0-1 on its own, so the
+  brightness can shift from frame to frame on a shot: for a shot, the raw depth workflow is steady.
+tag: da3depth                   # in the output file names: <source>.da3depth_vNNN.<frame>.png
+task: utility                   # in the menus: ComfyUI Local > Utility > Depth Anything 3 depth (normalised)
+# Plates are often far larger than the model works at: inputs whose longer side is over 1920
+# are scaled down to 1920 first, by the farm as it converts them (EXR, movie or image), so
+# the output is at that size too, not the plate's (decision 0072).
+work_resolution: 1920
+
+# The weights it loads and their licence (decisions 0044, 0070): DA3-Mono-Large is Apache-2.0,
+# cleared for production (Large, Giant and Nested are CC BY-NC and never used). One file in
+# ComfyUI's models/geometry_estimation.
+models:
+  - {file: depth_anything_3_mono_large.safetensors, licence: apache-2.0}
+
+params:
+  # A batch of frames (takes: images): a still is a batch of one. DA3 runs one frame at a time
+  # on the GPU, but the whole shot is held in the machine's memory, so a run is held to 200
+  # frames, like the masking workflows.
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    frames: {max: 200}
+    help: >
+      An image, a sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from
+      its timecode). EXRs are converted with the shot's OCIO look first. Up to 200 frames: give
+      a longer shot as ranges (1001-1200, 1201-1350).
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.da3depth_vNNN.<frame>.png. Each run takes the next free version. Its parent
+      folder must exist. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  # The depth maps, renamed to paths.frame_name with the input's frame numbers.
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (Load / Run / Render Depth Anything 3 are comfy_extras/
+  # nodes_depth_anything_3.py of the farm's pinned ComfyUI), so no node pack. Render Depth
+  # Anything 3 (node 92) normalises v2_style: the 1st to 99th percentile of the frame's depth
+  # (sky left out) to 0-1, flipped so near is white, and the sky set to black.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "97", class: ComfyFarmLoadImages}                 # ComfyFarm Load Images
+
+  outputs:
+    # Writes the frames. The farm points it at the job's folder, then renames them.
+    frames: {node: "108", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

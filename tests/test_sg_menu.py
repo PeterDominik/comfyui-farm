@@ -35,6 +35,8 @@ class Fit(unittest.TestCase):
                           "birefnet_ll": (True, True, True),              # and its model has a default
                           "flux2_klein_edit": (True, False, False),       # one image, and its prompt
                           "multimatte": (True, True, True),               # frames; its prompt may be empty
+                          "depth_anything3_normalized": (True, True, True),   # frames, nothing to set
+                          "depth_anything3_raw": (True, True, True),
                           "wan22_i2i": (True, False, False)})             # one image: its frame has to be picked
         self.assertEqual(got["ltx25_layout_render"]["why"], "it also needs Reference frame; it needs Prompt")
         self.assertEqual(got["sam3_ltx_alpha"]["why"], "it needs Subject")
@@ -99,10 +101,14 @@ class Items(unittest.TestCase):
         self.assertEqual(rows, [
             ("ComfyFarm Submit", "BiRefNet background removal", "Version", "raa"),
             ("ComfyFarm Submit", "BiRefNet matte (pick the model)", "Version", "raa"),
+            ("ComfyFarm Submit", "Depth Anything 3 depth (normalised)", "Version", "raa"),
+            ("ComfyFarm Submit", "Depth Anything 3 depth (raw)", "Version", "raa"),
             ("ComfyFarm Submit", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
             ("ComfyFarm Submit", "MultiMatte (soft matte from a prompt)", "Version", "raa"),
             ("ComfyFarm Submit + Publish", "BiRefNet background removal", "Version", "raa"),
             ("ComfyFarm Submit + Publish", "BiRefNet matte (pick the model)", "Version", "raa"),
+            ("ComfyFarm Submit + Publish", "Depth Anything 3 depth (normalised)", "Version", "raa"),
+            ("ComfyFarm Submit + Publish", "Depth Anything 3 depth (raw)", "Version", "raa"),
             ("ComfyFarm Submit + Publish", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
             ("ComfyFarm Submit + Publish", "MultiMatte (soft matte from a prompt)", "Version", "raa"),
             ("ComfyFarm Open", "BiRefNet background removal", "Version", "raa"),
@@ -111,6 +117,10 @@ class Items(unittest.TestCase):
             ("ComfyFarm Open", "BiRefNet matte (pick the model)", "Playlist", "raa"),
             ("ComfyFarm Open", "CHORD PBR maps from a diffuse texture", "Version", "raa"),
             ("ComfyFarm Open", "CHORD PBR maps from a diffuse texture", "Playlist", "raa"),
+            ("ComfyFarm Open", "Depth Anything 3 depth (normalised)", "Version", "raa"),
+            ("ComfyFarm Open", "Depth Anything 3 depth (normalised)", "Playlist", "raa"),
+            ("ComfyFarm Open", "Depth Anything 3 depth (raw)", "Version", "raa"),
+            ("ComfyFarm Open", "Depth Anything 3 depth (raw)", "Playlist", "raa"),
             ("ComfyFarm Open", "Flux 2 Klein 4B edit", "Version", "raa"),
             ("ComfyFarm Open", "Flux 2 Klein 4B edit", "Playlist", "raa"),
             ("ComfyFarm Open", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
@@ -127,12 +137,12 @@ class Items(unittest.TestCase):
             ("ComfyFarm Open", "SAM3 mask", "Playlist", "raa"),
             ("ComfyFarm Open", "Wan 2.2 image to image", "Version", "raa"),
             ("ComfyFarm Open", "Wan 2.2 image to image", "Playlist", "raa")])
-        self.assertEqual(m["items"][6]["url"], FARM + "/api/v1/shotgrid/ami?action=publish&workflow=ltx25_alpha_gen")
-        self.assertEqual([i["list_order"] for i in m["items"][:9]][::4], [100, 200, 300])     # Submit, + Publish, Open
+        self.assertEqual(m["items"][10]["url"], FARM + "/api/v1/shotgrid/ami?action=publish&workflow=ltx25_alpha_gen")
+        self.assertEqual([i["list_order"] for i in m["items"][:13]][::6], [100, 200, 300])    # Submit, + Publish, Open
         self.assertEqual(m["folders"], ["ComfyFarm Submit", "ComfyFarm Submit + Publish", "ComfyFarm Open"])
         self.assertEqual(M.build(wfs, publishes, {}, FARM)["items"], [])                      # no shows: no menu
         only = M.build(wfs, publishes, {"raa": "all"}, FARM)                                 # the default: Open only
-        self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 22))
+        self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 26))
         self.assertEqual([i["list_order"] for i in only["items"]][:2], [300, 300])          # as with the other folders on
 
 

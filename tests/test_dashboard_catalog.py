@@ -48,7 +48,7 @@ class Picks(unittest.TestCase):
     def test_first_of_each_when_nothing_is_picked(self):
         pick, = self.run_js(["catalogPick", [farm_tree(), None, None, None]])
         self.assertEqual([o["label"] for o in pick["providers"]], ["ComfyUI Local", "Python Local"])
-        self.assertEqual([o["label"] for o in pick["tasks"]], ["Masking", "Video", "Image", "Textures"])
+        self.assertEqual([o["label"] for o in pick["tasks"]], ["Masking", "Video", "Image", "Textures", "Utility"])
         self.assertEqual([o["value"] for o in pick["workflows"]], ["birefnet_comfy", "birefnet_ll", "ltx25_alpha_gen", "multimatte", "sam31_mask",
                                                                   "sam3_mask", "sam3_ltx_alpha"])
         self.assertEqual((pick["provider"], pick["task"], pick["workflow"]),

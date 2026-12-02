@@ -81,3 +81,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0073](0073-videos-from-an-api-provider.md) | Videos from an API provider: the job's movie | accepted |
 | [0074](0074-a-video-as-its-frames.md) | A video model's result as its frames, for Nuke | accepted |
 | [0075](0075-the-node-packs-requirements-are-pinned.md) | The node packs' requirements are pinned in the environment file | accepted |
+| [0076](0076-raw-values-as-float-exrs.md) | Raw values as float EXRs, written by ComfyFarm Save Image; a Utility menu | accepted |
