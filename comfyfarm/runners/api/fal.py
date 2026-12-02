@@ -96,6 +96,10 @@ def check(wf) -> list[str]:
         if field.endswith("_url") and many:
             problems.append(f"runner.upload: {field} takes one URL, and {' and '.join(params)} can give more "
                             f"(fal.ai names a field that takes several ..._urls)")
+    for param, field in (api.get("upload") or {}).items():
+        if getattr(wf.ports.get(param), "takes", None) == "video" and not field.endswith("_url"):
+            problems.append(f"runner.upload: {param} takes video, which goes as one MP4 to a ..._url field "
+                            f"(video_url), not {field}")
     ext = (wf.frames_ext or "").lower()
     movie = (wf.writes or {}).get("movie")
     if movie is not None:               # a video model (decision 0073): fal.ai's are MP4s

@@ -5,7 +5,8 @@ The gateway is an agent with this runner alone. gateway.yaml says which provider
 lanes for, how many, and the files their keys are in. Each provider's adapter (api/<name>.py)
 speaks to it; this runner does the rest for every provider alike:
 
-1. the inputs, as the agent prepared them (EXRs converted to PNG), are uploaded;
+1. the inputs, as the agent prepared them (EXRs converted to PNG), are uploaded; an input
+   that takes video is first made one MP4 of its frames in the run folder (decision 0077);
 2. the job is sent once, with the definition's fixed fields, its sent params and the
    uploaded URLs. What is sent is in the run folder before it goes, and the request's id
    as soon as the provider gives it. Nothing is ever sent twice: a job the gateway can't
@@ -433,10 +434,15 @@ class ApiRunner:
     async def _upload_and_send(self, h, wf, adapter, provider: str, values: dict, files: dict, run: Path) -> None:
         label = self._label(provider)
         urls: dict[str, list[str]] = {}
-        count = sum(len(v) for v in files.values())
+        video = {p for p in files if getattr(wf.ports.get(p), "takes", None) == "video"}
+        count = sum(1 if p in video else len(v) for p, v in files.items())
         done = 0
         for param, paths in files.items():
             urls[param] = []
+            if param in video:
+                h.rt.stage = "making the input's video"
+                await self.host.run_progress(h, h.rt.stage, force=True)
+                paths = [await self._clip(h, run, param)]
             for path in paths:
                 done += 1
                 h.rt.stage = f"uploading {'the input' if count == 1 else f'input {done}/{count}'} to {label}"
@@ -452,6 +458,28 @@ class ApiRunner:
         h.job["api_run"] = {**sent, "request_id": req["id"]}
         log.info("job %s sent to %s (%s): request %s", h.id[:8], label, wf.api["endpoint"], req["id"])
         self._follow_later(h)
+
+    async def _clip(self, h, run: Path, param: str) -> str:
+        """An input that takes video (decision 0077), made one MP4 in the run's folder from the
+        frames the agent prepared, at the clip's frame rate (the manager's request.clip)."""
+        from ...fileio import inputs as I
+        from ...fileio import preview as PV
+        from ...fileio.errors import ConvertError
+        request = h.job.get("request") or {}
+        clip = request.get("clip") or {}
+        seq = request.get("seq")
+        try:
+            pattern, numbers = I.load_path(I.Sequence(**seq))
+        except (TypeError, KeyError):
+            raise RunRejected(f"The job's {param} isn't an input this gateway can read: update the farm's code on "
+                              f"both.") from None
+        dst = str(run / f"{param}.mp4")
+        try:
+            return await PV.make_clip(pattern, numbers, clip.get("fps_str") or "24/1", dst, self.cfg.convert)
+        except ConvertError as e:
+            raise RunRejected(f"Couldn't make the input's video: {e}") from None
+        except Exception as e:      # no ffmpeg on the gateway (require_tool)
+            raise RunRejected(f"Couldn't make the input's video: {e}") from None
 
     def _make_folder(self, run: Path, job: dict) -> None:
         shutil.rmtree(run, ignore_errors=True)          # an earlier try of the same attempt, never sent

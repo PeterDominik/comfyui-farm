@@ -600,3 +600,12 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   drafts: Wan by resolution, Seedance at a reviewed price (fal.ai bills it by the token and its
   pricing API answers 404 for it). Next: ComfyUI Local > Utility with Depth Anything 3's depth,
   added to the order by Peter on 1 December, then video editing and upscaling (video inputs).
+
+  ComfyUI Local > Utility with Depth Anything 3's depth (0076), tested by Peter on the pilot on 2
+  December: the normalised map as 16-bit PNGs and the raw depth as float EXRs, which ComfyFarm
+  Save Image now writes.
+
+  Step 9's fourth pull request, video editing and upscaling, began with video inputs (0077): an
+  API definition's primary input can take a clip, which the gateway sends as one MP4 made from
+  the frames the agent prepared, held by its seconds; Kling O3 Pro's video edit, reviewed from
+  fal.ai's page. Next: the upscalers and other edits Peter picks, from his live drafts.

@@ -26,7 +26,8 @@ from .tools import require_tool
 
 __all__ = ["Sequence", "MOVIE_EXTENSIONS", "TEXTURE_EXTENSIONS", "resolve_sequence", "loaded_names", "texture_numbers",
            "folder_input", "texture_input", "resolve_movie", "has_slate", "scaled_text", "resolve_input", "work_sizes",
-           "batch_sequence", "frame_numbers", "load_path", "load_file", "one_image", "frame_limit", "summary"]
+           "batch_sequence", "frame_numbers", "load_path", "load_file", "one_image", "frame_limit", "clip",
+           "summary"]
 
 
 @dataclass
@@ -553,6 +554,28 @@ def frame_limit(seq: Sequence, most: int | None) -> None:
     first = seq.first if seq.first is not None else 1001
     raise SequenceError(f"This workflow takes at most {most} frames, and the input has {seq.frame_count}. "
                         f"Give a shorter range, e.g. {first}-{first + most - 1}.")
+
+
+def clip(seq: Sequence, fps: float, fps_str: str, seconds: dict | None = None, who: str = "This workflow") -> dict:
+    """An input that takes video (decision 0077): a sequence or movie sent as one video, at
+    `fps` (the movie's own rate, else the farm's). {fps, fps_str, frames, seconds}; a still,
+    or a clip shorter or longer than the provider takes (`seconds`: {min, max}), is refused."""
+    frames = seq.frame_count or 1
+    if frames < 2:
+        raise SequenceError(f"{who} takes a clip, a sequence or movie of 2 frames or more, not one image.")
+    length = frames / fps
+    lo, hi = (seconds or {}).get("min"), (seconds or {}).get("max")
+    first = seq.first if seq.first is not None else 1001
+    at = f"{frames} frames at {fps:g} fps is {length:.2f} seconds"
+    if hi is not None and length > hi + 1e-9:
+        most = int(hi * fps + 1e-9)
+        raise SequenceError(f"{who} takes at most {hi:g} seconds, and the input is longer ({at}). Give a shorter "
+                            f"range, e.g. {first}-{first + most - 1}.")
+    if lo is not None and length < lo - 1e-9:
+        least = int(-(-lo * fps // 1))
+        raise SequenceError(f"{who} takes at least {lo:g} seconds, and the input is shorter ({at}): give at least "
+                            f"{least} frames.")
+    return {"fps": float(fps), "fps_str": fps_str, "frames": frames, "seconds": round(length, 6)}
 
 
 def summary(seq: Sequence | None, pc: PathsConfig) -> dict | None:

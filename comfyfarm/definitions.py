@@ -455,7 +455,9 @@ class ParamError(ValueError):
 #   output_folder  -> where results go; the gateway still adds <shot>/<shot>_<tag>_vNNN
 GATEWAY_TYPES = ("input", "sequence", "output_folder")
 INPUT_TYPES = ("input", "sequence")
-TAKES = ("image", "images")
+TAKES = ("image", "images", "video")
+# takes: video (decision 0077): a clip, a sequence or movie of 2 frames or more, which the
+# gateway sends to an outside provider as one MP4. Only an API definition's primary input.
 
 
 
@@ -463,9 +465,11 @@ TAKES = ("image", "images")
 class Port:
     """A workflow's image input: what it takes, and the node that loads it.
 
-    takes: image (exactly one image: a sequence or movie must name its frame) or images
-    (a batch of frames). per_run (texture workflows): the most tiles one run takes; more
-    make a set of runs into one folder.
+    takes: image (exactly one image: a sequence or movie must name its frame), images
+    (a batch of frames) or video (a clip sent as one video file, API definitions only;
+    `seconds: {min, max}` is how long the provider takes one, at the clip's frame rate).
+    per_run (texture workflows): the most tiles one run takes; more make a set of runs into
+    one folder.
 
     A workflow with several inputs names one `primary`: it names the outputs and numbers
     their frames. Another input with `match: <primary>` is read at the primary's frames
@@ -479,6 +483,7 @@ class Port:
     path_node: dict | None = None   # informational: gets the input as resolved
     work_resolution: int | None = None
     max_frames: int | None = None
+    seconds: Any = None             # takes: video: {min, max} seconds the provider takes
     per_run: int | None = None
     primary: bool = False
     match: str | None = None
@@ -679,6 +684,7 @@ class Definition:
                 self.ports[pname] = self.PORT(pname, takes=p.get("takes") or "images", loader=p.get("loader") or {},
                                               path_node=p.get("path_node"), work_resolution=p.get("work_resolution"),
                                               max_frames=(p.get("frames") or {}).get("max"), per_run=p.get("per_run"),
+                                              seconds=p.get("seconds"),
                                               primary=bool(p.get("primary", False)), match=p.get("match"),
                                               required=bool(p.get("required", False)),
                                               empty=list(p.get("empty") or []), given=list(p.get("given") or []),
@@ -834,7 +840,12 @@ class Definition:
             problems.append("cost.provider_price: true (the estimate uses the provider's price that day) or false "
                             "(its pricing doesn't price a job, so the reviewed one; decision 0071)")
         q = c.get("quantity", 1)
-        if isinstance(q, dict):
+        if isinstance(q, dict) and set(q) == {"input"}:
+            # The input clip's seconds (decision 0077): a video edit or upscale bills by its length.
+            if q["input"] != "seconds" or not (self.port and self.port.takes == "video"):
+                problems.append("cost.quantity: {input: seconds} is the input clip's length, for a definition whose "
+                                "input takes video")
+        elif isinstance(q, dict):
             p = self.params.get(q.get("param") or "") if set(q) == {"param"} else None
             # A number param, or a choice of numbers (fal.ai gives a video's seconds as "5", "10"; 0073).
             if p is None or not (p.type in ("int", "float") or (p.type == "choice" and p.choices
@@ -1054,7 +1065,22 @@ class Definition:
         where = self._where(port)
         problems = []
         if port.takes not in TAKES:
-            return [f"{where}: takes must be image or images, not {port.takes!r}"]
+            return [f"{where}: takes must be image, images or video, not {port.takes!r}"]
+        if port.takes == "video":
+            if self.runner_type != "api":
+                problems.append(f"{where}: takes video is sent to an outside provider as one video file; only an API "
+                                f"definition (runner: {{type: api}}) takes it")
+            elif port is not self.port:
+                problems.append(f"{where}: only the primary input takes video")
+        sec = port.seconds
+        if sec is not None:
+            ok = isinstance(sec, dict) and sec and set(sec) <= {"min", "max"} and all(
+                not isinstance(v, bool) and isinstance(v, (int, float)) and v > 0 for v in sec.values())
+            if not ok or (ok and sec.get("min", 0) > sec.get("max", float("inf"))):
+                problems.append(f"{where}: seconds is {{min: <seconds>, max: <seconds>}}, how long a clip the "
+                                f"provider takes, e.g. {{min: 3, max: 15}}")
+            elif port.takes != "video":
+                problems.append(f"{where}: seconds is for an input that takes video")
         mx = port.max_frames
         if mx is not None and (isinstance(mx, bool) or not isinstance(mx, int) or mx < 1):
             problems.append(f"{where}: frames.max {mx!r} isn't a number of frames (1 or more)")
@@ -1102,15 +1128,17 @@ class Definition:
 
     def request(self, values: dict, seq=None, out_dir: str | None = None,
                 frames_prefix: str | None = None, preview_prefix: str | None = None,
-                textures: dict | None = None, inputs: dict | None = None, writes: dict | None = None) -> dict:
+                textures: dict | None = None, inputs: dict | None = None, writes: dict | None = None,
+                clip: dict | None = None) -> dict:
         """What build() takes, as plain data: the manager stores this in place of the graph,
         and the machine that runs the job builds the graph from it (build_from). `writes`:
-        where each kind on the generic route goes and what its files start with (0036)."""
+        where each kind on the generic route goes and what its files start with (0036).
+        `clip`: an input that takes video, {fps, fps_str, frames, seconds} (0077)."""
         return {"definition": self.digest, "values": values, "seq": seq.as_dict() if seq is not None else None,
                 "out_dir": out_dir, "frames_prefix": frames_prefix, "preview_prefix": preview_prefix,
                 "textures": textures,
                 "inputs": {k: v.as_dict() if v is not None else None for k, v in (inputs or {}).items()},
-                **({"writes": writes} if writes else {})}
+                **({"writes": writes} if writes else {}), **({"clip": clip} if clip else {})}
 
     def schema(self) -> dict:
         params = []

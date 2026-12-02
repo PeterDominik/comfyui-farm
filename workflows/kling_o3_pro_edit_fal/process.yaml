@@ -1,0 +1,90 @@
+# Drafted by `comfyfarm fal draft fal-ai/kling-video/o3/pro/video-to-video/edit` on 2026-12-02,
+# from the stand-in's copy of fal.ai's description (its page, llms.txt, 2 December 2026) and
+# fal.ai's price on that page (decision 0065). Reviewed by Claude for Peter, 2 December 2026: the
+# first video edit of step 9, and the first definition whose input is a clip (decision 0077).
+#
+# An API definition (decisions 0055, 0056): the job runs at fal.ai, sent by the farm's
+# gateway, never on a farm GPU. Full reference: "API definitions and the gateway" in README.md.
+
+id: kling_o3_pro_edit_fal
+label: Kling O3 Pro (video edit)
+description: >
+  Edits a clip of 3 to 15 seconds from a prompt with Kuaishou's Kling O3 Pro at fal.ai, keeping
+  its motion: a new subject, setting or look, optionally guided by a reference image. No
+  soundtrack. The result is a PNG sequence numbered on from the clip's first frame, with a
+  preview movie, for Nuke; it has as many frames as Kling's video, which needn't match the
+  plate's. The clip, the image and the prompt leave Rodeo's network: they are sent to fal.ai,
+  which keeps the uploads an hour and neither the job nor its result in its request history.
+tag: klingo3edit                # in the output file names: <source>.klingo3edit_vNNN.<frame>.png
+task: video                     # in the menus: fal.ai > Video > Kling O3 Pro (video edit)
+provider: fal                   # providers/fal.yaml: off-site, through the gateway
+family: kling-o3-pro-video-edit         # the same model at other providers, for comparing prices (later)
+class: interactive
+limits: {max_minutes: 30}       # at fal.ai, queue included; then it is cancelled there
+models: [{file: fal-ai/kling-video/o3/pro/video-to-video/edit, licence: fal-commercial}]
+# What a job costs (decisions 0059, 0077): fal.ai's page (2 December 2026) says $0.168 a second of
+# the video it makes, which is as long as the clip. A job is held at the clip's seconds at the
+# farm's frame rate (the movie's own, else 24), and fal.ai's bill settles it.
+cost:
+  unit: second
+  price: 0.168
+  quantity: {input: seconds}    # 120 frames at 24 fps: 5 seconds, $0.84
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: false                 # not offered on ShotGrid Versions during the pilot
+# Kling takes 720 to 3840 pixels a side and a file of at most 200 MB: plates over 1920 are scaled
+# down first, which keeps 15 seconds of near-lossless H.264 well under it.
+work_resolution: 1920
+
+params:
+  input:
+    type: input
+    takes: video
+    label: Clip
+    required: true
+    primary: true
+    seconds: {min: 3, max: 15}  # what fal.ai's page says Kling takes
+    help: >
+      The clip to edit, 3 to 15 seconds: a sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1120, or a .mov/.mp4 (numbered from its
+      timecode). EXRs are converted with the shot's OCIO look first and plates over 1920 pixels
+      scaled down; it is sent as one MP4 at the movie's frame rate, else 24 frames a second.
+
+  reference:
+    type: input
+    takes: image
+    label: Reference image
+    help: >
+      Optional: an image of a look, a character or an object for the prompt to use, given as a
+      file, or a sequence or movie with its frame after it. The prompt names it @Image1.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What to change, and what to keep: the clip is @Video1, the reference image @Image1, e.g.
+      "Replace the car in @Video1 with the red truck from @Image1, keep the camera move".
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The edited video's frames go into a folder named after the shot inside this one, as
+      <source>.klingo3edit_vNNN.<frame>.png, numbered on from the clip's first frame, with a
+      preview movie of them. Each run takes the next free version. Leave empty for the show's
+      renders folder. Never inside .published.
+
+writes:
+  # fal.ai's video, written by the gateway as its frames, for Nuke (decision 0074).
+  frames: {ext: png, video: true}
+
+runner:
+  type: api
+  endpoint: fal-ai/kling-video/o3/pro/video-to-video/edit
+  upload: {input: video_url, reference: image_urls}
+  send: {prompt: prompt}
+  # Left to fal.ai's defaults: elements (characters or objects with several pictures each, not
+  # offered yet), shot_type and enable_safety_checker.
+  # Never the artist's (decisions 0062, 0077): a clip made from frames has no sound to keep.
+  fixed:
+    keep_audio: false

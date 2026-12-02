@@ -18,6 +18,7 @@ from .errors import SequenceError
 
 __all__ = ["SequenceError", "normalize", "to_farm", "to_posix", "frame_pattern", "parse_input", "context_from_path",
            "source_stem", "split_input_path", "check_writable", "template_fields", "render", "frame_file",
+           "printf_pattern",
            "parse_frames", "frames_text", "LOADER_EXTENSIONS", "CONVERTED_SEQUENCE_EXTENSIONS", "MOVIE_EXTENSIONS"]
 
 
@@ -106,6 +107,18 @@ def _pattern_regex(filename: str) -> re.Pattern | None:
     return re.compile(
         "^" + re.escape(filename[: t.start()]) + r"(-?\d+)" + re.escape(filename[t.end():]) + "$"
     )
+
+
+def printf_pattern(filename: str) -> str | None:
+    """A frame pattern as ffmpeg reads one: 'plate.####.png' -> 'plate.%04d.png' (also
+    %04d, @@@@, $F4), a literal % doubled. None: the name has no frame token."""
+    t = _TOKEN_RE.search(filename)
+    if t is None:
+        return None
+    tok = t.group(0)
+    width = int(t.group(1) or 0) if tok.startswith("%") else int(t.group(2) or 0) if tok.startswith("$F") else len(tok)
+    token = f"%0{width}d" if width else "%d"
+    return filename[: t.start()].replace("%", "%%") + token + filename[t.end():].replace("%", "%%")
 
 
 def frame_file(filename: str, frame: int) -> str:

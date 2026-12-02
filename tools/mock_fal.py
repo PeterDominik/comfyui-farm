@@ -27,7 +27,9 @@ second, and GPT Image 2 (openai/gpt-image-2, and its /edit) and Nano Banana 2.1
 (google/nano-banana-2.1), by the token: its pricing says $1 a unit for those, as fal.ai's does. One video
 model (decision 0073): Kling 3.0 Pro from a start image (fal-ai/kling-video/v3/pro/image-to-video),
 by the second of video, more with its soundtrack; it returns one second of grey (24 frames)
-whatever the duration. To make a job go
+whatever the duration. One video edit (decision 0077): Kling O3 Pro's
+(fal-ai/kling-video/o3/pro/video-to-video/edit), a clip and a prompt in, billed by the clip's
+seconds; it takes only an MP4 uploaded to it, and returns the same second of grey. To make a job go
 wrong, put in the prompt: MOCK_FAIL (the model fails), MOCK_POLICY (the content check
 refuses it), MOCK_SLOW (it runs a minute).
 
@@ -180,6 +182,11 @@ MODELS = {
         "generate_audio": (bool, False), "return_last_frame": (bool, False), "bitrate_mode": (str, False),
         "codec": (str, False), "end_user_id": (str, False),
     },
+    # As fal.ai's page describes it (2 December 2026, its llms.txt): a clip and a prompt in, a video out.
+    "fal-ai/kling-video/o3/pro/video-to-video/edit": {
+        "prompt": (str, True), "video_url": (str, True), "image_urls": (list, False), "elements": (list, False),
+        "keep_audio": (bool, False), "enable_safety_checker": (bool, False), "shot_type": (str, False),
+    },
     "fal-ai/kling-video/v3/pro/text-to-video": {
         "prompt": (str, True), "duration": ((ENUM, tuple(str(s) for s in range(3, 16))), False),
         "generate_audio": (bool, False), "shot_type": ((ENUM, ("customize", "intelligent")), False),
@@ -191,7 +198,7 @@ MODELS = {
 OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/kling-video/v3/pro/image-to-video": "video",
           "fal-ai/kling-video/v3/pro/text-to-video": "video", "alibaba/wan-3.0/image-to-video": "video",
           "alibaba/wan-3.0/text-to-video": "video", "bytedance/seedance-2.0/image-to-video": "video",
-          "bytedance/seedance-2.0/text-to-video": "video"}
+          "bytedance/seedance-2.0/text-to-video": "video", "fal-ai/kling-video/o3/pro/video-to-video/edit": "video"}
 # A video model's price with its soundtrack, as a multiple of its price without (Kling 3.0 Pro:
 # $0.168 against $0.112 a second; fal.ai's page, 1 December 2026).
 # Endpoints fal.ai's pricing API answers 404 for, the whole call with them (Seedance 2.0's, as
@@ -249,6 +256,10 @@ ABOUT = {
                                "description": "Nano Banana 2.1 by Google generates images from text prompts, with "
                                               "output resolutions up to 4K, adjustable aspect ratios, and optional "
                                               "web search grounding."},
+    "fal-ai/kling-video/o3/pro/video-to-video/edit": {
+        "display_name": "Kling O3 Edit Video [Pro]", "category": "video-to-video", "license_type": "commercial",
+        "status": "active", "description": "Edit a video with a prompt, keeping its motion: swap subjects or "
+                                           "settings, guided by reference images or elements."},
     "fal-ai/birefnet/v2": {"display_name": "Birefnet Background Removal", "category": "image-to-image",
                            "license_type": "commercial", "status": "active",
                            "description": "bilateral reference framework (BiRefNet) for high-resolution dichotomous "
@@ -283,6 +294,8 @@ DEFAULTS_BY = {"fal-ai/nano-banana-pro": {"aspect_ratio": "1:1", "thinking_level
                "bytedance/seedance-2.0/text-to-video": {"resolution": "720p", "duration": "auto",
                                                         "aspect_ratio": "auto", "generate_audio": True,
                                                         "return_last_frame": False},
+               "fal-ai/kling-video/o3/pro/video-to-video/edit": {"keep_audio": True, "enable_safety_checker": True,
+                                                                 "shot_type": "customize"},
                "fal-ai/kling-video/v3/pro/text-to-video": {"duration": "5", "generate_audio": True,
                                                            "shot_type": "customize", "aspect_ratio": "16:9",
                                                            "cfg_scale": 0.5,
@@ -294,7 +307,8 @@ SAID = {"prompt": "The prompt for image editing.",
         "generate.", "seed": "The seed for the random number generator.",
         "image_url": "URL of the image to remove background from",
         "model": "Model to use for background removal.", "operating_resolution": "The resolution to operate on.",
-        "mask_only": "Whether to return only the segmentation mask without applying it to the image."}
+        "mask_only": "Whether to return only the segmentation mask without applying it to the image.",
+        "video_url": "URL of the reference video. Must be .mp4 or .mov, 3-15 s long, 720-3840 px, at most 200 MB."}
 SAID_BY = {**{e: {"prompt": "The text prompt to generate an image from."}
               for e in ("fal-ai/nano-banana-2", "fal-ai/nano-banana-pro")},
            "fal-ai/flux-2-pro": {"prompt": "The prompt to generate an image from.",
@@ -327,7 +341,9 @@ PRICES = {"fal-ai/nano-banana-2/edit": (0.08, "images", "USD"),      # "images",
           # Not priced by fal.ai's pricing API (UNPRICED: it answers 404); what the stand-in bills a
           # second of them at, 720p's on fal.ai's page.
           "bytedance/seedance-2.0/image-to-video": (0.3034, "seconds", "USD"),
-          "bytedance/seedance-2.0/text-to-video": (0.3034, "seconds", "USD")}
+          "bytedance/seedance-2.0/text-to-video": (0.3034, "seconds", "USD"),
+          # Its page (2 December 2026): $0.168 a second of the video it makes, as long as the clip.
+          "fal-ai/kling-video/o3/pro/video-to-video/edit": (0.168, "seconds", "USD")}
 
 
 def token_cost(endpoint: str, data: dict) -> float | None:
@@ -444,6 +460,18 @@ TINY_MP4 = (
 def tiny_mp4() -> bytes:
     """A real MP4, 24 grey frames, whatever the duration asked for."""
     return base64.b64decode(TINY_MP4)
+
+
+def mp4_seconds(data: bytes) -> float | None:
+    """An MP4's length in seconds, from its movie header (mvhd): its duration over its timescale."""
+    at = data.find(b"mvhd")
+    if at < 0 or len(data) < at + 32:
+        return None
+    if data[at + 4] == 1:                       # version 1: 64-bit times
+        scale, duration = struct.unpack(">IQ", data[at + 24:at + 36])
+    else:
+        scale, duration = struct.unpack(">II", data[at + 16:at + 24])
+    return duration / scale if scale else None
 
 
 def grey_png(width: int, height: int) -> bytes:
@@ -600,12 +628,18 @@ class MockFal:
                              "type": "extra_forbidden"})
         urls = [("image_urls", i, u) for i, u in enumerate(data.get("image_urls") or []
                                                          if isinstance(data.get("image_urls"), list) else [])]
-        urls += [(f, None, data[f]) for f in ("image_url", "start_image_url", "end_image_url")
+        urls += [(f, None, data[f]) for f in ("image_url", "start_image_url", "end_image_url", "video_url")
                  if isinstance(data.get(f), str)]
         for field, i, u in urls:
             if not (isinstance(u, str) and (u.startswith("data:") or urlsplit(u).path in self.files)):
                 problems.append({"loc": ["body", field] + ([] if i is None else [i]), "msg": "The stand-in can't "
                                  "download this file (upload it to its CDN first)", "type": "file_download_error"})
+        video = data.get("video_url")
+        if isinstance(video, str) and urlsplit(video).path in self.files:
+            body, ctype = self.files[urlsplit(video).path]
+            if ctype != "video/mp4" or body[4:8] != b"ftyp":
+                problems.append({"loc": ["body", "video_url"], "msg": "The video must be an MP4 or MOV file",
+                                 "type": "invalid_video"})
         if data.get("output_format", "png") != "png":
             problems.append({"loc": ["body", "output_format"], "msg": "The stand-in makes PNGs only",
                              "type": "feature_not_supported"})
@@ -676,6 +710,9 @@ class MockFal:
             if OUTPUT.get(r["endpoint"]) == "video":     # by the second of video, more with its sound
                 defaults = DEFAULTS_BY.get(r["endpoint"], {})
                 quantity = float(r["input"].get("duration") or defaults.get("duration") or 5)
+                if "video_url" in r["input"]:           # an edit: as long as the clip it was given
+                    body = self.files.get(urlsplit(r["input"]["video_url"]).path, (b"",))[0]
+                    quantity = round(mp4_seconds(body) or 0.0, 6)
                 if r["input"].get("generate_audio", defaults.get("generate_audio", False)):
                     quantity *= AUDIO.get(r["endpoint"], 1.0)
             elif "second" in unit:      # by the compute second: the time it ran, a second at least

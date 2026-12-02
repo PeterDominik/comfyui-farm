@@ -28,7 +28,8 @@ from .errors import ConvertError
 from .media import frame_to_timecode, image_size
 from .tools import require_tool
 
-__all__ = ["PRESET", "rate_text", "movie_size", "movie_command", "why", "make_movie"]
+__all__ = ["PRESET", "rate_text", "movie_size", "movie_command", "why", "make_movie", "CLIP_CRF", "clip_command",
+           "make_clip"]
 
 PRESET = "veryfast"     # x264: a few seconds for a shot's frames; slower presets barely shrink it
 
@@ -100,6 +101,49 @@ async def make_movie(frames: dict, settings: dict, dst: str, cc: ConvertConfig) 
         size = None
     tmp = f"{dst[:-4]}.{uuid.uuid4().hex[:8]}.part.mp4"
     code, out = await C._run(movie_command(ffmpeg, pattern, first, count, settings, size, tmp))
+    if code != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise ConvertError(f"ffmpeg couldn't make it: {why(out) or f'exit {code}'}")
+    os.replace(tmp, dst)
+    return dst
+
+
+# An input sent to an outside provider as one video (decision 0077): near-lossless, so the
+# model sees the plate, not the encoder. 15 s of HD is about 60 MB, under fal.ai's 200 MB.
+CLIP_CRF = 12
+
+
+def clip_command(ffmpeg: list[str], pattern: str, first: int, count: int, fps_str: str, dst: str) -> list[str]:
+    """ffmpeg for an input clip's frames, `pattern` (printf-style) first..first+count-1 -> dst
+    (.mp4): H.264 at its own size (each side made even), every frame once at fps_str, BT.709
+    as the preview movies are, no audio, no timecode."""
+    vf = r"scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p"
+    return [*ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y",
+            "-framerate", fps_str, "-start_number", str(first), "-i", pattern, "-frames:v", str(count),
+            "-vf", vf, "-c:v", "libx264", "-preset", PRESET, "-crf", str(CLIP_CRF), "-pix_fmt", "yuv420p",
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-an",
+            "-movflags", "+faststart", "-f", "mp4", dst]
+
+
+async def make_clip(pattern: str, numbers: list[int] | None, fps_str: str, dst: str, cc: ConvertConfig) -> str:
+    """Write an input clip's frames to dst, one MP4, whole or not at all: `pattern` and
+    `numbers` as the loader reads them (inputs.load_path: a converted input's PNGs in the
+    scratch folder, else the files given). Its frames must run on with no gap. ConvertError
+    says why it couldn't."""
+    if not numbers or len(numbers) < 2:
+        raise ConvertError("a clip needs 2 frames or more")
+    if numbers != list(range(numbers[0], numbers[0] + len(numbers))):
+        raise ConvertError("its frames don't run on one after another, so they can't be one video")
+    from .paths import printf_pattern
+    printf = printf_pattern(pattern)
+    if printf is None:
+        raise ConvertError(f"{os.path.basename(pattern)} isn't a numbered sequence")
+    ffmpeg = require_tool(cc, "ffmpeg")
+    tmp = f"{dst[:-4]}.{uuid.uuid4().hex[:8]}.part.mp4"
+    code, out = await C._run(clip_command(ffmpeg, printf, numbers[0], len(numbers), fps_str, tmp))
     if code != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
         try:
             os.remove(tmp)

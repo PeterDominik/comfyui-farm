@@ -23,6 +23,7 @@ from ..config import Config
 from ..fileio import inputs as I
 from ..fileio import naming as N
 from ..fileio import paths as P
+from ..fileio import preview as PV
 from ..fileio import scratch as S
 from ..fileio import textures as T
 from ..fileio.errors import SequenceError
@@ -343,10 +344,18 @@ class Farm:
                                   work_resolution=wf.work_resolution, preview=job_id == "preview",
                                   listing=wf.port.reads_folder) \
                 if wf.sequence_param else None
+            clip = None
             if seq is not None and wf.port.takes == "image":
                 I.one_image(seq, pc)        # one frame of a sequence or movie, named by the artist
             elif seq is not None:
                 I.frame_limit(seq, wf.port.max_frames)
+            if seq is not None and wf.port.takes == "video":
+                # Sent as one video (decision 0077), at the movie's own rate, else the farm's.
+                c = seq.convert or {}
+                movie = c.get("kind") == "movie" and c.get("fps")
+                fps = float(c["fps"]) if movie else float(self.cfg.preview.fps)
+                fps_str = (c.get("fps_str") or PV.rate_text(fps)) if movie else PV.rate_text(fps)
+                clip = I.clip(seq, fps, fps_str, wf.port.seconds)
         except SequenceError as e:
             if src:
                 raise SequenceError(f"ShotGrid Version {src['code']} ({src['kind']} {src['path']}): {e}") from None
@@ -376,7 +385,8 @@ class Farm:
             provider = self.provider_of(wf)
             label = provider.label if provider is not None else wf.provider
             try:
-                cost = PR.estimate(wf, values, self.desk.price(wf) if self.desk else None, label)
+                cost = PR.estimate(wf, values, self.desk.price(wf) if self.desk else None, label,
+                                   seconds=clip["seconds"] if clip else None)
             except PR.PriceError as e:
                 raise FarmError(str(e), 409) from None
             moved = PR.drift_note(wf, cost, label)
@@ -395,7 +405,7 @@ class Farm:
         # With no input, the files are named after the shot, else the show (decision 0068).
         source = seq.source if seq else (shot_ or show_ or wf.tag)
         plan = {"notes": notes + (list((seq.convert or {}).get("notes", [])) if seq else []),
-                "wf": wf, "values": values, "seq": seq, "inputs": others, "sources": sources,
+                "wf": wf, "values": values, "seq": seq, "inputs": others, "sources": sources, "clip": clip,
                 "show": show_, "shot": shot_, "seq_name": seq_name,
                 "source": source, "out_dir": None, "version": None, "picked": None, "artifacts": [], "cfg": cfg,
                 "cost": cost, "budget": budget, "provider_label": label}
@@ -793,7 +803,8 @@ class Farm:
                 self.wake()
                 return job
             # What the machine that runs it builds its graph from (decision 0013).
-            request = wf.request(values, seq, out_dir, inputs=plan["inputs"], **self._artifacts(plan, "request"))
+            request = wf.request(values, seq, out_dir, inputs=plan["inputs"], clip=plan.get("clip"),
+                                 **self._artifacts(plan, "request"))
             info = self._info(plan, seq, self._artifacts(plan, "info", job_id))
             if pub:
                 info["publish_request"] = pub

@@ -2636,6 +2636,27 @@ runner:
   720p, a factor for each size, rounded up from fal.ai's token formula; "auto" seconds, which
   nothing could price beforehand, aren't offered. A pricing call fal.ai refuses (404) is asked
   again one endpoint at a time, so one it doesn't price keeps no other price away.
+- **Video inputs** (decision 0077). An API definition's primary input can take a clip, which
+  goes to the provider as one MP4:
+
+  ```yaml
+  input: {type: input, takes: video, label: Clip, required: true, primary: true,
+          seconds: {min: 3, max: 15}}
+  ...
+  cost: {unit: second, price: 0.168, quantity: {input: seconds}}
+  ```
+
+  The input is a sequence or a movie, 2 frames or more (a still is refused). The manager works
+  out its frame rate (a movie's own, else `preview.fps`, 24) and its seconds, refuses a clip
+  outside `seconds`, and holds the job by them (`quantity: {input: seconds}`). The agent
+  prepares its frames as for any input (EXRs through the shot's OCIO look, a movie's range
+  extracted, plates over `work_resolution` scaled down); the gateway then encodes them with
+  ffmpeg into `<param>.mp4` in the run's folder (H.264, CRF 12, BT.709, no sound, each side made
+  even) and uploads that one file to a `..._url` field. `kling_o3_pro_edit_fal` is the first:
+  Kling O3 Pro's video edit, a clip of 3 to 15 seconds, a prompt and an optional reference image,
+  $0.168 a second of the clip, its result as frames numbered on from the clip's first frame
+  (fal.ai > Video > Kling O3 Pro (video edit)). `comfyfarm fal draft` drafts a `video_url` field
+  as such an input.
 - **What it costs** (decision 0059). An API definition has a `cost` block, from its
   provider's page for the model, reviewed like the rest of the definition:
   - `unit`: the provider's billing unit (image);
@@ -2898,6 +2919,8 @@ outputs:                       # nodes the gateway points at each job's versione
   - `takes: image`: exactly one image, for ComfyFarm Load Image. A sequence or movie must
     name its frame (`…/plate.%04d.png 1050`); without one it's refused with the frames it
     has. The output is numbered like that frame.
+  - `takes: video`: a clip sent as one MP4, for an API definition's primary input only
+    (decision 0077; see *Video inputs* under the API definitions).
   - Older manifests write an `images` input as `type: sequence`, with `loader` and
     `path_node` in a `sequence:` section. Both work; clients see either as the same field.
 - **Several inputs** (a plate, its matte, a reference image): one `type: input` param each.
