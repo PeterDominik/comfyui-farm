@@ -122,7 +122,7 @@ for the rest:
    MultiMatte, CorridorKey after legal's sign-off (the project's masking licence check,
    26 November);
 4. step 9's video generation;
-5. ComfyUI Local > Depth with Depth Anything 3 (Peter, 1 December), below;
+5. ComfyUI Local > Utility with Depth Anything 3's depth (Peter, 1 December), below;
 6. step 9's video editing and upscaling;
 7. Depth Anything 3's 3D half, below;
 8. then steps 7, 8, 10 and 11.
@@ -134,15 +134,17 @@ its Apache-2.0 weights are used, the four Comfy-Org ships in `models/geometry_es
 DA3-Small, DA3-Base, DA3Mono-Large and DA3Metric-Large. DA3-Large, DA3-Giant and
 DA3Nested-Giant-Large (and their 1.1 versions) are CC BY-NC 4.0, non-commercial: never on the
 farm, like LTX.
-- Item 5, ComfyUI Local > Depth, from Peter's exports, as the masking menu was: a depth pass of
-  a plate, frame by frame (mono mode), with Mono-Large (relative depth and a sky mask) and
-  Metric-Large (depth in metres); the model and its working size picked, `work_resolution:
-  1920`, a few frames at a time. First as 16-bit PNGs (normalised depth, the sky mask); then
-  raw metric depth as float EXRs for Nuke's ZDefocus and depth fog, which ComfyFarm Save Image
-  doesn't write yet (8- or 16-bit PNGs only). Each frame on its own, so depth can flicker.
+- Item 5, ComfyUI Local > Utility, a new task (Peter, 1 December: passes with nothing to set but
+  the input, as ComfyUI's own Utility nodes). Two workflows from Peter's exports, both on
+  Mono-Large, frame by frame (mono mode), `work_resolution: 1920`: the normalised depth as 16-bit
+  PNGs (each frame scaled on its own, so it can shift across a shot), and the raw depth as
+  float EXRs for comp to scale and grade (ZDefocus, depth fog), which ComfyFarm Save Image
+  learns to write (decision 0076). #173.
+- Depth in metres (Metric-Large) moves to item 7: Metric-Large's output needs the shot's focal
+  length to be metres, and the 3D half solves the camera from the plate (Peter, 1 December).
 - Item 7, its 3D half: multi-view mode (Small and Base only) takes a whole shot at once, for
-  depth that holds across frames and a camera solved from the plate; and a point cloud or
-  mesh of a frame. These are new kinds of output (a camera Nuke can read, `.ply` or `.glb`)
+  depth that holds across frames and a camera solved from the plate, and with it depth in
+  metres; and a point cloud or mesh of a frame. These are new kinds of output (a camera Nuke can read, `.ply` or `.glb`)
   and need a look at how far a shot's frames fit on a 24 GB card. A spike first, on `rnd`.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
@@ -596,5 +598,5 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   environment file, sync the farm.
   Then Seedance 2.0 and Wan 3.0, from a start frame and from a prompt, reviewed from Peter's live
   drafts: Wan by resolution, Seedance at a reviewed price (fal.ai bills it by the token and its
-  pricing API answers 404 for it). Next: ComfyUI Local > Depth with Depth Anything 3, added to
-  the order by Peter on 1 December, then video editing and upscaling (video inputs).
+  pricing API answers 404 for it). Next: ComfyUI Local > Utility with Depth Anything 3's depth,
+  added to the order by Peter on 1 December, then video editing and upscaling (video inputs).
