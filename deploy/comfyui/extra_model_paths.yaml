@@ -53,3 +53,5 @@ comfyfarm:
   custom_nodes: custom_nodes/
   checkpoints: models/checkpoints/
   loras: models/loras/
+  background_removal: models/background_removal/
+  geometry_estimation: models/geometry_estimation/
