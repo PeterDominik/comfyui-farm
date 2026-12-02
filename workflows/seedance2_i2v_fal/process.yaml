@@ -1,0 +1,115 @@
+# Drafted by `comfyfarm fal draft bytedance/seedance-2.0/image-to-video` on 2026-12-01, from
+# fal.ai's description of the endpoint (decision 0065; Peter's live draft). fal.ai's model API gave
+# no name, category or licence for it, and its pricing API none: 404. Reviewed by Claude for
+# Peter, 1 December 2026, against fal.ai's page (llms.txt), which also names the endpoint the
+# jobs go to: bytedance/seedance-2.0/image-to-video (its schema files it as fal-ai/seedance-2).
+#
+# An API definition (decisions 0055, 0056): the job runs at fal.ai, sent by the farm's
+# gateway, never on a farm GPU. Full reference: "API definitions and the gateway" in README.md.
+
+id: seedance2_i2v_fal
+label: Seedance 2.0 (start frame to video)
+description: >
+  Makes a video of 4 to 15 seconds from a start frame and a prompt, with ByteDance's Seedance
+  2.0 at fal.ai, optionally ending on an end frame, at 480p, 720p, 1080p or 4K. No soundtrack.
+  The result is a PNG sequence numbered on from the start frame, with a preview movie, for Nuke.
+  The frames and the prompt leave Rodeo's network: they are sent to fal.ai, which keeps the
+  uploaded frames an hour.
+tag: seedance2                  # in the output file names: <source>.seedance2_vNNN.<frame>.png
+task: video                     # in the menus: fal.ai > Video > Seedance 2.0 (start frame to video)
+provider: fal                   # providers/fal.yaml: off-site, through the gateway
+family: seedance-2-image-to-video       # the same model at other providers, for comparing prices (later)
+class: interactive
+limits: {max_minutes: 30}       # at fal.ai, queue included; then it is cancelled there
+# fal.ai's model API gave no licence type for it; run through fal.ai's API, its terms grant the
+# commercial use of what it makes, as for the other fal.ai video models (Peter's rule, 26 November).
+models: [{file: bytedance/seedance-2.0/image-to-video, licence: fal-commercial}]
+# What a job costs (decisions 0059, 0071, 0073). fal.ai bills it by the token, (width x height x
+# seconds x 24) / 1024 tokens, at $0.014 a thousand to 1080p and $0.008 at 4K, with or without a
+# soundtrack; its page gives $0.3034 a second at 720p and $0.682 at 1080p. fal.ai's pricing API
+# doesn't price it (404), so the estimate is this reviewed price: $0.31 a second at 720p, and a
+# factor for each size, rounded up from the formula at 16:9 (480p about $0.136 a second, 4K about
+# $1.555), never under what's charged. fal.ai's bill settles each job.
+cost:
+  unit: second
+  price: 0.31
+  quantity: {param: duration}   # the seconds asked for
+  by:
+    param: resolution
+    factors: {"480p": 0.45, "720p": 1, "1080p": 2.21, "4k": 5.06}     # 5 seconds at 720p: $1.55
+  provider_price: false
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: false                 # not offered on ShotGrid Versions during the pilot
+work_resolution: 2048           # frames over this are scaled down first: a smaller upload is quicker
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Start frame
+    required: true
+    primary: true
+    help: >
+      The frame the video starts from: a file, or a sequence or movie with the frame to use after
+      it, e.g. /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the
+      shot's OCIO look first, and frames over 2048 pixels are scaled down.
+
+  end_image:
+    type: input
+    takes: image
+    label: End frame
+    help: "Optional: the frame the video ends on, given the same way."
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: "What happens in the shot: the motion, the action, the camera's move."
+
+  resolution:
+    type: choice
+    label: Resolution
+    choices: ["480p", "720p", "1080p", "4k"]
+    default: "720p"
+    help: >
+      The video's size. About $0.14 a second at 480p, $0.31 at 720p, $0.69 at 1080p and $1.57 at
+      4K, as held; fal.ai bills a little less.
+
+  duration:
+    type: choice
+    label: Seconds
+    # Not fal.ai's "auto" (the model picks the length): nothing could price that beforehand.
+    choices: ["4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
+    default: "5"
+    help: The video's length.
+
+  aspect_ratio:
+    type: choice
+    label: Aspect ratio
+    choices: ["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]
+    default: "auto"
+    help: The frame's shape. Auto keeps the start frame's.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The video's frames go into a folder named after the shot inside this one, as
+      <source>.seedance2_vNNN.<frame>.png, numbered on from the start frame, with a preview movie
+      of them. Each run takes the next free version. Leave empty for the show's renders folder.
+      Never inside .published.
+
+writes:
+  # fal.ai's video, written by the gateway as its frames, for Nuke (decision 0074).
+  frames: {ext: png, video: true}
+
+runner:
+  type: api
+  endpoint: bytedance/seedance-2.0/image-to-video
+  upload: {input: image_url, end_image: end_image_url}
+  send: {prompt: prompt, resolution: resolution, duration: duration, aspect_ratio: aspect_ratio}
+  # Left to fal.ai's defaults: bitrate_mode, codec, end_user_id.
+  # Never the artist's (decisions 0062, 0073): no soundtrack, and no extra last-frame image.
+  fixed:
+    generate_audio: false
+    return_last_frame: false

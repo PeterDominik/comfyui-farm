@@ -1,0 +1,112 @@
+# Drafted by `comfyfarm fal draft alibaba/wan-3.0/image-to-video` on 2026-12-01, from fal.ai's
+# description of the endpoint and its pricing API (decision 0065; Peter's live draft). Reviewed
+# by Claude for Peter, 1 December 2026, against fal.ai's page (llms.txt).
+#
+# An API definition (decisions 0055, 0056): the job runs at fal.ai, sent by the farm's
+# gateway, never on a farm GPU. Full reference: "API definitions and the gateway" in README.md.
+
+id: wan3_i2v_fal
+label: Wan 3.0 (start frame to video)
+description: >
+  Makes a video of 2 to 30 seconds from a start frame, with Alibaba's Wan 3.0 at fal.ai,
+  optionally ending on an end frame and led by a prompt, at 480p, 720p or 1080p. No soundtrack.
+  The result is a PNG sequence numbered on from the start frame, with a preview movie, for Nuke.
+  The frames and the prompt leave Rodeo's network: they are sent to fal.ai, which keeps the
+  uploaded frames an hour.
+tag: wan3                       # in the output file names: <source>.wan3_vNNN.<frame>.png
+task: video                     # in the menus: fal.ai > Video > Wan 3.0 (start frame to video)
+provider: fal                   # providers/fal.yaml: off-site, through the gateway
+family: wan-3-image-to-video    # the same model at other providers, for comparing prices (later)
+class: interactive
+limits: {max_minutes: 30}       # at fal.ai, queue included; then it is cancelled there
+models: [{file: alibaba/wan-3.0/image-to-video, licence: fal-commercial}]
+# What a job costs (decisions 0059, 0073): fal.ai's page, 1 December 2026: $0.05 a second at
+# 480p, $0.10 at 720p, $0.20 at 1080p. Its pricing API gives 480p's.
+cost:
+  unit: second
+  price: 0.05
+  quantity: {param: duration}   # the seconds asked for
+  by:
+    param: resolution
+    factors: {"480p": 1, "720p": 2, "1080p": 4}     # 5 seconds at 1080p: $1.00
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: false                 # not offered on ShotGrid Versions during the pilot
+work_resolution: 2048           # frames over this are scaled down first: a smaller upload is quicker
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Start frame
+    required: true
+    primary: true
+    help: >
+      The frame the video starts from: a file, or a sequence or movie with the frame to use after
+      it, e.g. /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the
+      shot's OCIO look first, and frames over 2048 pixels are scaled down.
+
+  end_image:
+    type: input
+    takes: image
+    label: End frame
+    help: "Optional: the frame the video ends on, given the same way."
+
+  prompt:
+    type: text
+    label: Prompt
+    help: >
+      Optional: the motion to make, the camera's move. Empty lets Wan decide from the frame.
+
+  resolution:
+    type: choice
+    label: Resolution
+    choices: ["480p", "720p", "1080p"]
+    default: "1080p"
+    help: The video's size. fal.ai charges $0.05 a second at 480p, $0.10 at 720p, $0.20 at 1080p.
+
+  aspect_ratio:
+    type: choice
+    label: Aspect ratio
+    choices: ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16"]
+    default: "adaptive"
+    help: The frame's shape. Adaptive keeps the start frame's.
+
+  duration:
+    type: int
+    label: Seconds
+    default: 5                    # an empty field is 5: none would let Wan pick, unpriced
+    min: 2
+    max: 30
+    help: The video's length, 2 to 30 seconds. 5 seconds at 1080p is $1.00.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    max: 2147483647
+    help: "Optional: the same seed, frame and prompt give the same video again."
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The video's frames go into a folder named after the shot inside this one, as
+      <source>.wan3_vNNN.<frame>.png, numbered on from the start frame, with a preview movie of
+      them. Each run takes the next free version. Leave empty for the show's renders folder.
+      Never inside .published.
+
+writes:
+  # fal.ai's video, written by the gateway as its frames, for Nuke (decision 0074).
+  frames: {ext: png, video: true}
+
+runner:
+  type: api
+  endpoint: alibaba/wan-3.0/image-to-video
+  upload: {input: start_image_url, end_image: end_image_url}
+  send: {prompt: prompt, resolution: resolution, aspect_ratio: aspect_ratio, duration: duration, seed: seed}
+  # Left to fal.ai's defaults: enable_prompt_expansion (on: it rewrites the prompt), enable_thinking,
+  # enable_safety_checker. The seconds are always sent: none would let Wan pick them, which
+  # nothing could price beforehand.
+  # Never the artist's (decisions 0062, 0073): no soundtrack.
+  fixed:
+    audio: false

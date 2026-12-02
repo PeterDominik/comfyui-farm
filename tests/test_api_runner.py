@@ -216,6 +216,23 @@ class FalAdapter(Tmp):
         self.assertEqual([(c["method"], c["path"], c["keyed"]) for c in self.mock.calls],
                          [("GET", "/v1/models/pricing", True)])
 
+    def test_one_endpoint_it_doesnt_price_keeps_no_other_price_away(self):
+        """fal.ai answered 404 for Seedance 2.0's prices (Peter's drafts, 1 December 2026): a
+        batch it refuses so is asked one endpoint at a time, and that one is left out."""
+        seedance = "bytedance/seedance-2.0/image-to-video"
+
+        async def go():
+            a = self.adapter()
+            try:
+                return await a.prices([EDIT, seedance, "alibaba/wan-3.0/image-to-video"])
+            finally:
+                await a.close()
+        self.assertEqual(asyncio.run(go()), {EDIT: {"unit_price": 0.08, "unit": "images", "currency": "USD"},
+                                             "alibaba/wan-3.0/image-to-video": {"unit_price": 0.05,
+                                                                                "unit": "seconds",
+                                                                                "currency": "USD"}})
+        self.assertEqual(len([c for c in self.mock.calls if c["path"] == "/v1/models/pricing"]), 4)
+
     def live(self, **kw):
         """fal.ai itself, as the gateway reaches it with live: true; its hosts answered here by
         the stand-in, whose files are on fal.ai's CDN's address. Nothing leaves this process."""
@@ -876,6 +893,40 @@ class TheGateway(Tmp):
         body = next(iter(self.mock.requests.values()))["input"]
         self.assertEqual(body, {"prompt": "a red barn at dusk, slow dolly in", "duration": "5", "aspect_ratio": "9:16",
                                 "cfg_scale": 0.5, "generate_audio": False})
+
+    def test_wan_3_priced_by_its_resolution(self):
+        """Wan 3.0 (Peter's draft, reviewed): $0.05 a second at 480p, 2x at 720p, 4x at 1080p."""
+        self.with_definitions("wan3_i2v_fal")
+        g = self.gateway()
+        values = {"input": f"{self.root}/shows/plate.png", "output_path": f"{self.root}/shows/out"}
+        for res, seconds, amount in (("1080p", 5, 1.0), ("720p", 10, 1.0), ("480p", 2, 0.1)):
+            plan = self.farm.plan("wan3_i2v_fal", {**values, "resolution": res, "duration": str(seconds)}, show="rnd")
+            self.assertEqual(round(plan["cost"]["amount"], 4), amount, res)
+        jid = self.farm.submit("wan3_i2v_fal", values, "ann", show="rnd")["id"]
+        self.beat(g)
+        out = self.ended(jid)["outputs"]
+        self.assertEqual((out["frames"], Path(out["frame_pattern"] % 1).name), (24, "plate.wan3_v001.0001.png"))
+        body = next(iter(self.mock.requests.values()))["input"]
+        self.assertTrue(body.pop("start_image_url").startswith(BASE + "/files/b/"))
+        self.assertEqual(body, {"resolution": "1080p", "aspect_ratio": "adaptive", "duration": 5, "audio": False})
+
+    def test_seedance_2_priced_by_its_review(self):
+        """Seedance 2.0 is billed by the token and fal.ai doesn't price it (404): its estimate is
+        the reviewed price (decision 0071), and the others' prices are still read."""
+        self.with_definitions("seedance2_i2v_fal", "seedance2_t2v_fal")
+        g = self.gateway()
+        self.assertTrue(self.wait(g.runner.read_prices()))
+        self.assertIsNone(self.desk.price(self.farm.registry.workflows["seedance2_i2v_fal"]))
+        self.assertEqual(self.desk.price(self.farm.registry.workflows["nano_banana2_edit_fal"])["unit_price"], 0.08)
+        values = {"input": f"{self.root}/shows/plate.png", "prompt": "a slow push in",
+                  "output_path": f"{self.root}/shows/out"}
+        for res, seconds, amount in (("720p", "5", 1.55), ("1080p", "5", 3.4255), ("4k", "10", 15.686),
+                                     ("480p", "4", 0.558)):
+            cost = self.farm.plan("seedance2_i2v_fal", {**values, "resolution": res, "duration": seconds},
+                                  show="rnd")["cost"]
+            self.assertEqual((round(cost["amount"], 4), cost["source"]), (amount, "definition"), res)
+        with self.assertRaises(ParamError):
+            self.farm.plan("seedance2_i2v_fal", {**values, "duration": "auto"}, show="rnd")
 
     def test_a_video_that_isnt_one_fails_the_job_and_leaves_no_frames(self):
         self.with_definitions("kling3_pro_i2v_fal")
