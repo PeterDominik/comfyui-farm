@@ -573,3 +573,6 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   every package the farm's packs name in `requirements.txt`, at the reference's versions, and
   sync installs them on each machine. Next: snapshot on the 5090 with them installed, commit the
   environment file, sync the farm.
+  Then Seedance 2.0 and Wan 3.0, from a start frame and from a prompt, reviewed from Peter's live
+  drafts: Wan by resolution, Seedance at a reviewed price (fal.ai bills it by the token and its
+  pricing API answers 404 for it). Next: video editing and upscaling (video inputs).

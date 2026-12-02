@@ -150,6 +150,36 @@ MODELS = {
         "shot_type": ((ENUM, ("customize", "intelligent")), False), "negative_prompt": (str, False),
         "cfg_scale": (float, False), "enable_safety_checker": (bool, False),
     },
+    # As Peter's drafts read fal.ai's description of them (1 December 2026).
+    "alibaba/wan-3.0/image-to-video": {
+        "start_image_url": (str, True), "end_image_url": (str, False), "prompt": (str, False),
+        "resolution": ((ENUM, ("480p", "720p", "1080p")), False),
+        "aspect_ratio": ((ENUM, ("adaptive", "16:9", "4:3", "1:1", "3:4", "9:16")), False),
+        "duration": (int, False), "seed": (int, False), "enable_prompt_expansion": (bool, False),
+        "enable_thinking": (bool, False), "enable_safety_checker": (bool, False), "audio": (bool, False),
+    },
+    "alibaba/wan-3.0/text-to-video": {
+        "prompt": (str, True), "resolution": ((ENUM, ("480p", "720p", "1080p")), False),
+        "aspect_ratio": ((ENUM, ("adaptive", "16:9", "4:3", "1:1", "3:4", "9:16")), False),
+        "duration": (int, False), "seed": (int, False), "enable_prompt_expansion": (bool, False),
+        "enable_thinking": (bool, False), "enable_safety_checker": (bool, False), "audio": (bool, False),
+    },
+    # Peter's drafts (1 December 2026); fal.ai gave no name, category, licence or price for them.
+    "bytedance/seedance-2.0/image-to-video": {
+        "image_url": (str, True), "end_image_url": (str, False), "prompt": (str, True),
+        "resolution": ((ENUM, ("480p", "720p", "1080p", "4k")), False),
+        "duration": ((ENUM, ("auto", *(str(s) for s in range(4, 16)))), False),
+        "aspect_ratio": ((ENUM, ("auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16")), False),
+        "generate_audio": (bool, False), "return_last_frame": (bool, False), "bitrate_mode": (str, False),
+        "codec": (str, False), "end_user_id": (str, False),
+    },
+    "bytedance/seedance-2.0/text-to-video": {
+        "prompt": (str, True), "resolution": ((ENUM, ("480p", "720p", "1080p", "4k")), False),
+        "duration": ((ENUM, ("auto", *(str(s) for s in range(4, 16)))), False),
+        "aspect_ratio": ((ENUM, ("auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16")), False),
+        "generate_audio": (bool, False), "return_last_frame": (bool, False), "bitrate_mode": (str, False),
+        "codec": (str, False), "end_user_id": (str, False),
+    },
     "fal-ai/kling-video/v3/pro/text-to-video": {
         "prompt": (str, True), "duration": ((ENUM, tuple(str(s) for s in range(3, 16))), False),
         "generate_audio": (bool, False), "shot_type": ((ENUM, ("customize", "intelligent")), False),
@@ -159,9 +189,14 @@ MODELS = {
 }
 # What each returns, when it isn't a list of images: BiRefNet's one image.
 OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/kling-video/v3/pro/image-to-video": "video",
-          "fal-ai/kling-video/v3/pro/text-to-video": "video"}
+          "fal-ai/kling-video/v3/pro/text-to-video": "video", "alibaba/wan-3.0/image-to-video": "video",
+          "alibaba/wan-3.0/text-to-video": "video", "bytedance/seedance-2.0/image-to-video": "video",
+          "bytedance/seedance-2.0/text-to-video": "video"}
 # A video model's price with its soundtrack, as a multiple of its price without (Kling 3.0 Pro:
 # $0.168 against $0.112 a second; fal.ai's page, 1 December 2026).
+# Endpoints fal.ai's pricing API answers 404 for, the whole call with them (Seedance 2.0's, as
+# Peter's drafts found on 1 December 2026: it bills them by the token).
+UNPRICED = {"bytedance/seedance-2.0/image-to-video", "bytedance/seedance-2.0/text-to-video"}
 AUDIO = {"fal-ai/kling-video/v3/pro/image-to-video": 1.5, "fal-ai/kling-video/v3/pro/text-to-video": 1.5}
 # What the model API says of each, beside its schema (fal.ai's model pages, 25 November 2026).
 ABOUT = {
@@ -181,6 +216,16 @@ ABOUT = {
                                                  "license_type": "commercial", "status": "active",
                                                  "description": "Kling 3.0 Pro: cinematic videos from a start "
                                                                 "image, with native audio."},
+    "alibaba/wan-3.0/image-to-video": {"display_name": "Wan 3.0", "category": "image-to-video",
+                                       "license_type": "commercial", "status": "active",
+                                       "description": "Wan 3.0 is the latest generation AI video model, delivering "
+                                                      "enhanced motion smoothness, superior scene fidelity, and "
+                                                      "greater visual coherence."},
+    "alibaba/wan-3.0/text-to-video": {"display_name": "Wan", "category": "text-to-video",
+                                      "license_type": "commercial", "status": "active",
+                                      "description": "Wan 3.0 is the latest generation AI video model, delivering "
+                                                     "enhanced motion smoothness, superior scene fidelity, and "
+                                                     "greater visual coherence."},
     "fal-ai/kling-video/v3/pro/text-to-video": {"display_name": "Kling Video v3 Text to Video [Pro]",
                                                 "category": "text-to-video", "license_type": "commercial",
                                                 "status": "active",
@@ -226,6 +271,18 @@ DEFAULTS_BY = {"fal-ai/nano-banana-pro": {"aspect_ratio": "1:1", "thinking_level
                                                             "shot_type": "customize", "cfg_scale": 0.5,
                                                             "negative_prompt": "blur, distort, and low quality",
                                                             "enable_safety_checker": True},
+               "alibaba/wan-3.0/image-to-video": {"resolution": "1080p", "aspect_ratio": "adaptive", "duration": 5,
+                                                  "enable_prompt_expansion": True, "enable_thinking": False,
+                                                  "enable_safety_checker": True, "audio": True},
+               "alibaba/wan-3.0/text-to-video": {"resolution": "1080p", "aspect_ratio": "adaptive", "duration": 5,
+                                                 "enable_prompt_expansion": True, "enable_thinking": False,
+                                                 "enable_safety_checker": True, "audio": True},
+               "bytedance/seedance-2.0/image-to-video": {"resolution": "720p", "duration": "auto",
+                                                         "aspect_ratio": "auto", "generate_audio": True,
+                                                         "return_last_frame": False},
+               "bytedance/seedance-2.0/text-to-video": {"resolution": "720p", "duration": "auto",
+                                                        "aspect_ratio": "auto", "generate_audio": True,
+                                                        "return_last_frame": False},
                "fal-ai/kling-video/v3/pro/text-to-video": {"duration": "5", "generate_audio": True,
                                                            "shot_type": "customize", "aspect_ratio": "16:9",
                                                            "cfg_scale": 0.5,
@@ -262,7 +319,15 @@ PRICES = {"fal-ai/nano-banana-2/edit": (0.08, "images", "USD"),      # "images",
           # fal.ai's pricing API said $0.14 a second on 1 December 2026 (Peter's draft); its page
           # says $0.112 with the soundtrack off, $0.168 with it (0073).
           "fal-ai/kling-video/v3/pro/image-to-video": (0.14, "seconds", "USD"),
-          "fal-ai/kling-video/v3/pro/text-to-video": (0.14, "seconds", "USD")}
+          "fal-ai/kling-video/v3/pro/text-to-video": (0.14, "seconds", "USD"),
+          # fal.ai's pricing API, Peter's drafts, 1 December 2026: 480p's; its page: 720p 2x, 1080p 4x.
+          # The stand-in charges every resolution at 480p's.
+          "alibaba/wan-3.0/image-to-video": (0.05, "seconds", "USD"),
+          "alibaba/wan-3.0/text-to-video": (0.05, "seconds", "USD"),
+          # Not priced by fal.ai's pricing API (UNPRICED: it answers 404); what the stand-in bills a
+          # second of them at, 720p's on fal.ai's page.
+          "bytedance/seedance-2.0/image-to-video": (0.3034, "seconds", "USD"),
+          "bytedance/seedance-2.0/text-to-video": (0.3034, "seconds", "USD")}
 
 
 def token_cost(endpoint: str, data: dict) -> float | None:
@@ -430,7 +495,7 @@ class MockFal:
         billing = path in ("/v1/models/billing-events", "/v1/account/billing")
         with self.lock:
             said = {k.lower(): v for k, v in headers.items()}
-            self.calls.append({"method": method, "path": path, "keyed": keyed,
+            self.calls.append({"method": method, "path": path, "keyed": keyed, "query": query,
                                "lifecycle": said.get("x-fal-object-lifecycle-preference"),
                                "store_io": said.get("x-fal-store-io"),
                                "no_fallback": said.get("x-app-fal-disable-fallback"), "host": parts.netloc})
@@ -460,11 +525,13 @@ class MockFal:
             if method == "GET" and path == "/v1/models":
                 wanted = [e for e in query.get("endpoint_id", []) if e in MODELS]
                 expand = "openapi-3.0" in query.get("expand", [])
-                return _ok({"models": [{"endpoint_id": e, "metadata": ABOUT[e], **({"openapi": openapi(e)}
+                return _ok({"models": [{"endpoint_id": e, "metadata": ABOUT.get(e) or {}, **({"openapi": openapi(e)}
                                                                                    if expand else {})}
                                        for e in wanted], "has_more": False, "next_cursor": None})
             if method == "GET" and path == "/v1/models/pricing":
                 wanted = [e for v in query.get("endpoint_id", []) for e in v.split(",") if e]
+                if set(wanted) & UNPRICED:      # as fal.ai answers for one it doesn't price there
+                    return _error(404, "Not Found")
                 if not 1 <= len(wanted) <= 50:
                     return 400, {"Content-Type": "application/json"}, json.dumps({"error": {
                         "type": "validation_error", "message": "endpoint_id: 1 to 50 endpoint ids"}}).encode()
