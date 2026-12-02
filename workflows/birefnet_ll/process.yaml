@@ -116,7 +116,7 @@ runner:
   # ComfyUI_BiRefNet_ll's nodes (folder comfyui_birefnet_ll in custom_nodes, from the Comfy
   # registry). Fixed in the workflow: float32 on the GPU, bilinear scaling, no threshold (the
   # soft matte as the model gives it), saved as an 8-bit PNG.
-  node_packs: [ComfyUI_BiRefNet_ll]
+  node_packs: [comfyui_birefnet_ll]
 
   params:
     input:

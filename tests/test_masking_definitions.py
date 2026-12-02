@@ -59,7 +59,7 @@ class BiRefNetLlTests(unittest.TestCase):
         self.assertEqual((g["2"]["inputs"]["model"], g["2"]["inputs"]["images"]), (["1", 0], ["8", 0]))
         self.assertEqual((g["8"]["class_type"], g["8"]["inputs"]["images"]), ("RebatchImages", ["7", 0]))
         self.assertEqual(g["5"]["inputs"]["mask"], ["2", 0])
-        self.assertEqual(self.wf.node_packs, ["ComfyUI_BiRefNet_ll"])
+        self.assertEqual(self.wf.node_packs, ["comfyui_birefnet_ll"])
 
     def test_the_model_and_the_size(self):
         p = self.wf.build(self.wf.validate({"input": "x"}))
