@@ -194,6 +194,40 @@ class MachineTests(unittest.TestCase):
         self.assertEqual(m["chord_v1.safetensors"]["library"], str(self.farm.farmlib))
         self.assertTrue(m["gone.safetensors"]["missing"])
 
+    def test_requirements(self):
+        """What a pack's requirements.txt names, as pip compares names (decision 0075). Options,
+        URLs, local paths and comments name nothing to pin."""
+        pack = write(self.tmp / "pack" / "requirements.txt",
+                     "# Base dependencies\n"
+                     "huggingface-hub>=0.19.0\n"
+                     "protobuf>=3.20.2,<6.0.0   # below 6\n"
+                     "typing_extensions\n"
+                     "Pillow[extra]==12.3.0\n"
+                     "triton-windows; sys_platform == 'win32'\n"
+                     "decord ; platform_machine == 'x86_64'\n"
+                     "decord\n"
+                     "#triton\n"
+                     "-r other.txt\n"
+                     "--index-url https://pypi.org/simple\n"
+                     "-e ./local\n"
+                     "git+https://github.com/finegrain-ai/refiners.git@main\n"
+                     "nobg @ https://example.com/nobg-0.3.1-py3-none-any.whl\n"
+                     "./wheels/x.whl\n", newline="\r\n").parent
+        self.assertEqual(M.requirements(pack), {
+            "huggingface-hub": False, "protobuf": False, "typing-extensions": False, "pillow": False,
+            "triton-windows": True,                 # on some platforms only
+            "decord": False,                        # also named without a marker
+            "nobg": False})
+        self.assertEqual(M.requirements(self.tmp / "nowhere"), {})
+        # Only the packs that matter (hashed) have theirs read, with the versions of what they name.
+        write(self.farm.comfy / "custom_nodes" / "comfyui-kjnodes" / "requirements.txt", "PyYAML>=6\n")
+        write(self.farm.comfy / "custom_nodes" / "my-own-pack" / "requirements.txt", "pydantic\n")
+        st = M.collect(str(self.farm.comfy), sys.executable, STATS, packs=["comfyui-kjnodes"], packages=["torch"])
+        self.assertEqual(st["packs"]["comfyui-kjnodes"][0]["requirements"], {"pyyaml": False})
+        self.assertNotIn("requirements", st["packs"]["my-own-pack"][0])
+        self.assertTrue(st["python"]["packages"]["pyyaml"])
+        self.assertNotIn("pydantic", st["python"]["packages"])
+
     def test_unknown_folder(self):
         st = M.collect(str(self.tmp / "nope"))
         self.assertIn("doesn't exist", st["error"])
@@ -291,6 +325,41 @@ class SpecTests(unittest.TestCase):
         text = (self.tmp / "env.yaml").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("# The farm's ComfyUI"))
         self.assertEqual(S.load(self.tmp / "env.yaml"), spec)
+
+    def test_snapshot_pins_what_the_packs_ask_for(self):
+        """Every package the farm's node packs name in requirements.txt is pinned at the
+        reference's version, a shared pack's too (decision 0075)."""
+        from importlib.metadata import version
+        write(self.farm.comfy / "custom_nodes" / "comfyui-kjnodes" / "requirements.txt",
+              "PyYAML>=6  # the YAML reader\n"
+              "typing_extensions ; python_version >= '3.8'\n"
+              "comfyfarm-not-installed-pkg\n"
+              "-r more.txt\n"
+              "git+https://github.com/x/y.git@v1\n")
+        write(self.farm.farmlib / "custom_nodes" / "ComfyUI-Chord" / "requirements.txt", "pydantic>=2\n")
+        warnings = self.snap()
+        packs, pk = self.spec["node_packs"], self.spec["packages"]
+        self.assertEqual(packs["comfyui-kjnodes"]["requirements"],
+                         ["comfyfarm-not-installed-pkg", "pyyaml", "typing-extensions"])
+        self.assertEqual(packs["ComfyUI-Chord"]["requirements"], ["pydantic"])
+        self.assertNotIn("requirements", packs["ComfyUI-LTXVideo"])         # it has no requirements.txt
+        self.assertEqual(list(packs["comfyui-kjnodes"])[-1], "for")
+        self.assertEqual(pk["pyyaml"], version("pyyaml"))
+        self.assertEqual(pk["pydantic"], version("pydantic"))
+        self.assertEqual(pk["typing-extensions"], {M.OS: version("typing_extensions")})     # a marker: this OS only
+        self.assertNotIn("comfyfarm-not-installed-pkg", pk)
+        self.assertIn("comfyfarm-not-installed-pkg isn't installed in this ComfyUI's Python, and comfyui-kjnodes asks "
+                      "for it (requirements.txt): no pin recorded. Install the pack's requirements and snapshot again",
+                      warnings)
+        self.assertEqual(self.differs(farm_paths=self.farm.farm_file()), [])        # the reference matches itself
+        # The other OS's pin of a package asked for on some platforms only is kept.
+        other = "linux" if M.OS == "windows" else "windows"
+        spec, _ = S.snapshot(self.state(), self.need, "ref", {"libraries": self.farm.libraries,
+                                                              "packages": {"typing-extensions": {other: "4.0.0"}}})
+        self.assertEqual(spec["packages"]["typing-extensions"], {other: "4.0.0", M.OS: version("typing_extensions")})
+        # A machine without one differs, and says so.
+        self.spec["packages"]["pyyaml"] = "0.0.1"
+        self.assertIn(f"pyyaml {version('pyyaml')}; the farm's is 0.0.1", self.differs())
 
     def test_driver_for_cuda(self):
         self.assertEqual(S.driver_for("2.7.1+cu128"), 570)
@@ -480,6 +549,17 @@ class CliTests(unittest.TestCase):
         self.assertIn(f"Node pack comfyui-kjnodes has local changes ({kj})", text)
         code, text = self.run_cli("verify", *self.args, "--json")
         self.assertEqual(json.loads(text)["differs"][0]["item"], "comfyui-kjnodes")
+
+    def test_snapshot_pins_the_packs_requirements(self):
+        write(self.farm.comfy / "custom_nodes" / "comfyui-kjnodes" / "requirements.txt", "PyYAML\n")
+        code, text = self.run_cli("snapshot", *self.args, "--name", "ref-5090")
+        self.assertEqual(code, 0, text)
+        spec = S.load(self.out)
+        self.assertEqual(spec["node_packs"]["comfyui-kjnodes"]["requirements"], ["pyyaml"])
+        self.assertTrue(spec["packages"]["pyyaml"])
+        self.farm.farm_file()
+        code, text = self.run_cli("verify", *self.args)
+        self.assertEqual(code, 0, text)
 
     def test_agent_check_lines(self):
         cfg = SimpleNamespace(comfyui_dir=str(self.farm.comfy), comfyui_python=sys.executable, comfyui="http://x:1",

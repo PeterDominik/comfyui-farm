@@ -5,9 +5,11 @@ comfyui verify` compares it right away):
 
   comfyui    version, git commit, the launch flags that change results
   python     its version, and the versions of the packages that matter (torch & co.)
+             and of those the hashed packs' requirements.txt name
   driver     the NVIDIA driver version
   packs      the node packs in every custom_nodes folder ComfyUI loads: where each is,
-             its git commit or registry version, and a hash of its Python files
+             its git commit or registry version, and a hash of its Python files and the
+             packages its requirements.txt names
   model_paths  extra_model_paths.yaml as ComfyUI reads it
   models     where ComfyUI finds each model the farm's workflows use, and its size
 
@@ -50,7 +52,8 @@ RESULT_FLAGS = (
 FLAGS_WITH_VALUES = ("--fast",)
 
 # Python packages whose version can change results or break nodes. Those not installed on
-# the reference machine are left out of the environment file.
+# the reference machine are left out of the environment file. The packages the farm's node
+# packs name in their requirements.txt are read and pinned too (decision 0075).
 KEY_PACKAGES = (
     "torch", "torchvision", "torchaudio", "xformers", "sageattention", "flash-attn", "triton", "triton-windows",
     "transformers", "diffusers", "accelerate", "safetensors", "tokenizers", "sentencepiece", "huggingface-hub",
@@ -406,6 +409,37 @@ def pyproject(folder: str | os.PathLike) -> dict:
             "url": urls.get("repository") or urls.get("source") or urls.get("homepage")}
 
 
+_REQUIREMENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
+
+
+def canonical(name: str) -> str:
+    """A package's name as pip compares it (PEP 503): typing_extensions is typing-extensions."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def requirements(folder: str | os.PathLike) -> dict[str, bool]:
+    """The packages a node pack's requirements.txt names, the file ComfyUI-Manager, the
+    registry and `comfyui sync` install: {name: True when only on some platforms}. A line
+    with an environment marker (`; sys_platform == "win32"`) is such a package, unless
+    another line names it without one. Options (-r, --index-url), editable installs and
+    plain URLs (git+https://...) name nothing to pin, and are left out."""
+    try:
+        text = Path(folder, "requirements.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    out: dict[str, bool] = {}
+    for line in text.splitlines():
+        line = re.split(r"(?:^|\s)#", line, maxsplit=1)[0].strip()
+        if not line or line.startswith("-") or "://" in line.split("@", 1)[0] or re.match(r"(git|hg|svn|bzr)\+", line):
+            continue
+        m = _REQUIREMENT.match(line)
+        if not m:
+            continue                        # a local path (./wheels/x.whl)
+        name = canonical(m[0])
+        out[name] = out.get(name, True) and ";" in line
+    return out
+
+
 def find_packs(folders: dict[str, list[str]], libraries: list[dict]) -> dict[str, list[dict]]:
     """Every node pack in the custom_nodes folders ComfyUI loads: {name: [where, ...]}
     (more than one place: ComfyUI loads one of them)."""
@@ -448,6 +482,8 @@ def pack_info(where: dict, with_hash: bool) -> dict:
             info["registry"] = True         # installed from the Comfy registry (no git)
     if with_hash:
         info["hash"] = source_hash(path)
+        if os.path.isdir(path):
+            info["requirements"] = requirements(path)
     return info
 
 
@@ -456,9 +492,9 @@ def collect(comfyui_dir: str, python: str = "", stats: dict | None = None, argv:
             libraries: list[dict] | None = None, packs: list[str] | None = None,
             models: dict[str, str | None] | None = None, packages=None) -> dict:
     """This machine's ComfyUI. `packs`: the node packs to hash (None: all); `models`:
-    {name: folder name or None}; `packages`: the Python packages to read. `stats`: ComfyUI's
-    /system_stats when it runs (its version and launch arguments); `argv`: its launch
-    command otherwise."""
+    {name: folder name or None}; `packages`: the Python packages to read, besides those the
+    hashed packs' requirements.txt name. `stats`: ComfyUI's /system_stats when it runs (its
+    version and launch arguments); `argv`: its launch command otherwise."""
     libraries = libraries or []
     state: dict = {"os": OS, "collected_at": now(), "notes": []}
     if not comfyui_dir or not os.path.isdir(comfyui_dir):
@@ -469,13 +505,6 @@ def collect(comfyui_dir: str, python: str = "", stats: dict | None = None, argv:
     args = system.get("argv") or argv or []
     state["comfyui"] = comfyui_core(comfyui_dir, stats)
     state["comfyui"]["flags"] = launch_flags(args)
-    py = python_packages(python, list(packages or KEY_PACKAGES))
-    if py.get("error"):
-        state["notes"].append(py["error"])
-        if system.get("pytorch_version"):           # ComfyUI says which torch it runs
-            py = {"packages": {"torch": system["pytorch_version"]}}
-    state["python"] = py
-    state["driver"], state["gpu_memory"] = nvidia()
     mp = read_model_paths(extra_configs(args, comfyui_dir))
     state["notes"] += mp.pop("errors")
     for sec in mp["sections"]:              # which library each points at (checked here, on this machine)
@@ -485,6 +514,15 @@ def collect(comfyui_dir: str, python: str = "", stats: dict | None = None, argv:
     found = find_packs(folders, libraries)
     state["packs"] = {name: [pack_info(w, with_hash=packs is None or name in packs) for w in where]
                       for name, where in found.items() if name != FARM_PACK}
+    # The packs' own requirements are read with torch & co., so a snapshot can pin them.
+    asked = {n for where in state["packs"].values() for w in where for n in w.get("requirements") or {}}
+    py = python_packages(python, sorted(set(packages or KEY_PACKAGES) | asked))
+    if py.get("error"):
+        state["notes"].append(py["error"])
+        if system.get("pytorch_version"):           # ComfyUI says which torch it runs
+            py = {"packages": {"torch": system["pytorch_version"]}}
+    state["python"] = py
+    state["driver"], state["gpu_memory"] = nvidia()
     state["models"] = {}
     for name, key in (models or {}).items():
         k, f = find_model(name, key, folders)

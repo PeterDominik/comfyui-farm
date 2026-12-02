@@ -159,6 +159,23 @@ class SyncTests(unittest.TestCase):
         titles = [s.title for s in self.plan(skip={"ltx"}).steps]
         self.assertFalse([t for t in titles if "LTXVideo" in t])
 
+    def test_a_shared_packs_requirements_come_from_the_pins(self):
+        """sync never touches a shared pack, so what its requirements.txt names reaches a
+        machine as the file's pins (decision 0075)."""
+        write(self.farm.farmlib / "custom_nodes" / "ComfyUI-Chord" / "requirements.txt",
+              "comfyfarm-not-installed-pkg\n")
+        self.spec["node_packs"]["ComfyUI-Chord"]["requirements"] = ["comfyfarm-not-installed-pkg"]
+        self.spec["packages"]["comfyfarm-not-installed-pkg"] = "1.0"
+        with mock.patch.object(Y, "pip_install", self.fake_pip):        # bound when the plan is made
+            p = self.plan()
+            self.assertIn("comfyfarm-not-installed-pkg isn't installed; the farm's is 1.0",
+                          [d["message"] for d in p.differs])
+            pip = [s for s in p.steps if s.title.startswith("pip install")]
+            self.assertEqual(len(pip), 1)
+            self.assertIn(" comfyfarm-not-installed-pkg==1.0 ", pip[0].title)
+            pip[0].run()
+        self.assertIn("comfyfarm-not-installed-pkg==1.0", self.pip_calls[0]["pins"])
+
     def test_apply(self):
         with self.registry():
             for step in self.plan().steps:

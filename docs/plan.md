@@ -567,6 +567,12 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   After Peter's first Kling job (1 December): a video model's result comes back as its frames,
   PNGs numbered for the shot with a preview movie, for Nuke (0074); Kling 3.0 Pro from a prompt
   too; the draft tool finds Seedance's and Wan's endpoints, which fal.ai files under renamed apps.
+
+  The masking packs' requirements (0075): ComfyUI-RMBG and ComfyUI_BiRefNet_ll live in the farm
+  library, and sync never installed a shared pack's requirements. `comfyui snapshot` now pins
+  every package the farm's packs name in `requirements.txt`, at the reference's versions, and
+  sync installs them on each machine. Next: snapshot on the 5090 with them installed, commit the
+  environment file, sync the farm.
   Then Seedance 2.0 and Wan 3.0, from a start frame and from a prompt, reviewed from Peter's live
   drafts: Wan by resolution, Seedance at a reviewed price (fal.ai bills it by the token and its
   pricing API answers 404 for it). Next: video editing and upscaling (video inputs).
