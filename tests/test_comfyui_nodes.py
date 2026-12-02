@@ -78,7 +78,7 @@ class SaveImageTests(unittest.TestCase):
         self.assertEqual(list(inputs), ["images", "output_path", "filename_prefix", "compress_level"])
         self.assertEqual(inputs["compress_level"][1]["default"], 0)
         bits = ComfyFarmSaveImage.INPUT_TYPES()["optional"]["bit_depth"]     # optional: older workflows unchanged
-        self.assertEqual((bits[0], bits[1]["default"]), (["8", "16"], "8"))
+        self.assertEqual((bits[0], bits[1]["default"]), (["8", "16", "32"], "8"))
         self.assertEqual(ComfyFarmSaveImage.RETURN_NAMES, ("images", "files"))
         self.assertTrue(ComfyFarmSaveImage.OUTPUT_NODE)
 
@@ -138,6 +138,52 @@ class SaveImageTests(unittest.TestCase):
             self.assertEqual(read_png16(f)[1, 2].tolist(), [65535, 32768, 0])
             self.assertEqual(Image.open(f).size, (3, 2))                       # a PNG other readers take
 
+    def test_32_bit_float_exr(self):
+        """bit_depth 32 (decision 0076): float EXRs, nothing clipped. A grey image (three equal
+        channels, as Render Depth Anything 3 gives) is one Y channel, colour is R, G, B."""
+        depth = np.zeros((2, 40, 64, 3), np.float32)
+        depth[0] = np.linspace(0.25, 250.0, 64, dtype=np.float32)[None, :, None]            # far past 1
+        depth[1, 3, 2] = -0.5                                                              # and below 0
+        _, files = self.node.save(FakeTensor(depth), self.dir, "_cfj1_raw", bit_depth="32")
+        first, second = files.split("\n")
+        self.assertEqual([os.path.basename(f) for f in (first, second)], ["_cfj1_raw_0001.exr", "_cfj1_raw_0002.exr"])
+        self.assertEqual(_raw_files(os.listdir(self.dir), "_cfj1_raw", "exr"),
+                         ["_cfj1_raw_0001.exr", "_cfj1_raw_0002.exr"])                    # what the farm reads
+        channels, compression = read_exr(first)
+        self.assertEqual((list(channels), compression), (["Y"], 3))                        # one channel, ZIP
+        self.assertEqual(channels["Y"].tolist(), depth[0, ..., 0].tolist())               # exactly, unclipped
+        self.assertEqual(float(read_exr(second)[0]["Y"][3, 2]), -0.5)
+        self.assertLess(os.path.getsize(first), 40 * 64 * 4 / 2)                           # a smooth map shrinks
+        rgb = np.random.default_rng(3).random((1, 21, 5, 3), dtype=np.float32) * 9         # noise: stored as it is
+        _, f = self.node.save(rgb, self.dir, "c", compress_level=9, bit_depth="32")
+        channels, _ = read_exr(f)
+        self.assertEqual(sorted(channels), ["B", "G", "R"])
+        self.assertEqual(np.stack([channels[c] for c in "RGB"], -1).tolist(), rgb[0].tolist())
+        self.assertEqual(Image.open(self.node.save(rgb, self.dir, "p")[1]).format, "PNG")     # 8 still a PNG
+
+    def test_exr_reads_in_openimageio(self):
+        """The same files in OpenImageIO, as Nuke and the farm's oiiotool read EXRs (CI has it)."""
+        try:
+            import OpenImageIO as oiio
+        except ImportError:
+            self.skipTest("OpenImageIO's Python module isn't installed")
+        depth = np.repeat(np.linspace(0.5, 80.0, 33, dtype=np.float32)[None, :, None], 18, 0)[None].repeat(3, 3)
+        _, f = self.node.save(depth, self.dir, "d", bit_depth="32")
+        inp = oiio.ImageInput.open(f)
+        self.assertIsNotNone(inp, oiio.geterror())
+        spec = inp.spec()
+        self.assertEqual((spec.width, spec.height, list(spec.channelnames), spec.format.basetype),
+                         (33, 18, ["Y"], oiio.FLOAT))
+        self.assertEqual(spec.get_string_attribute("compression"), "zip")
+        px = inp.read_image(oiio.FLOAT)
+        inp.close()
+        self.assertEqual(np.asarray(px).reshape(18, 33).tolist(), depth[0, ..., 0].tolist())
+        rgb = np.random.default_rng(5).random((1, 19, 6, 3), dtype=np.float32) * 4
+        _, f = self.node.save(rgb, self.dir, "c", bit_depth="32")
+        buf = oiio.ImageBuf(f)
+        self.assertEqual(list(buf.spec().channelnames), ["R", "G", "B"])                    # OIIO orders them RGB
+        self.assertEqual(np.asarray(buf.get_pixels(oiio.FLOAT)).reshape(19, 6, 3).tolist(), rgb[0].tolist())
+
     def test_empty_output_path_uses_comfyui_output(self):
         import types
         sys.modules["folder_paths"] = types.SimpleNamespace(get_output_directory=lambda: self.dir)
@@ -165,6 +211,50 @@ class ChordWorkflowTests(unittest.TestCase):
         probs = wf.check_object_info(oi)
         self.assertEqual(len(probs), 5)
         self.assertIn("comes with this repo: run deploy\\windows\\setup.ps1 -ComfyUIDir <ComfyUI folder>", probs[0])
+
+
+def read_exr(path) -> tuple[dict, int]:
+    """A scanline EXR of float channels, decoded here, ({name: (H, W) array}, compression):
+    for the save node's EXRs (uncompressed or ZIP, OpenEXR's byte split and predictor)."""
+    import struct
+    import zlib
+    data = Path(path).read_bytes()
+    assert struct.unpack("<ii", data[:8]) == (20000630, 2), "not a single-part scanline EXR"
+    pos, attrs = 8, {}
+    while data[pos] != 0:
+        name, kind, rest = data[pos:].split(b"\0", 2)
+        size = struct.unpack("<i", rest[:4])[0]
+        start = pos + len(name) + len(kind) + 6
+        attrs[name.decode()] = data[start:start + size]
+        pos = start + size
+    pos += 1
+    names, cl = [], attrs["channels"]
+    while cl[0] != 0:
+        n, cl = cl.split(b"\0", 1)
+        assert struct.unpack("<i", cl[:4])[0] == 2, "not FLOAT"
+        names.append(n.decode())
+        cl = cl[16:]
+    x0, y0, x1, y1 = struct.unpack("<iiii", attrs["dataWindow"])
+    w, h, comp = x1 - x0 + 1, y1 - y0 + 1, attrs["compression"][0]
+    lines = {0: 1, 3: 16}[comp]
+    blocks = (h + lines - 1) // lines
+    offsets = struct.unpack(f"<{blocks}Q", data[pos:pos + 8 * blocks])
+    out = {n: np.zeros((h, w), np.float32) for n in names}
+    for off in offsets:
+        y, size = struct.unpack("<ii", data[off:off + 8])
+        n = min(lines, h - y)
+        raw = data[off + 8:off + 8 + size]
+        if size < n * w * 4 * len(names):
+            d = np.frombuffer(zlib.decompress(raw), np.uint8).astype(np.int64)
+            t = ((d[0] + np.concatenate([[0], np.cumsum(d[1:] - 128)])) % 256).astype(np.uint8)
+            half = (len(t) + 1) // 2
+            b = np.empty_like(t)
+            b[0::2], b[1::2] = t[:half], t[half:]
+            raw = b.tobytes()
+        rows = np.frombuffer(raw, "<f4").reshape(n, len(names), w)
+        for i, name in enumerate(names):
+            out[name][y:y + n] = rows[:, i]
+    return out, comp
 
 
 def read_png16(path) -> np.ndarray:

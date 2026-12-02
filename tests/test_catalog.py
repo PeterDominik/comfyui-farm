@@ -26,7 +26,8 @@ if str(REPO / "client") not in sys.path:
 client = importlib.import_module("comfyfarm_client")
 # The farm's own definitions. fal.ai's are more each time one is reviewed in (decision 0065): the
 # tests check them all alike, so a new one needs no test changed.
-TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures", "multimatte": "masking", "birefnet_ll": "masking",
+TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures", "depth_anything3_normalized": "utility",
+            "depth_anything3_raw": "utility", "multimatte": "masking", "birefnet_ll": "masking",
             "flux2_klein_edit": "image", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
             "ltx25_layout_render": "video", "sam3_ltx_alpha": "masking", "sam3_mask": "masking",
             "sam31_mask": "masking", "wan22_i2i": "image"}
@@ -66,8 +67,9 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
         self.assertEqual([(p.label, p.runner, p.target, p.offsite) for p in cat.providers.values()],
                          [("ComfyUI Local", "comfyui", "pool", False), ("Python Local", "process", "pool", False),
                           ("fal.ai", "api", "gateway", True)])
-        self.assertEqual(list(cat.tasks), ["masking", "video", "image", "textures", "tests"])
-        self.assertEqual([t.label for t in cat.tasks.values()], ["Masking", "Video", "Image", "Textures", "Tests"])
+        self.assertEqual(list(cat.tasks), ["masking", "video", "image", "textures", "utility", "tests"])
+        self.assertEqual([t.label for t in cat.tasks.values()], ["Masking", "Video", "Image", "Textures", "Utility",
+                                                                  "Tests"])
 
     def test_every_definition_has_a_task_and_its_runners_provider(self):
         reg = DefinitionRegistry(REPO / "workflows")
@@ -154,7 +156,7 @@ class DefinitionPlaceTests(Tmp):
     def test_an_unknown_task_turns_it_off(self):
         wf = self.definition(task="relight")
         self.assertEqual(wf.problems, ["task: relight isn't in workflows/tasks.yaml (it has masking, video, image, "
-                                       "textures, tests)"])
+                                       "textures, utility, tests)"])
         self.assertFalse(wf.enabled)
 
     def test_no_task_is_allowed(self):
@@ -301,7 +303,8 @@ class TreeTests(unittest.TestCase):
             ("ComfyUI Local", "Masking", "sam3_mask"),
             ("ComfyUI Local", "Masking", "sam3_ltx_alpha"), ("ComfyUI Local", "Video", "ltx25_layout_render"), ("ComfyUI Local", "Image", "flux2_klein_edit"),
             ("ComfyUI Local", "Image", "wan22_i2i"),
-            ("ComfyUI Local", "Textures", "chord_pbr")])
+            ("ComfyUI Local", "Textures", "chord_pbr"),
+            ("ComfyUI Local", "Utility", "depth_anything3_normalized"), ("ComfyUI Local", "Utility", "depth_anything3_raw")])
         # fal.ai's last (its order: 30), each under its task: as many as are reviewed in.
         self.assertEqual(sorted(fal), sorted(("fal.ai", cat.tasks[wf.task].label, n) for n, wf in reg.workflows.items()
                                              if wf.runner_type == "api"))
@@ -409,8 +412,8 @@ class CheckTests(unittest.TestCase):
             bad = cli.check_catalog() + cli.check_workflows(DefinitionRegistry(REPO / "workflows"))
         self.assertEqual(bad, 0)
         text = out.getvalue()
-        self.assertIn("[ ok ] menus: 3 provider(s) (ComfyUI Local, Python Local, fal.ai), 5 task(s) (Masking, Video, "
-                      "Image, Textures, Tests)", text)
+        self.assertIn("[ ok ] menus: 3 provider(s) (ComfyUI Local, Python Local, fal.ai), 6 task(s) (Masking, Video, "
+                      "Image, Textures, Utility, Tests)", text)
         self.assertIn("workflow sam3_ltx_alpha (", text)
         self.assertIn("in the menus under ComfyUI Local > Masking", text)
         self.assertIn("in the menus under Python Local > Tests (hidden from artists)", text)

@@ -1,0 +1,131 @@
+{
+  "92": {
+    "inputs": {
+      "output": "depth",
+      "output.normalization": "raw",
+      "output.apply_sky_clip": false,
+      "da3_geometry": [
+        "93",
+        0
+      ]
+    },
+    "class_type": "DA3Render",
+    "_meta": {
+      "title": "Render Depth Anything 3"
+    }
+  },
+  "93": {
+    "inputs": {
+      "resolution": [
+        "99",
+        1
+      ],
+      "resize_method": "upper_bound_resize",
+      "mode": "mono",
+      "da3_model": [
+        "94",
+        0
+      ],
+      "image": [
+        "97",
+        0
+      ]
+    },
+    "class_type": "DA3Inference",
+    "_meta": {
+      "title": "Run Depth Anything 3"
+    }
+  },
+  "94": {
+    "inputs": {
+      "model_name": "depth_anything_3_mono_large.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "LoadDA3Model",
+    "_meta": {
+      "title": "Load Depth Anything 3"
+    }
+  },
+  "97": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "ComfyFarm Load Images"
+    }
+  },
+  "99": {
+    "inputs": {
+      "expression": "min(a,b)",
+      "values.a": [
+        "101",
+        1
+      ],
+      "values.b": [
+        "102",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "100": {
+    "inputs": {
+      "image": [
+        "97",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "Get Image Size"
+    }
+  },
+  "101": {
+    "inputs": {
+      "expression": "max(a,b)",
+      "values.a": [
+        "100",
+        0
+      ],
+      "values.b": [
+        "100",
+        1
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "102": {
+    "inputs": {
+      "value": 1920
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Largest Size"
+    }
+  },
+  "108": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "32",
+      "images": [
+        "92",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  }
+}

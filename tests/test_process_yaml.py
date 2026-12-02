@@ -43,7 +43,8 @@ class ProcessYamlTests(unittest.TestCase):
     HEAD_SET = {"chord_pbr": {"models", "eval"}, **{n: {"models"} for n in ("ltx25_alpha_gen",
                                                                             "ltx25_layout_render", "sam3_ltx_alpha",
                                                                             "sam3_mask", "sam31_mask", "birefnet_comfy", "flux2_klein_edit", "multimatte", "birefnet_ll",
-                                                                            "wan22_i2i")}}
+                                                                            "wan22_i2i", "depth_anything3_normalized",
+                                                                            "depth_anything3_raw")}}
 
     def manifest_of(self, name: str) -> dict:
         """The manifest.yaml that one of the farm's workflows is equal to, but for its head-only
@@ -78,7 +79,7 @@ class ProcessYamlTests(unittest.TestCase):
         return folder
 
     def test_the_farms_workflows_are_the_same_written_either_way(self):
-        self.assertEqual(len(self.registry.workflows), 11)
+        self.assertEqual(len(self.registry.workflows), 13)
         for name, new in self.registry.workflows.items():
             with self.subTest(workflow=name):
                 old = Workflow(self.as_manifest(name))

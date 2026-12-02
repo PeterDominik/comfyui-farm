@@ -199,6 +199,7 @@ class Workflow(Definition):
             f = o["frames"]
             for key in ("path_input", "prefix_input"):
                 problems += self._check_target("outputs.frames", str(f["node"]), f.get("class"), f.get(key))
+            problems += self._check_save_format(str(f["node"]))
         if o.get("preview"):
             pv = o["preview"]
             problems += self._check_target("outputs.preview", str(pv["node"]), pv.get("class"), pv.get("prefix_input"))
@@ -206,6 +207,21 @@ class Workflow(Definition):
             w = o.get(kind) or {}
             problems += self._check_target(f"outputs.{kind}", str(w.get("node")), w.get("class"), w.get("prefix_input"))
         return sorted(set(problems))
+
+    def _check_save_format(self, node: str) -> list[str]:
+        """ComfyFarm Save Image writes .exr at bit_depth 32 and .png otherwise: the farm finds the
+        frames by writes.frames.ext, so a mismatch would end every job with no frames."""
+        n = self.template.get(node) or {}
+        bits = (n.get("inputs") or {}).get("bit_depth", "8")
+        if n.get("class_type") != "ComfyFarmSaveImage" or _is_link(bits):
+            return []
+        writes = "exr" if str(bits) == "32" else "png"
+        ext = (self.frames_ext or "png").lower()
+        if ext == writes:
+            return []
+        fix = "32" if ext == "exr" else "8 or 16"
+        return [f"outputs.frames: node {node} '{self.title(node)}' writes .{writes} files at bit_depth {bits}, but "
+                f"writes.frames.ext is {ext}: set its bit_depth to {fix}, or writes.frames.ext to {writes}"]
 
     def static_check(self) -> list[str]:
         """Both: what `python -m comfyfarm check` and CI see."""

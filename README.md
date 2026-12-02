@@ -1104,6 +1104,33 @@ flicker. The pack downloads the model picked from Hugging Face (`ZhengPeng7/<rep
 *RembgByBiRefNet* was swapped for the pack's *GetMaskByBiRefNet*: the first always works at
 1024, so the HR models never got the 2048 they were trained at.
 
+### Parameters for `depth_anything3_normalized` and `depth_anything3_raw`
+
+ComfyUI Local › Utility › Depth Anything 3 depth (normalised) and Depth Anything 3 depth (raw):
+a depth map of each frame of a plate, from [Depth Anything 3](https://github.com/bytedance-seed/depth-anything-3)
+(DA3-Mono-Large, Apache-2.0). Nothing to set but the input (decision 0076).
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | An image, a sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 200 frames a job |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.da3depth_vNNN.<frame>.png` (normalised) or `.da3raw_vNNN.<frame>.exr` (raw) |
+
+- **Normalised:** 16-bit grey PNGs, near white, far and sky black, with a preview movie. Each
+  frame is scaled to 0-1 on its own (its 1st to 99th percentile), so the brightness can shift
+  across a shot.
+- **Raw:** 32-bit float EXRs, the model's depth untouched: bigger is farther, in no particular
+  unit, steady across a shot. One `Y` channel, which Nuke reads into red, green and blue, so it
+  grades like any image and ZDefocus can take its depth from red. No preview movie: the values
+  run past 1, so it would be white. Depth in metres (Metric-Large and the shot's focal length)
+  comes with the plan's 3D half.
+
+Both work at most at 1920 on the longer side (`work_resolution`, decision 0072), and DA3 runs at
+the frame's own size rounded to its patch of 14 (`upper_bound_resize`: 1920 × 1080 runs at
+1918 × 1078), one frame at a time on the GPU. Only ComfyUI's own nodes (*Load*, *Run* and *Render
+Depth Anything 3*). Each machine needs `depth_anything_3_mono_large.safetensors` in
+`models/geometry_estimation` (Comfy-Org's copy). DA3-Large, Giant and Nested are CC BY-NC and
+never used.
+
 ### Parameters for `flux2_klein_edit`
 
 ComfyUI Local › Image › Flux 2 Klein 4B edit: one image edited from a prompt, on the farm's own
@@ -2006,7 +2033,8 @@ acescg_map1_noTile_defState_color01.1001.0000.exr
   - Rounding to 8-bit is done on the GPU.
 - **8-bit in between.** The maps are 8-bit PNGs between ComfyUI and the farm, so they
   carry 8 bits of precision even in the EXRs. Height can show steps when used for
-  displacement. A save node writing 16-bit or float would fix it.
+  displacement. ComfyFarm Save Image can now write 16-bit PNGs (`bit_depth` 16) and float
+  EXRs (`bit_depth` 32, decision 0076); CHORD's graph still saves 8-bit.
 - **CHORD works at 1024×1024, so textures are scaled to 1024 first.** ComfyUI-Chord
   resizes the texture to 1024² for the model and for Normal to Height anyway, then resizes
   the maps back. So the manifest sets `work_resolution: 1024`: a larger texture is scaled

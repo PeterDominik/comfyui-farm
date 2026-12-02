@@ -15,6 +15,9 @@ image:
 textures:
   label: Textures
   description: Texture maps from images.
+utility:
+  label: Utility
+  description: Passes worked out from a plate, such as depth, with nothing to set.
 tests:
   label: Tests
   description: The farm's own tests, hidden from artists.

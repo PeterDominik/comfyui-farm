@@ -15,6 +15,13 @@ bit_depth 16 writes 16-bit PNGs, for mattes whose soft edges (hair, motion blur)
 would band: an image whose three channels are the same (a MASK through Convert Mask to
 Image) is written as one 16-bit grey channel, others as 16-bit RGB. Pillow can't write
 16-bit RGB, so these PNGs are encoded here (plain zlib, compress_level as for 8 bits).
+
+bit_depth 32 writes 32-bit float EXRs instead (<prefix>_0001.exr), for values a PNG can't
+hold: Depth Anything 3's raw depth runs far past 1, and a PNG would clip it (decision 0076).
+Nothing is clipped or converted. An image whose channels are the same is written as one Y
+channel, which Nuke reads into red, green and blue; others as R, G, B. ComfyUI's Python has
+no EXR writer of its own (no OpenEXR or OpenImageIO module), so these are encoded here too:
+scanlines, ZIP-compressed 16 lines a block, as OpenEXR writes them.
 """
 import os
 import re
@@ -32,16 +39,75 @@ def to_uint8(image) -> np.ndarray:
     return (np.clip(np.asarray(image, dtype=np.float32), 0, 1) * 255).round().astype(np.uint8)
 
 
-def to_uint16(image) -> np.ndarray:
-    """One image (H, W) or (H, W, C), values 0-1, as 16-bit, rounded. A single channel, or
-    three equal ones (a matte), comes back as (H, W)."""
-    if hasattr(image, "detach"):     # a torch tensor: float32 on the CPU, then as below
+def to_float32(image) -> np.ndarray:
+    """One image (H, W) or (H, W, C) as float32 on the CPU, values as they are. A single
+    channel, or three equal ones (a matte, a depth map), comes back as (H, W)."""
+    if hasattr(image, "detach"):     # a torch tensor
         image = image.detach().float().cpu().numpy()
     a = np.asarray(image, dtype=np.float32)
     if a.ndim == 3 and (a.shape[2] == 1 or (a.shape[2] == 3 and np.array_equal(a[..., 0], a[..., 1])
                                              and np.array_equal(a[..., 0], a[..., 2]))):
         a = a[..., 0]
-    return (np.clip(a, 0, 1) * 65535).round().astype(np.uint16)
+    return a
+
+
+def to_uint16(image) -> np.ndarray:
+    """One image (H, W) or (H, W, C), values 0-1, as 16-bit, rounded. A single channel, or
+    three equal ones (a matte), comes back as (H, W)."""
+    return (np.clip(to_float32(image), 0, 1) * 65535).round().astype(np.uint16)
+
+
+EXR_ZIP = 3             # OpenEXR's ZIP_COMPRESSION: zlib, 16 scanlines a block
+EXR_ZIP_LINES = 16
+
+
+def _exr_zip(raw: bytes, level: int) -> bytes:
+    """One block as OpenEXR's ZIP compression stores it: the bytes split into the even and
+    the odd ones, each byte then the difference from the one before (+128), then zlib. A
+    block that wouldn't get smaller is stored as it is, which readers tell by its size."""
+    b = np.frombuffer(raw, dtype=np.uint8)
+    t = np.concatenate([b[0::2], b[1::2]])
+    d = t.copy()
+    d[1:] = (t[1:].astype(np.int16) - t[:-1].astype(np.int16) + 128) & 0xFF
+    packed = zlib.compress(d.tobytes(), level)
+    return packed if len(packed) < len(raw) else raw
+
+
+def write_exr(path: str, px: np.ndarray, compress_level: int = 1) -> None:
+    """A 32-bit float scanline EXR: one Y channel for (H, W), R, G, B (and A) for (H, W, 3|4),
+    ZIP-compressed at zlib level compress_level (at least 1: 0 would only make it bigger)."""
+    px = np.asarray(px, dtype=np.float32)
+    h, w = px.shape[:2]
+    names = ["Y"] if px.ndim == 2 else {3: ["R", "G", "B"], 4: ["R", "G", "B", "A"]}.get(px.shape[2])
+    if not names:
+        raise ValueError(f"EXRs here are grey, RGB or RGBA, not {px.shape[2]} channels")
+    planes = px[..., None] if px.ndim == 2 else px
+    order = sorted(range(len(names)), key=lambda i: names[i])      # EXR stores channels by name
+
+    def attr(name: str, kind: str, data: bytes) -> bytes:
+        return name.encode() + b"\0" + kind.encode() + b"\0" + struct.pack("<i", len(data)) + data
+
+    chlist = b"".join(names[i].encode() + b"\0" + struct.pack("<iB3xii", 2, 0, 1, 1) for i in order) + b"\0"
+    box = struct.pack("<iiii", 0, 0, w - 1, h - 1)
+    header = (struct.pack("<ii", 20000630, 2)
+              + attr("channels", "chlist", chlist) + attr("compression", "compression", bytes([EXR_ZIP]))
+              + attr("dataWindow", "box2i", box) + attr("displayWindow", "box2i", box)
+              + attr("lineOrder", "lineOrder", b"\0") + attr("pixelAspectRatio", "float", struct.pack("<f", 1))
+              + attr("screenWindowCenter", "v2f", struct.pack("<ff", 0, 0))
+              + attr("screenWindowWidth", "float", struct.pack("<f", 1)) + b"\0")
+    level = min(9, max(1, int(compress_level)))
+    blocks = []
+    for y in range(0, h, EXR_ZIP_LINES):
+        # Each scanline holds each channel's whole row in turn, little-endian floats.
+        rows = np.ascontiguousarray(planes[y:y + EXR_ZIP_LINES][..., order].transpose(0, 2, 1), dtype="<f4")
+        data = _exr_zip(rows.tobytes(), level)
+        blocks.append(struct.pack("<ii", y, len(data)) + data)
+    offsets, at = [], len(header) + 8 * len(blocks)
+    for blk in blocks:
+        offsets.append(at)
+        at += len(blk)
+    with open(path, "wb") as f:
+        f.write(header + struct.pack(f"<{len(offsets)}Q", *offsets) + b"".join(blocks))
 
 
 def write_png16(path: str, px: np.ndarray, compress_level: int = 0) -> None:
@@ -72,13 +138,17 @@ def next_number(folder: str, prefix: str, delimiter: str = "_") -> int:
 
 def save_images(images, output_path: str, filename_prefix: str, compress_level: int = 0,
                 padding: int = 4, bit_depth: int = 8) -> list[str]:
-    """Write each image of the batch as <output_path>/<prefix>_NNNN.png; the paths written."""
+    """Write each image of the batch as <output_path>/<prefix>_NNNN.png (.exr for bit_depth
+    32); the paths written."""
     os.makedirs(output_path, exist_ok=True)
     first = next_number(output_path, filename_prefix)
+    ext = "exr" if int(bit_depth) == 32 else "png"
     files = []
     for i in range(len(images)):
-        path = os.path.join(output_path, f"{filename_prefix}_{first + i:0{padding}d}.png")
-        if int(bit_depth) == 16:
+        path = os.path.join(output_path, f"{filename_prefix}_{first + i:0{padding}d}.{ext}")
+        if int(bit_depth) == 32:
+            write_exr(path, to_float32(images[i]), compress_level)
+        elif int(bit_depth) == 16:
             write_png16(path, to_uint16(images[i]), compress_level)
         else:
             px = to_uint8(images[i])
@@ -90,7 +160,7 @@ def save_images(images, output_path: str, filename_prefix: str, compress_level: 
 
 
 class ComfyFarmSaveImage:
-    """Save images as PNGs into a folder, for the farm gateway to pick up."""
+    """Save images as PNGs (or float EXRs) into a folder, for the farm gateway to pick up."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -105,12 +175,14 @@ class ComfyFarmSaveImage:
                     "tooltip": "Files are named <prefix>_0001.png, <prefix>_0002.png, ..."}),
                 "compress_level": ("INT", {
                     "default": 0, "min": 0, "max": 9, "step": 1,
-                    "tooltip": "PNG zlib level: 0 = none (fastest), 9 = smallest."}),
+                    "tooltip": "zlib level: 0 = none (fastest), 9 = smallest. "
+                               "EXRs are always compressed (at least 1)."}),
             },
             "optional": {
-                "bit_depth": (["8", "16"], {
+                "bit_depth": (["8", "16", "32"], {
                     "default": "8",
-                    "tooltip": "16: 16-bit PNGs, for mattes (an image with three equal channels is saved grey)."}),
+                    "tooltip": "16: 16-bit PNGs, for mattes (an image with three equal channels is saved grey). "
+                               "32: 32-bit float EXRs, nothing clipped, for raw values such as depth."}),
             },
         }
 
