@@ -13,7 +13,7 @@
   "94": {
     "inputs": {
       "model_name": "depth_anything_3_base.safetensors",
-      "weight_dtype": "default"
+      "weight_dtype": "fp32"
     },
     "class_type": "LoadDA3Model",
     "_meta": {

@@ -87,6 +87,11 @@ runner:
   type: comfyui
   template: workflow_api.json
   # Only ComfyUI's own DA3 nodes (0.46.4, comfy_extras/nodes_depth_anything_3.py) and the farm's.
+  # Load Depth Anything 3 (node 94) at weight_dtype fp32: in multiview mode with cam_dec,
+  # ComfyUI's DA3 camera decoder (comfy/ldm/depth_anything_3/camera.py) casts its input to float32
+  # but not its weights, so 16-bit weights stop the run with a dtype mismatch at fc_t (Peter's
+  # first run on the 3090, 2 December 2026; 0.46.4 and ComfyUI's master alike). DA3-Base is 0.12B
+  # parameters, so fp32 costs about 0.5 GB.
   # Run Depth Anything 3 (node 93) in multiview mode, ref_view_strategy saddle_balanced (the
   # view most like the others anchors the world), upper_bound_resize at the working size.
   # Render (node 92) passes the depth through raw. ComfyFarm Save Camera (node 110) keys the

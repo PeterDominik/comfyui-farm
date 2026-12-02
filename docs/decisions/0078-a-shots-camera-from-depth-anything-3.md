@@ -32,6 +32,11 @@ every frame attends to every other.
 - A Camera2 in a `.nk` rather than FBX or Alembic: Nuke reads it with nothing installed, and the
   farm writes it with the standard library and numpy.
 
+- **DA3 is loaded at fp32.** ComfyUI's DA3 camera decoder casts its input to float32 but not
+  its weights, so in multiview mode with cam_dec 16-bit weights stop the run with a dtype
+  mismatch (Peter's first run, 2 December; still so on ComfyUI's master). DA3-Base at fp32 is
+  about 0.5 GB of weights; the spike's memory figures are at fp32.
+
 ## Consequences
 
 - To find: the most frames at 504 (and at more) on the 3090 and the 5090; whether cam_dec or
