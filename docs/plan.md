@@ -609,3 +609,10 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   API definition's primary input can take a clip, which the gateway sends as one MP4 made from
   the frames the agent prepared, held by its seconds; Kling O3 Pro's video edit, reviewed from
   fal.ai's page. Next: the upscalers and other edits Peter picks, from his live drafts.
+  Peter tested it on the pilot on 2 December, and updated the farm's ComfyUI to 0.46.4 (#175).
+
+  Depth Anything 3's 3D half (item 7), its spike on rnd (0078): `da3_shot_camera` runs DA3-Base
+  in multi-view mode on a whole shot, writing its steady raw depth as float EXRs and its camera
+  as a Nuke Camera2 (ComfyFarm Save Camera), with the peak GPU memory in the .nk's header. Next:
+  Peter runs it on the 3090 with longer shots and checks the camera in Nuke; then what to keep
+  (metres, a point cloud or mesh) is decided.

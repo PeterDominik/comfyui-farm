@@ -74,7 +74,7 @@ def to_process(m: dict, **head) -> dict:
 # Used to estimate progress when no worker has told us which classes are output nodes.
 FALLBACK_OUTPUT_CLASSES = {
     "SaveImage", "PreviewImage", "PreviewAny", "VHS_VideoCombine", "Image Save", "ComfyFarmSaveImage",
-    "easy clearCacheAll", "SaveVideo", "SaveAnimatedWEBP",
+    "easy clearCacheAll", "SaveVideo", "SaveAnimatedWEBP", "ComfyFarmSaveCamera",
 }
 
 

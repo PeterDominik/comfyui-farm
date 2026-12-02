@@ -33,6 +33,13 @@ shows:
     allow: [ltx25_alpha_gen, sam3_ltx_alpha]
     reason: Only alpha generation is cleared with the client on this show
 
+  # A spike runs on rnd until it says what to keep (Depth Anything 3's camera, decision 0078).
+  - name: spikes-on-rnd
+    shows: ["*"]
+    except: [rnd]
+    deny: [da3_shot_camera]
+    reason: A spike, tried on rnd before it is offered to shows
+
   - name: example-no-video-generation
     shows: [exmpl2603]
     deny: [wan22_i2i, ltx25_layout_render]

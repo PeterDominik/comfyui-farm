@@ -102,7 +102,7 @@ Easy-Use, KJNodes, RES4LYF and ComfyUI-LTXVideo, plus
 [ComfyUI-Chord](https://github.com/ubisoft/ComfyUI-Chord) with `chord_v1.safetensors` in
 `ComfyUI/models/checkpoints` for `chord_pbr`. CHORD's weights are under Ubisoft's
 research-only licence. The farm's own nodes (`comfyui_nodes/`: *ComfyFarm Load Images*,
-*ComfyFarm Load Image*, *ComfyFarm Save Image*, *ComfyFarm Pro Alpha*) come with this repo; the setup scripts link
+*ComfyFarm Load Image*, *ComfyFarm Save Image*, *ComfyFarm Pro Alpha*, *ComfyFarm Save Camera*) come with this repo; the setup scripts link
 them into ComfyUI (`--comfyui` on Linux, `-ComfyUIDir` on Windows). The tools for EXR and movie inputs come with the Python
 requirements: `oiiotool` (OpenImageIO, with OpenColorIO) and `ffmpeg` (imageio-ffmpeg).
 
@@ -1130,6 +1130,31 @@ the frame's own size rounded to its patch of 14 (`upper_bound_resize`: 1920 × 1
 Depth Anything 3*). Each machine needs `depth_anything_3_mono_large.safetensors` in
 `models/geometry_estimation` (Comfy-Org's copy). DA3-Large, Giant and Nested are CC BY-NC and
 never used.
+
+### Parameters for `da3_shot_camera` (a spike, on rnd)
+
+ComfyUI Local › Utility › Depth Anything 3 camera and depth (spike): the plan's Depth Anything 3
+3D half, tried on rnd first (decision 0078; `policy.example.yaml`'s `spikes-on-rnd` keeps it off
+other shows). DA3-Base takes the whole shot in one pass (multi-view mode), so its depth holds
+from frame to frame, and solves the shot's camera.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | A sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 300 frames a job |
+| `resolution` | 504 | The longer side DA3 sees each frame at, 280–1008, a multiple of 14; more takes far more GPU memory |
+| `pose_method` | cam_dec | How DA3 works out the camera: `cam_dec` (its camera decoder) or `ray_pose` (from its 3D rays) |
+| `output_path` | show default | Root folder: `<this>/<shot>/<source>.da3cam_vNNN.<frame>.exr`, and `<source>.da3cam_vNNN.nk` beside them |
+
+- **Depth:** 32-bit float EXRs, one `Y` channel, DA3's raw depth, no preview movie.
+- **Camera:** *ComfyFarm Save Camera* writes one animated Camera2 in a `.nk`, keyed on the
+  shot's frames: File › Import Script in Nuke, or paste it. DA3's OpenCV axes are turned to
+  Nuke's (y up, looking down -z), as ComfyUI's own DA3 mesh is; `rot_order ZXY`; a 36 mm wide
+  filmback with the focal length from DA3's field of view. The camera's moves and the depth
+  share DA3's units, not metres.
+- **The spike:** the `.nk`'s header says the frames, their size and PyTorch's peak GPU memory
+  (since ComfyUI started or the last camera was saved: run it on an idle machine). Each machine
+  needs `depth_anything_3_base.safetensors` (Apache-2.0, Comfy-Org's copy) in
+  `models/geometry_estimation`.
 
 ### Parameters for `flux2_klein_edit`
 

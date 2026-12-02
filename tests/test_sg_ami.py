@@ -146,7 +146,7 @@ class Sync(unittest.TestCase):
         made = [w[1] for w in self.sg.writes if w[0] == "create"]
         self.assertEqual(len(made), 38)
         self.assertEqual(made[4], {"title": "LTX 2.5 alpha generation", "url": AMI + "?action=submit&workflow=ltx25_alpha_gen",
-                                   "entity_type": "Version", "folder": "ComfyFarm Submit", "list_order": 106,
+                                   "entity_type": "Version", "folder": "ComfyFarm Submit", "list_order": 107,
                                    "selection_required": True, "projects": [{"type": "Project", "id": 6449}]})
         self.assertEqual(sorted(w[1] for w in self.sg.writes if w[0] == "delete"), [374, 375])
         self.assertIn(12, self.sg.items)                                     # somebody else's: left alone
