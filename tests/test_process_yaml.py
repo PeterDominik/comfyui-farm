@@ -40,11 +40,12 @@ class ProcessYamlTests(unittest.TestCase):
 
     # The head-only fields the farm's ComfyUI workflows set: CHORD lists its models (decision 0044)
     # and has an eval (0053); the others list their models since decision 0070.
-    HEAD_SET = {"chord_pbr": {"models", "eval"}, **{n: {"models"} for n in ("ltx25_alpha_gen",
-                                                                            "ltx25_layout_render", "sam3_ltx_alpha",
-                                                                            "sam3_mask", "sam31_mask", "birefnet_comfy", "flux2_klein_edit", "multimatte", "birefnet_ll",
-                                                                            "wan22_i2i", "depth_anything3_normalized",
-                                                                            "depth_anything3_raw")}}
+    HEAD_SET = {"chord_pbr": {"models", "eval"}, **{n: {"models"} for n in (
+        "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "sam3_mask", "sam31_mask", "birefnet_comfy",
+        "flux2_klein_edit", "multimatte", "birefnet_ll", "wan22_i2i", "depth_anything3_normalized",
+        "depth_anything3_raw", "da3_shot_camera")}}
+    # Written only as a process.yaml: a manifest.yaml can't say a generic kind of output (decision 0036).
+    PROCESS_ONLY = {"da3_shot_camera"}
 
     def manifest_of(self, name: str) -> dict:
         """The manifest.yaml that one of the farm's workflows is equal to, but for its head-only
@@ -79,8 +80,13 @@ class ProcessYamlTests(unittest.TestCase):
         return folder
 
     def test_the_farms_workflows_are_the_same_written_either_way(self):
-        self.assertEqual(len(self.registry.workflows), 13)
+        self.assertEqual(len(self.registry.workflows), 14)
         for name, new in self.registry.workflows.items():
+            if name in self.PROCESS_ONLY:
+                self.assertEqual((new.source, new.problems), ("process.yaml", []))
+                with self.assertRaises(ValueError):
+                    Workflow(self.as_manifest(name))
+                continue
             with self.subTest(workflow=name):
                 old = Workflow(self.as_manifest(name))
                 self.assertEqual((new.source, old.source, new.runner_type),

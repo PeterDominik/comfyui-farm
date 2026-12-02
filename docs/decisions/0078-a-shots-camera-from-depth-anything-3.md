@@ -1,0 +1,43 @@
+# 0078. A shot's camera from Depth Anything 3, as a Nuke script: a spike on rnd
+
+Date: 2026-12-02. Status: accepted.
+
+## Context
+
+The plan's Depth Anything 3 step has a 3D half: depth that holds across a shot, a camera solved
+from the plate, depth in metres, and a point cloud or mesh (Peter, 1 December). ComfyUI 0.46.4
+(the farm's since #175) runs DA3 in multi-view mode with DA3-Small and -Base: every frame in one
+forward pass, giving each frame's depth in one shared scale and its camera (a world-to-camera
+matrix and pixel intrinsics, OpenCV's axes). No ComfyUI node writes that camera to a file, and
+its point cloud node is switched off in 0.46.4. How long a shot fits on a 24 GB card is unknown:
+every frame attends to every other.
+
+## Decision
+
+- **A spike, `da3_shot_camera`, on rnd** (ComfyUI Local › Utility): DA3-Base in multi-view mode
+  on a whole shot of up to 300 frames, the working size (504 by default) and the pose method to
+  pick. It writes the raw depth as float EXRs (decision 0076) and the camera as a `.nk`
+  (`writes: file: {ext: nk}`, the generic route, decision 0036). `policy.example.yaml`'s
+  `spikes-on-rnd` rule keeps it off other shows; Peter adds it to the bank's policy.
+- **ComfyFarm Save Camera**, a farm node: DA3_GEOMETRY in, one animated Camera2 out, keyed on
+  ComfyFarm Load Images' frame numbers.
+  - DA3's world is turned 180 degrees about x (y up) and its camera to look down -z, as ComfyUI's
+    DA3 mesh is (glTF's axes), so a mesh of the same geometry lines up with the camera.
+  - Euler angles for Nuke's default rot_order ZXY (R = Ry Rx Rz), unwrapped from frame to frame.
+  - The field of view is DA3's (fx over twice cx, whatever size its intrinsics are for), on a
+    36 mm wide filmback; the vertical one by the frame's aspect.
+  - Units are DA3's, shared by the camera and the depth: not metres.
+  - Its header gives PyTorch's peak GPU memory, then resets it, so a run on an idle machine says
+    what the shot took.
+- A Camera2 in a `.nk` rather than FBX or Alembic: Nuke reads it with nothing installed, and the
+  farm writes it with the standard library and numpy.
+
+## Consequences
+
+- To find: the most frames at 504 (and at more) on the 3090 and the 5090; whether cam_dec or
+  ray_pose gives the better camera on Rodeo's plates; whether the camera's lens and path match
+  the plate in Nuke.
+- Not in the spike: depth in metres (Metric-Large and the solved focal length), a point cloud
+  (`.ply`) or mesh (`.glb`), and shots longer than one pass (DA3's streaming isn't in ComfyUI).
+  Each is its own step once the spike says what's worth it.
+- A manifest.yaml can't say `writes: file`, so this definition is a process.yaml only.

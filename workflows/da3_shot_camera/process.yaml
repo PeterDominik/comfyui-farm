@@ -1,0 +1,110 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Every node is named with its class_type too, so a re-export that renumbers nodes fails
+# `python -m comfyfarm check` instead of writing into the wrong node.
+#
+# docs/plan.md's Depth Anything 3 step, its 3D half: a spike on rnd (decision 0078). Written by
+# Claude for Peter on 2 December 2026 from ComfyUI 0.46.4's DA3 nodes, not exported: run it on
+# the 3090 with more frames each time to find how long a shot fits. Run Depth Anything 3 in
+# multi-view mode takes the whole shot in one pass, so the depth holds from frame to frame and
+# it solves the camera; ComfyFarm Save Camera writes that camera for Nuke. Keep it on rnd
+# (policy.example.yaml's spikes-on-rnd) until the spike says what to keep.
+
+id: da3_shot_camera
+label: Depth Anything 3 camera and depth (spike)
+description: >
+  A spike, for rnd: Depth Anything 3 (DA3-Base) takes the whole shot at once and solves its
+  camera, written as a Nuke Camera2 in a .nk file keyed on the shot's frames, and the raw depth
+  of every frame as 32-bit float EXRs (one channel, which Nuke reads into red, green and blue)
+  that hold from frame to frame. The camera's moves and the depth share DA3's units, not metres.
+  The .nk's header says the peak GPU memory, for finding how long a shot fits.
+tag: da3cam                     # in the output file names: <source>.da3cam_vNNN.<frame>.exr and .nk
+task: utility                   # in the menus: ComfyUI Local > Utility > Depth Anything 3 camera and depth (spike)
+# Plates are scaled down to 1920 on their longer side first, by the farm (decision 0072).
+work_resolution: 1920
+publish: false                  # a spike: nothing to publish yet
+shotgrid: false                 # nor to offer on ShotGrid Versions
+
+# The weights it loads and their licence (decisions 0044, 0070): DA3-Base is Apache-2.0,
+# Comfy-Org's copy in ComfyUI's models/geometry_estimation. Only Small and Base solve a camera.
+models:
+  - {file: depth_anything_3_base.safetensors, licence: apache-2.0}
+
+params:
+  # The whole shot goes to the GPU in one pass, so a run is held to 300 frames: the spike is
+  # to find where the 24 GB 3090 stops.
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    frames: {max: 300}
+    help: >
+      The shot: a sequence with frame pattern and range, e.g.
+      /rdo/shows/rnd/.../<shot>.plate.%04d.exr 1001-1100, or a .mov/.mp4 (numbered from its
+      timecode). EXRs are converted with the shot's OCIO look first. Up to 300 frames; start
+      short (50) and go up.
+
+  resolution:
+    type: int
+    label: Working size
+    default: 504
+    min: 280
+    max: 1008
+    multiple_of: 14
+    help: >
+      The longer side DA3 sees each frame at, a multiple of 14. 504 is what it was trained
+      at; more is sharper and takes far more GPU memory, since every frame attends to every
+      other.
+
+  pose_method:
+    type: choice
+    label: Camera from
+    choices: [cam_dec, ray_pose]
+    default: cam_dec
+    help: >
+      How DA3 works out the camera: cam_dec (its camera decoder, learned) or ray_pose (from its
+      3D rays). Try the other if the camera's lens or path looks wrong.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.da3cam_vNNN.<frame>.exr, with <source>.da3cam_vNNN.nk beside them. Each run takes
+      the next free version. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  # The depth, renamed to paths.frame_name with the input's frame numbers.
+  frames: {ext: exr}
+  # No preview movie: raw depth runs past 1, so a movie of it would be white.
+  preview: false
+  # The camera, named after the job (decision 0036).
+  file: {ext: nk}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own DA3 nodes (0.46.4, comfy_extras/nodes_depth_anything_3.py) and the farm's.
+  # Run Depth Anything 3 (node 93) in multiview mode, ref_view_strategy saddle_balanced (the
+  # view most like the others anchors the world), upper_bound_resize at the working size.
+  # Render (node 92) passes the depth through raw. ComfyFarm Save Camera (node 110) keys the
+  # camera on Load Images' frame_numbers.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "97", class: ComfyFarmLoadImages}                 # ComfyFarm Load Images
+    resolution:
+      targets:
+        - {node: "93", input: resolution, class: DA3Inference}
+    pose_method:
+      targets:
+        - {node: "93", input: mode.pose_method, class: DA3Inference}
+
+  outputs:
+    # Writes the frames. The farm points it at the job's folder, then renames them.
+    frames: {node: "108", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}
+    # Writes the camera into ComfyUI's output folder; the agent copies it beside the frames.
+    file: {node: "110", class: ComfyFarmSaveCamera, prefix_input: filename_prefix}

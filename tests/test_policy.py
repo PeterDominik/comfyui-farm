@@ -57,7 +57,7 @@ class TheFile(unittest.TestCase):
         known = set(DefinitionRegistry(REPO / "workflows").workflows)
         pf = PO.parse((REPO / "policy.example.yaml").read_text(encoding="utf-8"), known)
         self.assertEqual((pf.version, pf.other_shows, pf.unknown_show, len(pf.shows), len(pf.licences),
-                          pf.unlisted_models, len(pf.quotas)), (1, "allow", "allow", 3, 2, "deny", 2))
+                          pf.unlisted_models, len(pf.quotas)), (1, "allow", "allow", 4, 2, "deny", 2))
         self.assertEqual([(r.name, r.shows, r.allow, r.deny) for r in pf.providers],
                          [("pilot-fal-on-rnd", ["rnd"], ["fal"], None),
                           ("example-no-python", ["exmpl2604"], None, ["python-local"])])

@@ -1,0 +1,92 @@
+{
+  "97": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "ComfyFarm Load Images"
+    }
+  },
+  "94": {
+    "inputs": {
+      "model_name": "depth_anything_3_base.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "LoadDA3Model",
+    "_meta": {
+      "title": "Load Depth Anything 3"
+    }
+  },
+  "93": {
+    "inputs": {
+      "resolution": 504,
+      "resize_method": "upper_bound_resize",
+      "mode": "multiview",
+      "mode.ref_view_strategy": "saddle_balanced",
+      "mode.pose_method": "cam_dec",
+      "da3_model": [
+        "94",
+        0
+      ],
+      "image": [
+        "97",
+        0
+      ]
+    },
+    "class_type": "DA3Inference",
+    "_meta": {
+      "title": "Run Depth Anything 3"
+    }
+  },
+  "92": {
+    "inputs": {
+      "output": "depth",
+      "output.normalization": "raw",
+      "output.apply_sky_clip": false,
+      "da3_geometry": [
+        "93",
+        0
+      ]
+    },
+    "class_type": "DA3Render",
+    "_meta": {
+      "title": "Render Depth Anything 3"
+    }
+  },
+  "108": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "32",
+      "images": [
+        "92",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  },
+  "110": {
+    "inputs": {
+      "filename_prefix": "camera",
+      "da3_geometry": [
+        "93",
+        0
+      ],
+      "frame_numbers": [
+        "97",
+        3
+      ]
+    },
+    "class_type": "ComfyFarmSaveCamera",
+    "_meta": {
+      "title": "ComfyFarm Save Camera (Nuke)"
+    }
+  }
+}

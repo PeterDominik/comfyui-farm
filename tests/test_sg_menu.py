@@ -37,6 +37,7 @@ class Fit(unittest.TestCase):
                           "multimatte": (True, True, True),               # frames; its prompt may be empty
                           "depth_anything3_normalized": (True, True, True),   # frames, nothing to set
                           "depth_anything3_raw": (True, True, True),
+                          "da3_shot_camera": (False, False, False),       # a spike: shotgrid: false
                           "wan22_i2i": (True, False, False)})             # one image: its frame has to be picked
         self.assertEqual(got["ltx25_layout_render"]["why"], "it also needs Reference frame; it needs Prompt")
         self.assertEqual(got["sam3_ltx_alpha"]["why"], "it needs Subject")
