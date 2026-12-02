@@ -143,13 +143,13 @@ class TheDraft(unittest.TestCase):
     def test_what_it_cant_draft_yet_is_a_todo(self):
         text_only = FD.draft(reshaped({"prompt": {"type": "string", "required": True},
                                        "duration": {"type": "integer", "minimum": 5, "maximum": 10, "default": 5},
-                                       "video_url": {"type": "string"}},
+                                       "audio_url": {"type": "string"}},
                                       {"video": {"$ref": "#/components/schemas/ImageFile"}},
                                       endpoint="bytedance/some-video/text-to-video", category="text-to-video"),
                              {"unit_price": 0.1, "unit": "seconds", "currency": "USD"}, "2026-11-25")
         self.assertEqual(text_only.name, "bytedance_some_video_text_to_video_fal")
         self.assertEqual(text_only.todo[:1], [
-            "video_url: a video input, which the farm's fal.ai definitions don't take yet: left out"])
+            "audio_url: an audio input, which the farm's fal.ai definitions don't take yet: left out"])
         self.assertEqual(loaded(text_only.text)["cost"], {"unit": "second", "price": 0.1,
                                                           "quantity": {"param": "duration"}})
         self.assertEqual(loaded(text_only.text)["task"], "video")

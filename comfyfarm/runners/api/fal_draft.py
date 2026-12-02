@@ -9,6 +9,8 @@ into a process.yaml written the way the farm's fal.ai definitions are
 
 - an image field (..._url, ..._urls) becomes an input: the first is the job's `input`, which
   names its outputs, and a field that takes several images also gets an optional `reference`;
+  a video field (video_url) an input that takes video, sent as one MP4 (decision 0077), the
+  job's `input` when fal.ai requires it;
 - the prompt is a text param; a field with choices a choice, a number a number with its
   range, a yes/no a checkbox, each with fal.ai's default, label and help;
 - what the farm decides is fixed and never the artist's: one image a job, PNGs, the result in
@@ -38,7 +40,9 @@ FIXED = {"num_images": 1, "num_outputs": 1, "sync_mode": True, "enable_web_searc
          "enable_image_search": False,
          # A video model's (decision 0073): no soundtrack (a plate needs none, and it costs more at
          # Kling), and no extra last-frame image beside the video.
-         "generate_audio": False, "audio": False, "return_last_frame": False}
+         "generate_audio": False, "audio": False, "return_last_frame": False,
+         # A video input's (decision 0077): the clip is made from frames, so it has no sound to keep.
+         "keep_audio": False}
 # Left to fal.ai's defaults: a model's finer knobs, a conversation, and its content checks.
 LEFT_OUT = ("history", "context", "return_history", "system_prompt", "thinking_level", "include_thoughts",
             "temperature", "top_p", "max_output_tokens", "limit_generations", "output_compression",
@@ -55,6 +59,9 @@ WIDTH = 92
 INPUT_HELP = ("The image it starts from: a file, or a sequence or movie with the frame to use after it, e.g. "
               "/rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's OCIO look "
               "first, and images over 2048 pixels are scaled down.")
+VIDEO_HELP = ("The clip: a sequence with frame pattern and range, e.g. /rdo/shows/<show>/.../<shot>.plate.%04d.exr "
+              "1001-1100, or a .mov/.mp4 (numbered from its timecode). EXRs are converted with the shot's OCIO look "
+              "first; it is sent to fal.ai as one MP4 at the movie's frame rate, else the farm's.")
 
 
 class DraftError(Exception):
@@ -74,6 +81,7 @@ class Field:
     minimum: float | None = None
     maximum: float | None = None
     many: bool = False              # an input field that takes several URLs
+    media: str = "image"            # an input's: image or video
 
 
 @dataclass
@@ -199,10 +207,11 @@ def fields(takes: dict, comps: dict) -> tuple[list[Field], dict, list[str], list
             else:
                 todo.append(f"output_format takes {s.get('enum')}: the farm writes PNGs; fix one it takes and set "
                             f"writes.frames.ext to match")
-        elif media == "image":
+        elif media in ("image", "video") and not (media == "video" and s.get("type") == "array"):
             images.append((name, s))
         elif media is not None:
-            todo.append(f"{name}: a {media} input, which the farm's fal.ai definitions don't take yet: "
+            todo.append(f"{name}: {'an' if media[0] in 'aeiou' else 'a'} {media} input, which the farm's fal.ai "
+                        f"definitions don't take yet: "
                         + ("required, so this endpoint can't run until they do" if name in required
                            else "left out"))
         elif name in LEFT_OUT:
@@ -227,15 +236,26 @@ def fields(takes: dict, comps: dict) -> tuple[list[Field], dict, list[str], list
         else:
             left.append(name)
     params: list[Field] = []
-    # A field fal.ai requires is the input (GPT Image 2 edit's image_urls, not its mask_url).
-    images = [x for x in images if x[0] in required] + [x for x in images if x[0] not in required]
+    # A field fal.ai requires is the input (GPT Image 2 edit's image_urls, not its mask_url), a
+    # video first (Kling's edit: its video_url, then its reference image_urls).
+    images = sorted(images, key=lambda x: (x[0] not in required, _media(x[0]) != "video"))
     for i, (name, s) in enumerate(images):
         many = s.get("type") == "array"
+        media = _media(name) or "image"
+        if media == "video" and i > 0:
+            todo.append(f"{name}: a second video, which the farm's definitions don't take: only the primary input "
+                        f"takes video" + (", so this endpoint can't run" if name in required else "; left out"))
+            continue
         if i == 0:
             # The job's input names its outputs (show, shot, version): the farm needs it.
-            params.append(Field(name, "input", "input", "Input image", INPUT_HELP, True, many=many))
+            if media == "video":
+                params.append(Field(name, "input", "input", "Input clip", VIDEO_HELP, True, media="video"))
+                todo.append(f"{name}: add seconds: {{min, max}} to the input, how long a clip fal.ai takes (its "
+                            f"page says), and frames: {{max}} to match")
+            else:
+                params.append(Field(name, "input", "input", "Input image", INPUT_HELP, True, many=many))
             if name not in required:
-                todo.append(f"{name} is optional at fal.ai: the farm needs an input image to name the job's "
+                todo.append(f"{name} is optional at fal.ai: the farm needs an input {media} to name the job's "
                             f"outputs, so the draft requires one")
             if many:
                 params.append(Field(name, "reference", "input", "Reference image",
@@ -404,6 +424,8 @@ def draft(model: dict, price: dict | None, today: str) -> Draft:
         if unit == "second" and any(f.param == "duration" and (f.kind in ("int", "float") or (
                 f.kind == "choice" and all(_number(c) for c in f.choices or []))) for f in params):
             cost.append("  quantity: {param: duration}")         # its seconds (decision 0073)
+        elif unit == "second" and any(f.media == "video" for f in params):
+            cost.append("  quantity: {input: seconds}     # the input clip's (decision 0077)")
         elif unit == "image":
             cost.append("  quantity: 1                   # num_images, fixed below")
         else:
@@ -448,7 +470,7 @@ def draft(model: dict, price: dict | None, today: str) -> Draft:
     for f in params:
         L.append(f"  {f.param}:")
         if f.kind == "input":
-            L += ["    type: input", "    takes: image", f"    label: {_q(f.label)}"]
+            L += ["    type: input", f"    takes: {f.media}", f"    label: {_q(f.label)}"]
             if f.required:
                 L.append("    required: true")
             if f.param == "input":
@@ -494,7 +516,8 @@ def draft(model: dict, price: dict | None, today: str) -> Draft:
     if fixed:
         why = [w for k, w in (("sync_mode", "the result comes back in fal.ai's answer (sync_mode)"),
                                ("generate_audio", "a video has no soundtrack (0073)"),
-                               ("audio", "a video has no soundtrack (0073)")) if k in fixed]
+                               ("audio", "a video has no soundtrack (0073)"),
+                               ("keep_audio", "a clip made from frames has no sound to keep (0077)")) if k in fixed]
         L += _comments(f"Never the artist's (decision 0062){': ' + ', '.join(dict.fromkeys(why)) if why else ''}.",
                        "  # ", "  #   ")
         L += ["  fixed:", *[f"    {k}: {_q(v)}" for k, v in fixed.items()]]

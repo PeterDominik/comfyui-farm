@@ -29,6 +29,7 @@ except ImportError:                     # the gateway tests need it only for the
 
 from comfyfarm.config import AgentConfig, Config, load_agent_config
 from comfyfarm.definitions import Definition, DefinitionRegistry, ParamError
+from comfyfarm.fileio.errors import SequenceError
 from comfyfarm.manager.db import JobStore
 from comfyfarm.manager.desk import Desk
 from comfyfarm.manager.events import EventBus
@@ -876,6 +877,71 @@ class TheGateway(Tmp):
                                                         "output_path": f"{self.root}/shows/out"}, "ann", show="rnd")["id"]
         self.beat(g)
         self.assertEqual(Path(self.ended(again)["outputs"]["frame_pattern"] % 1).name, "plate.kling3pro_v002.0001.png")
+
+    def clip_frames(self, count: int, first: int = 1001) -> str:
+        """A PNG sequence of `count` small frames in the show folder: an input clip."""
+        folder = self.tmp / "shows" / "clip"
+        folder.mkdir(exist_ok=True)
+        for n in range(first, first + count):
+            Image.new("RGB", (64, 36), (n % 256, 40, 90)).save(folder / f"plate.{n:04d}.png")
+        return f"{self.root}/shows/clip/plate.%04d.png {first}-{first + count - 1}"
+
+    def test_a_video_edit_from_a_clip(self):
+        """Decision 0077: an input that takes video goes up as one MP4, made by the gateway from
+        the frames at the farm's rate, held by the clip's seconds; Kling's video comes back as its
+        frames, numbered on from the clip's first frame."""
+        if Image is None:
+            self.skipTest("Pillow isn't installed")
+        self.with_definitions("kling_o3_pro_edit_fal")
+        g = self.gateway()
+        clip = self.clip_frames(72)                                         # 3 seconds at 24
+        values = {"input": clip, "prompt": "make @Video1 a snowy night", "output_path": f"{self.root}/shows/out"}
+        jid = self.farm.submit("kling_o3_pro_edit_fal", values, "ann", show="rnd")["id"]
+        job = self.store.get(jid, with_prompt=True)
+        cost = job["info"]["cost"]
+        self.assertEqual((cost["quantity"], cost["unit"], round(cost["amount"], 4)), (3.0, "second", 0.504))
+        self.assertEqual(job["request"]["clip"], {"fps": 24.0, "fps_str": "24/1", "frames": 72, "seconds": 3.0})
+        self.beat(g)
+        out = self.ended(jid)["outputs"]
+        self.assertEqual((out["frames"], out["first"]), (24, 1001))          # the stand-in's second of video
+        self.assertEqual(Path(out["frame_pattern"] % 1001).name, "plate.klingo3edit_v001.1001.png")
+        body = dict(next(iter(self.mock.requests.values()))["input"])
+        video = body.pop("video_url")
+        self.assertEqual(body, {"prompt": "make @Video1 a snowy night", "keep_audio": False})
+        mp4, ctype = self.mock.files[video[len(BASE):]]
+        self.assertEqual((ctype, mp4[4:8], mock_fal.mp4_seconds(mp4)), ("video/mp4", b"ftyp", 3.0))
+        self.assertEqual(self.mock.charges()[-1]["quantity"], 3.0)          # billed by the clip's seconds
+        self.assertEqual(round(self.store.spend_of(jid)["amount"], 4), 0.504)
+
+    def test_a_clip_kling_doesnt_take_is_refused_before_it_queues(self):
+        """Decision 0077: 3 to 15 seconds at Kling, a clip and not a still, said before it costs."""
+        self.with_definitions("kling_o3_pro_edit_fal")
+        values = {"prompt": "a snowy night", "output_path": f"{self.root}/shows/out"}
+        for given, said in ((self.clip_frames(48), "takes at least 3 seconds, and the input is shorter (48 frames at "
+                                                   "24 fps is 2.00 seconds): give at least 72 frames."),
+                            (self.clip_frames(361), "takes at most 15 seconds, and the input is longer (361 frames at "
+                                                    "24 fps is 15.04 seconds). Give a shorter range, e.g. 1001-1360."),
+                            (f"{self.root}/shows/plate.png", "takes a clip, a sequence or movie of 2 frames or more, "
+                                                             "not one image.")):
+            with self.assertRaises(SequenceError) as e:
+                self.farm.plan("kling_o3_pro_edit_fal", {**values, "input": given}, show="rnd")
+            self.assertIn(said, str(e.exception))
+
+    def test_a_movie_clip_goes_at_its_own_rate(self):
+        """Decision 0077: a movie's clip is sent at the movie's frame rate, and held by its seconds."""
+        from comfyfarm.fileio.tools import find_tool
+        ffmpeg = find_tool("ffmpeg", None)
+        if not ffmpeg:
+            self.skipTest("no ffmpeg")
+        import subprocess
+        movie = self.tmp / "shows" / "take.mp4"
+        subprocess.run([*ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=64x36:r=30:d=4",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(movie)], check=True)
+        self.with_definitions("kling_o3_pro_edit_fal")
+        values = {"input": f"{self.root}/shows/take.mp4", "prompt": "a snowy night",
+                  "output_path": f"{self.root}/shows/out"}
+        plan = self.farm.plan("kling_o3_pro_edit_fal", values, show="rnd")
+        self.assertEqual((plan["cost"]["quantity"], round(plan["cost"]["amount"], 4)), (4.0, 0.672))  # 120 at 30
 
     def test_a_video_from_a_prompt_from_frame_1001(self):
         """Decision 0074 with no input (0068): the frames start at the studio's first frame, in

@@ -58,10 +58,12 @@ def _when(t) -> str:
         return "?"
 
 
-def estimate(wf, values: dict, price: dict | None = None, provider: str | None = None) -> dict:
+def estimate(wf, values: dict, price: dict | None = None, provider: str | None = None,
+             seconds: float | None = None) -> dict:
     """A job's estimate: {amount, quantity, unit, unit_price, currency, factor, by, reviewed,
     source, read_at, drift, text}. `price`: the provider's as the gateway read it ({unit_price,
-    unit, currency, at}), None until it has; `provider`: its label, for the text."""
+    unit, currency, at}), None until it has; `provider`: its label, for the text. `seconds`:
+    the input clip's length, for cost.quantity {input: seconds} (decision 0077)."""
     c = wf.cost
     who = provider or wf.provider
     reviewed = float(c["price"])
@@ -79,7 +81,10 @@ def estimate(wf, values: dict, price: dict | None = None, provider: str | None =
                              f"{unit}: the definition needs reviewing before it runs again.")
         unit_price, source, read_at = float(price["unit_price"]), "provider", price.get("at")
     q = c.get("quantity", 1)
-    quantity = float(values.get(q["param"]) or 0) if isinstance(q, dict) else float(q)
+    if isinstance(q, dict) and "input" in q:
+        quantity = round(float(seconds or 0), 3)
+    else:
+        quantity = float(values.get(q["param"]) or 0) if isinstance(q, dict) else float(q)
     by = c.get("by")
     choice = str(values.get(by["param"])) if by else None
     factor = float({str(k): v for k, v in by["factors"].items()}.get(choice, 1)) if by else 1.0

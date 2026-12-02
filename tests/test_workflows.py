@@ -273,7 +273,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(problems(), [])
         self.assertIn("param input.loader: ComfyFarmLoadImage loads one image, so the input takes image, not images",
                       problems(takes="images"))
-        self.assertIn("param input: takes must be image or images, not 'video'", problems(takes="video"))
+        self.assertIn("param input: takes must be image, images or video, not 'clip'", problems(takes="clip"))
+        # Decision 0077: a clip goes to an outside provider as one video, so only an API definition takes it.
+        self.assertIn("param input: takes video is sent to an outside provider as one video file; only an API "
+                      "definition (runner: {type: api}) takes it", problems(takes="video"))
+        self.assertIn("param input: seconds is for an input that takes video", problems(seconds={"max": 5}))
         self.assertIn("param input: frames.max is for inputs that take images; this one takes one image",
                       problems(max_frames=10))
         self.assertIn("param input: per_run splits texture inputs into runs; frame inputs can't be split yet",
