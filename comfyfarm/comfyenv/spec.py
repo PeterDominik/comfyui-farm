@@ -3,13 +3,15 @@
 It's written from a reference machine (`comfyfarm comfyui snapshot`) and reviewed in git:
 
   comfyui      version, git commit, the launch flags that change results
-  python       major.minor, and packages: torch & co. at their versions (a package that
-               exists on one OS only, triton-windows, is pinned per OS)
+  python       major.minor, and packages: torch & co. at their versions, and every package
+               the node packs' requirements.txt name (a package that exists on one OS only,
+               triton-windows, or that a pack asks for on some platforms only, is pinned per OS)
   driver_min   the NVIDIA driver the pinned torch's CUDA build needs
   libraries    the shared model libraries (a studio path, and how Windows sees it)
   node_packs   the packs that provide a node in a farm workflow, or that its manifest names
                (node_packs: packs that only add samplers or schedulers): commit or registry
-               version, a hash of their Python files, whether they live in a library
+               version, a hash of their Python files, whether they live in a library, the
+               packages their requirements.txt names (pinned under packages)
   models       the model files the farm's workflows name: folder, library, size
 
 deploy/comfyui/extra_model_paths.yaml is the farm's extra_model_paths.yaml (studio paths):
@@ -190,6 +192,8 @@ def snapshot(state: dict, need: dict, machine: str, old: dict | None = None) -> 
     warnings = [f"{wf}: class {cls} isn't installed here" for wf, cls in need.get("unknown") or []]
     old = old or {}
     packs = {}
+    asked: dict[str, bool] = {}             # what the packs' requirements.txt name: {package: only on some platforms}
+    askers: dict[str, list[str]] = {}
     for name, wfs in need["packs"].items():
         where = (state.get("packs") or {}).get(name) or []
         if not where:
@@ -201,6 +205,12 @@ def snapshot(state: dict, need: dict, machine: str, old: dict | None = None) -> 
         w = where[0]
         packs[name] = {k: w[k] for k in ("shared", "url", "commit", "version", "registry", "id", "hash")
                        if w.get(k) is not None and (k != "id" or w.get("registry"))}
+        reqs = w.get("requirements") or {}
+        if reqs:
+            packs[name]["requirements"] = sorted(reqs)
+        for n, some_platforms in reqs.items():
+            asked[n] = asked.get(n, True) and some_platforms
+            askers.setdefault(n, []).append(name)
         packs[name]["for"] = wfs
     models = {}
     for name, wfs in need["models"].items():
@@ -215,10 +225,13 @@ def snapshot(state: dict, need: dict, machine: str, old: dict | None = None) -> 
     have = (state.get("python") or {}).get("packages") or {}
     old_pk = old.get("packages") or {}
     packages = {}
-    for n in M.KEY_PACKAGES:
-        if n in M.OS_PACKAGES:
+    # torch & co., then what the node packs ask pip for (decision 0075). A package a pack asks
+    # for on some platforms only (a marker) is pinned for this OS only, like triton-windows.
+    for n in list(M.KEY_PACKAGES) + sorted(set(asked) - set(M.KEY_PACKAGES)):
+        os_only = M.OS_PACKAGES.get(n) or (state["os"] if asked.get(n) and n not in M.KEY_PACKAGES else None)
+        if os_only:
             entry = dict(old_pk[n]) if isinstance(old_pk.get(n), dict) else {}
-            if M.OS_PACKAGES[n] == state["os"]:
+            if os_only == state["os"]:
                 if have.get(n):
                     entry[state["os"]] = have[n]
                 else:
@@ -227,6 +240,9 @@ def snapshot(state: dict, need: dict, machine: str, old: dict | None = None) -> 
                 packages[n] = entry
         elif have.get(n):
             packages[n] = have[n]
+        elif n in asked and n in have:      # read, and not installed: the pack's requirements weren't
+            warnings.append(f"{n} isn't installed in this ComfyUI's Python, and {', '.join(askers[n])} asks for it "
+                            f"(requirements.txt): no pin recorded. Install the pack's requirements and snapshot again")
     py = (state.get("python") or {}).get("python")
     core = state.get("comfyui") or {}
     spec = {

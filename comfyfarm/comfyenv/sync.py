@@ -11,7 +11,9 @@ It fixes what `verify` lists that it can fix safely, and says how to fix the res
                moved aside. Folders taken out go to <ComfyUI>/custom_nodes.old/
   packages     one `pip install` of ComfyUI's and the changed packs' requirements and the
                file's pins, with torch & co. (and the attention packages built for the GPU)
-               held at the versions this machine has
+               held at the versions this machine has. The pins include what every farm pack's
+               requirements.txt names, the shared packs' too: that's how their requirements
+               reach a machine, since sync never touches a shared pack (decision 0075)
   extra_model_paths.yaml  the farm's (deploy/comfyui/extra_model_paths.yaml), with the
                libraries as this OS sees them; the old one kept as
                extra_model_paths.yaml.<date>.bak

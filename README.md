@@ -364,6 +364,13 @@ runs. `deploy/comfyui/environment.yaml` records it, from a reference machine:
   3090. What each machine needs on top is an NVIDIA driver new enough for that build
   (`driver_min`, 570 for CUDA 12.8). Results can still differ slightly between card
   generations (a 3090 has no FP8 hardware), whatever the packages.
+- Every package the farm's node packs name in their `requirements.txt`, at the version the
+  reference machine has (decision 0075), the shared packs' too: ComfyUI-RMBG's
+  `transparent-background`, `nobg`, `segment-anything` and the rest. The pack's entry lists
+  them under `requirements:`. One a pack names only for some platforms (a marker such as
+  `; sys_platform == "win32"`) is pinned for the reference's OS only. One the reference doesn't
+  have isn't pinned, and snapshot warns: install the pack's requirements there and snapshot
+  again.
 - The node packs the farm's workflows use: git commit or registry version, and a hash of
   their Python files, so a pack edited in place shows too. Other packs on a machine don't
   count, nor do the packs and models of workflows a machine never gets (`requires`: LTX on
@@ -406,7 +413,9 @@ the pipeline's Python settings kept out.
 - One `pip install` (from pypi.org; `--index-url` to change it) of ComfyUI's and the changed
   packs' requirements and the file's package pins, with torch, torchvision, torchaudio and
   the packages built for the GPU (xformers, sageattention, flash-attn, triton) held at the
-  versions this machine has: pip fails rather than replace them.
+  versions this machine has: pip fails rather than replace them. The pins include what the
+  node packs' `requirements.txt` name, which is how a shared pack's requirements reach a
+  machine: sync never touches the shared packs themselves.
 - `extra_model_paths.yaml` becomes the farm's, with the libraries as this OS sees them; the
   old one is kept as `extra_model_paths.yaml.<date>.bak`.
 - Never done, only explained (with the command where there is one): torch & co., the NVIDIA
