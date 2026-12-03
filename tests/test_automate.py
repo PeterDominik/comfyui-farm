@@ -147,12 +147,19 @@ class Eligible(unittest.TestCase):
         self.assertIn("shotgrid: false", self.why("da3_shot_camera"))
         self.assertEqual(self.why("sam3_mask", refused="not on bri3"), "not on bri3")
 
-    def test_never_at_an_outside_provider(self):
+    def test_an_outside_providers_workflows_can_run_from_a_flip(self):
+        """Decision 0090: the policy, the cap and the farm's yes stand between a flip and the money, so the
+        provider is no longer a reason. The other rules still hold: a still, a missing input, a prompt-only one."""
         from comfyfarm import catalog as C
-        fal = [wf for wf in registry().workflows.values() if wf.cost is not None]
-        self.assertTrue(fal)
-        for wf in fal:
-            self.assertIn("outside provider", A.runs_from_a_flip(wf, C.current().providers.get(wf.provider)))
+        for name in ("ltx_alpha_griptape", "kling_o3_pro_edit_fal"):          # a clip in, named input
+            wf = registry().workflows[name]
+            self.assertIsNotNone(wf.cost)
+            self.assertIsNone(A.runs_from_a_flip(wf, C.current().providers.get(wf.provider)), name)
+        self.assertIn("one image", self.why("nano_banana2_edit_fal"))          # an image edit: the frame to pick
+        self.assertIn("no image input", self.why("nano_banana2_fal"))          # text to image: no Version in it
+        self.assertEqual(self.why("ltx_alpha_griptape", refused="Show bri3 isn't cleared to send work to "
+                                                                  "Griptape Cloud"),
+                         "Show bri3 isn't cleared to send work to Griptape Cloud")     # the policy still decides
 
     def test_the_form_leaves_out_the_input_and_the_output_folder(self):
         names = [p["name"] for p in A.form_params(registry().workflows["sam3_mask"])]
@@ -242,6 +249,23 @@ class Built(unittest.TestCase):
         self.assertIn("It publishes its daily in comp, which is also a trigger step (Compositing): when that daily "
                       "flips to apr or psh, it could trigger itself again.", b["problems"][0]["text"])
 
+    def test_a_workflow_that_spends_says_what_a_match_costs(self):
+        spends = {"provider": "Griptape Cloud", "price": "about $0.2 a second",
+                  "cap": "bri3's cap is $50, with $49.74 left.", "confirm_above": 5}
+        b = A.build(spec(workflow="ltx_alpha_griptape", params={}), registry().workflows["ltx_alpha_griptape"],
+                    show="bri3", graph=GRAPH, user="pdominik", statuses=["apr", "psh", "rev"], steps=STEPS, seqs=SEQS,
+                    publish=None, why_not=None, shots_total=21, spends=spends)
+        [w] = [w for w in b["warnings"] if w["kind"] == "spends"]
+        self.assertIn("spends money at Griptape Cloud (about $0.2 a second)", w["text"])
+        self.assertIn("bri3's cap is $50, with $49.74 left.", w["text"])
+        self.assertIn("$5 or more is refused, since a status flip can't say yes", w["text"])
+        self.assertIn("runs, and spends, again", w["text"])
+        self.assertEqual(b["problems"], [])
+        quiet = A.build(spec(), registry().workflows["sam3_mask"], show="bri3", graph=GRAPH, user="u",
+                        statuses=["apr", "psh", "rev"], steps=STEPS, seqs=SEQS, publish=None, why_not=None,
+                        shots_total=21, spends=None)
+        self.assertEqual([w for w in quiet["warnings"] if w["kind"] == "spends"], [])
+
     def test_the_whole_show_is_said(self):
         b = build(scope="show")
         self.assertEqual(b["fields"]["sg_trigger_context"], "bri3")
@@ -323,7 +347,9 @@ class FakeShotGrid:
             "valid_values": {"value": list(STATUS)}, "display_values": {"value": STATUS}}}}
 
 
-class Manager(unittest.TestCase):
+class ManagerSetup(unittest.TestCase):
+    """A farm with ShotGrid's reads stood in: no tests of its own."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -350,6 +376,8 @@ class Manager(unittest.TestCase):
         farm.shotgrid = ShotGrid(cfg.shotgrid, connect=lambda: self.fake)
         return farm
 
+
+class Manager(ManagerSetup):
     def test_off_by_default(self):
         self.assertFalse(Config().shotgrid.automate.enabled)
         farm = self.make(False)
@@ -410,6 +438,74 @@ class Manager(unittest.TestCase):
             with self.subTest(link=link), self.assertRaises(FarmError) as e:
                 AUT.try_on(self.farm, spec(), link, "u")
             self.assertEqual(e.exception.status, status)
+
+
+class Paid(ManagerSetup):
+    """The farm with Griptape Cloud and fal.ai switched on, the policy allowing them on bri3 with a cap
+    (decision 0090): the Automate tab offers their workflows and says what a match spends."""
+
+    def make(self, on: bool) -> Farm:
+        (self.tmp / "policy.yaml").write_text(
+            "version: 1\nproviders:\n  - {name: pilot, shows: [bri3], allow: [fal, griptape], reason: The pilot}\n"
+            "budgets:\n  confirm_above: 5\n  rules:\n  - {name: pilot-cap, shows: [bri3], cap: 50, reason: The pilot}\n",
+            encoding="utf-8")
+        cfg = Config.model_validate({
+            "database": str(self.tmp / f"farm{int(on)}.db"), "workers": [], "preview": {"enabled": False},
+            "providers": {"enabled": ["fal", "griptape"]}, "policy": {"enabled": True,
+                                                                     "file": str(self.tmp / "policy.yaml")},
+            "publish": {"enabled": True, "steps": ["comp", "roto"], "default_step": "comp",
+                        "templates": str(self.tmp / "tpl"), "staging": str(self.tmp / "tpl/.staging"),
+                        "show_folder": str(self.tmp / "shows/{show}")},
+            "shotgrid": {"enabled": True, "refresh_hold": 0, "automate": {"enabled": on}}})
+        store = JobStore(Path(cfg.database))
+        self.addCleanup(store.close)
+        farm = Farm(cfg, store, registry(), EventBus())
+        farm.shotgrid = ShotGrid(cfg.shotgrid, connect=lambda: self.fake)
+        return farm
+
+    def ltx(self, **kw) -> dict:
+        return spec(workflow="ltx_alpha_griptape", params={}, **kw)
+
+    def test_their_workflows_are_offered(self):
+        ws = {w["name"]: w for w in AUT.options(self.farm, "bri3")["workflows"]}
+        for name in ("ltx_alpha_griptape", "kling_o3_pro_edit_fal"):
+            self.assertIsNone(ws[name]["why"], name)
+        self.assertEqual(ws["ltx_alpha_griptape"]["place"], "Griptape Cloud › Masking")
+        self.assertIn("one image", ws["nano_banana2_edit_fal"]["why"])           # a still: still not a flip's
+        self.assertIsNone(ws["sam3_mask"]["why"])
+
+    def test_a_show_the_policy_doesnt_allow_is_told_why(self):
+        ws = {w["name"]: w for w in AUT.options(self.farm, "zz9")["workflows"]}
+        self.assertIn("Griptape Cloud", ws["ltx_alpha_griptape"]["why"])
+        self.assertIn("no policy rule allows it", ws["ltx_alpha_griptape"]["why"])
+        self.assertIsNone(ws["sam3_mask"]["why"])                                # the farm's own GPUs: unaffected
+
+    def test_the_build_says_what_a_match_spends(self):
+        b = AUT.build(self.farm, self.ltx(), "pdominik")
+        self.assertEqual(b["problems"], [])
+        [w] = [w for w in b["warnings"] if w["kind"] == "spends"]
+        self.assertIn("spends money at Griptape Cloud (about $0.2 a second)", w["text"])
+        self.assertIn("bri3's cap is $50, with $50.00 left.", w["text"])
+        self.assertIn("$5 or more is refused", w["text"])
+        quiet = AUT.build(self.farm, spec(), "pdominik")                         # SAM3 is free
+        self.assertEqual([w for w in quiet["warnings"] if w["kind"] == "spends"], [])
+
+    def test_try_says_what_one_version_would_cost(self):
+        t = AUT.try_on(self.farm, self.ltx(), f"{SITE}/detail/Version/4865327", "pdominik")
+        c = {x["what"]: x for x in t["checks"]}
+        self.assertTrue(c["Dry run"]["ok"], c["Dry run"]["says"])
+        self.assertIn("the farm would queue LTX alpha generation on 4 frames", c["Dry run"]["says"])
+        self.assertIn("About $", c["Dry run"]["says"])
+        self.assertIn("Griptape Cloud", c["Dry run"]["says"])
+        self.assertEqual(self.farm.store.list(limit=10), [])                      # nothing queued, nothing spent
+
+    def test_a_job_over_confirm_above_is_refused_for_a_flip(self):
+        self.farm.policy.rules.budgets.confirm_above = 0.001
+        t = AUT.try_on(self.farm, self.ltx(), f"{SITE}/detail/Version/4865327", "pdominik")
+        c = {x["what"]: x for x in t["checks"]}
+        self.assertFalse(c["Dry run"]["ok"])
+        self.assertIn("a status flip has no one to ask", c["Dry run"]["says"])
+        self.assertFalse(t["fires"])
 
 
 class Endpoints(unittest.TestCase):

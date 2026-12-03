@@ -41,7 +41,7 @@ cost:
 # done" and a Publish button, with the template saved for this definition or the global one. The matte's
 # frames are what is published; they are PNGs read as color_picking (publish.read_colorspace), as the
 # ComfyUI alpha workflow's are.
-shotgrid: false                 # not in ShotGrid's right-click menu during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
 # Plates over this are scaled down first: a smaller clip is quicker to send, and Griptape takes at
 # most 3840 x 2160. The matte comes back at this size.
 work_resolution: 1920

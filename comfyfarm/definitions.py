@@ -1003,10 +1003,12 @@ class Definition:
         if not isinstance(self.preview_movie, bool):
             problems.append("preview: needs to be true or false (false: no preview movie of the frames)")
         sg = self.shotgrid
-        if not (isinstance(sg, bool) or (isinstance(sg, dict) and set(sg) <= {"submit", "title"}
+        if not (isinstance(sg, bool) or (isinstance(sg, dict) and set(sg) <= {"submit", "title", "menu"}
                                           and isinstance(sg.get("submit", True), bool)
+                                          and isinstance(sg.get("menu", True), bool)
                                           and isinstance(sg.get("title", ""), str))):
-            problems.append("shotgrid: needs to be false, or a section like {submit: false, title: <its name in the menu>}")
+            problems.append("shotgrid: needs to be false, or a section like {submit: false, menu: false, title: <its "
+                            "name in the menu>}")
         for p in self.params.values():
             if p.pattern:
                 try:

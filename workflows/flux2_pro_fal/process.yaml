@@ -39,7 +39,7 @@ cost:
     factors: {"1024 x 576 (16:9)": 1, "1024 x 1024 (1:1)": 1, "1536 x 1024 (3:2)": 2,
               "2048 x 864 (2.37:1)": 2, "2048 x 1152 (16:9)": 3, "2048 x 2048 (1:1)": 4}
 publish: false                  # not published through the pipeline during the pilot
-shotgrid: false                 # no input for a ShotGrid Version
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
 
 params:
   prompt:

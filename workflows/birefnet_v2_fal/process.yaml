@@ -33,7 +33,7 @@ cost:
   price: 0.000575
   quantity: 20
 publish: false                  # not published through the pipeline during the pilot
-shotgrid: false                 # not in ShotGrid's right-click menu during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
 # No work_resolution: the input goes up at its own size, so the matte lines up with the plate.
 
 params:
