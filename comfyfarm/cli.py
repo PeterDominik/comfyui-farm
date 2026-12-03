@@ -648,7 +648,7 @@ def run_spend(cfg: Config, args, wait: float = 60.0, poll: float = 2.0) -> int:
                     print("  " + read_line(r))
                 return 1 if any(r["error"] for r in reads) else 0
             time.sleep(poll)
-        print(f"No bill came back within {wait:g} s: see the gateway's log, and the Spend tab later.")
+        print(f"No bill came back within {wait:g} s: see the gateway's log, and Admin › Spend later.")
         return 1
     v = _host_call(cfg, "GET", "/api/v1/spend?limit=1")
     print("Shows (spent or held, of each one's cap):")
@@ -771,7 +771,7 @@ def run_alerts_test(cfg: Config) -> int:
         return 1
     error = post_google_chat(cfg.alerts.google_chat, f"*ComfyFarm* ({manager_url(cfg).split('://')[-1]})\n"
                              f"A test message: `comfyfarm alerts test` on {socket.gethostname()}. Alerts will "
-                             f"come here.\n<{manager_url(cfg)}/#alerts|Alerts tab>")
+                             f"come here.\n<{manager_url(cfg)}/#alerts|Admin › Alerts>")
     if error:
         print(f"  [FAIL] {error}. Check the webhook in the space (Apps & integrations > Webhooks), and that "
               f"this machine reaches chat.googleapis.com (HTTPS_PROXY, if the studio needs one).")

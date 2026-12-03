@@ -251,7 +251,7 @@ class GoogleChat(unittest.TestCase):
             self.assertEqual(lines[0], "*ComfyFarm* (wrk1125l.rodeofx.com:9090)")
             self.assertTrue(lines[1].startswith("⚠️ tor-flame02-a6000 hasn't checked in since"), lines)
             self.assertTrue(lines[2].startswith("⚠️ wrk59467w-5090"), lines)
-            self.assertEqual(lines[-1], "<http://wrk1125l.rodeofx.com:9090/#alerts|Alerts tab>")
+            self.assertEqual(lines[-1], "<http://wrk1125l.rodeofx.com:9090/#alerts|Admin › Alerts>")
             rules.desk.agents["tor-flame02-a6000"].last_seen = rules.t + 600
             asyncio.run(rules.alerts.post(*rules.check(600)))
             self.assertTrue(Chat.got[1][2]["text"].splitlines()[1].startswith("✅ Cleared after 10 min: "
