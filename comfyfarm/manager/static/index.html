@@ -32,7 +32,7 @@
     --hover: #FAFAF8; --sunk: #FFFFFF; --code: #F6F6F4; --primary-bg: #000000; --primary-fg: #FFFFFF;
     --tb-bg: #FCF4F2; --tb-line: #EBCFCB; --tb-text: #5A2A24;
     --shade: rgba(0, 0, 0, .06); --shadow: rgba(0, 0, 0, .14); --backdrop: rgba(0, 0, 0, .35); --logo: none;
-    --use: #3987e5; --mem: #d95926;   /* the graphs' two series: checked apart for colour-blind readers on --panel */
+    --use: var(--accent); --mem: var(--bad);   /* the graphs' two series: the brand's gold and the failed red (0082) */
     --b-preparing: #F6EEDC; --c-preparing: #7A5A14; --b-queued: #ECEAF4; --c-queued: #4E4380;
     --b-dispatched: #E9EDF2; --c-dispatched: #3D4D60; --b-running: #F3EDDF; --c-running: #6E5726;
     --b-done: #E3F1E8; --c-done: #1F6B40; --b-failed: #F8E1DD; --c-failed: #A33424; --b-cancelled: #EEEEEE; --c-cancelled: #555555;
@@ -304,7 +304,7 @@
   #usageTable td.num, #usageTable th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   #usageTable th.barcol { width: 28%; }
   .ubar { height: 8px; }
-  .ubar i { display: block; height: 100%; background: var(--use); border-radius: 0 4px 4px 0; min-width: 0; }
+  .ubar i { display: block; height: 100%; background: var(--ok); border-radius: 0 4px 4px 0; min-width: 0; }
   #usageTable tr.muted td { color: var(--muted); }
   #tab-usage .sechead select { max-width: 220px; }
   #tab-usage { min-width: 0; }   /* a grid item: the table scrolls inside it on a narrow screen, not the page */
@@ -326,7 +326,8 @@
   .faint { color: var(--faint); }
   .help { font-size: 12px; line-height: 1.45; color: var(--muted); }
   /* The header: the logo, AI Farm, the tabs, then the theme, live and user on the right, in one row */
-  header { padding: 0 32px; gap: 20px; min-height: 64px; flex-wrap: wrap; }
+  /* The header's edges line up with the page's, which is at most 1440 px wide and centred (decision 0082) */
+  header { padding: 0 max(32px, calc((100% - 1440px) / 2 + 32px)); gap: 20px; min-height: 64px; flex-wrap: wrap; }
   h1.brand { display: flex; align-items: center; gap: 20px; margin: 0; font: 600 11px var(--font-wide); letter-spacing: .22em;
              text-transform: uppercase; flex: none; }
   h1.brand .logo { height: 18px; width: auto; display: block; filter: var(--logo); }
@@ -408,6 +409,13 @@
   .wfhit.on, .wfhit:hover { background: var(--selbg); box-shadow: inset 2px 0 0 var(--accent); }
   .wfhit .wfthumb { width: 64px; height: 40px; border: 1px solid var(--line); }
   .wfhittext b { font-weight: 600; }
+  /* Batch: the picked workflow alone, its picture beside its name and description (decision 0082) */
+  .wfpicked { display: flex; gap: 16px; align-items: center; border-top: 1px solid var(--line); padding-top: 16px; min-width: 0; }
+  .wfpicked:empty, .pickers.plain ~ .wfpicked { display: none; }
+  .wfpicked .wfthumb { width: 160px; flex: none; aspect-ratio: 16 / 10; border: 1px solid var(--line); }
+  .wfpicked .wftext { padding: 0; gap: 4px; }
+  .wfpicked .wfname { font-weight: 600; font-size: 16px; }
+  .wfpicked .wfdesc { -webkit-line-clamp: 3; max-width: 900px; }
   .cardshead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
   .cardshead:empty, .pickers.plain ~ .cardshead { display: none; }
   .wfcards { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; padding: 0; }
@@ -499,6 +507,14 @@
   .warn, td.problems { color: var(--accent-text); }
   /* GPU history cards and the other panels follow the same lines */
   .gpucard { border-color: var(--line); border-radius: 2px; }
+  .money-in { color: var(--ok); } .money-out { color: var(--bad); }   /* Spend: top-ups and what is left; spent and billed */
+  /* Machines: a machine's workflow problems and its ComfyUI differences, each folded under one line */
+  td.problems details > summary, details[data-env] > summary { display: inline-flex; align-items: center; gap: 8px; list-style: none;
+    font: 600 10px var(--font-wide); letter-spacing: .14em; text-transform: uppercase; color: inherit; padding: 4px 0; }
+  td.problems details > summary::-webkit-details-marker, details[data-env] > summary::-webkit-details-marker { display: none; }
+  td.problems details > summary::before, details[data-env] > summary::before { content: "▸"; font-size: 12px; }
+  td.problems details[open] > summary::before, details[data-env][open] > summary::before { content: "▾"; }
+  td.problems details[open] > summary, details[data-env][open] > summary { margin-bottom: 8px; }
   @media (max-width: 760px) {
     header, main { padding-left: 16px; padding-right: 16px; }
     nav.tabs { margin-left: 0; order: 3; flex-basis: 100%; overflow-x: auto; }
@@ -583,6 +599,7 @@
         <div class="field fwf"><label class="lbl" for="batchWf">Workflow</label>
           <select id="batchWf" title="The workflow every row runs"></select></div>
       </div>
+      <div class="wfpicked" id="bPicked" aria-live="polite"></div>
     </div>
     <div class="bsrc" id="srcPlaylist">
       <label class="field">Playlist<input id="plLink" class="mono" placeholder="https://rodeofx.shotgrid.autodesk.com/detail/Playlist/… (or Version links)" autocomplete="off"></label>
@@ -864,7 +881,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const store = { get: k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const state = { jobs: new Map(), workers: new Map(), workflows: [], auth: false, open: new Set(), envOpen: new Set(),
-                scope: "all", filter: "active",
+                probsOpen: new Set(), scope: "all", filter: "active",
                 tracebacks: new Set(),   // jobs whose traceback is unfolded (kept across re-renders)
                 batches: new Map() };   // texture set id -> Map of its batch jobs (loaded when opened)
 
@@ -1069,7 +1086,7 @@ function renderWorkers() {
         ? `<button class="small" type="button" data-resume="${esc(w.name)}" title="Take jobs again">Resume</button>`
         : `<button class="small" type="button" data-drain="${esc(w.name)}" title="Finish what it holds, then take no new jobs (e.g. before working on that machine)">Drain</button>`}
         ${w.online && !isGateway(w) ? `<button class="small" type="button" data-free-vram="${esc(w.name)}" title="${FREE_VRAM}">Free VRAM</button>` : ""}</td>
-    </tr>${probs.length ? `<tr><td></td><td></td><td colspan="9" class="problems">${probs.map(([wf, p]) => `<b>${esc(wf)}</b>: ${esc(p.join("; "))}`).join("<br>")}</td></tr>` : ""}
+    </tr>${probs.length ? `<tr><td></td><td></td><td colspan="9" class="problems">${problemsFold(w.name, probs)}</td></tr>` : ""}
     ${w.farm_nodes ? `<tr><td></td><td></td><td colspan="9" class="problems">${esc(w.farm_nodes.message)}</td></tr>` : ""}
     ${envDiff.length || env?.notes?.length ? `<tr><td></td><td></td><td colspan="9" class="${envDiff.length ? "warn" : "muted"}">${envDiff.length
       ? `<details data-env="${esc(w.name)}"${state.envOpen.has(w.name) ? " open" : ""}><summary>Differs from the farm's ComfyUI in ${envDiff.length} way(s) (jobs still run here)</summary>${envDiff.map(d => esc(d)).join("<br>")}${(env.notes || []).map(n => `<br><span class="muted">Not checked: ${esc(n)}</span>`).join("")}</details>`
@@ -1090,10 +1107,22 @@ function renderRunTimes() {
     : '<tr><td colspan="8" class="empty">No runs recorded yet: ETAs show once each workflow has run.</td></tr>';
 }
 
-// Which machines' environment differences are unfolded (kept across re-renders).
+// A machine's workflows it can't run, folded under one line as its environment differences are
+// (decision 0082): a machine missing the farm's latest code lists every workflow.
+function problemsFold(name, probs) {
+  const n = probs.length, update = probs.filter(([, p]) => p.some(x => /update the farm's code/.test(x))).length;
+  const what = update === n ? "need the farm's code updated here"
+             : update ? `can't run here; ${update} need the farm's code updated` : "can't run here";
+  return `<details data-probs="${esc(name)}"${state.probsOpen.has(name) ? " open" : ""}>`
+    + `<summary>${n} workflow${n === 1 ? "" : "s"} ${what}</summary>`
+    + probs.map(([wf, p]) => `<b>${esc(wf)}</b>: ${esc(p.join("; "))}`).join("<br>") + `</details>`;
+}
+
+// Which machines' environment differences and workflow problems are unfolded (kept across re-renders).
 $("#machines").addEventListener("toggle", e => {
-  const name = e.target.dataset?.env;
-  if (name) e.target.open ? state.envOpen.add(name) : state.envOpen.delete(name);
+  const env = e.target.dataset?.env, probs = e.target.dataset?.probs;
+  if (env) e.target.open ? state.envOpen.add(env) : state.envOpen.delete(env);
+  if (probs) e.target.open ? state.probsOpen.add(probs) : state.probsOpen.delete(probs);
 }, true);
 
 // Drain / Resume (Machines tab): a drained machine finishes what it holds, takes nothing new.

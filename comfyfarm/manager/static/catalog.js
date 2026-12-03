@@ -121,11 +121,13 @@ function catalogPath(name) {
 
 // The pickers of one tab, drawn from `tree`: three menus (ids.provider, ids.task, ids.workflow),
 // a search field and its list (ids.search, ids.results) and, where the tab has one, the cards
-// of the picked task's workflows with their pictures (ids.cards, headed by ids.cardsHead).
+// of the picked task's workflows with their pictures (ids.cards, headed by ids.cardsHead), or the
+// picked workflow alone with its picture and description (ids.picked: Batch, decision 0082).
 // onPick(name) runs after a workflow is picked by any of them; show(name) picks one without it.
 function catalogPicker(tree, ids, onPick) {
   const el = id => (id ? $(id) : null);
   const search = el(ids.search), list = el(ids.results), cards = el(ids.cards), head = el(ids.cardsHead);
+  const picked = el(ids.picked);
   let hits = [], at = 0;
 
   function fill(choice) {
@@ -142,6 +144,7 @@ function catalogPicker(tree, ids, onPick) {
     return pick;
   }
   function drawCards(pick) {
+    if (picked) drawPicked(pick);
     if (!cards) return;
     const p = tree.find(x => x.name === pick.provider);
     const t = p && (p.tasks || []).find(x => (x.name ?? "") === pick.task);
@@ -156,6 +159,16 @@ function catalogPicker(tree, ids, onPick) {
           ${p?.offsite ? '<span class="lbl offsite">Off-site</span>' : ""}</span>
         <span class="wftext"><span class="wfname">${esc(catalogWorkflowLabel(w))}</span>
         <span class="wfdesc">${esc(w.description || "")}</span></span></button>`).join("");
+  }
+  function drawPicked(pick) {
+    const p = tree.find(x => x.name === pick.provider);
+    const t = p && (p.tasks || []).find(x => (x.name ?? "") === pick.task);
+    const w = t && (t.workflows || []).find(x => x.name === pick.workflow);
+    picked.innerHTML = w ? `<span class="wfthumb">${w.thumbnail ? `<img src="${esc(catalogThumb(w.name))}" alt="">`
+        : `<span class="nopic">no preview yet</span>`}${p.offsite ? '<span class="lbl offsite">Off-site</span>' : ""}</span>
+      <span class="wftext"><span class="lbl">${esc(`${catalogProviderLabel(p)} › ${t.label}`)}</span>
+      <span class="wfname">${esc(catalogWorkflowLabel(w))}</span><span class="wfdesc">${esc(w.description || "")}</span></span>`
+      : "";
   }
   function show(name) {
     const where = catalogWhere(tree, name);

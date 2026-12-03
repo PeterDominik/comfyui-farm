@@ -149,7 +149,8 @@ function batchInit() {
   $("#batchPickers").classList.toggle("plain", !tree?.length);
   if (tree?.length) {
     batch.picker = catalogPicker(tree, { provider: "#bProv", task: "#bTask", workflow: "#batchWf",
-                                         search: "#bSearch", results: "#bResults" }, name => batchSetWorkflow(name));
+                                         search: "#bSearch", results: "#bResults", picked: "#bPicked" },
+                                 name => batchSetWorkflow(name));
     batch.picker.show(batch.workflow);
   } else {
     batch.picker = null;
