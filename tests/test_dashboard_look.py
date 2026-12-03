@@ -139,7 +139,7 @@ class AdminPages(unittest.TestCase):
 
     def test_the_header_has_the_artists_tabs_and_admin(self):
         tabs = re.findall(r'<button data-tab="([a-z]+)"', self.header)
-        self.assertEqual(tabs, ["submit", "batch", "queue", "admin"])
+        self.assertEqual(tabs, ["submit", "batch", "automate", "queue", "admin"])
         self.assertIn('id="machineCount"', self.header)              # how many machines are online, on Queue
 
     def test_admin_holds_the_farms_pages_in_three_groups(self):

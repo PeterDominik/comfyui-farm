@@ -1,0 +1,166 @@
+"""The dashboard's Automate tab (static/automate.js, decision 0084): how the Automate will run,
+its ShotGrid fields as they read, what its context matches, the notes beside the form, the
+steps to list and what a try comes to, from data shaped as POST /api/v1/automates/build and
+/try give it; and the tab, its section and its script in the page.
+
+The functions that decide what to show touch no page, so node runs them alone. Skipped where
+node isn't installed; GitHub's runners have it."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_dashboard_envs import HARNESS, NODE, STATIC   # noqa: E402
+
+SCRIPT = STATIC / "automate.js"
+GRAPH = "/rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger"
+
+
+def built(**kw):
+    fields = {"code": "ComfyFarm - SAM3 mask - people", "project": "bri3", "sg_trigger_status": "apr,psh",
+              "sg_trigger_steps": [{"type": "Step", "id": 7, "name": "Roto"}], "sg_publish_type": "precomp",
+              "sg_trigger_context": "301011_ 302065_", "sg_context_type": "", "sg_publishflow_tokens": "",
+              "sg_process": GRAPH, "sg_options": "--workflow sam3_mask --params \"{'prompt': 'people'}\"",
+              "sg_job_owner": "jdoe", **kw.pop("fields", {})}
+    return {"fields": fields, "params": {"prompt": "people"}, "publish_step": "comp", "problems": [], "warnings": [],
+            "notes": [], "shots": 3, **kw}
+
+
+def spec(**kw):
+    return {"show": "bri3", "scope": "sequences", "sequences": ["301011", "302065"], "publish_type": "precomp",
+            "publish": False, "dry_run": False, "template": "", **kw}
+
+
+@unittest.skipUnless(NODE, "node isn't installed")
+class Says(unittest.TestCase):
+    def run_js(self, *cases):
+        with tempfile.TemporaryDirectory() as tmp:
+            harness, data = Path(tmp) / "harness.js", Path(tmp) / "cases.json"
+            harness.write_text(HARNESS, encoding="utf-8")
+            data.write_text(json.dumps(list(cases)), encoding="utf-8")
+            out = subprocess.run([NODE, str(harness), str(SCRIPT), str(data)], capture_output=True, text=True,
+                                 encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    def test_marks(self):
+        self.assertEqual(self.run_js(["automateMark", [True]], ["automateMark", [False]], ["automateMark", [None]]),
+                         [{"mark": "✓", "cls": "yes"}, {"mark": "✕", "cls": "no"}, {"mark": "–", "cls": "maybe"}])
+
+    def test_how_it_will_run(self):
+        wf = {"name": "sam3_mask", "label": "SAM3 mask"}
+        plain, published, dry, empty = self.run_js(
+            ["automateChain", [spec(), built(), wf]],
+            ["automateChain", [spec(publish=True, template="_global/default"), built(), wf]],
+            ["automateChain", [spec(dry_run=True, scope="show"), built(), wf]],
+            ["automateChain", [{"show": "", "scope": "sequences", "sequences": []}, None, None]])
+        self.assertEqual([s["who"] for s in plain], ["ShotGrid", "Daiquiri", "Tractor", "AI Farm", "Show storage"])
+        self.assertEqual(plain[0]["what"], "A precomp Version in Roto on sequence 301011 or 302065 flips to apr or psh.")
+        self.assertIn('SAM3 mask "people" on the Version\'s frames', plain[3]["what"])
+        self.assertIn("Nothing is published", plain[4]["what"])
+        self.assertEqual(published[4], {"who": "Artist Review",
+                                        "what": "A daily in comp, rendered from the _global/default Nuke template."})
+        self.assertIn("as a dry run: nothing is queued", dry[3]["what"])
+        self.assertIn("on any shot of bri3", dry[0]["what"])
+        self.assertIn("(no step picked)", empty[0]["what"])
+        self.assertIn("(no workflow picked)", empty[3]["what"])
+
+    def test_the_fields_as_shotgrid_will_hold_them(self):
+        rows, unwritten, none = self.run_js(
+            ["automateFieldRows", [built()]],
+            ["automateFieldRows", [built(fields={"sg_options": "", "description": "Roto's masks",
+                                                 "sg_context_type": "Shot"})]],
+            ["automateFieldRows", [None]])
+        self.assertEqual([r["k"] for r in rows], ["Name", "Status", "Trigger status", "Trigger steps", "Publish type",
+                                                  "Trigger context", "Process", "Options", "Job owner"])
+        said = {r["k"]: r for r in rows}
+        self.assertEqual(said["Status"]["v"], "Approved, once published")
+        self.assertEqual(said["Trigger steps"]["v"], "Roto")
+        self.assertEqual((said["Options"]["v"], said["Options"]["cls"]),
+                         ("--workflow sam3_mask --params \"{'prompt': 'people'}\"", "mono opt"))
+        keys = [r["k"] for r in unwritten]
+        self.assertEqual(keys[:2], ["Name", "Description"])
+        self.assertIn("Context type", keys)
+        self.assertEqual(unwritten[-2]["v"], "(not written yet: see what to fix)")
+        self.assertEqual(none, [])
+
+    def test_what_the_context_matches(self):
+        said = self.run_js(["automateMatch", [spec(), {"shots": 40}, built()]],
+                           ["automateMatch", [spec(), {}, built(shots=1)]],
+                           ["automateMatch", [spec(scope="show"), {"shots": 40}, built()]],
+                           ["automateMatch", [spec(scope="show"), {}, None]],
+                           ["automateMatch", [spec(sequences=[]), {}, built()]])
+        self.assertEqual(said[0], "Matches 3 shots now, and new shots of these sequences as they are added. The farm "
+                                  "writes Daiquiri's context for you.")
+        self.assertTrue(said[1].startswith("Matches 1 shot now"))
+        self.assertEqual(said[2], "Matches all 40 shots of bri3, and every shot added later.")
+        self.assertEqual(said[3], "Matches every shot of bri3.")
+        self.assertEqual(said[4], "")                                     # the problem under the field says it
+
+    def test_the_notes_leave_out_what_a_field_says(self):
+        b = built(problems=[{"field": "steps", "text": "Pick a step."}, {"field": "shotgrid", "text": "Can't check."}],
+                  warnings=[{"kind": "scope", "text": "Every shot of bri3."}], notes=["It can't trigger itself."])
+        notes, = self.run_js(["automateNotes", [b, ["steps"]]])
+        self.assertEqual(notes, [{"cls": "bad", "mark": "!", "text": "Can't check."},
+                                 {"cls": "warn", "mark": "!", "text": "Every shot of bri3."},
+                                 {"cls": "ok", "mark": "✓", "text": "It can't trigger itself."}])
+
+    def test_the_steps_to_list(self):
+        steps = [{"id": 1, "code": "Compositing", "short_name": "comp"}, {"id": 2, "code": "Roto", "short_name": "roto"},
+                 {"id": 3, "code": "Paint", "short_name": "paint"}, {"id": 4, "code": "Matchmove", "short_name": "mm"}]
+        picked, found, few = self.run_js(["automateSteps", [steps, [2], "", 30]],
+                                         ["automateSteps", [steps, [2], "comp", 30]],
+                                         ["automateSteps", [steps, [], "o", 2]])
+        self.assertEqual(picked, [{"id": 2, "label": "Roto", "on": True}])
+        self.assertEqual(found, [{"id": 2, "label": "Roto", "on": True},
+                                 {"id": 1, "label": "Compositing (comp)", "on": False}])
+        self.assertEqual([s["id"] for s in few], [1, 2])          # at most two, in ShotGrid's order
+
+    def test_what_a_try_comes_to(self):
+        fires = {"checks": [{"what": "Status", "ok": None}, {"what": "Step", "ok": True}, {"what": "Dry run", "ok": True}]}
+        stops = {"checks": [{"what": "Step", "ok": False}, {"what": "Dry run", "ok": False}]}
+        yes, no, nothing = self.run_js(["automateVerdict", [fires]], ["automateVerdict", [stops]],
+                                       ["automateVerdict", [None]])
+        self.assertTrue(yes.startswith("As far as the farm can tell, it would fire"))
+        self.assertIn("Daiquiri still checks the publish type", yes)
+        self.assertEqual(no, "It wouldn't fire for this Version, or the farm would refuse its job: see the step, "
+                             "dry run.")
+        self.assertEqual(nothing, "")
+
+
+class AutomateTab(unittest.TestCase):
+    def setUp(self):
+        self.html = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.script = SCRIPT.read_text(encoding="utf-8")
+
+    def test_a_tab_while_automates_are_on(self):
+        self.assertIn('<button data-tab="automate" id="automateTab" hidden>Automate</button>', self.html)
+        self.assertIn('<section id="tab-automate" class="page" hidden>', self.html)
+        self.assertIn('<script src="/automate.js"></script>', self.html)
+        self.assertLess(self.html.index('<script src="/catalog.js"></script>'),
+                        self.html.index('<script src="/automate.js"></script>'))      # it uses catalog.js's pickers
+
+    def test_every_element_the_script_uses_is_in_the_page(self):
+        ids = sorted(set(re.findall(r'\$\("#([A-Za-z]+)"\)', self.script)))
+        self.assertGreater(len(ids), 30)
+        for el in ids:
+            with self.subTest(id=el):
+                self.assertIn(f'id="{el}"', self.html)
+
+    def test_publishing_is_not_offered_yet(self):
+        go = re.search(r'<button[^>]*id="aPublishGo"[^>]*>', self.html).group(0)
+        self.assertIn("disabled", go)
+        self.assertNotIn("/api/v1/automates/publish", self.script)
+        published = re.search(r'<div class="seg" id="autoPages".*?</div>', self.html, re.S).group(0)
+        self.assertRegex(published, r'<button type="button" disabled[^>]*>Published</button>')
+
+
+if __name__ == "__main__":
+    unittest.main()

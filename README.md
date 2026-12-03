@@ -811,7 +811,7 @@ remembered in that browser. Its font, Sharp Grotesk, is licensed to Rodeo and no
 copy every file of the `Web/WOFF2` folder of Rodeo's Sharp Grotesk package
 (`SharpGroteskBold-10.woff2`, `SharpGroteskMedium-15.woff2`…, as they are named there) into
 `<share.dir>/fonts/`, and the manager serves them. Without them the page uses the machine's fonts
-(decisions 0080, 0081). Its tabs are what an artist needs (Submit, Batch, Queue), then *Admin*, which
+(decisions 0080, 0081). Its tabs are what an artist needs (Submit, Batch, Automate, Queue), then *Admin*, which
 holds the farm's own pages behind one switch: Machines and Run times, Usage and Spend, Policy and
 Alerts (decision 0083). Admin opens the page last open there; the old links (`/#machines`,
 `/#usage`…) still open each page.
@@ -828,6 +828,8 @@ Alerts (decision 0083). Admin opens the page last open there; the old links (`/#
   of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*). Its workflow
   is picked as on Submit: provider, task, workflow, or the search; under the pickers, the picked
   workflow's card with its picture and description.
+- **Automate** (while `shotgrid.automate.enabled` is on): a Daiquiri Automate that runs a workflow
+  when a Version changes status, built in four steps and tried on a Version (see *Automates*).
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
 - **Queue:** everyone's jobs, live, with how many machines are online, the workflow each runs and
@@ -1844,6 +1846,9 @@ retention:
 | GET | `/api/v1/shotgrid` | Whether the ShotGrid lookups work (`enabled`, `set_up`), or `why` not |
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
+| GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences, publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
+| POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
+| POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
 | GET | `/api/v1/shotgrid/playlist?link=` | Batch Submit's rows from a Playlist (link or id): `playlist` and `rows` `[{version, input}]`, in its order |
 | GET | `/api/v1/shotgrid/versions?ids=` | Batch Submit's rows from Versions (ids, comma-separated), in that order: `source` (`code`, `show`, `ids`, `missing`) and `rows` |
 | GET | `/api/v1/shotgrid/query/options?show=&refresh=` | What Batch Submit's ShotGrid query offers for a show: `sequences` `[{code, shots}]`, `shots`, `filters` `[{key, field, label, kind (choice, text), values [{value, label, count}], note}]`, `left_out` `[{key, label, why}]`, or `why` not |
@@ -2467,6 +2472,56 @@ env -i HOME=$HOME USER=$USER LOGNAME=$USER /bin/bash -lc \
 
 When that shows the menu ("… as they are"), switch it on and restart the manager. If the
 studio's rez moves (another OS, another path), change `menu_sync.command` to what works.
+
+### Automates
+
+The dashboard's **Automate** tab makes a Daiquiri Automate that runs a farm workflow on a
+Version when it changes status: a SAM3 mask of every new roto precomp of two sequences, say
+(decision 0084). It is off until `shotgrid.automate.enabled: true` in the manager's
+`config.yaml`, and needs the ShotGrid lookups. **It writes nothing to ShotGrid yet**: it builds
+the Automate and tries it; publishing it comes next.
+
+1. **Show and trigger:** the show, the statuses the Version flips to (Approved ticked), its
+   steps (search them; Roto, Compositing…), its publish type (`plate`, `precomp`,
+   `render.comp`, or type one), and the whole show or some sequences (listed from the show's
+   shots in ShotGrid, with how many). *More* has Daiquiri's context type and publish-flow
+   tokens.
+2. **Workflow:** picked as on Submit, among those a status flip can run: one image input,
+   named `input`, that takes frames, nothing else required, on the farm's own GPUs. The others
+   are listed with why not (an outside provider: a flip never spends money; one image; a
+   second input; textures; `shotgrid: false`; the policy). Its settings, then *Publish the
+   result* (step, template, description, as on Submit) and *Dry run* (the farm checks the job
+   and queues nothing).
+3. **Try it on a Version:** a Version link or id. The farm says whether the Automate would fire
+   for it, for what it can read (the step, the shot; the publish type is Daiquiri's to check),
+   and does the dry run of the job the graph would ask for. Nothing is queued.
+4. **Name and publish:** the name (`ComfyFarm - <workflow> - <prompt>` unless changed) and a
+   description.
+
+Beside the form: how it will run, from ShotGrid to the result, its fields as ShotGrid will hold
+them, and the command Daiquiri will run, with *Copy*. The form is kept in that browser.
+
+**Options nobody types.** Daiquiri runs
+`dispatchGraph <graph> --step … --description "<notice>" --versionId … --sgEventId … <options>`
+in a shell, the options pasted in as they are. So the farm writes them
+(`comfyfarm/shotgrid/automate.py`, `graph_options()`), and anything else that writes options for
+the farm's graph uses the same function:
+
+```
+--workflow sam3_mask --params "{'prompt': 'people'}" --publish --publishParams "{'step': 'roto'}" --dryRun
+```
+
+Only the settings that differ from the workflow's defaults are written. A prompt, name or
+description with `` " ' $ ` \ ; | & < > { } ``, a line break or a tab, or a letter outside plain
+ASCII (é: the graph runs Python 2.7 on some shows), is refused with what to change. An
+Automate that would publish to a step it fires on is refused: it would fire on its own result.
+
+In `config.yaml` (`shotgrid.automate`): `graph` (the Automate's process, the farm's graph in
+the bank folder), `publish_types` (offered first), `statuses` (ticked on a new one) and
+`step_field` (the Version's step, for Try). The farm's graph, `comfyfarm_trigger` (in use
+since 8 November), takes these options: it queues `--workflow` on the Version (its `input`)
+with `--params` over the defaults, named `daiquiri <Version> <workflow>`, and asks for the
+result to be published with `--publishParams` when the job is done; `--dryRun` only plans it.
 
 ## Adding or updating a workflow
 

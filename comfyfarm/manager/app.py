@@ -34,6 +34,7 @@ from . import share
 from . import sweeper as SW
 from . import usage as US
 from . import bills as BL
+from . import automates as AUT
 from .evals import EvalError
 from .farm import Farm, FarmError
 
@@ -138,6 +139,33 @@ class ShotGridQuery(BaseModel):
     filters: dict[str, list[str] | str] = Field(default_factory=dict)   # status, step…: values picked, or a text
     since_days: int | None = None                           # created in the last N days
     latest: bool = True                                     # only the latest of each shot and name
+
+
+class AutomateSpec(BaseModel):
+    """The Automate tab's form (comfyfarm.shotgrid.automate.build): picked names and values,
+    never the options themselves, which the farm writes."""
+    show: str = Field("", max_length=64)
+    name: str = Field("", max_length=200)
+    description: str = Field("", max_length=1000)
+    statuses: list[str] = Field(default_factory=list, max_length=50)       # Version statuses (sg_trigger_status)
+    steps: list[int] = Field(default_factory=list, max_length=200)         # Step ids (sg_trigger_steps)
+    publish_type: str = Field("", max_length=200)
+    scope: str = Field("sequences", pattern="^(show|sequences)$")           # the whole show, or sequences
+    sequences: list[str] = Field(default_factory=list, max_length=500)
+    context_type: str = Field("", max_length=16)
+    tokens: str = Field("", max_length=400)                                 # publish-flow tokens
+    workflow: str = Field("", max_length=200)
+    params: dict = Field(default_factory=dict)
+    publish: bool = False
+    publish_step: str = Field("", max_length=64)
+    template: str = Field("", max_length=200)
+    publish_description: str = Field("", max_length=1000)
+    dry_run: bool = False
+    user: str | None = None   # ignored when API keys are configured
+
+
+class AutomateTry(AutomateSpec):
+    version: str = Field(..., max_length=500)     # a Version's link, or its id
 
 
 class TopUp(BaseModel):
@@ -248,6 +276,11 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def policy_js():
         """The dashboard's Policy tab, read-only (static/policy.js)."""
         return FileResponse(HERE / "static" / "policy.js", media_type="text/javascript", headers=FRESH)
+
+    @app.get("/automate.js", include_in_schema=False)
+    def automate_js():
+        """The dashboard's Automate tab (static/automate.js)."""
+        return FileResponse(HERE / "static" / "automate.js", media_type="text/javascript", headers=FRESH)
 
     @app.get("/gpu_history.js", include_in_schema=False)
     def gpu_history_js():
@@ -467,6 +500,29 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         if cfg.auth.api_keys and not ident.admin:
             raise HTTPException(403, "Only admins can sync ShotGrid's menu.")
         return {"sync": await menu_sync.check(force=True) or menu_sync.last, **menu_sync.status()}
+
+    # ---------------------------------------------------------------- Automates (Daiquiri)
+    # The Automate tab (decision 0084): Daiquiri Automates built and tried, read only. Plain
+    # `def`s: ShotGrid is asked in a thread.
+    @app.get("/api/v1/automates/options")
+    def automates_options(show: str | None = None, refresh: bool = False, ident: Identity = Depends(identity)):
+        """What the form offers for a show: statuses, steps, sequences, the workflows that can
+        run from a status flip (and why the others can't); {enabled: false} while it is off."""
+        return AUT.options(farm, show, refresh)
+
+    def _automate_user(req: AutomateSpec, ident: Identity) -> str:
+        return ident.user if cfg.auth.api_keys else ((req.user or ident.user).strip()[:64] or "anonymous")
+
+    @app.post("/api/v1/automates/build")
+    def automates_build(req: AutomateSpec, ident: Identity = Depends(identity)):
+        """The Automate the form describes: its ShotGrid fields, the options the farm writes for
+        Daiquiri, what stops it (problems) and what to look at (warnings)."""
+        return AUT.build(farm, req.model_dump(), _automate_user(req, ident))
+
+    @app.post("/api/v1/automates/try")
+    def automates_try(req: AutomateTry, ident: Identity = Depends(identity)):
+        """Whether it would fire for a Version, and the farm's dry run of the job: nothing queued."""
+        return AUT.try_on(farm, req.model_dump(), req.version, _automate_user(req, ident))
 
     # ShotGrid's right-click (Action Menu Items, README: ShotGrid right-click): ShotGrid opens a
     # new tab POSTing the selection here. Open is sent on to the dashboard's deep link, Publish

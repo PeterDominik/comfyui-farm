@@ -104,6 +104,7 @@ class ShotGrid:
         self._playlists: dict[int, tuple[float, dict]] = {}
         self._show_codes: dict[int, str] = {}           # project id -> show code, for Versions
         self._schemas: dict[str, tuple[float, dict]] = {}  # entity type -> its fields (schema_field_read)
+        self._steps: tuple[float, list[dict]] | None = None   # the pipeline steps (the Automate tab)
         self.query_options: dict[str, tuple[float, dict]] = {}   # show -> its query's filters (shotgrid.query)
         self._forced: dict[str, float] = {}
         self._down_until = 0.0
@@ -422,6 +423,21 @@ class ShotGrid:
         fields = self._ask("schema_field_read", entity) or {}
         self._schemas[entity] = (time.time(), fields)
         return fields
+
+    def steps(self, refresh: bool = False) -> list[dict]:
+        """The site's pipeline steps, [{id, code, short_name, entity_type}] by code, cached as
+        long as the list of shows (the Automate tab's trigger steps). Unavailable / Refused as
+        any request."""
+        why = self.why()
+        if why:
+            raise Unavailable(why)
+        if not self._fresh(self._steps, self.cfg.projects_ttl, "steps", refresh):
+            rows = self._ask("find", "Step", [], ["code", "short_name", "entity_type"])
+            found = [{"id": r["id"], "code": str(r["code"]), "short_name": str(r.get("short_name") or ""),
+                      "entity_type": str(r.get("entity_type") or "")} for r in rows or [] if r.get("code")]
+            found.sort(key=lambda s: (s["code"].lower(), s["entity_type"], s["id"]))
+            self._steps = (time.time(), found)
+        return self._steps[1]
 
     def remember(self, versions: list[dict]) -> None:
         """Versions found otherwise (a query), cached as version() caches them, for the row

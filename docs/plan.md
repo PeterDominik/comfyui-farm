@@ -616,3 +616,10 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   as a Nuke Camera2 (ComfyFarm Save Camera), with the peak GPU memory in the .nk's header. Next:
   Peter runs it on the 3090 with longer shots and checks the camera in Nuke; then what to keep
   (metres, a point cloud or mesh) is decided.
+
+  The dashboard in Rodeo FX's look (0080 to 0083), after two rounds of Peter's feedback: the
+  artist's tabs, then Admin holding the farm's pages behind one switch. Then the Automate tab
+  (0084), off by default: an artist builds a Daiquiri Automate that runs a farm workflow when a
+  Version changes status, and tries it on a Version (the farm's dry run); the farm writes the
+  graph's options itself, refusing anything a shell would read. Next: publishing it to ShotGrid
+  as Approved, the list of every show's farm Automates, and copying one to another show.

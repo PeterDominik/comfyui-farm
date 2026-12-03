@@ -396,6 +396,24 @@ class QueryConfig(BaseModel):
     options_ttl: float = 600.0                   # seconds a show's filter values are used before they're asked again
 
 
+class AutomateConfig(BaseModel):
+    """The dashboard's Automate tab (comfyfarm.shotgrid.automate, decision 0084): Daiquiri
+    Automates that run a farm workflow when a Version changes status. It builds and checks
+    them from the manager's read-only lookups; nothing is written to ShotGrid. Off until
+    enabled."""
+    enabled: bool = False
+    # What Daiquiri dispatches (sg_process): the farm's graph in the bank folder, by its path
+    # without .json (README: Daiquiri).
+    graph: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger"
+    # The publish types the form offers first (sg_publish_type: a path through the published
+    # file's dependencies, render/workfile); another can be typed.
+    publish_types: list[str] = Field(default_factory=lambda: ["plate", "precomp", "render.comp"])
+    # The Version statuses picked when the form opens (sg_trigger_status).
+    statuses: list[str] = Field(default_factory=lambda: ["apr"])
+    # The Version field holding its pipeline step, for "try it on a Version".
+    step_field: str = "sg_pipeline_step"
+
+
 class ShotGridConfig(BaseModel):
     """The manager's read-only ShotGrid lookups for the publish fields (comfyfarm.shotgrid):
     active shows, their sequences and shots. Off until enabled; the script's name and key
@@ -425,6 +443,8 @@ class ShotGridConfig(BaseModel):
     menu_sync: MenuSyncConfig = Field(default_factory=MenuSyncConfig)
     # Batch Submit's ShotGrid query (README: Batch Submit): the filters it offers.
     query: QueryConfig = Field(default_factory=QueryConfig)
+    # The dashboard's Automate tab (README: Automate): Daiquiri Automates built and checked.
+    automate: AutomateConfig = Field(default_factory=AutomateConfig)
 
 
 class Config(BaseModel):
