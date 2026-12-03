@@ -94,8 +94,9 @@ class ComfyClient:
         r = await self.http.post("/interrupt", json={"prompt_id": prompt_id})
         r.raise_for_status()
 
-    async def download(self, filename: str, subfolder: str, kind: str, dest: Path) -> None:
+    async def download(self, filename: str, subfolder: str, kind: str, dest: Path | str) -> None:
         params = {"filename": filename, "subfolder": subfolder, "type": kind}
+        dest = Path(dest)               # the generic route (artifacts.base) names it as text
         tmp = dest.with_name(dest.name + ".part")
         async with self.http.stream("GET", "/view", params=params, timeout=300) as r:
             r.raise_for_status()

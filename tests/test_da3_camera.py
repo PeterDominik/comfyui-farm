@@ -115,6 +115,36 @@ class Script(unittest.TestCase):
         self.assertTrue(SC.ComfyFarmSaveCamera.OUTPUT_NODE)
 
 
+class CollectingTheCamera(unittest.TestCase):
+    def test_comfyuis_file_is_copied_to_a_path_given_as_text(self):
+        """The generic route (artifacts.base) names the file it copies as text; ComfyUI's client
+        took only a Path ('str' object has no attribute 'with_name', the spike on the 5090)."""
+        try:
+            import asyncio
+            import httpx
+            from comfyfarm.runners.comfy import ComfyClient
+        except ImportError:
+            self.skipTest("httpx isn't installed")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        def view(request):
+            self.assertEqual(dict(request.url.params), {"filename": "_cfj1_file.nk", "subfolder": "", "type": "output"})
+            return httpx.Response(200, content=b"Camera2 {}\n")
+
+        async def go():
+            client = ComfyClient("http://comfy.test")
+            await client.http.aclose()
+            client.http = httpx.AsyncClient(base_url="http://comfy.test", transport=httpx.MockTransport(view))
+            dest = os.path.join(tmp, "plate.da3cam_v001.nk")
+            await client.download("_cfj1_file.nk", "", "output", dest)
+            await client.http.aclose()
+            return dest
+        dest = asyncio.run(go())
+        self.assertEqual(Path(dest).read_bytes(), b"Camera2 {}\n")
+        self.assertEqual(os.listdir(tmp), ["plate.da3cam_v001.nk"])
+
+
 class TheSpike(unittest.TestCase):
     def test_the_definition(self):
         wf = Workflow(REPO / "workflows" / "da3_shot_camera")
@@ -132,6 +162,9 @@ class TheSpike(unittest.TestCase):
         self.assertEqual((p["108"]["inputs"]["bit_depth"], p["92"]["inputs"]["output.normalization"]), ("32", "raw"))
         # ComfyUI's DA3 camera decoder casts its input to float32, not its weights: fp32 or it stops.
         self.assertEqual(p["94"]["inputs"]["weight_dtype"], "fp32")
+        p = wf.build(wf.validate({"input": "x", "precision": "bf16", "pose_method": "ray_pose"}))
+        self.assertEqual((p["94"]["inputs"]["weight_dtype"], p["93"]["inputs"]["mode.pose_method"]),
+                         ("bf16", "ray_pose"))
         with self.assertRaises(Exception):
             wf.validate({"input": "x", "resolution": "500"})                  # not a multiple of 14
 
