@@ -823,7 +823,8 @@ copy every file of the `Web/WOFF2` folder of Rodeo's Sharp Grotesk package
   its picture when its folder has one (see *Workflow pictures*).
 - **Batch** (Batch Submit): many jobs from one table, e.g. one per Version of a ShotGrid playlist, or
   of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*). Its workflow
-  is picked as on Submit: provider, task, workflow, or the search.
+  is picked as on Submit: provider, task, workflow, or the search; under the pickers, the picked
+  workflow's card with its picture and description.
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
 - **Queue:** everyone's jobs, live, with the workflow each runs and the machine it runs on (for a
@@ -834,7 +835,7 @@ copy every file of the `Web/WOFF2` folder of Rodeo's Sharp Grotesk package
   finished job *Publish…* (see *Publishing*).
 - **Machines:** each GPU machine, in the order they get jobs of a workflow without run times (#): whether it takes jobs, its GPU and
   free VRAM, its jobs, versions, and any workflow it can't run (a missing node pack or model)
-  and why. *Drain* / *Resume* per machine. Below them, *GPU history*: each GPU's use and memory
+  and why, folded under one line that opens on a click and stays open as the page updates. *Drain* / *Resume* per machine. Below them, *GPU history*: each GPU's use and memory
   over the last hour, 6 hours, day or week (see *GPU history*).
 - **Run times:** how long each workflow takes on each GPU type, what the ETAs come from, and
   the order free GPUs get its jobs in (#: fastest first).
@@ -1618,8 +1619,8 @@ gpu_history:
   at most: use averaged, memory and jobs at their highest.
 - **On the dashboard,** the Machines tab's *GPU history* panel draws it (decision 0050): a
   graph per GPU over the last hour, 6 hours, 24 hours or 7 days.
-  - Use and memory in use share one scale, 0 to 100% of the card. Shaded: the machine held
-    farm jobs.
+  - Use (gold) and memory in use (red) share one scale, 0 to 100% of the card. Shaded: the
+    machine held farm jobs.
   - A break in a line is a time the machine wasn't checking in.
   - Above each graph: its average use, its highest memory, and how long it held farm jobs.
   - Point at a graph (or focus it and use the arrow keys) for that time's numbers.

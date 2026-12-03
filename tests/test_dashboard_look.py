@@ -97,6 +97,37 @@ class AsTheMockupDrawsIt(unittest.TestCase):
         self.assertIn('<span class="nopic">no preview yet</span>', catalog)
 
 
+class SecondRound(unittest.TestCase):
+    """Round two of the artists' feedback (decision 0082)."""
+
+    def setUp(self):
+        self.html = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.css = self.html[self.html.index("<style>"):self.html.index("</style>")]
+
+    def test_the_header_lines_up_with_the_page(self):
+        self.assertIn("padding: 0 max(32px, calc((100% - 1440px) / 2 + 32px));", self.css)
+
+    def test_batch_shows_the_picked_workflow(self):
+        self.assertIn('<div class="wfpicked" id="bPicked" aria-live="polite"></div>', self.html)
+        self.assertIn('picked: "#bPicked"', (STATIC / "batch.js").read_text(encoding="utf-8"))
+        catalog = (STATIC / "catalog.js").read_text(encoding="utf-8")
+        self.assertIn("function drawPicked(", catalog)
+        self.assertIn("const picked = el(ids.picked);", catalog)
+
+    def test_a_machines_problems_fold_and_stay_open(self):
+        self.assertIn("function problemsFold(name, probs)", self.html)
+        self.assertIn('<details data-probs="', self.html)
+        self.assertIn("probsOpen: new Set()", self.html)
+        self.assertIn("state.probsOpen.has(name)", self.html)
+
+    def test_graphs_and_money_in_the_brands_colours(self):
+        self.assertIn("--use: var(--accent);", self.css)       # GPU use in gold
+        self.assertIn("--mem: var(--bad);", self.css)          # memory in the status red
+        self.assertRegex(self.css, r"\.ubar i \{[^}]*background: var\(--ok\);")
+        self.assertIn(".money-in { color: var(--ok); }", self.css)
+        self.assertIn(".money-out { color: var(--bad); }", self.css)
+        self.assertNotIn("#3987e5", self.html.lower())          # the old blue is gone
+
 class Served(unittest.TestCase):
     def setUp(self):
         try:

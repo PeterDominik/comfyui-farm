@@ -162,6 +162,13 @@ function readingNote(v) {
          `${r.grace_hours} hours after it ended is taken as not charged.`;
 }
 
+// Money in green (a top-up, what a cap has left) and money out in red (spent, billed), as the queue
+// colours done and failed (decision 0082). Nothing, "$0.00" or "—", stays plain.
+function moneyTone(text, tone) {
+  if (!tone || !/[1-9]/.test(String(text ?? ""))) return "";
+  return tone === "in" ? "money-in" : "money-out";
+}
+
 function renderSpend() {
   const v = spendData;
   const tabButton = typeof document !== "undefined" && document.getElementById("spendTab");
@@ -170,27 +177,28 @@ function renderSpend() {
   $("#spendBanner").hidden = !spendError;
   $("#spendBanner").innerHTML = spendError ? `<span class="err">${esc(spendError)}</span>` : "";
   $("#spendNote").textContent = readingNote(v);
-  const num = x => `<td class="num">${esc(x)}</td>`;
+  const num = (x, tone = "") => `<td class="num ${moneyTone(x, tone)}">${esc(x)}</td>`;
   $("#spendShows").innerHTML = ((v && v.shows) || []).map(s => {
     const c = showCells(s);
-    return `<tr><td class="mono">${esc(c.show)}</td>${num(c.cap)}<td class="num ${c.cls}">${esc(c.amount)}</td>` +
-           `${num(c.billed)}${num(c.charged)}${num(c.unsure)}${num(c.held)}${num(c.left)}</tr>`;
+    return `<tr><td class="mono">${esc(c.show)}</td>${num(c.cap)}<td class="num ${c.cls || moneyTone(c.amount, "out")}">` +
+           `${esc(c.amount)}</td>${num(c.billed, "out")}${num(c.charged, "out")}${num(c.unsure)}${num(c.held)}` +
+           `${num(c.left, "in")}</tr>`;
   }).join("") || '<tr><td colspan="8" class="empty">No job has cost anything yet.</td></tr>';
   $("#spendAccounts").innerHTML = ((v && v.accounts) || []).map(a => {
     const c = accountCells(a);
     return `<tr><td>${esc(c.account)}</td><td class="num" title="${esc(c.balanceAt)}">${esc(c.balance)}</td>` +
-           `${num(c.topped)}${num(c.spent)}<td>${esc(c.other)}</td><td class="${c.cls}">${esc(c.read)}</td></tr>`;
+           `${num(c.topped, "in")}${num(c.spent, "out")}<td>${esc(c.other)}</td><td class="${c.cls}">${esc(c.read)}</td></tr>`;
   }).join("") || '<tr><td colspan="6" class="empty">No provider account yet.</td></tr>';
   const label = w => (typeof wfLabel === "function" ? wfLabel(w) : w);
   $("#spendRows").innerHTML = ((v && v.rows) || []).map(r => {
     const c = ledgerCells(r);
     return `<tr><td class="muted nowrap">${esc(c.when)}</td><td class="mono">${esc(c.show)}</td>` +
            `<td>${esc(c.job)}</td><td>${esc(c.user)}</td><td>${esc(label(r.workflow))}</td>${num(c.estimate)}` +
-           `${num(c.billed)}<td class="muted">${esc(c.state)}</td></tr>`;
+           `${num(c.billed, "out")}<td class="muted">${esc(c.state)}</td></tr>`;
   }).join("") || '<tr><td colspan="8" class="empty">No jobs for these dates.</td></tr>';
   $("#spendTopups").innerHTML = ((v && v.topups) || []).map(t =>
     `<tr><td class="muted nowrap">${esc(spendWhen(t.at))}</td><td>${esc(t.provider)} · ${esc(t.account)}</td>` +
-    `${num(money(t.amount))}<td>${esc(t.note || "")}</td><td class="muted">${esc(t.by || "")}</td></tr>`).join("")
+    `${num(money(t.amount), "in")}<td>${esc(t.note || "")}</td><td class="muted">${esc(t.by || "")}</td></tr>`).join("")
     || '<tr><td colspan="5" class="empty">None recorded: comfyfarm spend topup fal 50 on the manager\'s ' +
        "host.</td></tr>";
   const shows = [...new Set(((v && v.shows) || []).map(s => s.show))];

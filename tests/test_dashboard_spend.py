@@ -61,6 +61,12 @@ class Says(unittest.TestCase):
         self.assertIn("Held: it may have reached the provider, and the farm can't tell.", unsure)
         self.assertEqual(none, "")
 
+    def test_money_in_green_money_out_in_red(self):
+        # Top-ups and what's left are money in, spending is money out; nothing is coloured at zero (decision 0082)
+        said = self.run_js(["moneyTone", ["$100.00", "in"]], ["moneyTone", ["$1.4727", "out"]],
+                           ["moneyTone", ["$0.00", "in"]], ["moneyTone", ["—", "out"]], ["moneyTone", ["$5.00", ""]])
+        self.assertEqual(said, ["money-in", "money-out", "", "", ""])
+
     def test_what_the_bill_said(self):
         billed, nothing, gone = self.run_js(
             ["rowState", [{"state": "billed", "actual": 0.075}]], ["rowState", [{"state": "billed", "actual": 0}]],
