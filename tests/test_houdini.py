@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import os
+import posixpath
 import sys
 import tempfile
 import types
@@ -83,7 +84,8 @@ class Node:
         return self._f if name == "f" else None
 
     def node(self, rel):
-        return self.hou.node(rel if rel.startswith("/") else os.path.normpath(f"{self._path}/{rel}"))
+        # Houdini node paths use / on every OS, so not os.path (backslashes on Windows).
+        return self.hou.node(rel if rel.startswith("/") else posixpath.normpath(f"{self._path}/{rel}"))
 
     def setSelected(self, v):  # noqa: N802
         self.selected = v
