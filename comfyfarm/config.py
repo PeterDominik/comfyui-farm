@@ -398,12 +398,12 @@ class QueryConfig(BaseModel):
 
 class AutomateConfig(BaseModel):
     """The dashboard's Automate tab (comfyfarm.shotgrid.automate, decision 0084): Daiquiri
-    Automates that run a farm workflow when a Version changes status. It builds and checks
-    them from the manager's read-only lookups; nothing is written to ShotGrid. Off until
-    enabled."""
+    Automates that run a farm workflow when a Version changes status, built and checked from
+    the manager's read-only lookups. With `publish` on, the manager also writes them to
+    ShotGrid (decision 0085). Off until enabled."""
     enabled: bool = False
     # What Daiquiri dispatches (sg_process): the farm's graph in the bank folder, by its path
-    # without .json (README: Daiquiri).
+    # without .json (README: Automates).
     graph: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger"
     # The publish types the form offers first (sg_publish_type: a path through the published
     # file's dependencies, render/workfile); another can be typed.
@@ -412,6 +412,22 @@ class AutomateConfig(BaseModel):
     statuses: list[str] = Field(default_factory=lambda: ["apr"])
     # The Version field holding its pipeline step, for "try it on a Version".
     step_field: str = "sg_pipeline_step"
+    # Writing Automates to ShotGrid (decision 0085): publishing one (Approved, so live at once),
+    # putting one on hold or back, deleting one. Off until on. The manager's own script is read
+    # only, so, as the right-click menu's sync does, it runs tools/sg_daiquiri.py with the
+    # pipeline's ShotGrid client, in a clean login shell (shell, command).
+    publish: bool = False
+    shell: list[str] = Field(default_factory=lambda: ["env", "-i", "HOME={home}", "USER={user}", "LOGNAME={user}",
+                                                      "/bin/bash", "-lc"])
+    # {tool} (tools/sg_daiquiri.py) {request} (what to do, as JSON) {show} (the Automate's show,
+    # for the pipeline's context), each shell-quoted.
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_REZ} env rdo_publish_pipeline -- "
+                    f"python {{tool}} --pipeline --request {{request}} --apply")
+    hold_status: str = "hld"             # what Hold sets; the tool refuses a status the site doesn't have
+    timeout: float = 300.0
+    # Who may hold, approve, change or delete any farm Automate; anyone else only those they own
+    # (their job owner). With auth.api_keys, the farm's admins too.
+    admins: list[str] = Field(default_factory=list)
 
 
 class ShotGridConfig(BaseModel):

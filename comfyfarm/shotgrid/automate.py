@@ -26,17 +26,22 @@ What is here, none of which writes to ShotGrid:
                       being published (problems) and what to look at (warnings)
   fires()             whether it would fire for a Version, for the parts the farm can read
                       (its status, its step, its shot); the publish type is Daiquiri's alone
+  options_of()        the farm's options read back, and spec_of() the form that wrote an
+                      Automate, to edit it or copy it to another show (decision 0085)
 
 The manager's side (comfyfarm.manager.automates) asks ShotGrid and the farm for the rest."""
 
 from __future__ import annotations
 
+import ast
+import json
 import math
 import re
 import shlex
 
 __all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "unsafe", "runs_from_a_flip", "form_params", "sequences",
-           "context_of", "matches", "literal", "graph_options", "build", "fires", "shell_safe"]
+           "context_of", "matches", "literal", "graph_options", "build", "fires", "shell_safe", "options_of",
+           "spec_of"]
 
 # What a shell reads in a double-quoted string or around it. Some are safe inside the quotes,
 # but none is needed in a prompt, a name or a description, and refusing them all keeps the
@@ -471,3 +476,66 @@ def fires(built: dict, version: dict, step: dict | None, step_known: bool) -> li
                 "says": f"Daiquiri looks for a published file of type {f['sg_publish_type'] or '(none)'} behind it; "
                         f"the farm can't read that"})
     return out
+
+
+def options_of(options: str | None) -> dict | None:
+    """The farm's options read back: {workflow, params, publish, publish_params, dry_run}, or
+    None when they aren't what graph_options() writes (typed by hand in ShotGrid, say). Only
+    read: nothing here is run, and the dicts are literals (ast.literal_eval), or JSON."""
+    try:
+        words = shlex.split(options or "")
+    except ValueError:
+        return None
+    out = {"workflow": "", "params": {}, "publish": False, "publish_params": {}, "dry_run": False}
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if w in ("--workflow", "--params", "--publishParams") and i + 1 < len(words):
+            value, i = words[i + 1], i + 2
+            if w == "--workflow":
+                if not _NAME.match(value):
+                    return None
+                out["workflow"] = value
+                continue
+            try:
+                d = ast.literal_eval(value)
+            except (ValueError, SyntaxError):
+                try:
+                    d = json.loads(value)
+                except ValueError:
+                    return None
+            if not isinstance(d, dict):
+                return None
+            out["params" if w == "--params" else "publish_params"] = d
+        elif w == "--publish":
+            out["publish"], i = True, i + 1
+        elif w == "--dryRun":
+            out["dry_run"], i = True, i + 1
+        else:
+            return None
+    return out if out["workflow"] else None
+
+
+def spec_of(fields: dict, show: str) -> dict | None:
+    """The form that would write an Automate (as the dashboard sends it to build()), to edit it
+    or copy it to another show; None when its options aren't the farm's. `fields`: the
+    Automate as ShotGrid gives it; `show`: its show's code."""
+    o = options_of(fields.get("sg_options"))
+    if o is None:
+        return None
+    context = str(fields.get("sg_trigger_context") or "").split()
+    seqs = [c[:-1] for c in context if c.endswith("_") and _SEQUENCE.match(c[:-1])]
+    pp = o["publish_params"]
+    return {
+        "show": show, "name": str(fields.get("code") or ""), "description": str(fields.get("description") or ""),
+        "statuses": [s.strip() for s in str(fields.get("sg_trigger_status") or "").split(",") if s.strip()],
+        "steps": [s["id"] for s in fields.get("sg_trigger_steps") or [] if isinstance(s, dict) and s.get("id")],
+        "publish_type": str(fields.get("sg_publish_type") or ""),
+        # The whole show, or its sequences; a context the form can't write (typed in ShotGrid) comes
+        # back as the sequences it names, for the artist to check.
+        "scope": "show" if not context or context == [show] else "sequences", "sequences": seqs,
+        "context_type": str(fields.get("sg_context_type") or ""),
+        "tokens": str(fields.get("sg_publishflow_tokens") or ""),
+        "workflow": o["workflow"], "params": o["params"], "publish": o["publish"],
+        "publish_step": str(pp.get("step") or ""), "template": str(pp.get("template") or ""),
+        "publish_description": str(pp.get("description") or ""), "dry_run": o["dry_run"]}

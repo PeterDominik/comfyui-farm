@@ -134,6 +134,42 @@ class Says(unittest.TestCase):
                              "dry run.")
         self.assertEqual(nothing, "")
 
+    def test_what_step_four_says(self):
+        off, new, edit = self.run_js(["automatePubNote", [{"can_publish": False}, {}]],
+                                     ["automatePubNote", [{"can_publish": True}, {"id": None}]],
+                                     ["automatePubNote", [{"can_publish": True}, {"id": 901, "name": "Masks"}]])
+        self.assertIn("shotgrid.automate.publish", off)
+        self.assertTrue(new.startswith("The manager creates the Daiquiri Automate as Approved"))
+        self.assertTrue(edit.startswith("Saves your changes to Masks in ShotGrid"))
+
+    def test_a_row_of_published(self):
+        row = {"id": 901, "on": True, "held": False, "status": "apr", "statuses": ["apr", "psh"], "steps": ["Roto"],
+               "publish_type": "precomp", "label": "SAM3 mask", "workflow": "sam3_mask", "publish": True,
+               "dry_run": False, "spec": {"show": "bri3"}, "mine": True}
+        mine, theirs, held, by_hand, readonly = self.run_js(
+            ["automateRow", [row, True]], ["automateRow", [{**row, "mine": False}, True]],
+            ["automateRow", [{**row, "on": False, "held": True, "status": "hld"}, True]],
+            ["automateRow", [{**row, "spec": None, "label": None, "workflow": None}, True]],
+            ["automateRow", [row, False]])
+        self.assertEqual(mine, {"status": {"text": "Approved", "cls": "s-done"}, "fires": "apr, psh · Roto · precomp",
+                                "runs": "SAM3 mask · publishes a daily", "acts": ["edit", "copy", "hold", "delete"]})
+        self.assertEqual(theirs["acts"], ["copy"])
+        self.assertEqual((held["status"]["text"], held["acts"][2]), ("On hold", "approve"))
+        self.assertEqual((by_hand["runs"], by_hand["acts"]), ("(options not the farm's) · publishes a daily",
+                                                               ["hold", "delete"]))
+        self.assertEqual(readonly["acts"], ["edit", "copy"])
+
+    def test_copy_and_edit(self):
+        s = {**spec(), "name": "Masks", "params": {"prompt": "people"}, "id": None}
+        other, same, whole = self.run_js(["automateCopy", [s, "raa"]], ["automateCopy", [s, "bri3"]],
+                                         ["automateCopy", [{**s, "scope": "show"}, "raa"]])
+        self.assertEqual((other["show"], other["sequences"], other["name"], other["id"]), ("raa", [], "Masks", None))
+        self.assertEqual((same["sequences"], same["name"]), (["301011", "302065"], "Masks (copy)"))
+        self.assertEqual(whole["scope"], "show")
+        self.assertEqual(other["params"], {"prompt": "people"})
+        edit, = self.run_js(["automateEdit", [{"id": 901, "spec": s}]])
+        self.assertEqual((edit["id"], edit["name"], edit["sequences"]), (901, "Masks", ["301011", "302065"]))
+
 
 class AutomateTab(unittest.TestCase):
     def setUp(self):
@@ -154,12 +190,14 @@ class AutomateTab(unittest.TestCase):
             with self.subTest(id=el):
                 self.assertIn(f'id="{el}"', self.html)
 
-    def test_publishing_is_not_offered_yet(self):
-        go = re.search(r'<button[^>]*id="aPublishGo"[^>]*>', self.html).group(0)
-        self.assertIn("disabled", go)
-        self.assertNotIn("/api/v1/automates/publish", self.script)
-        published = re.search(r'<div class="seg" id="autoPages".*?</div>', self.html, re.S).group(0)
-        self.assertRegex(published, r'<button type="button" disabled[^>]*>Published</button>')
+    def test_new_and_published(self):
+        pages = re.search(r'<div class="seg" id="autoPages".*?</div>', self.html, re.S).group(0)
+        self.assertEqual(re.findall(r'data-page="([a-z]+)"', pages), ["new", "published"])
+        self.assertNotIn("disabled", pages)
+        self.assertIn('id="autoList" hidden', self.html)
+        self.assertIn("/api/v1/automates/publish", self.script)
+        self.assertIn("api(`/api/v1/automates/${id}", self.script)                 # hold, approve, delete
+        self.assertNotIn("fetch(", self.script)                                     # all through api(): its X-User
 
 
 if __name__ == "__main__":

@@ -161,6 +161,7 @@ class AutomateSpec(BaseModel):
     template: str = Field("", max_length=200)
     publish_description: str = Field("", max_length=1000)
     dry_run: bool = False
+    id: int | None = None     # a farm Automate this form changes when published (Edit); none: a new one
     user: str | None = None   # ignored when API keys are configured
 
 
@@ -502,8 +503,9 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         return {"sync": await menu_sync.check(force=True) or menu_sync.last, **menu_sync.status()}
 
     # ---------------------------------------------------------------- Automates (Daiquiri)
-    # The Automate tab (decision 0084): Daiquiri Automates built and tried, read only. Plain
-    # `def`s: ShotGrid is asked in a thread.
+    # The Automate tab (decision 0084): Daiquiri Automates built and tried, read only; with
+    # shotgrid.automate.publish on, written to ShotGrid by tools/sg_daiquiri.py (decision 0085).
+    # Plain `def`s: ShotGrid is asked, and the tool run, in a thread.
     @app.get("/api/v1/automates/options")
     def automates_options(show: str | None = None, refresh: bool = False, ident: Identity = Depends(identity)):
         """What the form offers for a show: statuses, steps, sequences, the workflows that can
@@ -523,6 +525,33 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def automates_try(req: AutomateTry, ident: Identity = Depends(identity)):
         """Whether it would fire for a Version, and the farm's dry run of the job: nothing queued."""
         return AUT.try_on(farm, req.model_dump(), req.version, _automate_user(req, ident))
+
+    @app.get("/api/v1/automates")
+    def automates_listed(show: str | None = None, ident: Identity = Depends(identity)):
+        """Every Daiquiri Automate that runs the farm's graph, on every show (or one), with the
+        form that wrote each (to edit it or copy it to another show). Read only."""
+        return AUT.listed(farm, show, ident.user, ident.admin)
+
+    @app.post("/api/v1/automates/publish")
+    def automates_publish(req: AutomateSpec, ident: Identity = Depends(identity)):
+        """The Automate the form describes, written to ShotGrid as Approved (or, with `id`, that
+        farm Automate changed): Daiquiri runs it from now on."""
+        return AUT.publish(farm, req.model_dump(), _automate_user(req, ident), ident.admin)
+
+    @app.post("/api/v1/automates/{eid}/hold")
+    def automates_hold(eid: int, ident: Identity = Depends(identity)):
+        """A farm Automate put on hold: Daiquiri skips it until it is approved again."""
+        return AUT.change(farm, eid, "hold", ident.user, ident.admin)
+
+    @app.post("/api/v1/automates/{eid}/approve")
+    def automates_approve(eid: int, ident: Identity = Depends(identity)):
+        """A farm Automate back to Approved: Daiquiri runs it again."""
+        return AUT.change(farm, eid, "approve", ident.user, ident.admin)
+
+    @app.delete("/api/v1/automates/{eid}")
+    def automates_delete(eid: int, ident: Identity = Depends(identity)):
+        """A farm Automate deleted (ShotGrid keeps it in its trash)."""
+        return AUT.change(farm, eid, "delete", ident.user, ident.admin)
 
     # ShotGrid's right-click (Action Menu Items, README: ShotGrid right-click): ShotGrid opens a
     # new tab POSTing the selection here. Open is sent on to the dashboard's deep link, Publish

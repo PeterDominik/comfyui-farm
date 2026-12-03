@@ -1,26 +1,31 @@
-// The dashboard's Automate tab (README: Automate; decision 0084): a Daiquiri Automate that runs
-// a farm workflow when a Version changes status. The artist picks the show and when it fires
-// (statuses, steps, publish type, the whole show or some sequences), the workflow and its
+// The dashboard's Automate tab (README: Automates; decisions 0084, 0085): a Daiquiri Automate
+// that runs a farm workflow when a Version changes status. The artist picks the show and when it
+// fires (statuses, steps, publish type, the whole show or some sequences), the workflow and its
 // settings, and whether the result is published. The farm writes the Automate as the form
 // changes (POST /api/v1/automates/build), its options for Daiquiri too, which nobody types:
 // Daiquiri runs them in a shell. Try checks it against a Version and does the farm's dry run of
-// the job (POST /api/v1/automates/try). Nothing is written to ShotGrid yet.
+// the job (POST /api/v1/automates/try). Publish writes it to ShotGrid as Approved (POST
+// /api/v1/automates/publish), while shotgrid.automate.publish is on. Published lists the farm's
+// Automates on every show (GET /api/v1/automates): edit one, copy it to another show, hold,
+// approve or delete it.
 //
 // Loaded after the dashboard's own script and catalog.js, whose helpers it uses ($, esc, api,
 // store, catalogTree, catalogOnly, catalogPicker). Its entry points: automateInit() once the
 // workflows are in, automateShown() when the tab opens. automateChain(), automateFieldRows(),
-// automateMatch(), automateNotes(), automateSteps(), automateVerdict() and automateMark() touch
-// no page, so a test runs them alone (tests/test_dashboard_automate.py).
+// automateMatch(), automateNotes(), automateSteps(), automateVerdict(), automateMark(),
+// automateRow(), automateCopy(), automateEdit() and automatePubNote() touch no page, so a test
+// runs them alone (tests/test_dashboard_automate.py).
 "use strict";
 
 const AUTO_KEY = "comfyfarm.automate";             // the form, kept in this browser
+const AUTO_PAGE_KEY = "comfyfarm.automate.page";    // New or Published, the one last open
 const AUTO_STEPS_SHOWN = 30;                        // steps listed for a search; the picked ones always are
 const AUTO_BLANK = {
   show: "", statuses: null, steps: [], publish_type: "", scope: "sequences", sequences: [], context_type: "",
   tokens: "", workflow: "", params: {}, publish: false, publish_step: "", template: "", publish_description: "",
-  dry_run: false, name: "", description: "" };
+  dry_run: false, name: "", description: "", id: null };
 const auto = { opts: null, spec: null, built: null, tried: null, picker: null, timer: 0, asked: 0, stepFind: "",
-               wired: false };
+               wired: false, page: "new", list: null, listShow: "", publishing: false };
 
 // ------------------------------------------------------------- what the page says
 // A check's mark: ✓ it passes, ✕ it doesn't, – the farm can't tell.
@@ -127,6 +132,51 @@ function automateVerdict(tried) {
       + "Daiquiri still checks the publish type.";
 }
 
+// What step 4 says: whether publishing writes a new Automate, changes one, or is off.
+function automatePubNote(opts, spec) {
+  if (!opts?.can_publish) {
+    return "Publishing to ShotGrid is off on this farm (shotgrid.automate.publish in the manager's config.yaml). "
+      + "Meanwhile copy the options into a Daiquiri Automate by hand: the fields on the right are what to write.";
+  }
+  if (spec?.id) {
+    return `Saves your changes to ${spec.name || "this Automate"} in ShotGrid. It stays Approved, so Daiquiri uses `
+      + "them from the next flip; its job owner stays who it was.";
+  }
+  return "The manager creates the Daiquiri Automate as Approved, with you as its job owner: it is live at once. "
+    + "Hold it or delete it from Published.";
+}
+
+// A row of Published: {status: {text, cls}, fires, runs, acts}. `acts`: what the viewer can do
+// with it (edit, copy, hold or approve, delete).
+function automateRow(a, canPublish) {
+  const status = a.on ? { text: "Approved", cls: "s-done" } : a.held ? { text: "On hold", cls: "s-held" }
+    : { text: a.status || "no status", cls: "s-other" };
+  const fires = [(a.statuses || []).join(", "), (a.steps || []).join(", "), a.publish_type].filter(Boolean)
+    .join(" · ");
+  const runs = [a.label || a.workflow || "(options not the farm's)", a.publish ? "publishes a daily" : "",
+                a.dry_run ? "dry run" : ""].filter(Boolean).join(" · ");
+  const acts = [];
+  if (a.spec && a.mine) acts.push("edit");
+  if (a.spec) acts.push("copy");
+  if (canPublish && a.mine) acts.push(a.on ? "hold" : "approve", "delete");
+  return { status, fires, runs, acts };
+}
+
+// The form for a copy of a farm Automate on `show`: a new Automate (no id). Its sequences only
+// on its own show; on that show, its name marked as a copy (a show's names are unique).
+function automateCopy(spec, show) {
+  const same = show === spec.show;
+  return { ...AUTO_BLANK, ...spec, params: { ...(spec.params || {}) }, id: null, show,
+           sequences: same ? [...(spec.sequences || [])] : [],
+           scope: spec.scope === "show" ? "show" : "sequences",
+           name: same && spec.name ? `${spec.name} (copy)` : spec.name || "" };
+}
+
+// The form to change a farm Automate: publishing it saves the changes to it.
+function automateEdit(row) {
+  return { ...AUTO_BLANK, ...row.spec, params: { ...(row.spec?.params || {}) }, id: row.id };
+}
+
 // ------------------------------------------------------------- the form, kept in this browser
 function automateRestore() {
   let kept = {};
@@ -148,6 +198,26 @@ async function automateInit() {
   if (!auto.spec.show) auto.spec.show = (auto.opts.shows || [])[0] || "";
   automateWire();
   await automateLoad(auto.spec.show);
+  if (store.get(AUTO_PAGE_KEY) === "published") automatePage("published");
+}
+
+// New (the form) or Published (the farm's Automates on every show).
+function automatePage(page) {
+  auto.page = page === "published" ? "published" : "new";
+  store.set(AUTO_PAGE_KEY, auto.page);
+  $("#autoPages").querySelectorAll("button").forEach(b => {
+    const on = b.dataset.page === auto.page;
+    b.classList.toggle("on", on);
+    b.toggleAttribute("aria-current", on);
+  });
+  $("#autoGrid").hidden = auto.page !== "new" || !auto.opts?.enabled;
+  $("#autoList").hidden = auto.page !== "published";
+  $("#autoIntro").textContent = auto.page === "new"
+    ? "Builds a Daiquiri Automate in ShotGrid. When a Version that matches flips status, Daiquiri sends it to the "
+      + "farm, which runs the workflow on its frames and can publish the result as a daily."
+    : "Every Daiquiri Automate that runs the farm's graph, on every show. Edit one, copy it to another show, hold "
+      + "it (Daiquiri skips it) or delete it. Others stay as they are, in ShotGrid.";
+  if (auto.page === "published") automateList();
 }
 
 function automateOff(why) {
@@ -172,14 +242,16 @@ async function automateLoad(show, refresh) {
   if (!eligible.some(w => w.name === s.workflow)) { s.workflow = eligible[0]?.name || ""; s.params = {}; }
   $("#autoBanner").hidden = !o.why;
   $("#autoBanner").textContent = o.why ? `The farm can't read everything it needs from ShotGrid now: ${o.why}` : "";
-  $("#autoGrid").hidden = false;
+  $("#autoGrid").hidden = auto.page !== "new";
   automatePickers(eligible, o.workflows || []);
   automateDraw();
   automateBuild();
 }
 
 function automateShown() {
-  if (auto.opts?.enabled && auto.spec) automateLoad(auto.spec.show);
+  if (!(auto.opts?.enabled && auto.spec)) return;
+  if (auto.page === "published") automateList();
+  else automateLoad(auto.spec.show);
 }
 
 // ------------------------------------------------------------- drawing the form
@@ -329,6 +401,17 @@ function automateDrawSide() {
     `  ${opt(opts || "(the options, once the form is right)")}`].join("\n") : "";
   $("#aCopy").disabled = !opts;
   if (!s.name && b?.name) $("#aName").placeholder = b.name;
+  automateDrawPublish();
+}
+
+function automateDrawPublish() {
+  const s = auto.spec, canPublish = !!auto.opts?.can_publish;
+  $("#aPubNote").textContent = automatePubNote(auto.opts, s);
+  $("#aPublishGo").textContent = s.id ? "Save changes" : "Publish";
+  $("#aPublishGo").disabled = !canPublish || !auto.built?.ok || auto.publishing;
+  $("#aPublishGo").title = !canPublish ? "Publishing to ShotGrid is off on this farm"
+    : auto.built?.ok ? "" : "Fix what the form says first";
+  $("#aNewInstead").hidden = !s.id;
 }
 
 // ------------------------------------------------------------- building, as the form changes
@@ -352,6 +435,118 @@ async function automateBuild() {
                    notes: [] };
   }
   automateDrawSide();
+}
+
+async function automatePublish() {
+  if (auto.publishing || !auto.built?.ok) return;
+  auto.publishing = true;
+  automateDrawPublish();
+  $("#aMsg").className = "msg";
+  $("#aMsg").textContent = auto.spec.id ? "Saving the changes in ShotGrid…" : "Publishing to ShotGrid…";
+  try {
+    const r = await api("/api/v1/automates/publish", { method: "POST", body: JSON.stringify(auto.spec) });
+    const changed = !!auto.spec.id;
+    auto.spec.id = r.id || auto.spec.id;
+    automateKeep();
+    $("#aMsg").className = "msg ok";
+    $("#aMsg").innerHTML = `${changed ? "Saved" : "Published"} <b>${esc(r.name)}</b> on ${esc(r.show)}`
+      + `${changed ? "" : " as Approved"}: Daiquiri runs it from the next flip. `
+      + (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">Open it in ShotGrid</a>` : "");
+    auto.list = null;                                     // Published reads them again
+  } catch (err) {
+    $("#aMsg").className = "msg err";
+    $("#aMsg").textContent = err.message;
+  }
+  auto.publishing = false;
+  automateDrawPublish();
+}
+
+// ------------------------------------------------------------- Published
+async function automateList(refresh) {
+  if (!auto.list || refresh) {
+    $("#aListNote").textContent = "Reading them from ShotGrid…";
+    try {
+      auto.list = await api("/api/v1/automates");
+    } catch (err) {
+      auto.list = { automates: [], why: `Can't read the farm's Automates: ${err.message}` };
+    }
+  }
+  automateListDraw();
+}
+
+function automateListDraw() {
+  const l = auto.list || { automates: [] }, all = l.automates || [];
+  const shows = [...new Set(all.map(a => a.show))].sort();
+  if (auto.listShow && !shows.includes(auto.listShow)) auto.listShow = "";
+  $("#aListShow").innerHTML = `<option value="">Every show</option>` +
+    shows.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  $("#aListShow").value = auto.listShow;
+  const rows = all.filter(a => !auto.listShow || a.show === auto.listShow);
+  const on = all.filter(a => a.on).length;
+  $("#aListNote").textContent = l.why ? "" : `${all.length} farm Automate${all.length === 1 ? "" : "s"} on `
+    + `${shows.length} show${shows.length === 1 ? "" : "s"}, ${on} approved.`
+    + (l.can_publish ? "" : " Publishing is off on this farm: they can be copied, not changed, from here.");
+  $("#aListMsg").className = l.why ? "msg err" : "msg";
+  $("#aListMsg").textContent = l.why || "";
+  const targets = [...new Set([...(auto.opts?.shows || []), ...shows])].sort();
+  $("#aListBody").innerHTML = rows.map(a => {
+    const r = automateRow(a, l.can_publish);
+    const acts = r.acts.map(k => k === "copy"
+      ? `<select data-act="copy" data-id="${a.id}" aria-label="Copy ${esc(a.name)} to a show">`
+        + `<option value="">Copy to…</option>${targets.map(c => `<option value="${esc(c)}">${esc(c)}</option>`)
+          .join("")}</select>`
+      : `<button type="button" data-act="${k}" data-id="${a.id}">${{ edit: "Edit", hold: "Hold", approve: "Approve",
+          delete: "Delete" }[k]}</button>`).join("");
+    return `<tr><td class="mono">${esc(a.show)}</td>` +
+      `<td><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name)}</a>` +
+      (a.description ? `<span class="sub">${esc(a.description)}</span>` : "") +
+      `<span class="sub mono">${esc(a.context)}</span></td>` +
+      `<td>${esc(r.runs)}${a.why ? `<span class="sub">${esc(a.why)}</span>` : ""}</td>` +
+      `<td>${esc(r.fires)}</td><td>${esc(a.owner || "—")}</td>` +
+      `<td><span class="badge ${r.status.cls}">${esc(r.status.text)}</span></td>` +
+      `<td><div class="acts">${acts}</div></td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="help">${l.why ? "" : auto.listShow
+    ? `No farm Automate on ${esc(auto.listShow)} yet.` : "No farm Automate yet: make one in New."}</td></tr>`;
+}
+
+// Opens a farm Automate's form in New: to change it (Edit) or as a copy on a show.
+function automateOpen(spec) {
+  auto.spec = spec;
+  auto.built = null;
+  auto.tried = null;
+  $("#aTried").innerHTML = "";
+  $("#aMsg").textContent = "";
+  automateKeep();
+  automatePage("new");
+  automateLoad(spec.show);
+}
+
+async function automateAct(id, act, button) {
+  const a = (auto.list?.automates || []).find(x => x.id === id);
+  if (!a) return;
+  if (act === "edit") { automateOpen(automateEdit(a)); return; }
+  if (act === "delete" && !button.classList.contains("sure")) {
+    button.classList.add("sure");
+    button.textContent = "Sure? Delete";
+    setTimeout(() => { button.classList.remove("sure"); button.textContent = "Delete"; }, 4000);
+    return;
+  }
+  button.disabled = true;
+  $("#aListMsg").className = "msg";
+  $("#aListMsg").textContent = `${{ hold: "Putting", approve: "Approving", delete: "Deleting" }[act]} ${a.name}`
+    + `${act === "hold" ? " on hold" : ""}…`;
+  try {
+    await api(`/api/v1/automates/${id}${act === "delete" ? "" : `/${act}`}`,
+              { method: act === "delete" ? "DELETE" : "POST" });
+    await automateList(true);
+    $("#aListMsg").className = "msg ok";
+    $("#aListMsg").textContent = `${a.name}: ${{ hold: "on hold, Daiquiri skips it until it is approved again",
+      approve: "approved, Daiquiri runs it again", delete: "deleted (ShotGrid keeps it in its trash)" }[act]}.`;
+  } catch (err) {
+    button.disabled = false;
+    $("#aListMsg").className = "msg err";
+    $("#aListMsg").textContent = err.message;
+  }
 }
 
 async function automateTry() {
@@ -390,7 +585,8 @@ function automateWire() {
     if (b) { fn(b.dataset.v); automateDraw(); automateChanged(); }
   });
   $("#aShow").onchange = () => {
-    s().show = $("#aShow").value; s().sequences = []; automateKeep(); automateLoad(s().show);
+    // Another show makes it another Automate: an Automate stays on its show.
+    s().show = $("#aShow").value; s().sequences = []; s().id = null; automateKeep(); automateLoad(s().show);
   };
   chips("#aTypes", v => { s().publish_type = v; });
   $("#aType").oninput = () => { s().publish_type = $("#aType").value.trim(); automateChanged();
@@ -418,6 +614,23 @@ function automateWire() {
   $("#aName").oninput = () => { s().name = $("#aName").value; automateChanged(); };
   $("#aDesc").oninput = () => { s().description = $("#aDesc").value; automateChanged(); };
   $("#aTryGo").onclick = automateTry;
+  $("#aPublishGo").onclick = automatePublish;
+  $("#aNewInstead").onclick = () => { s().id = null; automateKeep(); automateDrawPublish(); };
+  $("#autoPages").addEventListener("click", e => {
+    const b = e.target.closest("button[data-page]");
+    if (b) automatePage(b.dataset.page);
+  });
+  $("#aListShow").onchange = () => { auto.listShow = $("#aListShow").value; automateListDraw(); };
+  $("#aListReload").onclick = () => automateList(true);
+  $("#aListBody").addEventListener("click", e => {
+    const b = e.target.closest("button[data-act]");
+    if (b) automateAct(Number(b.dataset.id), b.dataset.act, b);
+  });
+  $("#aListBody").addEventListener("change", e => {
+    const sel = e.target.closest("select[data-act=copy]");
+    const a = sel && (auto.list?.automates || []).find(x => x.id === Number(sel.dataset.id));
+    if (a?.spec && sel.value) automateOpen(automateCopy(a.spec, sel.value));
+  });
   $("#aTry").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); automateTry(); } };
   $("#aCopy").onclick = async () => {
     try {

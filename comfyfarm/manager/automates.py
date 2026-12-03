@@ -1,18 +1,28 @@
 """The Automate tab's manager side (decision 0084): what the form offers for a show, the
-Daiquiri Automate the form describes, and trying it on a Version. It only reads: ShotGrid
-through the manager's read-only lookups, and the farm's plan for the dry run. Nothing is
-queued, and nothing is written to ShotGrid.
+Daiquiri Automate the form describes, and trying it on a Version. These only read: ShotGrid
+through the manager's read-only lookups, and the farm's plan for the dry run.
+
+Writing them (decision 0085, with shotgrid.automate.publish on): publishing one, holding or
+approving it, deleting it. The manager's script can't write to ShotGrid, so these run
+tools/sg_daiquiri.py with the pipeline's client, as the right-click menu's sync runs
+sg_ami.py (a clean login shell; the request in a JSON file in the manager's data folder).
+The farm's Automates across shows (listed()) are read with the manager's own script.
 
 The rules for what an Automate may say, and how its options are written, are
 comfyfarm.shotgrid.automate's; this gives them what ShotGrid and the farm know."""
 
 from __future__ import annotations
 
+import json
 import logging
+import re
+import uuid
+from pathlib import Path
 
 from .. import catalog as C
 from ..definitions import ParamError
 from ..fileio.errors import SequenceError
+from ..publish import dispatch
 from ..publish.publisher import PublishError
 from ..shotgrid import automate as AU
 from ..shotgrid import versions as V
@@ -23,6 +33,14 @@ from .policy import Refused as PolicyRefused
 log = logging.getLogger("comfyfarm.automates")
 
 OFF = "Automates are off on this farm: shotgrid.automate.enabled in the manager's config.yaml."
+NOT_WRITING = ("Publishing Automates to ShotGrid is off on this farm: shotgrid.automate.publish in the manager's "
+               "config.yaml. Copy the options into ShotGrid by hand meanwhile.")
+ENTITY = "CustomEntity23"
+TOOL = Path(__file__).resolve().parents[2] / "tools" / "sg_daiquiri.py"
+OUTPUT_KEPT = 4000                      # characters of the tool's output given back
+FIELDS = ["code", "description", "project", "sg_status_list", "sg_trigger_status", "sg_trigger_steps",
+          "sg_publish_type", "sg_trigger_context", "sg_context_type", "sg_publishflow_tokens", "sg_options",
+          "sg_process", "sg_job_owner", "updated_at"]
 
 
 def enabled(farm) -> bool:
@@ -114,7 +132,8 @@ def options(farm, show: str | None, refresh: bool = False) -> dict:
     a = farm.cfg.shotgrid.automate
     show = (show or "").strip()[:64]
     sg = _shotgrid(farm, show, refresh)
-    return {"enabled": True, "graph": a.graph, "status": AU.STATUS, "publish_types": a.publish_types,
+    return {"enabled": True, "can_publish": bool(a.publish), "graph": a.graph, "status": AU.STATUS,
+            "hold_status": a.hold_status, "publish_types": a.publish_types,
             "default_statuses": a.statuses, "context_types": list(AU.CONTEXT_TYPES), "forbidden": AU.FORBIDDEN,
             **sg, "workflows": workflows(farm, show or None)}
 
@@ -211,3 +230,192 @@ def try_on(farm, spec: dict, link: str, user: str) -> dict:
     return {"version": {k: version.get(k) for k in ("id", "code", "url", "show", "sequence", "shot", "status",
                                                      "first", "last")},
             "checks": checks, "fires": all(c["ok"] is not False for c in checks), "plan": summary, "build": built}
+
+
+# ------------------------------------------------------------------ the farm's Automates in ShotGrid
+def _url(farm, eid) -> str:
+    return f"{farm.cfg.shotgrid.url.rstrip('/')}/detail/{ENTITY}/{eid}"
+
+
+def _owner(row: dict) -> tuple[str, str]:
+    """(the owner's name, their login) as ShotGrid gives sg_job_owner: a HumanUser (its login
+    asked alongside), a list of them, or text."""
+    o = row.get("sg_job_owner")
+    if isinstance(o, list):
+        o = o[0] if o else None
+    if isinstance(o, dict):
+        return str(o.get("name") or ""), str(row.get("sg_job_owner.HumanUser.login") or "")
+    return str(o or ""), str(o or "")
+
+
+def _owner_fields(farm) -> list[str]:
+    """The owner's login comes with a HumanUser link; a text field is the login itself."""
+    try:
+        kind = ((farm.shotgrid.schema(ENTITY).get("sg_job_owner") or {}).get("data_type") or {}).get("value")
+    except (Unavailable, Refused):
+        kind = None
+    return ["sg_job_owner.HumanUser.login"] if kind in ("entity", "multi_entity") else []
+
+
+def _row(farm, r: dict, user: str, admin: bool) -> dict:
+    a = farm.cfg.shotgrid.automate
+    show = str(r.get(f"project.Project.{farm.cfg.shotgrid.show_field}") or (r.get("project") or {}).get("name") or "")
+    spec = AU.spec_of(r, show)
+    wf = farm.registry.workflows.get(spec["workflow"]) if spec else None
+    owner, login = _owner(r)
+    status = str(r.get("sg_status_list") or "")
+    return {"id": r["id"], "url": _url(farm, r["id"]), "show": show, "name": r.get("code") or "",
+            "description": r.get("description") or "", "status": status, "on": status == AU.STATUS,
+            "held": status == a.hold_status,
+            "statuses": [s for s in str(r.get("sg_trigger_status") or "").split(",") if s],
+            "steps": [s.get("name") for s in r.get("sg_trigger_steps") or [] if isinstance(s, dict)],
+            "publish_type": r.get("sg_publish_type") or "", "context": r.get("sg_trigger_context") or "",
+            "options": r.get("sg_options") or "", "workflow": spec["workflow"] if spec else None,
+            "label": (wf.label or wf.name) if wf is not None else (spec or {}).get("workflow"),
+            "publish": bool(spec and spec["publish"]), "dry_run": bool(spec and spec["dry_run"]),
+            "owner": owner, "owner_login": login, "updated": str(r.get("updated_at") or "") or None,
+            "spec": spec, "mine": bool(admin or (login and login == user) or user in a.admins),
+            "why": None if spec else "its options weren't written by the farm: edit it in ShotGrid"}
+
+
+def listed(farm, show: str | None, user: str, admin: bool = False) -> dict:
+    """GET /api/v1/automates: every Daiquiri Automate that runs the farm's graph, on every show
+    (or one), read with the manager's own script: {automates: [...], can_publish, why}.
+    Each with what the dashboard shows, and `spec`, the form that wrote it (Edit, Copy to)."""
+    _require(farm)
+    a = farm.cfg.shotgrid.automate
+    show = (show or "").strip()[:64]
+    filters = [["sg_process", "is", a.graph]]
+    if show:
+        filters.append([f"project.Project.{farm.cfg.shotgrid.show_field}", "is", show])
+    fields = FIELDS + [f"project.Project.{farm.cfg.shotgrid.show_field}"] + _owner_fields(farm)
+    out = {"automates": [], "can_publish": bool(a.publish), "graph": a.graph, "why": None}
+    try:
+        rows = farm.shotgrid.ask("find", ENTITY, filters, fields) or []
+    except Refused as e:
+        out["why"] = f"The manager's ShotGrid script can't read Daiquiri's Automates ({ENTITY}): {e}"
+        return out
+    except Unavailable as e:
+        out["why"] = str(e)
+        return out
+    out["automates"] = sorted((_row(farm, r, user, admin) for r in rows),
+                              key=lambda r: (r["show"].lower(), r["name"].lower(), r["id"]))
+    return out
+
+
+def _writing(farm) -> None:
+    _require(farm)
+    if not farm.cfg.shotgrid.automate.publish:
+        raise FarmError(NOT_WRITING, 403)
+
+
+def _result(output: str) -> dict | None:
+    """The tool's last line, RESULT: <json>."""
+    for line in reversed((output or "").splitlines()):
+        if line.startswith("RESULT: "):
+            try:
+                r = json.loads(line[len("RESULT: "):])
+            except ValueError:
+                return None
+            return r if isinstance(r, dict) else None
+    return None
+
+
+def _write(farm, request: dict, show: str) -> dict:
+    """Runs tools/sg_daiquiri.py on `request`: its result, with its output; FarmError with
+    the tool's reason when it didn't."""
+    a = farm.cfg.shotgrid.automate
+    folder = farm.cfg.resolve(farm.cfg.database).parent / "automates"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{request['action']}-{uuid.uuid4().hex[:12]}.json"
+    path.write_text(json.dumps(request, indent=1), encoding="utf-8")
+    try:
+        argv = dispatch.command(a.shell, a.command, {"tool": TOOL, "request": path, "show": show},
+                                "shotgrid.automate.command")
+        log.info("Automate %s on %s: %s", request["action"], show, argv[-1])
+        code, output = dispatch.run(argv, a.timeout)
+    except ValueError as e:                           # the command names a value it doesn't have
+        raise FarmError(str(e), 500) from None
+    finally:
+        path.unlink(missing_ok=True)
+    result = _result(output)
+    output = (output or "")[-OUTPUT_KEPT:]
+    if result is None:
+        tail = [ln.strip() for ln in output.splitlines() if ln.strip()]
+        why = ("it didn't finish in time" if code == 124 else "the command wasn't found" if code == 127
+               else f"it ended (exit {code}) without saying how it went")
+        log.warning("Automate %s on %s failed: %s\n%s", request["action"], show, why, output)
+        raise FarmError(f"The farm couldn't write to ShotGrid: {why}" + (f" ({tail[-1][:300]})" if tail else "")
+                        + ". The manager's log has the rest.", 502)
+    if not result.get("ok"):
+        log.warning("Automate %s on %s refused: %s", request["action"], show, result.get("why"))
+        raise FarmError(str(result.get("why") or "ShotGrid refused it."), 409)
+    log.info("Automate %s on %s: %s", request["action"], show, result)
+    return {**result, "output": output}
+
+
+def _farm_automate(farm, eid: int) -> dict:
+    """One of the farm's Automates, as listed() gives it (any user), or FarmError 404."""
+    a = farm.cfg.shotgrid.automate
+    fields = FIELDS + [f"project.Project.{farm.cfg.shotgrid.show_field}"] + _owner_fields(farm)
+    try:
+        row = farm.shotgrid.ask("find_one", ENTITY, [["id", "is", int(eid)], ["sg_process", "is", a.graph]], fields)
+    except Refused as e:
+        raise FarmError(f"The manager's ShotGrid script can't read Daiquiri's Automates ({ENTITY}): {e}", 502) \
+            from None
+    except Unavailable as e:
+        raise FarmError(str(e), 503) from None
+    if not row:
+        raise FarmError(f"There is no farm Automate {eid} in ShotGrid (deleted, or not running the farm's graph).",
+                        404)
+    return row
+
+
+def _may_change(farm, row: dict, user: str, admin: bool, doing: str) -> None:
+    owner, login = _owner(row)
+    if admin or (login and login == user) or user in farm.cfg.shotgrid.automate.admins:
+        return
+    raise FarmError(f"Only {owner or 'its job owner'} (its job owner) or the farm's admins (shotgrid.automate.admins) "
+                    f"can {doing} {row.get('code') or 'this Automate'}.", 403)
+
+
+def publish(farm, spec: dict, user: str, admin: bool = False) -> dict:
+    """POST /api/v1/automates/publish: the Automate the form describes, written to ShotGrid as
+    Approved, so Daiquiri runs it from now on; with `id` in the form, that farm Automate
+    changed instead (its owner or an admin). {id, url, name, show, action, output}."""
+    _writing(farm)
+    built = build(farm, spec, user)
+    if not built["ok"]:
+        raise FarmError("The Automate has something to fix first: "
+                        + " ".join(p["text"] for p in built["problems"]), 400)
+    a = farm.cfg.shotgrid.automate
+    eid = spec.get("id")
+    owner = user
+    if eid:
+        row = _farm_automate(farm, eid)
+        _may_change(farm, row, user, admin, "change")
+        owner = _owner(row)[1] or user                  # a change keeps who owns it
+    show = built["fields"]["project"]
+    fields = {k: v for k, v in built["fields"].items() if k not in ("project", "sg_job_owner")}
+    result = _write(farm, {"action": "publish", "graph": a.graph, "show": show, "owner": owner,
+                           "status": AU.STATUS, "id": int(eid) if eid else None, "fields": fields}, show)
+    return {**result, "url": _url(farm, result["id"]) if result.get("id") else None, "name": fields["code"],
+            "show": show}
+
+
+def change(farm, eid: int, action: str, user: str, admin: bool = False) -> dict:
+    """POST /api/v1/automates/{id}/hold and /approve, DELETE /api/v1/automates/{id}: a farm
+    Automate put on hold (Daiquiri skips it), back to Approved, or deleted (ShotGrid keeps it
+    in its trash). Its owner or an admin. {id, action, status, output}."""
+    _writing(farm)
+    a = farm.cfg.shotgrid.automate
+    row = _farm_automate(farm, eid)
+    doing = {"hold": "put on hold", "approve": "approve", "delete": "delete"}[action]
+    _may_change(farm, row, user, admin, doing)
+    show = str(row.get(f"project.Project.{farm.cfg.shotgrid.show_field}") or "")
+    if not re.match(r"^[A-Za-z0-9_]+$", show):
+        raise FarmError(f"{row.get('code')}'s show can't be read from ShotGrid.", 502)
+    request = {"action": "delete", "graph": a.graph, "id": row["id"]} if action == "delete" else \
+        {"action": "status", "graph": a.graph, "id": row["id"], "status": a.hold_status if action == "hold"
+         else AU.STATUS}
+    return {**_write(farm, request, show), "name": row.get("code")}
