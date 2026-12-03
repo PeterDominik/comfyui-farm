@@ -574,6 +574,18 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
             raise HTTPException(404, "No preview for this job.")
         return FileResponse(path, media_type="video/mp4")
 
+    @app.get("/api/v1/workflows/{name}/thumbnail")
+    def workflow_thumbnail(name: str, key: str | None = None, x_api_key: str | None = Header(None)):
+        """A workflow's picture in the dashboard's menus (decision 0079). <img> tags can't send
+        headers, so the key may come as ?key=, as for a job's preview."""
+        if cfg.auth.api_keys and not _user_for_key(x_api_key or key):
+            raise HTTPException(401, "Missing or unknown API key.")
+        wf = registry.workflows.get(name)
+        if wf is None or wf.thumbnail is None:
+            raise HTTPException(404, "No picture for this workflow.")
+        kind = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}[wf.thumbnail.suffix.lower()]
+        return FileResponse(wf.thumbnail, media_type=kind, headers=FRESH)
+
     @app.get("/api/v1/workers")
     def workers(ident: Identity = Depends(identity)):
         return {"workers": desk.summaries()}

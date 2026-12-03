@@ -151,6 +151,7 @@ class Catalog:
                 "name": wf.name, "label": wf.label or wf.name, "description": wf.description,
                 "task": wf.task, "provider": wf.provider, "family": wf.family,
                 "offsite": p.offsite if p else False, "hidden": wf.hidden is True,
+                "thumbnail": getattr(wf, "thumbnail", None) is not None,
                 "enabled": wf.enabled, "problems": list(wf.problems),
                 "allowed": why is None, "reason": why[0] if why else None, "rule": why[1] if why else None,
                 "siblings": [{"name": s.name, "label": s.label or s.name, "provider": s.provider,

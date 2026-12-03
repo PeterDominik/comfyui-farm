@@ -812,9 +812,12 @@ And with an artist's job, on two machines (drain the others):
   farm's hidden workflows (its GPU test) are listed too, marked "hidden from artists". An input
   takes a path or a ShotGrid Version link (see *ShotGrid Version links*). A link to
   `/#submit?workflow=<name>&input=<path or Version link>` opens the form filled in, its provider
-  and task picked.
+  and task picked. *Find a workflow…* searches every workflow's name, description, task and
+  provider (↑ ↓, Enter). Under the pickers, a card for each workflow of the picked task, with
+  its picture when its folder has one (see *Workflow pictures*).
 - **Batch Submit:** many jobs from one table, e.g. one per Version of a ShotGrid playlist, or
-  of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*).
+  of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*). Its workflow
+  is picked as on Submit: provider, task, workflow, or the search.
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
 - **Queue:** everyone's jobs, live, with the workflow each runs and the machine it runs on (for a
@@ -833,7 +836,6 @@ And with an artist's job, on two machines (drain the others):
   definition or machine (see *Usage*).
 - **Alerts** (while alerts are on): what needs a person, and the latest cleared. While any
   alert holds, a red chip in the header says how many, on every tab (see *Alerts*).
-- **Nuke Publish Templates** (while publishing is on): the publish templates, their history, publishing and restoring one (see *Publishing*).
 
 **Python / CLI** (`client/comfyfarm_client.py`, or download it from
 `http://<farm-machine>:8000/client.py`):
@@ -1966,15 +1968,16 @@ it unusable for workflows without that input (listed so, with why).
   publishing starts with). The whole saved script is published.
 - *ComfyFarm ▸ Open Nuke Publish Template…* opens a copy of one to edit (in `~/.nuke/comfyfarm_templates`);
   *Save as Nuke Publish Template…* then offers to save it back to the same one.
-- **In the dashboard's Nuke Publish Templates tab:** pick the workflow (or global), a name and the `.nk`.
+- **From the Python client:** `save_template(scope, name, text)` (`client/comfyfarm_client.py`).
 
 The manager checks the script (the output Read, a WriteNukleus, input Reads the workflow
 has) and writes it, so artists don't need write access to the bank. Every version put in
 place is kept in `<publish.templates>/.history/<scope>/<name>/` with who saved it and when
-(a file found changed on disk is kept first). The **Nuke Publish Templates** tab lists every
-workflow's templates and the global ones (usable or why not, last saved by, versions); *History* shows
-each version with *Download* and **Restore**, which puts it back as the newest version, so
-nothing is lost.
+(a file found changed on disk is kept first). `GET /api/v1/publish/templates` lists every
+workflow's templates and the global ones (usable or why not, last saved by, versions);
+`GET …/<scope>/<name>/history` each version, `…/file?version=` downloads one, and
+`POST …/<scope>/<name>/restore` puts one back as the newest version, so nothing is lost. The
+dashboard has no tab for them since decision 0079: templates are made and opened in Nuke.
 
 The global templates were called *generic* at first (`_generic/`): when the manager starts it
 moves `_generic/` to `_global/`, and `.history/_generic/` with it, unless `_global/` is already
@@ -2470,6 +2473,16 @@ overwrites the input, output and save-path nodes on every job.
 Re-exporting can renumber nodes. Because every manifest target names its node class,
 a renumbered workflow fails the check with a clear message. It can't silently write
 a value into the wrong node.
+
+### Workflow pictures
+
+A definition's folder may hold a picture, `thumbnail.webp` (or `.png`, `.jpg`): the dashboard
+shows it on the workflow's card on Submit and in the workflow search (decision 0079). A square
+of about 350 px, an animated webp if you like, as ComfyUI's own templates have. It isn't part
+of what runs: it is left out of a process definition's fingerprint, and changing it never
+stops a machine from running the workflow. The pictures that came from ComfyUI's templates
+(Comfy-Org/workflow_templates, MIT) are listed with their licence in
+`workflows/THUMBNAILS.md`.
 
 ### process.yaml
 

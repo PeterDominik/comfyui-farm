@@ -40,7 +40,29 @@
   .pickers select { max-width: 100%; min-width: 0; }
   #tab-submit { min-width: 0; }     /* a grid item: a long workflow name never widens the page */
   .pickers .sep { color: var(--muted); }
-  .pickers.plain #provSelect, .pickers.plain #taskSelect, .pickers.plain .sep { display: none; }
+  .pickers.plain select:not(:last-of-type), .pickers.plain .sep, .pickers.plain .wfsearch { display: none; }
+  /* The workflow search (catalog.js): a list under the field, a picture and where it is in the menus */
+  .wfsearch { position: relative; flex: 1 1 200px; min-width: 160px; max-width: 320px; }
+  .wfsearch input { width: 100%; }
+  .wfresults { position: absolute; z-index: 6; top: calc(100% + 4px); left: 0; width: max(100%, 360px); max-width: calc(100vw - 32px);
+               max-height: 420px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+               box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+  .wfhit { display: flex; gap: 10px; align-items: center; padding: 6px 10px; cursor: pointer; }
+  .wfhit.on, .wfhit:hover { background: var(--panel2); }
+  .wfhit .wfthumb { width: 48px; height: 48px; flex: none; }
+  .wfhittext { display: grid; min-width: 0; }
+  .wfhittext b { font-weight: 600; }
+  .wfhittext span { font-size: 12px; color: var(--muted); }
+  .wfnone { padding: 10px; color: var(--muted); font-size: 13px; }
+  .wfthumb { display: block; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+  .wfthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* Submit's cards: the picked task's workflows, each with its picture (decision 0079) */
+  .wfcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 14px 14px 0; }
+  .wfcards:empty { display: none; }
+  .wfcard { display: grid; gap: 6px; padding: 6px; text-align: left; align-content: start; }
+  .wfcard .wfthumb { aspect-ratio: 1; }
+  .wfcard .wfname { font-size: 12px; line-height: 1.3; }
+  .wfcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   input, select, textarea, button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
   input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
   textarea { width: 100%; min-height: 54px; resize: vertical; }
@@ -130,7 +152,6 @@
   dialog .sechead h2 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
   dialog hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
   .publog { padding: 14px; display: grid; gap: 14px; }
-  tr.tplscope td { background: var(--panel2, rgba(255,255,255,.03)); padding-top: 12px; }
   /* Batch Submit (batch.js): one row per job, the workflow's fields as columns */
   .seg button:disabled { opacity: .45; }
   .bsrc { display: flex; gap: 10px; align-items: center; padding: 12px 14px; flex-wrap: wrap; font-size: 13px; }
@@ -211,7 +232,6 @@
   #dropHint.err { border-color: var(--bad); color: var(--bad); }
   .b-loghead { display: flex; align-items: center; padding: 8px 14px; position: sticky; top: 0; background: var(--panel); }
   .b-logline { padding: 3px 14px; border-top: 1px solid rgba(255,255,255,.03); }
-  tr.tplver td { font-size: 12px; padding-left: 22px; }
   /* GPU history on the Machines tab (gpu_history.js): a graph per GPU, use and memory on one 0-100% scale */
   .gkey { display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
   .gkey i { display: inline-block; width: 14px; height: 2px; border-radius: 1px; margin-right: 6px;
@@ -281,7 +301,6 @@
   <button data-tab="runtimes">Run times</button>
   <button data-tab="usage">Usage</button>
   <button data-tab="alerts" id="alertsTab" hidden>Alerts<span class="count" id="alertCount"></span></button>
-  <button data-tab="templates" id="templatesTab" hidden>Nuke Publish Templates</button>
   <button data-tab="policy" id="policyTab" hidden>Policy</button>
   <button data-tab="spend" id="spendTab" hidden>Spend</button>
 </nav>
@@ -291,11 +310,15 @@
     <div class="sechead">
       <h2>New job</h2>
       <div class="pickers plain" id="catalogPickers">
+        <div class="wfsearch"><input id="wfSearch" type="search" placeholder="Find a workflow…" autocomplete="off"
+          role="combobox" aria-label="Find a workflow" aria-controls="wfResults" aria-expanded="false" aria-autocomplete="list">
+          <div class="wfresults" id="wfResults" role="listbox" aria-label="Matching workflows" hidden></div></div>
         <select id="provSelect" title="Provider: where the job runs"></select><span class="sep">›</span>
         <select id="taskSelect" title="Task: what you want done"></select><span class="sep">›</span>
         <select id="wfSelect" title="Workflow"></select>
       </div>
     </div>
+    <div class="wfcards" id="wfCards" aria-label="The task's workflows"></div>
     <form id="form" autocomplete="off"></form>
   </section>
 
@@ -307,7 +330,14 @@
         <button type="button" data-src="query" title="Rows from a ShotGrid search: show, sequences, shots, name, status, step…">ShotGrid query</button>
         <button type="button" disabled title="Coming soon: one input, a row per set of parameter values (wedges)">Variations</button>
       </div>
-      <select id="batchWf" title="The workflow every row runs"></select>
+      <div class="pickers plain" id="batchPickers">
+        <div class="wfsearch"><input id="bSearch" type="search" placeholder="Find a workflow…" autocomplete="off"
+          role="combobox" aria-label="Find a workflow" aria-controls="bResults" aria-expanded="false" aria-autocomplete="list">
+          <div class="wfresults" id="bResults" role="listbox" aria-label="Matching workflows" hidden></div></div>
+        <select id="bProv" title="Provider: where the jobs run"></select><span class="sep">›</span>
+        <select id="bTask" title="Task: what you want done"></select><span class="sep">›</span>
+        <select id="batchWf" title="The workflow every row runs"></select>
+      </div>
     </div>
     <div class="bsrc" id="srcPlaylist">
       <label>Playlist<input id="plLink" class="mono" placeholder="https://rodeofx.shotgrid.autodesk.com/detail/Playlist/… (or Version links)" autocomplete="off"></label>
@@ -536,22 +566,6 @@
   </section>
   </div>
 
-  <section id="tab-templates" hidden>
-    <div class="sechead"><h2>Nuke Publish Templates</h2>
-      <span class="muted">The Nuke scripts publishing renders (README, Publishing). Anyone can publish one; every version is kept and can be restored.</span>
-      <button class="small" type="button" id="tplReload" title="Reload the list">↻</button></div>
-    <form id="tplForm" autocomplete="off">
-      <label>For<select id="tplScope"></select></label>
-      <label>Name<input id="tplName" list="tplNames" value="default" maxlength="64"><datalist id="tplNames"></datalist>
-        <span class="help">default is the one publishing starts with</span></label>
-      <label class="wide">Nuke script<input type="file" id="tplFile" accept=".nk"><span class="help">a saved script with a Read named Placeholder_Output_Comfyui and a WriteNukleus. In Nuke: ComfyFarm ▸ Save as Nuke Publish Template…</span></label>
-      <div class="actions"><button class="primary" type="submit">Publish template</button><span class="msg" id="tplMsg"></span></div>
-    </form>
-    <table>
-      <thead><tr><th>Template</th><th>Status</th><th>Last saved</th><th>Versions</th><th></th></tr></thead>
-      <tbody id="templates"></tbody>
-    </table>
-  </section>
 </main>
 
 <dialog id="sgDialog">
@@ -590,6 +604,7 @@ const store = { get: k => { try { return localStorage.getItem(k) || ""; } catch 
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const state = { jobs: new Map(), workers: new Map(), workflows: [], auth: false, open: new Set(), envOpen: new Set(),
                 scope: "all", filter: "active",
+                tracebacks: new Set(),   // jobs whose traceback is unfolded (kept across re-renders)
                 batches: new Map() };   // texture set id -> Map of its batch jobs (loaded when opened)
 
 $("#user").value = store.get("comfyfarm.user");
@@ -625,14 +640,13 @@ const about = s => s == null ? "" : s < 60 ? Math.max(5, Math.round(s / 5) * 5) 
   : s < 5940 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
 
 // ------------------------------------------------------------- tabs
-const TABS = ["submit", "batch", "queue", "machines", "runtimes", "usage", "alerts", "templates", "policy", "spend"];
+const TABS = ["submit", "batch", "queue", "machines", "runtimes", "usage", "alerts", "policy", "spend"];
 function showTab(tab) {
   if (!TABS.includes(tab)) tab = "submit";
   for (const t of TABS) $("#tab-" + t).hidden = t !== tab;
   $("#tabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   tabsMoved = false; tabInView();
   store.set("comfyfarm.tab", tab);
-  if (tab === "templates") loadTemplates();
   if (tab === "batch") window.batchShown?.();   // batch.js
   if (tab === "machines") { window.envsShown?.(); window.gpuShown?.(); }   // environments.js, gpu_history.js
   if (tab === "usage") window.usageShown?.();    // usage.js: jobs, GPU hours and failures
@@ -642,7 +656,7 @@ function showTab(tab) {
   if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
 }
 // In a narrow window the tabs scroll: keep the open one in view, also when a tab before it
-// grows (its count, the Nuke Publish Templates tab appearing), until the tabs are scrolled by hand.
+// grows (its count, the Alerts tab appearing), until the tabs are scrolled by hand.
 let tabsMoved = false;
 function tabInView() {
   const nav = $("#tabs"), on = nav.querySelector("button.on");
@@ -1129,7 +1143,7 @@ function detail(j) {
       ? pathRow("Resume folder", i.resume_dir_posix || i.resume_dir) : ""}
     ${(j.warnings || []).map(w => `<div>Warning</div><div class="warn">${esc(w)}</div>`).join("")}
     ${j.error ? `<div>Error</div><div class="err">${esc(j.error)}</div>` : ""}
-    ${i.traceback ? `<div></div><div><details><summary>traceback</summary><pre>${esc(i.traceback)}</pre></details></div>` : ""}
+    ${i.traceback ? `<div></div><div><details data-tb="${esc(j.id)}"${state.tracebacks.has(j.id) ? " open" : ""}><summary>traceback</summary><pre>${esc(i.traceback)}</pre></details></div>` : ""}
     <div></div><div style="display:flex;gap:8px">
       ${["preparing", "queued", "dispatched", "running"].includes(j.status) ? `<button class="small" data-cancel="${j.id}">Cancel</button>` : ""}
       ${j.kind === "set" && [...(state.batches.get(j.id) || new Map()).values()].some(b => ["failed", "cancelled"].includes(b.status))
@@ -1214,6 +1228,13 @@ $("#jobs").addEventListener("click", async e => {
     render();
   }
 });
+
+// An unfolded traceback stays so: the table is drawn again every second while a job runs,
+// and on every live update.
+$("#jobs").addEventListener("toggle", e => {
+  const id = e.target.dataset?.tb;
+  if (id) e.target.open ? state.tracebacks.add(id) : state.tracebacks.delete(id);
+}, true);
 
 for (const [id, key] of [["#scope", "scope"], ["#filter", "filter"]]) {
   $(id).addEventListener("click", e => {
@@ -1514,97 +1535,6 @@ async function openTimeline(id) {
   dlg.showModal();
 }
 
-// ------------------------------------------------------------- publish templates (Nuke Publish Templates tab)
-// Every scope (global, then each published workflow) with its templates; History lists every
-// version kept, any of which can be put back (Restore makes it the newest; nothing is lost).
-const tplOpen = new Set();          // "scope/name" whose history is unfolded
-const tplHistory = new Map();       // "scope/name" -> its versions
-let tplData = null;
-const tplUrl = (scope, name, tail = "") => `/api/v1/publish/templates/${encodeURIComponent(scope)}/${encodeURIComponent(name)}${tail}`;
-
-async function loadTemplates() {
-  try { tplData = await api("/api/v1/publish/templates"); }
-  catch (err) { tplData = { scopes: [], why: err.message }; }
-  for (const k of tplOpen) await loadTemplateHistory(k);
-  renderTemplates();
-}
-async function loadTemplateHistory(k) {
-  const [scope, name] = k.split("/");
-  try { tplHistory.set(k, (await api(tplUrl(scope, name, "/history"))).history); }
-  catch (err) { tplHistory.set(k, []); }
-}
-function renderTemplates() {
-  const d = tplData || { scopes: [] };
-  const sel = $("#tplScope"), keep = sel.value;
-  sel.innerHTML = d.scopes.map(s => `<option value="${esc(s.scope)}">${esc(s.label)}</option>`).join("");
-  if (d.scopes.some(s => s.scope === keep)) sel.value = keep;
-  $("#tplForm").hidden = !!d.why;
-  const names = (d.scopes.find(s => s.scope === sel.value)?.templates || []).map(t => t.name);
-  $("#tplNames").innerHTML = names.map(n => `<option value="${esc(n)}"></option>`).join("");
-  if (d.why) { $("#templates").innerHTML = `<tr><td colspan="5" class="empty">${esc(d.why)}</td></tr>`; return; }
-  $("#templates").innerHTML = d.scopes.map(s => `<tr class="tplscope"><td colspan="5"><b>${esc(s.label)}</b>
-      <span class="muted mono">${esc(s.folder)}/</span></td></tr>` + (s.templates.length ? s.templates.map(t => {
-      const k = `${s.scope}/${t.name}`, open = tplOpen.has(k), hist = tplHistory.get(k) || [];
-      const starts = t.name !== "default" ? "" : s.scope === "_global" ? "(starts selected when a workflow has none of its own)" : "(starts selected)";
-      return `<tr><td class="mono">${esc(t.name)}${starts ? ` <span class="muted">${starts}</span>` : ""}</td>
-        <td>${t.usable ? '<span class="ok">usable</span>' : `<span class="err" title="${esc(t.why)}">not usable</span><br><span class="help">${esc(t.why)}</span>`}
-          ${t.changed_on_disk ? '<br><span class="warn">changed on disk outside the farm (kept at the next save)</span>' : ""}</td>
-        <td>${t.saved_by ? `${esc(t.saved_by)} · ${ago(t.saved_at)}` : '<span class="muted">before the history</span>'}</td>
-        <td>${t.versions || ""}</td>
-        <td style="white-space:nowrap"><button class="small" data-tplhist="${esc(k)}">${open ? "Hide history" : "History"}</button>
-          <button class="small" data-tpldl="${esc(k)}">Download</button></td></tr>`
-        + (open ? (hist.length ? hist.map(h => `<tr class="tplver"><td class="mono muted">${esc(h.version)}</td>
-            <td>${esc(h.action)}${h.note ? ` <span class="muted">(${esc(h.note)})</span>` : ""}${h.current ? ' <span class="ok">· in place</span>' : ""}</td>
-            <td>${esc(h.user)} · ${new Date(h.time * 1000).toLocaleString()}</td><td>${(h.size / 1024).toFixed(0)} KB</td>
-            <td style="white-space:nowrap"><button class="small" data-tpldl="${esc(k)}" data-ver="${esc(h.version)}">Download</button>
-              ${h.current ? "" : `<button class="small" data-tplrestore="${esc(k)}" data-ver="${esc(h.version)}">Restore</button>`}</td></tr>`).join("")
-          : '<tr class="tplver"><td colspan="5" class="muted">No history yet: it starts with the next save.</td></tr>') : "");
-    }).join("") : '<tr><td colspan="5" class="muted">No templates yet.</td></tr>')).join("");
-}
-$("#tplScope").onchange = renderTemplates;
-$("#tplReload").onclick = loadTemplates;
-$("#templates").addEventListener("click", async e => {
-  const t = e.target;
-  if (t.dataset.tplhist) {
-    const k = t.dataset.tplhist;
-    if (tplOpen.has(k)) tplOpen.delete(k); else { tplOpen.add(k); await loadTemplateHistory(k); }
-    renderTemplates();
-  } else if (t.dataset.tpldl) {
-    const [scope, name] = t.dataset.tpldl.split("/"), ver = t.dataset.ver;
-    try {   // fetched with the farm's headers (API keys), then saved by the browser
-      const r = await fetch(tplUrl(scope, name, "/file") + (ver ? "?version=" + encodeURIComponent(ver) : ""), { headers: headers(false) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(await r.blob());
-      a.download = `${scope === "_global" ? "global_" : ""}${name}${ver ? "_" + ver : ""}.nk`;
-      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    } catch (err) { alert(err.message); }
-  } else if (t.dataset.tplrestore) {
-    const [scope, name] = t.dataset.tplrestore.split("/"), ver = t.dataset.ver;
-    if (!confirm(`Put ${name} (${scope === "_global" ? "global" : scope}) back to the version of ${ver}?\nThe one in place now stays in the history.`)) return;
-    t.disabled = true;
-    try {
-      await api(tplUrl(scope, name, "/restore"), { method: "POST", body: JSON.stringify({ version: ver }) });
-      await loadTemplateHistory(t.dataset.tplrestore);
-      await loadTemplates();
-    } catch (err) { alert(err.message); t.disabled = false; }
-  }
-});
-$("#tplForm").onsubmit = async e => {
-  e.preventDefault();
-  const msg = $("#tplMsg"), file = $("#tplFile").files[0], scope = $("#tplScope").value, name = $("#tplName").value.trim();
-  if (!file) { msg.className = "msg err"; msg.textContent = "Pick the .nk to publish."; return; }
-  const exists = (tplData?.scopes.find(s => s.scope === scope)?.templates || []).some(t => t.name === name);
-  if (exists && !confirm(`Replace ${name}? The current one stays in its history and can be restored.`)) return;
-  msg.className = "msg"; msg.textContent = "Publishing…";
-  try {
-    const r = await api(tplUrl(scope, name), { method: "POST", body: JSON.stringify({ text: await file.text() }) });
-    msg.className = "msg ok"; msg.textContent = `Published ${tplLabel(r.key)} (${r.version}).`;
-    $("#tplFile").value = "";
-    await loadTemplates();
-  } catch (err) { msg.className = "msg err"; msg.textContent = err.message; }
-};
-
 // ------------------------------------------------------------- live updates
 let ws, wsTimer;
 function connect() {
@@ -1643,7 +1573,6 @@ async function boot() {
     $("#keyBox").hidden = !h.auth; $("#userBox").hidden = h.auth;
     const wfs = await api("/api/v1/workflows");
     state.workflows = wfs.workflows;
-    $("#templatesTab").hidden = !state.workflows.some(w => w.publish);   // publishing is on
     $("#wfSelect").innerHTML = state.workflows.map(w => `<option value="${esc(w.name)}">${esc(w.label)}</option>`).join("");
     $("#wfSelect").onchange = switchWorkflow;
     await catalogInit();                      // catalog.js: Provider > Task > Workflow, else the list above

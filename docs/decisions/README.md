@@ -84,3 +84,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0076](0076-raw-values-as-float-exrs.md) | Raw values as float EXRs, written by ComfyFarm Save Image; a Utility menu | accepted |
 | [0077](0077-video-inputs.md) | Video inputs: a clip sent to an outside provider as one MP4 | accepted |
 | [0078](0078-a-shots-camera-from-depth-anything-3.md) | A shot's camera from Depth Anything 3, as a Nuke script: a spike on rnd | accepted |
+| [0079](0079-workflow-pictures-and-search.md) | The dashboard's workflow pickers: one for Submit and Batch, a search, pictures | accepted |
