@@ -129,8 +129,10 @@ class Publishing(unittest.TestCase):
         argv = self.tool.argv[0]
         self.assertEqual(argv[:2], ["env", "-i"])
         self.assertIn("set_context.sh bri3 && ", argv[-1])
-        self.assertIn("sg_daiquiri.py --pipeline --request ", argv[-1])
-        self.assertTrue(argv[-1].endswith(" --apply"))
+        words = shlex.split(argv[-1])                   # paths are quoted where they need it (Windows' \\)
+        at = words.index("--pipeline")
+        self.assertTrue(words[at - 1].endswith("sg_daiquiri.py"), words)
+        self.assertEqual((words[at + 1], words[-1]), ("--request", "--apply"))
         self.assertEqual(list((self.tmp / "automates").iterdir()), [])     # the request isn't left behind
 
     def test_what_stops_it_before_shotgrid(self):
