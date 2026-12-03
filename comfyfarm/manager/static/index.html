@@ -524,12 +524,81 @@
   td.problems details > summary::before, details[data-env] > summary::before { content: "▸"; font-size: 12px; }
   td.problems details[open] > summary::before, details[data-env][open] > summary::before { content: "▾"; }
   td.problems details[open] > summary, details[data-env][open] > summary { margin-bottom: 8px; }
+  /* Automate (automate.js, decision 0084): the form on the left in four steps, how it will run on the right */
+  .autointro { margin: -12px 0 0; max-width: 760px; font-size: 13px; }
+  .autogrid { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-start; }
+  .automain { flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 32px; }
+  .autostep { display: flex; flex-direction: column; gap: 18px; border-top: 1px solid var(--line); padding-top: 22px; min-width: 0; }
+  .stephead { display: flex; align-items: center; gap: 12px; }
+  .stephead h3 { margin: 0; font: 500 16px/1.2 var(--font-wide); letter-spacing: .02em; }
+  .num { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex: none; border-radius: 50%;
+         border: 1px solid var(--accent); color: var(--accent-text); font: 700 11px var(--font-wide); }
+  #tab-automate .field.wide, #tab-automate .check.wide { grid-column: 1 / -1; }
+  #tab-automate label.field, #tab-automate .field > .lbl { font: 600 11px/1.3 var(--font-wide); letter-spacing: .16em;
+                                                          text-transform: uppercase; color: var(--label); }
+  #tab-automate label.field input, #tab-automate label.field select { font: 14px/1.3 var(--font); letter-spacing: 0; text-transform: none; }
+  #tab-automate label.field input.mono { font: 13px var(--mono); }
+  #tab-automate label .help { font: 12px/1.45 var(--font); letter-spacing: 0; text-transform: none; color: var(--muted); }
+  #tab-automate label.check { display: flex; align-items: center; gap: 12px; min-height: 44px; flex-wrap: wrap; color: var(--text); }
+  #tab-automate label.check .help { flex-basis: 100%; padding-left: 30px; }
+  #tab-automate label.check .help:empty { display: none; }
+  #tab-automate .help.bad, #tab-automate .field .why { color: var(--bad); }
+  #tab-automate .field .why { font: 12px/1.45 var(--font); letter-spacing: 0; text-transform: none; }
+  #tab-automate .bad-field input, #tab-automate .bad-field select, #tab-automate input.bad-field { border-color: var(--bad); }
+  .picks { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .picks:empty { display: none; }
+  button.pick { min-height: 36px; padding: 0 12px; font: 13px var(--font); letter-spacing: 0; text-transform: none; color: var(--text2);
+                background: var(--field); display: inline-flex; gap: 8px; align-items: center; }
+  button.pick .help { font-size: 12px; }
+  button.pick.on { background: var(--selbg); border-color: var(--accent); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+  .pickrow { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; min-width: 0; }
+  .pickrow .grow { flex: 1 1 320px; }
+  .pickrow.top { align-items: flex-start; }         /* the name and description: a problem under one moves neither */
+  .pickrow input[type=search] { flex: 0 1 260px; min-width: 0; }
+  #aStepNote { align-self: center; }
+  details.more > summary { min-height: 32px; display: flex; align-items: center; }
+  details.more[open] > summary { margin-bottom: 14px; }
+  #aNotList { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+  .autoside { flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 24px; background: var(--panel);
+              border: 1px solid var(--line); padding: 24px; position: sticky; top: 16px; }
+  .sidehead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .sideblock { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  ol.chain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  ol.chain li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; padding-bottom: 16px; position: relative; }
+  ol.chain li:last-child { padding-bottom: 0; }
+  ol.chain .cdot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--accent); background: var(--bg);
+                   margin: 4px 0 0 6px; position: relative; z-index: 1; }
+  ol.chain li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 18px; bottom: 0; width: 1px; background: var(--line2); }
+  ol.chain .who { display: block; font: 600 10px var(--font-wide); letter-spacing: .16em; text-transform: uppercase; color: var(--accent-text); }
+  ol.chain .what { font-size: 13px; }
+  .notes { display: flex; flex-direction: column; gap: 10px; }
+  .notes:empty { display: none; }
+  .note { display: flex; gap: 10px; padding: 12px 14px; font-size: 13px; border: 1px solid var(--line); border-radius: 2px; }
+  .note b { flex: none; }
+  .note.bad { background: var(--tb-bg); border-color: var(--tb-line); color: var(--tb-text); }
+  .note.warn { background: var(--b-preparing); border-color: var(--line2); color: var(--c-preparing); }
+  .note.ok { background: var(--b-done); border-color: var(--line2); color: var(--c-done); }
+  #aFields { border-top: 0; padding-top: 0; grid-template-columns: 130px minmax(0, 1fr); }
+  #aFields .mono { font-size: 12px; overflow-wrap: anywhere; }
+  #aFields .opt { color: var(--accent-text); }
+  pre.cmd { margin: 0; max-height: none; padding: 14px 16px; font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-all; }
+  pre.cmd .opt { color: var(--accent-text); font-weight: 600; }
+  .tried { border: 1px solid var(--line); display: flex; flex-direction: column; }
+  .tried > div { padding: 9px 16px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .tried > div:last-child { border-bottom: 0; }
+  .tried .trhead { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .tried .check { display: grid; grid-template-columns: 22px 120px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+  .tried .mk { font-weight: 700; }
+  .tried .mk.yes { color: var(--ok); } .tried .mk.no { color: var(--bad); } .tried .mk.maybe { color: var(--faint); }
   @media (max-width: 760px) {
     header, main { padding-left: 16px; padding-right: 16px; }
     nav.tabs { margin-left: 0; order: 3; flex-basis: 100%; overflow-x: auto; }
     .sechead.pagehead h2 { font-size: 44px; }
     .fields { grid-template-columns: minmax(0, 1fr); }
     .pickers .or { display: none; }
+    .autoside { position: static; padding: 16px; }
+    .tried .check { grid-template-columns: 22px minmax(0, 1fr); }
+    .tried .check > :last-child { grid-column: 2; }
   }
 </style>
 </head>
@@ -539,6 +608,7 @@
   <nav class="tabs" id="tabs" aria-label="Dashboard">
     <button data-tab="submit">Submit</button>
     <button data-tab="batch">Batch</button>
+    <button data-tab="automate" id="automateTab" hidden>Automate</button>
     <button data-tab="queue">Queue<span class="count" id="queueCount"></span><span class="count"
       id="machineCount"></span></button>
     <button data-tab="admin">Admin</button>
@@ -639,6 +709,124 @@
     <div class="btwrap"><table id="batchTable"></table></div>
     <div id="batchFoot"></div>
     <div id="batchLog" aria-live="polite"></div>
+  </section>
+
+  <!-- Automate (automate.js, decision 0084): a Daiquiri Automate that runs a workflow when a Version changes
+       status, built and tried here. Shown while shotgrid.automate is on. -->
+  <section id="tab-automate" class="page" hidden>
+    <div class="sechead pagehead">
+      <div class="ptitle"><span class="lbl">Run a workflow when a Version changes status</span><h2>Automate</h2></div>
+      <div class="seg" id="autoPages" role="group" aria-label="Automate pages">
+        <button type="button" class="on" aria-current="true">New</button>
+        <button type="button" disabled title="Comes with publishing to ShotGrid: every show's farm automates">Published</button>
+      </div>
+    </div>
+    <p class="help autointro">Builds a Daiquiri Automate in ShotGrid. When a Version that matches flips status,
+      Daiquiri sends it to the farm, which runs the workflow on its frames and can publish the result as a daily.</p>
+    <div class="msg err" id="autoBanner" hidden></div>
+    <div class="autogrid" id="autoGrid">
+      <div class="automain">
+        <div class="autostep">
+          <div class="stephead"><span class="num">1</span><h3>When it fires</h3></div>
+          <div class="fields">
+            <label class="field" data-field="show">Show<select id="aShow"></select></label>
+            <div class="field" data-field="publish_type"><span class="lbl">Publish type</span>
+              <div class="picks" id="aTypes" role="group" aria-label="Publish type"></div>
+              <input id="aType" class="mono" placeholder="or type one: render/workfile" autocomplete="off"
+                aria-label="Publish type"></div>
+            <div class="field wide" data-field="statuses"><span class="lbl">When the Version's status becomes</span>
+              <div class="picks" id="aStatuses" role="group" aria-label="Trigger statuses"></div></div>
+            <div class="field wide" data-field="steps"><span class="lbl">In the steps</span>
+              <div class="pickrow"><input id="aStepFind" type="search" placeholder="Find a step" autocomplete="off"
+                aria-label="Find a step"><span class="help" id="aStepNote"></span></div>
+              <div class="picks" id="aSteps" role="group" aria-label="Trigger steps"></div></div>
+            <div class="field wide" data-field="sequences"><span class="lbl">On the shots of</span>
+              <div class="pickrow">
+                <div class="seg" id="aScope" role="group" aria-label="Where">
+                  <button type="button" data-v="show">The whole show</button><button type="button" data-v="sequences">Sequences</button>
+                </div>
+                <div class="picks" id="aSeqs" role="group" aria-label="Sequences"></div>
+              </div>
+              <span class="help" id="aMatch"></span></div>
+          </div>
+          <details class="more"><summary class="lbl">More conditions: context type, publish-flow tokens</summary>
+            <div class="fields">
+              <label class="field" data-field="context_type">Context type<select id="aCtx">
+                <option value="">Any</option><option value="Shot">Shot</option><option value="Asset">Asset</option></select></label>
+              <label class="field" data-field="tokens">Publish-flow tokens<input id="aTokens" class="mono" placeholder="element=mp01|el01"
+                autocomplete="off"></label>
+            </div>
+          </details>
+        </div>
+
+        <div class="autostep">
+          <div class="stephead"><span class="num">2</span><h3>What runs</h3></div>
+          <div class="pickers plain" id="autoPickers" data-field="workflow">
+            <div class="field wfsearch"><label class="lbl" for="aSearch">Find a workflow</label>
+              <div class="searchbox"><svg class="searchicon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="aSearch" type="search" placeholder="Search by name, task or what it does"
+                autocomplete="off" role="combobox" aria-controls="aResults" aria-expanded="false" aria-autocomplete="list">
+              <div class="wfresults" id="aResults" role="listbox" aria-label="Matching workflows" hidden></div></div></div>
+            <span class="lbl or">or</span>
+            <div class="field fprov"><label class="lbl" for="aProv">Provider</label><select id="aProv"></select></div>
+            <div class="field ftask"><label class="lbl" for="aTask">Task</label><select id="aTask"></select></div>
+            <div class="field fwf"><label class="lbl" for="aWf">Workflow</label><select id="aWf"></select></div>
+          </div>
+          <div class="wfpicked" id="aPicked" aria-live="polite"></div>
+          <details class="more" id="aNotHere" hidden><summary class="lbl"></summary><ul class="help" id="aNotList"></ul></details>
+          <div class="fields" id="aParams"></div>
+          <div class="fields">
+            <label class="check wide" data-field="publish"><input type="checkbox" id="aPublish"> Publish the result as a daily
+              <span class="help" id="aPubWhy"></span></label>
+            <label class="field" id="aPStepBox" data-field="publish_step" hidden>To the step<select id="aPStep"></select></label>
+            <label class="field" id="aTplBox" data-field="template" hidden>Nuke template<select id="aTpl"></select></label>
+            <label class="field wide" id="aPDescBox" data-field="publish_description" hidden>The daily's description
+              <input id="aPDesc" autocomplete="off"><span class="help">Left empty, it is Daiquiri's notice of what
+              triggered it.</span></label>
+            <label class="check wide"><input type="checkbox" id="aDry"> Dry run: the farm checks each job and queues
+              nothing, until you take it off</label>
+          </div>
+        </div>
+
+        <div class="autostep">
+          <div class="stephead"><span class="num">3</span><h3>Try it on a Version</h3></div>
+          <div class="pickrow">
+            <label class="field grow">A ShotGrid Version link<input id="aTry" class="mono" autocomplete="off"
+              placeholder="https://rodeofx.shotgrid.autodesk.com/detail/Version/…"></label>
+            <button type="button" id="aTryGo">Try</button>
+          </div>
+          <span class="help">The farm checks whether this automate would fire for it and does a dry run of the job.
+            Nothing is queued and nothing is written to ShotGrid.</span>
+          <div id="aTried" aria-live="polite"></div>
+        </div>
+
+        <div class="autostep">
+          <div class="stephead"><span class="num">4</span><h3>Publish to ShotGrid</h3></div>
+          <span class="help" id="aPubNote">The manager will create the Daiquiri Automate as <b>Approved</b>, with you as its
+            job owner: it is live at once. Publishing comes with the next update; until then the fields on the right
+            are what it will write.</span>
+          <div class="pickrow top">
+            <label class="field grow" data-field="name">Name<input id="aName" autocomplete="off"></label>
+            <label class="field grow" data-field="description">Description<input id="aDesc" autocomplete="off"
+              placeholder="What it is for, in the note Daiquiri leaves"></label>
+          </div>
+          <div class="pickrow">
+            <button type="button" class="primary" id="aPublishGo" disabled title="Comes with the next update">Publish</button>
+            <button type="button" id="aCopy">Copy the options</button>
+            <span class="msg" id="aMsg"></span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="autoside" aria-label="How it will run">
+        <div class="sidehead"><span class="lbl">How it will run</span><span class="help">updates as you fill in the form</span></div>
+        <ol class="chain" id="aChain"></ol>
+        <div class="notes" id="aNotes"></div>
+        <div class="sideblock"><span class="lbl">In ShotGrid › Daiquiri Automates</span><div class="kv" id="aFields"></div></div>
+        <div class="sideblock"><span class="lbl">What Daiquiri runs on a match</span><pre class="cmd" id="aCmd"></pre>
+          <span class="help">The farm writes the options itself from the form. Daiquiri runs them in a shell, so they are
+            never typed by hand.</span></div>
+      </aside>
+    </div>
   </section>
 
   <section id="tab-queue" class="page" hidden>
@@ -934,7 +1122,7 @@ const about = s => s == null ? "" : s < 60 ? Math.max(5, Math.round(s / 5) * 5) 
   : s < 5940 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
 
 // ------------------------------------------------------------- tabs
-const TABS = ["submit", "batch", "queue", "machines", "runtimes", "usage", "alerts", "policy", "spend"];
+const TABS = ["submit", "batch", "automate", "queue", "machines", "runtimes", "usage", "alerts", "policy", "spend"];
 // Admin holds the farm's own pages (decision 0083); its tab opens the one last open there.
 const ADMIN = ["machines", "runtimes", "usage", "spend", "policy", "alerts"];
 function showTab(tab) {
@@ -953,6 +1141,7 @@ function showTab(tab) {
   tabsMoved = false; tabInView();
   store.set("comfyfarm.tab", tab);
   if (tab === "batch") window.batchShown?.();   // batch.js
+  if (tab === "automate") window.automateShown?.();   // automate.js: Daiquiri Automates
   if (tab === "machines") { window.envsShown?.(); window.gpuShown?.(); }   // environments.js, gpu_history.js
   if (tab === "usage") window.usageShown?.();    // usage.js: jobs, GPU hours and failures
   if (tab === "alerts") window.alertsShown?.();  // alerts.js: what needs a person
@@ -1919,6 +2108,7 @@ async function boot() {
     renderForm();
     applyDeepLink();
     window.batchInit?.();                     // batch.js: its workflow list, the table kept from before
+    window.automateInit?.();                  // automate.js: shown while Automates are on
     window.sgInit?.();                        // shotgrid.js: the From ShotGrid dialog (/#shotgrid), the drop zone
     await refreshJobs();
     if (ws) { ws.onclose = null; ws.close(); }
@@ -1940,5 +2130,6 @@ boot();
 <script src="/gpu_history.js"></script>
 <script src="/usage.js"></script>
 <script src="/alerts.js"></script>
+<script src="/automate.js"></script>
 </body>
 </html>

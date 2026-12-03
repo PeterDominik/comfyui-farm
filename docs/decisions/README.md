@@ -89,3 +89,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0081](0081-the-dashboard-as-the-mockup-draws-it.md) | The dashboard as the approved mockup draws it; Sharp Grotesk by Rodeo's own file names | accepted |
 | [0082](0082-dashboard-feedback-round-two.md) | The dashboard after the second round of feedback | accepted |
 | [0083](0083-admin-holds-the-farms-pages.md) | The artist's tabs, then Admin with the farm's own pages behind one switch | accepted |
+| [0084](0084-automates-built-on-the-dashboard.md) | Daiquiri Automates built and tried on the dashboard, their options written by the farm | accepted |
