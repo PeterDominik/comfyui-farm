@@ -33,9 +33,11 @@ places: "From selected", the file browsers, the Read node for a finished job, Nu
   shared client on PYTHONPATH. Like Nuke's, it points at the bank's copy of `client/`, which the
   manager refreshes at every start.
 
-## Not decided here
+## Consequences
 
-The ROP node. The studio's `dispatch_graph_rdo` already dispatches a graph with name/value
+- A new DCC is an adapter module and an install, not a second panel. Its tests use a stand-in
+  module, like Nuke's (`tests/test_houdini.py`); the panel's Qt widget itself is only run in a DCC.
+- Not decided here: the ROP node. The studio's `dispatch_graph_rdo` already dispatches a graph with name/value
 options, so the plan is a ComfyFarm-configured one running `comfyfarm_trigger` with the options
 from `comfyfarm/shotgrid/automate.py`; it waits on reading the `tractorSubmit` package, which
 decides how a dispatch node's job waits on the ones above it.
