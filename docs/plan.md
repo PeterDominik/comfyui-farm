@@ -104,7 +104,12 @@ Griptape. It runs on the three pilot machines and the `rnd` project.
 8. **Griptape.** A spike first: one workflow run headless on a pool machine, to learn
    whether it needs Griptape Cloud or the internet. Offline, it is a process under Python
    Local; otherwise it is off-site and runs on the gateway under step 3's rules. Gate:
-   Griptape is added with no change to core code.
+   Griptape is added with no change to core code. The spike (3 December, LTX alpha
+   generation) found it is a Griptape Cloud call, so it is off-site: Griptape Cloud is a
+   gateway provider with an adapter that speaks its proxy directly, no engine on the farm
+   (decision 0086). Built in pull requests: 1, the provider, adapter and stand-in; 2, a
+   per-provider encode setting for the clip; 3, the LTX alpha definition with its price,
+   licence line and policy rule, tried on a real clip.
 9. **More fal.ai models (P6).** `comfyfarm fal draft <endpoint>` drafts a process.yaml from
    fal.ai's schema, and each one is reviewed. Gate: a new model is one reviewed process.yaml
    in one pull request.
@@ -156,7 +161,7 @@ After phase 13 (Rodeo login): paid jobs for other shows, and Rodeo's fal.ai acco
 place of Peter's (a key swap on the gateway). Until then a cap rests on a show name the
 client types. Decision records follow the steps from 0054.
 
-Still open: which Griptape workflow step 8 tries, and whether it calls outside services.
+Still open: Griptape Cloud's price for LTX alpha generation and its limit on jobs at once, whether the proxy itself holds the 15 MB inline limit, and what the clip's encode setting should be (step 8).
 
 ## Progress
 

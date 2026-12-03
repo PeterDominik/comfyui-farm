@@ -2943,6 +2943,45 @@ has nothing to name its job's outputs or say its show (decision 0068). Its Outpu
   shot, as `output_dir` says; a folder with no shot holds them itself.
 - Not in ShotGrid's right-click menu, which starts from a Version: `shotgrid: false`.
 
+#### Griptape Cloud
+
+Griptape Cloud's model proxy is a second outside provider on the gateway (decision 0086): the
+API Griptape's own Nuke nodes use, spoken directly by `comfyfarm/runners/api/griptape.py`, so
+no Griptape engine, library or environment runs on any machine. Rodeo's Griptape account pays.
+Its first model is LTX alpha generation (`ltx/video-alpha-gen`, Griptape's `ltx:video-alpha-gen`),
+a matte of a clip. The adapter and its stand-in are in; the definition that offers it to artists,
+its price and the policy rule come in the next pull requests, so its menu is empty until then.
+
+It is off until three things say otherwise, as for fal.ai: `providers.enabled: [griptape]` in the
+manager's `config.yaml`, `live: true` for it in `gateway.yaml` (the gateway sends nothing to
+Griptape Cloud itself without it, and says so), and a policy rule allowing the provider for the
+show (`providers: [{name: ..., shows: [...], allow: [griptape]}]`, decision 0058). The key is the
+account's `GT_CLOUD_API_KEY`, in a file of its own on the gateway's machine only (`chmod 600`, never
+in git, the bank folder or a Griptape bundle's `.env`):
+
+```yaml
+gateway:
+  providers:
+    griptape:
+      lanes: 2                          # its jobs at once; empty: providers/griptape.yaml's
+      url: http://127.0.0.1:8190        # the stand-in (tools/mock_griptape.py); empty with live: true
+      live: false                       # true: send jobs to Griptape Cloud itself, which charges for them
+      keys:
+        requests: ~/.comfyfarm/griptape_cloud.key
+```
+
+What to know:
+- A clip goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't
+  reach), up to about 11 MB; a bigger one is refused before it is sent, saying to give a shorter range
+  or a smaller `work_resolution`. Results are the model's own files, downloaded at once: their links last
+  an hour.
+- A job still in Griptape's queue can be cancelled. One that has started cannot: Griptape finishes it
+  and bills it, and the farm's job shows as cancelled without waiting.
+- Griptape Cloud has no price list or bill the gateway reads, so a definition states its price and the
+  ledger keeps its estimates. Griptape's own budgets can refuse a job: the artist is told which.
+- `python tools/mock_griptape.py --gateway gateway.yaml` is the stand-in for trying a gateway with no
+  account; tests and CI use it and never reach Griptape Cloud.
+
 #### More fal.ai models
 
 A new fal.ai model is one reviewed process.yaml in one pull request (decision 0065). Its first

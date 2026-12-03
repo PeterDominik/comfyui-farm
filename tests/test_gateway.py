@@ -186,7 +186,7 @@ class TheFalProvider(Tmp):
         fal = C.load().providers["fal"]
         self.assertEqual((fal.label, fal.runner, fal.target, fal.offsite, fal.adapter, fal.lanes, fal.keys),
                          ("fal.ai", "api", "gateway", True, "fal", 2, ("requests", "billing")))
-        self.assertEqual(list(C.load().providers), ["comfyui-local", "python-local", "fal"])
+        self.assertEqual(list(C.load().providers), ["comfyui-local", "python-local", "fal", "griptape"])
         self.assertEqual(C.load().providers["comfyui-local"].lanes, 0)
 
     def test_what_is_wrong_with_an_api_provider(self):
