@@ -85,3 +85,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0077](0077-video-inputs.md) | Video inputs: a clip sent to an outside provider as one MP4 | accepted |
 | [0078](0078-a-shots-camera-from-depth-anything-3.md) | A shot's camera from Depth Anything 3, as a Nuke script: a spike on rnd | accepted |
 | [0079](0079-workflow-pictures-and-search.md) | The dashboard's workflow pickers: one for Submit and Batch, a search, pictures | accepted |
+| [0080](0080-rodeo-fx-look-for-the-dashboard.md) | The dashboard in Rodeo FX's look: light by default, a dark theme, Sharp Grotesk | accepted |
