@@ -143,9 +143,20 @@ function batchInit() {
   const usable = state.workflows.filter(w => w.enabled && bPrimary(w));
   if (!batch.restored) { batchRestore(); batch.restored = true; }
   if (!usable.some(w => w.name === batch.workflow)) batch.workflow = (usable.find(w => w.publish) || usable[0] || {}).name || "";
-  sel.innerHTML = usable.map(w => `<option value="${esc(w.name)}">${esc(w.label)}</option>`).join("");
-  sel.value = batch.workflow;
-  sel.onchange = () => batchSetWorkflow(sel.value);
+  // The same menus and search as Submit's (catalog.js), with only the workflows a batch can
+  // run; without the catalogue, the plain list.
+  const tree = typeof catalogTree !== "undefined" && catalogTree ? catalogOnly(catalogTree, usable.map(w => w.name)) : null;
+  $("#batchPickers").classList.toggle("plain", !tree?.length);
+  if (tree?.length) {
+    batch.picker = catalogPicker(tree, { provider: "#bProv", task: "#bTask", workflow: "#batchWf",
+                                         search: "#bSearch", results: "#bResults" }, name => batchSetWorkflow(name));
+    batch.picker.show(batch.workflow);
+  } else {
+    batch.picker = null;
+    sel.innerHTML = usable.map(w => `<option value="${esc(w.name)}">${esc(w.label)}</option>`).join("");
+    sel.value = batch.workflow;
+    sel.onchange = () => batchSetWorkflow(sel.value);
+  }
   $("#plLink").value = bPicked(batch.link) || bQueried(batch.link) ? "" : batch.link;
   $("#plLoad").onclick = () => batchLoadPlaylist(bSource($("#plLink").value));
   $("#plLink").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#plLoad").click(); } };
@@ -238,7 +249,7 @@ function batchSetWorkflow(name, recheck = true) {
   if (!wf || (old === wf && Object.keys(batch.fill).length)) return;
   const oldP = old && bPrimary(old), newP = bPrimary(wf);
   batch.workflow = name;
-  $("#batchWf").value = name;
+  if (batch.picker) batch.picker.show(name); else $("#batchWf").value = name;
   batch.fill = Object.fromEntries(bCols(wf).map(p => [p.name, bDefault(p)]));
   batch.fillSet = {};
   for (const r of batch.rows) {                 // another workflow: its defaults, the same inputs

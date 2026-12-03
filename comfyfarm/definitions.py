@@ -47,6 +47,9 @@ COST_KEYS = ("unit", "price", "currency", "quantity", "by", "provider_price")
 # Where it sits in the menus, Provider > Task > Workflow (catalog.py, decision 0054). Left out
 # of the fingerprint: they don't change what runs.
 CATALOGUE_KEYS = ("task", "provider", "family", "hidden")
+# A definition's picture in the dashboard's menus (decision 0079): the first of these its
+# folder has. Not part of what runs, so not in a process definition's fingerprint.
+THUMBNAILS = ("thumbnail.webp", "thumbnail.png", "thumbnail.jpg")
 # A definition's eval (decision 0053): the reference job, and the checks on what it writes.
 EVAL_KEYS = ("inputs", "params", "checks")
 CHECKS = ("files", "size", "like")
@@ -419,7 +422,7 @@ def read_definition(directory: Path) -> tuple[dict, dict, str]:
     return m, {}, manifest.name
 
 
-def folder_digest(directory: Path, skip: tuple = ("process.yaml", "manifest.yaml")) -> dict:
+def folder_digest(directory: Path, skip: tuple = ("process.yaml", "manifest.yaml", *THUMBNAILS)) -> dict:
     """Every file of a definition folder but its definition file, with a hash of its content
     (line endings aside, so a Windows checkout has the same one): a process definition's
     fingerprint covers the code its command runs."""
@@ -627,6 +630,8 @@ class Definition:
             else C.DEFAULT_PROVIDER.get(self.runner_type)
         self.family = m.get("family")
         self.hidden = m.get("hidden", False)
+        # Its picture in the dashboard's menus, if its folder has one (THUMBNAILS).
+        self.thumbnail: Path | None = next((directory / n for n in THUMBNAILS if (directory / n).is_file()), None)
         # Which machines may run it: the least GPU memory (GB, as the card is sold: a 5090 is
         # 32) and labels its agent.yaml must have (tags; linux / windows always set).
         req = m.get("requires") or {}
@@ -1160,6 +1165,7 @@ class Definition:
             "params": params,
             "maps": [mp.channel for mp in self.textures.maps] if self.textures else None,
             "preview": self.makes_preview or bool(self.outputs.get("preview")),
+            "thumbnail": self.thumbnail is not None,
         }
 
 

@@ -16,7 +16,7 @@ source when the job is done. Nuke stays usable while jobs run.
 Publish templates (the scripts publishing renders): ComfyFarm > Save as Nuke Publish
 Template publishes the saved script for a workflow or for every workflow (global); ComfyFarm >
 Open Nuke Publish Template opens a copy of one to edit, which saves back to the same template.
-Every version is kept (the dashboard's Nuke Publish Templates tab restores one).
+Every version is kept, and any can be restored (README, Publishing).
 """
 
 from __future__ import annotations
@@ -294,7 +294,7 @@ def save_as_template() -> None:
     existing = next((s.get("templates") or [] for s in overview["scopes"] if s["scope"] == scope), [])
     if any(t["name"] == name for t in existing) and not nuke.ask(
             f"Replace {name} ({scope_label(scope)})?\n\nThe one in place stays in its history: "
-            "the dashboard's Nuke Publish Templates tab can restore it."):
+            "it can be restored (README, Publishing)."):
         return
     with open(path, encoding="utf-8", errors="replace", newline="") as fh:
         text = fh.read()

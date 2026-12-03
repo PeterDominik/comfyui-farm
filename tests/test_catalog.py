@@ -323,7 +323,7 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(sam3, {
             "name": "sam3_ltx_alpha", "label": "SAM3 x LTX alpha (one subject)",
             "description": reg.workflows["sam3_ltx_alpha"].description, "task": "masking",
-            "provider": "comfyui-local", "family": None, "offsite": False, "hidden": False, "enabled": True,
+            "provider": "comfyui-local", "family": None, "offsite": False, "hidden": False, "thumbnail": False, "enabled": True,
             "problems": [], "allowed": True, "reason": None, "rule": None, "siblings": []})
         self.assertTrue(tree[1]["tasks"][0]["workflows"][0]["hidden"])
 

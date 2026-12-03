@@ -1,6 +1,6 @@
-"""The dashboard's Submit pickers, Provider > Task > Workflow (static/catalog.js, decision 0054):
-what each picker lists and picks, from data shaped as GET /api/v1/catalog gives it; and the
-pickers in the page.
+"""The dashboard's workflow pickers, Provider > Task > Workflow (static/catalog.js, decisions 0054
+and 0079): what each picker lists and picks, what the search finds, the menus Batch Submit
+keeps, from data shaped as GET /api/v1/catalog gives it; and the pickers in the page.
 
 The functions that decide what to show touch no page, so node runs them alone. Skipped
 where node isn't installed; GitHub's runners have it."""
@@ -95,6 +95,38 @@ class Picks(unittest.TestCase):
         self.assertEqual((nothing["providers"], nothing["provider"]), ([], None))
 
 
+@unittest.skipUnless(NODE, "node isn't installed")
+class Search(Picks):
+    def test_every_word_anywhere_label_first(self):
+        tree = farm_tree()
+        sam, depth, none, blank = self.run_js(["catalogSearch", [tree, "sam3"]], ["catalogSearch", [tree, "DEPTH raw"]],
+                                              ["catalogSearch", [tree, "zebra"]], ["catalogSearch", [tree, "  "]])
+        self.assertEqual([h["name"] for h in sam][:2], ["sam3_mask", "sam3_ltx_alpha"])   # the labels starting with it
+        self.assertIn("sam31_mask", [h["name"] for h in sam])                           # "sam3" is in its name
+        self.assertEqual(sam[0], {"name": "sam3_mask", "label": "SAM3 mask", "path": "ComfyUI Local › Masking",
+                                  "description": sam[0]["description"], "thumbnail": True, "offsite": False})
+        self.assertEqual([h["name"] for h in depth][0], "depth_anything3_raw")    # both words in its label
+        self.assertEqual(len(depth), 3)                                         # "raw" in the others' descriptions
+        self.assertEqual((none, blank), ([], []))
+
+    def test_a_task_or_a_provider_finds_its_workflows(self):
+        tree = farm_tree()
+        textures, tests, few = self.run_js(["catalogSearch", [tree, "textures"]], ["catalogSearch", [tree, "python local"]],
+                                           ["catalogSearch", [tree, "mask", 2]])
+        self.assertIn("chord_pbr", [h["name"] for h in textures])
+        self.assertEqual({h["path"] for h in tests}, {"Python Local › Tests"})
+        self.assertEqual(len(few), 2)
+
+    def test_batch_keeps_only_what_it_can_run(self):
+        tree = farm_tree()
+        only, = self.run_js(["catalogOnly", [tree, ["sam3_mask", "chord_pbr", "gpu_test"]]])
+        self.assertEqual([(p["name"], [(t["name"], [w["name"] for w in t["workflows"]]) for t in p["tasks"]]) for p in only],
+                         [("comfyui-local", [("masking", ["sam3_mask"]), ("textures", ["chord_pbr"])]),
+                          ("python-local", [("tests", ["gpu_test"])])])
+        none, = self.run_js(["catalogOnly", [tree, []]])
+        self.assertEqual(none, [])
+
+
 class SubmitTab(unittest.TestCase):
     def test_the_pickers_in_the_page(self):
         html = (STATIC / "index.html").read_text(encoding="utf-8")
@@ -108,6 +140,31 @@ class SubmitTab(unittest.TestCase):
         self.assertIn("await catalogInit();", html)
         self.assertIn("catalogShow(d.workflow); renderForm();", html)
         self.assertIn('api("/api/v1/catalog?hidden=true")', script)
+        for el in ("wfSearch", "wfResults", "wfCards"):
+            self.assertIn(f'id="{el}"', html)
+            self.assertIn(f'"#{el}"', script)
+
+    def test_batch_has_the_same_pickers(self):
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        batch = (STATIC / "batch.js").read_text(encoding="utf-8")
+        for el in ("bProv", "bTask", "batchWf", "bSearch", "bResults", "batchPickers"):
+            self.assertIn(f'id="{el}"', html)
+            self.assertIn(f'"#{el}"', batch)
+        self.assertIn("catalogPicker(tree,", batch)
+        self.assertIn("catalogOnly(catalogTree, usable.map(w => w.name))", batch)
+
+
+class QueueTab(unittest.TestCase):
+    def test_an_open_traceback_stays_open(self):
+        # The table is drawn again every second while a job runs: what is unfolded is kept.
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<details data-tb="${esc(j.id)}"${state.tracebacks.has(j.id) ? " open" : ""}>', html)
+        self.assertIn('$("#jobs").addEventListener("toggle"', html)
+
+    def test_no_nuke_publish_templates_tab(self):
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        for gone in ('data-tab="templates"', 'id="tab-templates"', "loadTemplates", "tplForm"):
+            self.assertNotIn(gone, html)
 
 
 if __name__ == "__main__":
