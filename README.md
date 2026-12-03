@@ -1143,6 +1143,7 @@ from frame to frame, and solves the shot's camera.
 | `input` | required | A sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 300 frames a job |
 | `resolution` | 504 | The longer side DA3 sees each frame at, 280–1008, a multiple of 14; more takes far more GPU memory |
 | `pose_method` | cam_dec | How DA3 works out the camera: `cam_dec` (its camera decoder) or `ray_pose` (from its 3D rays) |
+| `precision` | fp32 | `bf16` takes about half the GPU memory, with `ray_pose` only (ComfyUI's `cam_dec` stops at bf16) |
 | `output_path` | show default | Root folder: `<this>/<shot>/<source>.da3cam_vNNN.<frame>.exr`, and `<source>.da3cam_vNNN.nk` beside them |
 
 - **Depth:** 32-bit float EXRs, one `Y` channel, DA3's raw depth, no preview movie.
@@ -1152,7 +1153,8 @@ from frame to frame, and solves the shot's camera.
   filmback with the focal length from DA3's field of view. The camera's moves and the depth
   share DA3's units, not metres.
 - **The spike:** the `.nk`'s header says the frames, their size and PyTorch's peak GPU memory
-  (since ComfyUI started or the last camera was saved: run it on an idle machine). Each machine
+  (since ComfyUI started or the last camera was saved: run it on an idle machine, its VRAM freed
+  first with the Machines tab's Free VRAM, as other models ComfyUI keeps loaded count too). Each machine
   needs `depth_anything_3_base.safetensors` (Apache-2.0, Comfy-Org's copy) in
   `models/geometry_estimation`.
 

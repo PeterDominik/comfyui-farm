@@ -35,7 +35,11 @@ every frame attends to every other.
 - **DA3 is loaded at fp32.** ComfyUI's DA3 camera decoder casts its input to float32 but not
   its weights, so in multiview mode with cam_dec 16-bit weights stop the run with a dtype
   mismatch (Peter's first run, 2 December; still so on ComfyUI's master). DA3-Base at fp32 is
-  about 0.5 GB of weights; the spike's memory figures are at fp32.
+  about 0.5 GB of weights; the spike's memory figures are at fp32. A `precision` choice offers
+  bf16, about half the memory, with ray_pose only (Peter's 153 frames at 504 ran out on the
+  3090 at fp32, with about 13 GB held by other models; the 5090 ran them).
+- **The camera file is copied like any generic output.** ComfyUI's client now takes the path
+  the generic route gives as text (it took only a Path, so the 5090's run failed collecting).
 
 ## Consequences
 
