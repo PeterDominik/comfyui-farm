@@ -590,6 +590,15 @@
   .tried .check { display: grid; grid-template-columns: 22px 120px minmax(0, 1fr); gap: 10px; align-items: baseline; }
   .tried .mk { font-weight: 700; }
   .tried .mk.yes { color: var(--ok); } .tried .mk.no { color: var(--bad); } .tried .mk.maybe { color: var(--faint); }
+  .autolist { display: flex; flex-direction: column; gap: 18px; }
+  .autolist .msg:empty { display: none; }
+  table.autotable td { vertical-align: top; }
+  table.autotable .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  table.autotable .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  table.autotable .acts select { min-height: 36px; padding: 4px 34px 4px 10px; max-width: 170px; }
+  table.autotable .acts button { min-height: 36px; padding: 4px 12px; }
+  table.autotable .acts button.sure { border-color: var(--bad); color: var(--bad); }
+  .badge.s-held { color: var(--c-preparing); } .badge.s-other { color: var(--faint); }
   @media (max-width: 760px) {
     header, main { padding-left: 16px; padding-right: 16px; }
     nav.tabs { margin-left: 0; order: 3; flex-basis: 100%; overflow-x: auto; }
@@ -711,18 +720,20 @@
     <div id="batchLog" aria-live="polite"></div>
   </section>
 
-  <!-- Automate (automate.js, decision 0084): a Daiquiri Automate that runs a workflow when a Version changes
-       status, built and tried here. Shown while shotgrid.automate is on. -->
+  <!-- Automate (automate.js, decisions 0084, 0085): a Daiquiri Automate that runs a workflow when a Version
+       changes status, built, tried and published here; Published lists the farm's on every show. Shown while
+       shotgrid.automate is on. -->
   <section id="tab-automate" class="page" hidden>
     <div class="sechead pagehead">
       <div class="ptitle"><span class="lbl">Run a workflow when a Version changes status</span><h2>Automate</h2></div>
       <div class="seg" id="autoPages" role="group" aria-label="Automate pages">
-        <button type="button" class="on" aria-current="true">New</button>
-        <button type="button" disabled title="Comes with publishing to ShotGrid: every show's farm automates">Published</button>
+        <button type="button" class="on" data-page="new" aria-current="true">New</button>
+        <button type="button" data-page="published">Published</button>
       </div>
     </div>
-    <p class="help autointro">Builds a Daiquiri Automate in ShotGrid. When a Version that matches flips status,
-      Daiquiri sends it to the farm, which runs the workflow on its frames and can publish the result as a daily.</p>
+    <p class="help autointro" id="autoIntro">Builds a Daiquiri Automate in ShotGrid. When a Version that matches
+      flips status, Daiquiri sends it to the farm, which runs the workflow on its frames and can publish the result as
+      a daily.</p>
     <div class="msg err" id="autoBanner" hidden></div>
     <div class="autogrid" id="autoGrid">
       <div class="automain">
@@ -801,18 +812,17 @@
 
         <div class="autostep">
           <div class="stephead"><span class="num">4</span><h3>Publish to ShotGrid</h3></div>
-          <span class="help" id="aPubNote">The manager will create the Daiquiri Automate as <b>Approved</b>, with you as its
-            job owner: it is live at once. Publishing comes with the next update; until then the fields on the right
-            are what it will write.</span>
+          <span class="help" id="aPubNote"></span>
           <div class="pickrow top">
             <label class="field grow" data-field="name">Name<input id="aName" autocomplete="off"></label>
             <label class="field grow" data-field="description">Description<input id="aDesc" autocomplete="off"
               placeholder="What it is for, in the note Daiquiri leaves"></label>
           </div>
           <div class="pickrow">
-            <button type="button" class="primary" id="aPublishGo" disabled title="Comes with the next update">Publish</button>
+            <button type="button" class="primary" id="aPublishGo" disabled>Publish</button>
             <button type="button" id="aCopy">Copy the options</button>
-            <span class="msg" id="aMsg"></span>
+            <button type="button" id="aNewInstead" hidden>Make a new one instead</button>
+            <span class="msg" id="aMsg" aria-live="polite"></span>
           </div>
         </div>
       </div>
@@ -826,6 +836,20 @@
           <span class="help">The farm writes the options itself from the form. Daiquiri runs them in a shell, so they are
             never typed by hand.</span></div>
       </aside>
+    </div>
+
+    <!-- Published: every Daiquiri Automate that runs the farm's graph, on every show (GET /api/v1/automates) -->
+    <div class="autolist" id="autoList" hidden>
+      <div class="pickrow">
+        <label class="field">Show<select id="aListShow"></select></label>
+        <button type="button" id="aListReload" title="Read them again from ShotGrid" aria-label="Read them again">↻</button>
+        <span class="help" id="aListNote"></span>
+      </div>
+      <div class="msg" id="aListMsg" aria-live="polite"></div>
+      <div class="tbox"><table class="autotable">
+        <thead><tr><th>Show</th><th>Automate</th><th>Runs</th><th>Fires when</th><th>Owner</th><th>Status</th><th></th></tr></thead>
+        <tbody id="aListBody"></tbody>
+      </table></div>
     </div>
   </section>
 

@@ -829,7 +829,8 @@ Alerts (decision 0083). Admin opens the page last open there; the old links (`/#
   is picked as on Submit: provider, task, workflow, or the search; under the pickers, the picked
   workflow's card with its picture and description.
 - **Automate** (while `shotgrid.automate.enabled` is on): a Daiquiri Automate that runs a workflow
-  when a Version changes status, built in four steps and tried on a Version (see *Automates*).
+  when a Version changes status, built in four steps, tried on a Version and published to
+  ShotGrid; *Published* lists the farm's on every show (see *Automates*).
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
 - **Queue:** everyone's jobs, live, with how many machines are online, the workflow each runs and
@@ -1849,6 +1850,10 @@ retention:
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences, publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
+| GET | `/api/v1/automates?show=` | Every Daiquiri Automate running the farm's graph (or one show's): `automates` `[{id, url, show, name, status, on, held, workflow, owner, mine, spec…}]` (`spec`: the form that wrote it), `can_publish`, `why` |
+| POST | `/api/v1/automates/publish` | The form's Automate written to ShotGrid as Approved, or with `id` that farm Automate changed (its owner or an admin): `{id, url, name, show, action, output}`. 403 while `shotgrid.automate.publish` is off |
+| POST | `/api/v1/automates/{id}/hold`, `/approve` | Hold it (Daiquiri skips it) or approve it again (its owner or an admin) |
+| DELETE | `/api/v1/automates/{id}` | Delete it (its owner or an admin; ShotGrid keeps it in its trash) |
 | GET | `/api/v1/shotgrid/playlist?link=` | Batch Submit's rows from a Playlist (link or id): `playlist` and `rows` `[{version, input}]`, in its order |
 | GET | `/api/v1/shotgrid/versions?ids=` | Batch Submit's rows from Versions (ids, comma-separated), in that order: `source` (`code`, `show`, `ids`, `missing`) and `rows` |
 | GET | `/api/v1/shotgrid/query/options?show=&refresh=` | What Batch Submit's ShotGrid query offers for a show: `sequences` `[{code, shots}]`, `shots`, `filters` `[{key, field, label, kind (choice, text), values [{value, label, count}], note}]`, `left_out` `[{key, label, why}]`, or `why` not |
@@ -2477,9 +2482,10 @@ studio's rez moves (another OS, another path), change `menu_sync.command` to wha
 
 The dashboard's **Automate** tab makes a Daiquiri Automate that runs a farm workflow on a
 Version when it changes status: a SAM3 mask of every new roto precomp of two sequences, say
-(decision 0084). It is off until `shotgrid.automate.enabled: true` in the manager's
-`config.yaml`, and needs the ShotGrid lookups. **It writes nothing to ShotGrid yet**: it builds
-the Automate and tries it; publishing it comes next.
+(decisions 0084, 0085). It is off until `shotgrid.automate.enabled: true` in the manager's
+`config.yaml`, and needs the ShotGrid lookups. It writes to ShotGrid only with
+`shotgrid.automate.publish: true` too (see *Publishing them* below); until then it builds the
+Automate and tries it, and its options can be copied into ShotGrid by hand.
 
 1. **Show and trigger:** the show, the statuses the Version flips to (Approved ticked), its
    steps (search them; Roto, Compositing…), its publish type (`plate`, `precomp`,
@@ -2495,8 +2501,10 @@ the Automate and tries it; publishing it comes next.
 3. **Try it on a Version:** a Version link or id. The farm says whether the Automate would fire
    for it, for what it can read (the step, the shot; the publish type is Daiquiri's to check),
    and does the dry run of the job the graph would ask for. Nothing is queued.
-4. **Name and publish:** the name (`ComfyFarm - <workflow> - <prompt>` unless changed) and a
-   description.
+4. **Name and publish:** the name (`ComfyFarm - <workflow> - <prompt>` unless changed, one per
+   show) and a description. *Publish* creates it in ShotGrid as **Approved**, with you as its job
+   owner: Daiquiri runs it from the next flip. After that, or when it was opened with *Edit*,
+   the button is *Save changes* (*Make a new one instead* starts a new one from the form).
 
 Beside the form: how it will run, from ShotGrid to the result, its fields as ShotGrid will hold
 them, and the command Daiquiri will run, with *Copy*. The form is kept in that browser.
@@ -2522,6 +2530,46 @@ the bank folder), `publish_types` (offered first), `statuses` (ticked on a new o
 since 8 November), takes these options: it queues `--workflow` on the Version (its `input`)
 with `--params` over the defaults, named `daiquiri <Version> <workflow>`, and asks for the
 result to be published with `--publishParams` when the job is done; `--dryRun` only plans it.
+
+**Published** (the switch beside the title): every Daiquiri Automate whose process is the farm's
+graph, on every show, read with the manager's own script. Each with what it runs, when it fires,
+its owner and status, and:
+
+- *Edit* opens it in New; *Save changes* writes them to the same Automate.
+- *Copy to…* a show opens it in New as a new Automate for that show, its sequences to pick
+  again (they belong to a show); on its own show, its name gets "(copy)".
+- *Hold* (Daiquiri skips it) and *Approve*; *Delete* (click twice; ShotGrid keeps it in its
+  trash).
+
+Edit, Hold, Approve and Delete are for its job owner, the logins in `shotgrid.automate.admins`
+and the farm's admins (`auth.admins`). One whose options weren't written by the farm is listed
+but can't be edited here.
+
+#### Publishing them
+
+The manager's ShotGrid script is read only, so, as for the right-click menu, the manager runs
+`tools/sg_daiquiri.py` with the pipeline's ShotGrid client, in a clean login shell: the show's
+pipeline context, then rez by its full path (`shotgrid.automate.command`). It writes what to do
+to a JSON file in its data folder (`automates/`), deleted afterwards. The tool only touches
+Automates that run the farm's graph, and checks again what the form checked (the options, the
+name, the show, the status, a name already taken on the show); it prints what it did, then
+`RESULT: {…}` for the manager. With `publish: true` set:
+
+- `hold_status` (`hld`) is what Hold sets: if the site has no such status for Daiquiri's
+  Automates, Hold says which it has; set the right one.
+- `admins`: logins that may change anyone's farm Automate.
+- `timeout` (300 s), `shell`, `command`: as `menu_sync`'s.
+
+To try the tool by hand on the manager without changing anything (no `--apply`), with a request
+the manager would write:
+
+```bash
+cat > /tmp/request.json <<'JSON'
+{"action": "status", "graph": "/rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger", "id": 123, "status": "hld"}
+JSON
+env -i HOME=$HOME USER=$USER LOGNAME=$USER /bin/bash -lc \
+  "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh raa && /rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez env rdo_publish_pipeline -- python /mntx/raid/pdominik/comfyui-farm/tools/sg_daiquiri.py --pipeline --request /tmp/request.json"
+```
 
 ## Adding or updating a workflow
 

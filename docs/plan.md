@@ -621,5 +621,8 @@ Still open: which Griptape workflow step 8 tries, and whether it calls outside s
   artist's tabs, then Admin holding the farm's pages behind one switch. Then the Automate tab
   (0084), off by default: an artist builds a Daiquiri Automate that runs a farm workflow when a
   Version changes status, and tries it on a Version (the farm's dry run); the farm writes the
-  graph's options itself, refusing anything a shell would read. Next: publishing it to ShotGrid
-  as Approved, the list of every show's farm Automates, and copying one to another show.
+  graph's options itself, refusing anything a shell would read. Then publishing it (0085), off
+  until `shotgrid.automate.publish`: Approved at once, written by `tools/sg_daiquiri.py` with the
+  pipeline's client as the menu's sync does; *Published* lists the farm's Automates on every
+  show, to edit, copy to another show, hold or delete. Next: Peter tries it on raa with a dry
+  run Automate, and checks Hold's status code on Rodeo's site.

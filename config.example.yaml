@@ -314,12 +314,19 @@ shotgrid:
     max_rows: 500          # rows a query gives at most
     scan: 5000             # Versions looked at, the newest first ("latest" picks among them)
     options_ttl: 600       # seconds a show's filter values are used before ShotGrid is asked again
-  # The dashboard's Automate tab (README: Automates; decision 0084): artists build a Daiquiri
-  # Automate that runs a farm workflow when a Version changes status, and try it on a Version.
-  # Nothing is written to ShotGrid yet. The farm writes the graph's options itself.
+  # The dashboard's Automate tab (README: Automates; decisions 0084, 0085): artists build a
+  # Daiquiri Automate that runs a farm workflow when a Version changes status, try it on a
+  # Version, and publish it. The farm writes the graph's options itself.
   automate:
     enabled: false
     graph: /rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger   # sg_process: the farm's graph
     publish_types: [plate, precomp, render.comp]   # offered first; any other can be typed
     statuses: [apr]          # the trigger statuses ticked on a new Automate
     step_field: sg_pipeline_step   # the Version's step, for Try
+    # Writing them to ShotGrid (Approved at once), holding and deleting them: tools/sg_daiquiri.py
+    # with the pipeline's client, run like menu_sync's command. Off until on.
+    publish: false
+    # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez env rdo_publish_pipeline -- python {tool} --pipeline --request {request} --apply"
+    hold_status: hld         # what Hold sets on the Automate
+    admins: []               # logins that may change anyone's; others only their own
+    timeout: 300
