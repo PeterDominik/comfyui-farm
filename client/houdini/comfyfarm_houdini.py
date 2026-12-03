@@ -1,0 +1,305 @@
+"""Houdini side of the ComfyUI farm: the panel's host adapter and the menu commands.
+
+Install: each artist runs `python3 <share>/client/houdini/install_for_me.py` once, which adds a
+Houdini package (comfyfarm.json) putting this folder on HOUDINI_PATH and the shared client on
+PYTHONPATH. The farm's address comes from the manager.json in the shared folder, or
+$COMFYFARM_URL. A ComfyFarm menu opens the panel (also a Python Panel tab, "ComfyFarm").
+
+Artist workflow: the same form as in Nuke. "From selected" takes the selected render ROP's
+output (Karma, Mantra, RenderMan, USD Render ...), a Fetch's source ROP, or a File COP, with
+the ROP's frame range. When a job is done, a File COP reads its frames in /img/comfyfarm,
+and "Open in RV" plays them.
+
+Layout of this file:
+  the core     everything that doesn't need Houdini: frame patterns from two evaluated
+               paths, farm inputs, File COP patterns (unit-tested)
+  the host     what the panel calls (comfyfarm_panel.load_host), and the menu commands
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+
+import comfyfarm_client as farm
+
+# What the panel calls this DCC's things (the host adapter, comfyfarm_panel.load_host).
+LOAD_LABEL = "Create File COP"
+AUTO_LOAD_LABEL = "Create a File COP when my jobs finish"
+SELECT_TIP = "render ROP's output (or a Fetch's, or a File COP's file)"
+
+IMAGE_EXTENSIONS = (".exr", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".dpx", ".hdr", ".pic", ".tga", ".bmp")
+MOVIE_EXTENSIONS = (".mov", ".mp4", ".m4v", ".mxf")
+# Where a node keeps the image it writes or reads, in the order they're tried: Mantra, Karma,
+# USD Render, RenderMan, Composite ROP, OpenGL, then File COPs (COP2 and Copernicus).
+IMAGE_PARMS = ("vm_picture", "picture", "outputimage", "ri_display_0", "ri_display", "copoutput", "filename1",
+               "filename", "file")
+FETCH_TYPES = ("fetch",)
+COP_NETWORK = "/img/comfyfarm"
+
+
+# ============================================================== the core (no Houdini)
+def is_image(path: str | None) -> bool:
+    return bool(path) and os.path.splitext(path.split(" ")[0])[1].lower() in IMAGE_EXTENSIONS + MOVIE_EXTENSIONS
+
+
+def frame_pattern(at_a: str, at_b: str, frame_a: int, frame_b: int) -> str | None:
+    """The frame pattern of a path evaluated at two frames: '/r/x.1001.exr' and '/r/x.1002.exr'
+    -> '/r/x.%04d.exr'. The same text at both frames is a still (returned as it is). None: the
+    two differ in another way than the frame number, so no pattern can be told."""
+    if at_a == at_b:
+        return at_a
+    for m in re.finditer(r"\d+", at_a):
+        digits = m.group()
+        if int(digits) != frame_a:
+            continue
+        for number_b in (str(frame_b).zfill(len(digits)), str(frame_b)):
+            if at_a[:m.start()] + number_b + at_a[m.end():] == at_b:
+                token = f"%0{len(digits)}d" if len(digits) > 1 else "%d"   # 1001 at $F is read as %04d too
+                return at_a[:m.start()] + token + at_a[m.end():]
+    return None
+
+
+def farm_input(pattern: str, first: int, last: int, frame: int | None = None) -> str:
+    """The farm input for a pattern: 'path first-last', 'path frame' (one-image workflows), the
+    path alone for a still or a movie."""
+    path = pattern.replace("\\", "/")
+    if os.path.splitext(path)[1].lower() in MOVIE_EXTENSIONS or not re.search(r"%0?\d*d", path):
+        return path
+    if frame is not None:
+        return f"{path} {int(frame)}"
+    return f"{path} {int(first)}-{int(last)}"
+
+
+def houdini_pattern(pattern: str) -> str:
+    """A farm frame pattern as Houdini reads it: %04d, ####, @@@@ -> $F4; %d, # -> $F."""
+    def token(m):
+        width = int(m.group(1) or 0) if m.group().startswith("%") else len(m.group())
+        return f"$F{width}" if width > 1 else "$F"
+    return re.sub(r"%0?(\d*)d|#+|@+", token, pattern)
+
+
+def rv_pattern(pattern: str) -> str:
+    """A frame pattern as RV reads it: %04d -> @@@@ (one @ per digit), %d -> #."""
+    return re.sub(r"%0?(\d*)d", lambda m: "@" * int(m.group(1)) if m.group(1) else "#", pattern)
+
+
+def _key(path: str | None) -> str:
+    """Compare paths regardless of slashes and frame token style."""
+    path = (path or "").replace("\\", "/").split(" ")[0]
+    return re.sub(r"%0?\d*d|#+|@+|\$F\d*|\$\{F\d*\}", "#", path).lower()
+
+
+# ============================================================== the host (needs Houdini)
+def _hou():
+    import hou   # only inside Houdini; the core above runs anywhere
+    return hou
+
+
+def _source_rop(node):
+    """A Fetch's source ROP (a chain of Fetches is followed), else the node itself."""
+    seen = set()
+    while node is not None and node.type().name() in FETCH_TYPES and node.path() not in seen:
+        seen.add(node.path())
+        parm = node.parm("source")
+        node = node.node(parm.eval()) if parm is not None and parm.eval() else None
+    return node
+
+
+def _image_parm(node):
+    for name in IMAGE_PARMS:
+        parm = node.parm(name)
+        if parm is not None and is_image(parm.eval()):
+            return parm
+    return None
+
+
+def _frame_range(node) -> tuple[int, int]:
+    """The ROP's frame range (its current frame when it renders only that), else the playbar's."""
+    hou = _hou()
+    trange, f = node.parm("trange"), node.parmTuple("f")
+    if trange is not None and f is not None:
+        if trange.eval() == 0:
+            return int(hou.frame()), int(hou.frame())
+        first, last = f.eval()[:2]
+        return int(first), int(last)
+    first, last = hou.playbar.frameRange()
+    return int(first), int(last)
+
+
+def node_sequence(node, frame: int | None = None) -> str | None:
+    """The farm input for a node: its image's 'path first-last' (Fetches followed to their
+    source). With `frame` (workflows that take one image): 'path frame'."""
+    rop = _source_rop(node)
+    parm = _image_parm(rop) if rop is not None else None
+    if parm is None:
+        return None
+    first, last = _frame_range(rop)
+    pattern = frame_pattern(parm.evalAtFrame(first), parm.evalAtFrame(first + 1), first, first + 1)
+    if pattern is None:
+        return None
+    return farm_input(pattern, first, last, frame)
+
+
+def selected_sequences(one_frame: bool = False) -> list[tuple[str, str]]:
+    """(node path, farm input) for each selected node with an image, in selection order.
+    `one_frame`: at the current frame, for workflows that take one image."""
+    hou = _hou()
+    frame = int(hou.frame()) if one_frame else None
+    out = []
+    for n in hou.selectedNodes():
+        value = node_sequence(n, frame)
+        if value:
+            out.append((n.path(), value))
+    return out
+
+
+def selection_hint(label: str) -> str:
+    """Why "From selected" found nothing to use, for the panel's message."""
+    names = [n.name() for n in _hou().selectedNodes()]
+    if not names:
+        return f"Nothing is selected: select the render ROP, Fetch or File COP for {label}, then click From selected."
+    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return (f"{shown} {'writes' if len(names) == 1 else 'write'} no image the panel knows: select the render ROP, "
+            f"Fetch or File COP for {label}, then click From selected.")
+
+
+def _expand(path: str) -> str:
+    """$HIP, $JOB ... expanded, frame tokens kept (as %0Nd)."""
+    hou = _hou()
+    marked = re.sub(r"\$\{?F(\d*)\}?", lambda m: f"\x00{m.group(1)}\x00", path)
+    expanded = hou.text.expandString(marked) if hasattr(hou, "text") else hou.expandString(marked)
+    return re.sub(r"\x00(\d*)\x00", lambda m: f"%0{m.group(1)}d" if m.group(1) else "%d", expanded)
+
+
+def browse_sequence() -> str | None:
+    """Houdini's file browser (shows sequences as name.$F4.exr)."""
+    hou = _hou()
+    value = hou.ui.selectFile(title="ComfyFarm input (image sequence, image or movie)", collapse_sequences=True,
+                              file_type=hou.fileType.Image)
+    return _expand(value).replace("\\", "/") if value else None
+
+
+def browse_folder() -> str | None:
+    hou = _hou()
+    value = hou.ui.selectFile(title="ComfyFarm output folder", file_type=hou.fileType.Directory)
+    return _expand(value).replace("\\", "/").rstrip("/") if value else None
+
+
+def _cop_network():
+    hou = _hou()
+    net = hou.node(COP_NETWORK)
+    if net is None:
+        net = hou.node("/img").createNode("cop2net", COP_NETWORK.rsplit("/", 1)[1])
+    return net
+
+
+def _file_cop(net, name: str, pattern: str, label: str):
+    """The File COP reading `pattern`: the one already there, else a new one."""
+    wanted = _key(pattern)
+    for n in net.children():
+        parm = n.parm("filename1")
+        if n.type().name() == "file" and parm is not None and _key(parm.unexpandedString()) == wanted:
+            return n, False
+    node = net.createNode("file", name)
+    node.parm("filename1").set(houdini_pattern(pattern))
+    node.setComment(label)
+    node.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+    return node, True
+
+
+def load_result(job: dict, near: str | None = None):
+    """A finished job's frames in File COPs in /img/comfyfarm (one per map for texture jobs);
+    the one already reading them is selected instead. `near` isn't used: COPs live apart from
+    the ROPs the input came from."""
+    hou = _hou()
+    out = job.get("outputs") or {}
+    if job.get("status") != "done":
+        hou.ui.displayMessage(f"ComfyFarm: job {job.get('short_id')} has no finished frames ({job.get('status')}).")
+        return None
+    posix = farm.POSIX
+    if out.get("maps"):
+        items = [(f"{job['short_id']}_{ch}", (m.get("pattern_posix") if posix else None) or m["pattern"], ch)
+                 for ch, m in out["maps"].items()]
+    else:
+        pattern = farm.output_pattern(job)
+        if not pattern:
+            hou.ui.displayMessage(f"ComfyFarm: job {job.get('short_id')} has no frames.")
+            return None
+        items = [(f"job_{job['short_id']}", pattern, job.get("workflow", ""))]
+    net = _cop_network()
+    nodes = []
+    for name, pattern, what in items:
+        node, _new = _file_cop(net, re.sub(r"\W", "_", name), pattern.replace("\\", "/"),
+                               f"comfyfarm {job['short_id']}\n{what}")
+        nodes.append(node)
+    net.layoutChildren()
+    for n in hou.selectedNodes():
+        n.setSelected(False)
+    for n in nodes:
+        n.setSelected(True)
+    return nodes[0] if nodes else None
+
+
+def open_in_rv(job: dict) -> str | None:
+    """Play a finished job in RV: through the studio's File COP helper when it's there, else `rv`
+    on the PATH. Returns why it couldn't, or None."""
+    pattern = farm.output_pattern(job)
+    if job.get("status") != "done" or not pattern:
+        return f"Job {job.get('short_id')} has no finished frames."
+    try:
+        from rdo_houdini.nodeDefaults.nodes import FileCop2   # the pipeline's "Open in RV" (dispatch_nuke_rdo)
+        node = load_result(job)
+        if node is not None:
+            FileCop2(node).openFileInRV()
+            return None
+    except ImportError:
+        pass
+    rv = shutil.which("rv")
+    if not rv:
+        return "RV isn't on this machine's PATH: copy the output path from the job's menu instead."
+    out = job.get("outputs") or {}
+    args = [rv, rv_pattern(pattern.replace("\\", "/"))]
+    if out.get("first") is not None:
+        args += ["-in", str(out["first"]), "-out", str(out.get("last") or out["first"])]
+    subprocess.Popen(args, close_fds=True)   # noqa: S603 - RV with a path the farm gave
+    return None
+
+
+def log(text: str) -> None:
+    print(text)
+
+
+create_node = None   # no farm node in Houdini yet: the ROP is the next step
+
+
+# ---------------------------------------------------------------- menu commands
+PANEL_INTERFACE = "comfyfarm"   # python_panels/comfyfarm.pypanel
+
+
+def show_panel():
+    """Open the ComfyFarm panel in a floating pane (it can be docked like any Python Panel)."""
+    hou = _hou()
+    tab = hou.ui.curDesktop().createFloatingPaneTab(hou.paneTabType.PythonPanel, size=(900, 800))
+    tab.setActiveInterface(hou.pypanel.interfaceByName(PANEL_INTERFACE))
+    tab.showToolbar(False)
+    return tab
+
+
+def load_job() -> None:
+    """Menu command: a File COP for a finished job, by its id."""
+    hou = _hou()
+    button, job_id = hou.ui.readInput("ComfyFarm job id", buttons=("OK", "Cancel"), close_choice=1)
+    if button != 0 or not job_id.strip():
+        return
+    try:
+        job = farm.get(job_id.strip())
+    except farm.FarmError as e:
+        hou.ui.displayMessage(str(e))
+        return
+    if job["status"] != "done":
+        hou.ui.displayMessage(farm.describe(job))
+        return
+    load_result(job)

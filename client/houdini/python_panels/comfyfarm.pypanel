@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pythonPanelDocument>
+  <!-- The ComfyFarm panel (client/comfyfarm_panel.py) as a Houdini Python Panel tab. -->
+  <interface name="comfyfarm" label="ComfyFarm" icon="MISC_python" showNetworkNavigationBar="false" help_url="">
+    <script><![CDATA[
+import comfyfarm_panel
+
+
+def onCreateInterface():
+    return comfyfarm_panel.ComfyFarmPanel()
+]]></script>
+    <includeInPaneTabMenu menu_position="0" create_separator="false"/>
+    <includeInToolbarMenu menu_position="0" create_separator="false"/>
+    <help><![CDATA[]]></help>
+  </interface>
+</pythonPanelDocument>

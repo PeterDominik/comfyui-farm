@@ -35,6 +35,11 @@ PANEL_WIDGET = "__import__('comfyfarm_panel').ComfyFarmPanel"
 MOVIE_EXTENSIONS = (".mov", ".mp4", ".m4v", ".mxf")
 SOURCE_CLASSES = ("Read", "Write", "WriteGeo", "DeepRead")
 
+# What the panel calls this DCC's things (the host adapter, comfyfarm_panel.load_host).
+LOAD_LABEL = "Create Read node"
+AUTO_LOAD_LABEL = "Create a Read node when my jobs finish"
+SELECT_TIP = "Read or Write node's file"
+
 _panel = None
 
 
@@ -355,3 +360,25 @@ def load_job() -> None:
         nuke.message(farm.describe(job))
         return
     create_read(job)
+
+
+# ---------------------------------------------------------------- the panel's host adapter
+def load_result(job: dict, near: str | None = None):
+    """A finished job in the script: its Read node (create_read)."""
+    return create_read(job, near)
+
+
+def log(text: str) -> None:
+    nuke.tprint(text)
+
+
+def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_on: bool = False,
+                pub_values: dict | None = None, source: dict | None = None, provider: str = "") -> str:
+    """Create node: a ComfyFarm node for the workflow, wired to the node each input came from
+    (`source`: param -> node name). Returns the new node's name."""
+    import comfyfarm_node   # imports the panel's model: only once the panel exists
+    connect = {k: nuke.toNode(v) for k, v in (source or {}).items()}
+    connect = {k: n for k, n in connect.items() if n is not None} or None
+    node = comfyfarm_node.create_node(wf, raw=raw, job_name=job_name, publish_on=publish_on, pub_values=pub_values,
+                                      connect=connect, provider=provider)
+    return node.name()
