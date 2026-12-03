@@ -213,7 +213,14 @@ def check_gateway(cfg) -> int:
             if cfg.gateway.providers[name].live:        # the keys tried with free questions (decision 0062)
                 bad += _ask(r, name)
     said = {w for probs in r.provider_problems.values() for w in probs}     # each said once, above
+    defs = r._definitions()
     for name, v in sorted(r.processes().items()):
+        provider = defs[name].provider or ""
+        if provider not in r.lanes and not v["broken"]:
+            # Another provider's: a gateway that serves only fal.ai isn't failing for a Griptape definition.
+            _line(" -- ", f"API definition {name}: not sent by this gateway, which has no lanes for {provider} "
+                          f"(providers.{provider} in gateway.yaml)")
+            continue
         probs = list(v["broken"]) + [p for p in v["problems"] if p not in said]
         if probs:
             bad += 1

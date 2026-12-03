@@ -2949,8 +2949,9 @@ Griptape Cloud's model proxy is a second outside provider on the gateway (decisi
 API Griptape's own Nuke nodes use, spoken directly by `comfyfarm/runners/api/griptape.py`, so
 no Griptape engine, library or environment runs on any machine. Rodeo's Griptape account pays.
 Its first model is LTX alpha generation (`ltx/video-alpha-gen`, Griptape's `ltx:video-alpha-gen`),
-a matte of a clip. The adapter and its stand-in are in; the definition that offers it to artists,
-its price and the policy rule come in the next pull requests, so its menu is empty until then.
+a matte of a clip, offered as Griptape Cloud > Masking > LTX alpha generation
+(`workflows/ltx_alpha_griptape`, decision 0088): a clip in, the matte as PNG frames numbered like it.
+Its price is a placeholder, $0.20 a second of clip, until Rodeo's rate is known: change `cost.price`.
 
 It is off until three things say otherwise, as for fal.ai: `providers.enabled: [griptape]` in the
 manager's `config.yaml`, `live: true` for it in `gateway.yaml` (the gateway sends nothing to

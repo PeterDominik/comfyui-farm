@@ -13,6 +13,7 @@ import importlib.util
 import json
 import logging
 import os
+import shutil
 import time
 import unittest
 from pathlib import Path
@@ -29,7 +30,7 @@ from comfyfarm.definitions import Definition, DefinitionRegistry
 from comfyfarm.manager.db import JobStore
 from comfyfarm.manager.desk import Desk
 from comfyfarm.manager.events import EventBus
-from comfyfarm.manager.farm import Farm
+from comfyfarm.manager.farm import Farm, FarmError
 
 try:   # the gateway talks to providers with httpx
     import httpx
@@ -50,8 +51,9 @@ _spec.loader.exec_module(mock_gt)
 KEY = "gt-mock-3f9a1c7e:77d0e5b2a41c9f08"     # what the stand-in takes; it must appear nowhere else
 BASE = "http://127.0.0.1:8190"
 GATEWAY = "wrk1125l-gateway"
+SHIPPED = REPO / "workflows" / "ltx_alpha_griptape"
 ENDPOINT = "ltx/video-alpha-gen"
-# A definition as PR 3 will ship it, for these tests only: the real one comes with its price.
+# A definition for the adapter's checks, which the tests bend; the shipped one is workflows/ltx_alpha_griptape.
 DEFINITION = """\
 id: ltx_alpha_griptape
 label: LTX alpha generation (Griptape Cloud)
@@ -326,6 +328,37 @@ class GriptapeDefinitions(Tmp):
                          ("api", "gateway", "griptape", ("requests",), True, 2))
 
 
+@unittest.skipIf(Agent is None, "the gateway needs httpx")
+class TheShippedDefinition(Tmp):
+    def wf(self) -> Definition:
+        return Definition(SHIPPED)
+
+    def test_it_has_nothing_wrong_and_the_adapter_agrees(self):
+        wf = self.wf()
+        self.assertEqual(wf.problems, [])
+        self.assertEqual(G.check(wf), [])
+        self.assertEqual((wf.provider, wf.task, wf.api["endpoint"], wf.api["upload"]),
+                         ("griptape", "masking", ENDPOINT, {"input": "video_uri"}))
+
+    def test_what_it_takes_and_writes(self):
+        wf = self.wf()
+        self.assertEqual((wf.port.takes, wf.port.seconds, wf.frames_from_video, wf.frames_ext),
+                         ("video", {"max": 120}, True, "png"))
+        self.assertEqual((wf.work_resolution, wf.limits["max_minutes"]), (1920, 60))
+        self.assertEqual(wf.models, [{"file": "ltx/video-alpha-gen", "licence": "griptape-cloud"}])
+
+    def test_it_is_priced_per_second_of_the_clip(self):
+        cost = self.wf().cost
+        self.assertEqual((cost["unit"], cost["price"], cost["provider_price"], cost["quantity"]),
+                         ("second", 0.20, False, {"input": "seconds"}))
+
+    def test_it_is_in_the_menus_under_griptape_cloud(self):
+        from comfyfarm import catalog as C
+        cat = C.current()
+        self.assertEqual(cat.place("masking", "griptape"), "Griptape Cloud > Masking")
+        self.assertEqual(cat.problems("masking", "griptape", "api", True), [])
+
+
 @unittest.skipIf(Agent is None or Image is None, "the gateway needs httpx and Pillow")
 class TheGriptapeGateway(Tmp):
     """The manager and the gateway agent in this process, against the stand-in."""
@@ -333,7 +366,7 @@ class TheGriptapeGateway(Tmp):
     def setUp(self):
         super().setUp()
         self.root = root = str(self.tmp).replace("\\", "/")
-        definition(self.tmp / "workflows" / "ltx_alpha_griptape")
+        shutil.copytree(SHIPPED, self.tmp / "workflows" / "ltx_alpha_griptape")
         (self.tmp / "shows" / "out").mkdir(parents=True)
         # Griptape Cloud is outside Rodeo: the farm's policy must allow it for the show (decision 0058).
         (self.tmp / "policy.yaml").write_text(
@@ -453,7 +486,7 @@ class TheGriptapeGateway(Tmp):
         spend = self.store.spend_of(jid)                                     # held by the definition's price
         self.assertEqual((spend["state"], spend["request_id"], spend["account"], spend["reached"]),
                          ("charged", gen["id"], "test-pilot", "yes"))
-        self.assertEqual(round(spend["amount"], 4), 0.2)                     # 48 frames at 24 fps: 2 s at $0.10
+        self.assertEqual(round(spend["amount"], 4), 0.4)                     # 48 frames at 24 fps: 2 s at $0.20
 
     def test_what_the_run_folder_and_the_manager_hold_is_a_placeholder(self):
         g = self.gateway()
@@ -468,6 +501,22 @@ class TheGriptapeGateway(Tmp):
         for said in self.said:
             self.assertNotIn("base64", said)
         self.assertNotIn("base64", json.dumps(self.store.get(jid), default=str))
+
+    def test_a_show_no_rule_allows_is_refused_before_it_queues(self):
+        """Decision 0058: Griptape Cloud is outside Rodeo, so every show but those a rule allows is refused."""
+        values = {"input": self.clip_frames(), "output_path": f"{self.root}/shows/out"}
+        with self.assertRaises(FarmError) as e:
+            self.farm.submit("ltx_alpha_griptape", values, "ann", show="raa")
+        self.assertIn("Griptape Cloud", str(e.exception))
+        self.assertIn("no policy rule allows it", str(e.exception))
+        self.assertEqual(self.mock.calls, [])
+
+    def test_the_estimate_is_the_definitions_price_and_the_cap_holds_it(self):
+        jid = self.submit()                                                  # 48 frames at 24 fps: 2 seconds
+        cost = self.job(jid)["info"]["cost"]
+        self.assertEqual((cost["quantity"], cost["unit"], cost["unit_price"], round(cost["amount"], 4), cost["source"]),
+                         (2.0, "second", 0.2, 0.4, "definition"))
+        self.assertEqual((cost["budget"]["show"], cost["budget"]["cap"]), ("rnd", 50.0))
 
     def test_what_griptape_refuses_fails_the_job(self):
         g = self.gateway()
@@ -571,6 +620,61 @@ class TheGriptapeGateway(Tmp):
         self.assertIn("a shorter range or a smaller work_resolution", error)
         self.assertEqual(self.mock.generations, {})                         # nothing reached Griptape
         self.assertEqual([c for c in self.mock.calls if c["path"].startswith("/api/")], [])
+
+
+@unittest.skipIf(Agent is None, "the gateway needs httpx")
+class TheGatewaysCheck(Tmp):
+    """`comfyfarm agent --config gateway.yaml --check` (decision 0088): a gateway that serves only
+    fal.ai isn't failing for a Griptape definition it has no lanes for; one that serves Griptape checks it."""
+
+    def check(self, **providers):
+        import contextlib
+        import io
+        from comfyfarm import cli
+        cfg = AgentConfig(name="gw", base_dir=str(self.tmp), gateway={"enabled": True, "account": "test-pilot",
+                          "providers": providers})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            bad = cli.check_gateway(cfg)
+        return bad, out.getvalue()
+
+    def key(self, name: str) -> str:
+        path = self.tmp / "keys" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(KEY + "\n", encoding="utf-8")
+        os.chmod(path, 0o600)
+        return str(path)
+
+    def test_a_gateway_with_only_fal_isnt_failing_for_griptape(self):
+        bad, text = self.check(fal={"url": "http://127.0.0.1:8189", "keys": {"requests": self.key("fal.key")}})
+        self.assertEqual(bad, 0, text)
+        self.assertIn("[ -- ] API definition ltx_alpha_griptape: not sent by this gateway, which has no lanes for "
+                      "griptape (providers.griptape in gateway.yaml)", text)
+
+    def test_a_gateway_with_griptape_checks_its_definition(self):
+        bad, text = self.check(griptape={"url": BASE, "keys": {"requests": self.key("gt.key")}})
+        self.assertEqual(bad, 0, text)
+        self.assertIn(f"[ ok ] griptape: 2 lane(s), sent to {BASE}, its keys read (account test-pilot)", text)
+        self.assertIn("[ ok ] API definition ltx_alpha_griptape: the gateway can send it", text)
+        self.assertNotIn(KEY, text)
+
+    def test_a_definition_that_is_broken_still_fails_where_it_has_no_lanes(self):
+        broken = self.tmp / "workflows"
+        shutil.copytree(REPO / "workflows" / "ltx_alpha_griptape", broken / "ltx_alpha_griptape")
+        text = (broken / "ltx_alpha_griptape" / "process.yaml").read_text(encoding="utf-8")
+        (broken / "ltx_alpha_griptape" / "process.yaml").write_text(
+            text.replace("endpoint: ltx/video-alpha-gen", "endpoint: ltx/video-other"), encoding="utf-8")
+        import contextlib
+        import io
+        from comfyfarm import cli
+        cfg = AgentConfig(name="gw", base_dir=str(self.tmp), workflows_dir=str(broken),
+                          gateway={"enabled": True, "providers": {"griptape": {"url": BASE, "keys": {
+                              "requests": self.key("gt.key")}}}})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            bad = cli.check_gateway(cfg)
+        self.assertEqual(bad, 1, out.getvalue())
+        self.assertIn("no reviewed model ltx/video-other", out.getvalue())
 
 
 class TheStandIn(Tmp):

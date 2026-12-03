@@ -423,7 +423,8 @@ class TheStandIn(unittest.TestCase):
                 takes, gives, _ = FD.schemas(described(endpoint))
                 self.assertEqual(set(takes["properties"]), set(M.MODELS[endpoint]))
                 self.assertIn(M.OUTPUT.get(endpoint, "images"), gives["properties"])
-        api = {wf.api["endpoint"] for wf in ApiRegistry(REPO / "workflows").workflows.values()}
+        api = {wf.api["endpoint"] for wf in ApiRegistry(REPO / "workflows").workflows.values()
+               if wf.provider == "fal"}
         self.assertEqual(api - set(M.MODELS), set())         # each reviewed definition runs on the stand-in
         self.assertEqual(api - set(M.PRICES), set())
 
