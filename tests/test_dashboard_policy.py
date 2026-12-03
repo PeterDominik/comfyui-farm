@@ -107,7 +107,7 @@ class PolicyTab(unittest.TestCase):
         parser = Panels("tab-policy")
         parser.feed(html)
         self.assertEqual([(p["h2"], p["tables"]) for p in parser.panels], [
-            ("Policy", 0), ("Show rules", 1), ("Licence rules", 1), ("Provider rules", 1), ("Budgets", 1),
+            ("", 0), ("Show rules", 1), ("Licence rules", 1), ("Provider rules", 1), ("Budgets", 1),
             ("Quotas", 1), ("Models and licences", 1)])
         self.assertIn('<button data-tab="policy" id="policyTab" hidden>Policy</button>', html)
         self.assertIn('<script src="/policy.js"></script>', html)

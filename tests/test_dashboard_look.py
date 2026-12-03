@@ -50,10 +50,51 @@ class ThePage(unittest.TestCase):
         self.assertIn("filter: var(--logo);", self.css)
 
     def test_sharp_grotesk_from_the_manager(self):
-        for f in ("SharpGrotesk-Bold10.woff2", "SharpGrotesk-Book15.woff2", "SharpGrotesk-Medium15.woff2",
-                  "SharpGrotesk-Medium20.woff2"):
-            self.assertIn(f'url("/fonts/{f}")', self.css)
+        # Rodeo's Web/WOFF2 files as that folder names them, so the package is copied as it comes (decision 0081)
+        asked = re.findall(r'url\("/fonts/([^"]+)"\)', self.css)
+        self.assertEqual(set(asked), {"SharpGroteskBold-10.woff2", "SharpGroteskLight-15.woff2",
+                                      "SharpGroteskMedium-15.woff2", "SharpGroteskBold-15.woff2",
+                                      "SharpGroteskMedium-20.woff2", "SharpGroteskBold-20.woff2"})
         self.assertNotIn("fonts.googleapis.com", self.html)       # nothing from outside Rodeo
+
+
+class AsTheMockupDrawsIt(unittest.TestCase):
+    """The approved mockup's layout (decision 0081)."""
+
+    def setUp(self):
+        self.html = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.header = self.html[self.html.index("<header>"):self.html.index("</header>")]
+
+    def test_one_header_row_with_the_tabs(self):
+        self.assertIn('<nav class="tabs" id="tabs" aria-label="Dashboard">', self.header)
+        self.assertLess(self.header.index('data-theme-set="dark"'), self.header.index('data-theme-set="light"'))
+        self.assertIn('<label id="userBox" class="chip">', self.header)
+        self.assertIn("[hidden] { display: none !important; }", self.html)   # a page's flex never shows a hidden tab
+
+    def test_every_tab_opens_with_a_page_title(self):
+        for tab, title in (("submit", "Submit"), ("batch", "Batch"), ("queue", "Queue"), ("machines", "Machines"),
+                           ("runtimes", "Run times"), ("usage", "Usage"), ("policy", "Policy"), ("spend", "Spend"),
+                           ("alerts", "Alerts")):
+            start = self.html.index(f'id="tab-{tab}"')
+            head = self.html[start:self.html.index("</h2>", start)]
+            self.assertIn('<div class="sechead pagehead">', head, tab)
+            self.assertTrue(head.endswith(f"<h2>{title}"), tab)
+        self.assertIn('$("#queueKicker").textContent', self.html)
+        self.assertIn('$("#machinesKicker").textContent', self.html)
+
+    def test_labelled_pickers_and_the_submit_form(self):
+        for el in ("wfSearch", "provSelect", "taskSelect", "wfSelect", "bSearch", "bProv", "bTask", "batchWf"):
+            self.assertIn(f'<label class="lbl" for="{el}">', self.html)
+        self.assertIn('<div class="cardshead" id="wfCardsHead"></div>', self.html)
+        for part in ('<div class="jobmain"><div class="jobhead">',
+                     '<aside class="jobside" aria-label="What it writes">',
+                     '<div class="dest" id="dest" aria-live="polite">',
+                     '<button class="primary" type="submit">Submit job</button>'):
+            self.assertIn(part, self.html)
+        catalog = (STATIC / "catalog.js").read_text(encoding="utf-8")
+        self.assertIn("function catalogPath(name)", catalog)
+        self.assertIn('cardsHead: "#wfCardsHead"', catalog)
+        self.assertIn('<span class="nopic">no preview yet</span>', catalog)
 
 
 class Served(unittest.TestCase):
@@ -78,14 +119,14 @@ class Served(unittest.TestCase):
     def test_fonts_from_the_shared_folder_only(self):
         share = self.tmp / "bank"
         (share / "fonts").mkdir(parents=True)
-        (share / "fonts" / "SharpGrotesk-Book15.woff2").write_bytes(b"wOF2 font")
+        (share / "fonts" / "SharpGroteskMedium-15.woff2").write_bytes(b"wOF2 font")
         (share / "secret.txt").write_text("no", encoding="utf-8")
         c = self.make(str(share))
-        r = c.get("/fonts/SharpGrotesk-Book15.woff2")
+        r = c.get("/fonts/SharpGroteskMedium-15.woff2")
         self.assertEqual((r.status_code, r.headers["content-type"], r.content), (200, "font/woff2", b"wOF2 font"))
-        for bad in ("SharpGrotesk-Bold10.woff2", "..%2Fsecret.txt", "secret.txt", ".hidden.woff2"):
+        for bad in ("SharpGroteskBold-10.woff2", "..%2Fsecret.txt", "secret.txt", ".hidden.woff2"):
             self.assertEqual(c.get(f"/fonts/{bad}").status_code, 404, bad)
-        self.assertEqual(self.make().get("/fonts/SharpGrotesk-Book15.woff2").status_code, 404)   # no shared folder
+        self.assertEqual(self.make().get("/fonts/SharpGroteskMedium-15.woff2").status_code, 404)   # no shared folder
 
 
 if __name__ == "__main__":

@@ -84,7 +84,7 @@ class UsageTab(unittest.TestCase):
     def test_a_tab_of_its_own(self):
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         self.assertIn('<button data-tab="usage">Usage</button>', html)
-        self.assertIn('<section id="tab-usage" hidden>', html)
+        self.assertIn('<section id="tab-usage" class="page" hidden>', html)
         self.assertIn('<script src="/usage.js"></script>', html)
         self.assertIn('"usage"', html.split("const TABS = ")[1].split("\n")[0])
         script = SCRIPT.read_text(encoding="utf-8")

@@ -109,13 +109,23 @@ function catalogThumb(name) {
   return `/api/v1/workflows/${encodeURIComponent(name)}/thumbnail` + (key ? "?key=" + encodeURIComponent(key) : "");
 }
 
+// Where a workflow is in the menus, as Submit's form heads it: "ComfyUI Local › Masking", or "".
+function catalogPath(name) {
+  for (const p of catalogTree || []) {
+    for (const t of p.tasks || []) {
+      if ((t.workflows || []).some(w => w.name === name)) return `${catalogProviderLabel(p)} › ${t.label}`;
+    }
+  }
+  return "";
+}
+
 // The pickers of one tab, drawn from `tree`: three menus (ids.provider, ids.task, ids.workflow),
 // a search field and its list (ids.search, ids.results) and, where the tab has one, the cards
-// of the picked task's workflows with their pictures (ids.cards). onPick(name) runs after a
-// workflow is picked by any of them; show(name) picks one without it.
+// of the picked task's workflows with their pictures (ids.cards, headed by ids.cardsHead).
+// onPick(name) runs after a workflow is picked by any of them; show(name) picks one without it.
 function catalogPicker(tree, ids, onPick) {
   const el = id => (id ? $(id) : null);
-  const search = el(ids.search), list = el(ids.results), cards = el(ids.cards);
+  const search = el(ids.search), list = el(ids.results), cards = el(ids.cards), head = el(ids.cardsHead);
   let hits = [], at = 0;
 
   function fill(choice) {
@@ -136,10 +146,16 @@ function catalogPicker(tree, ids, onPick) {
     const p = tree.find(x => x.name === pick.provider);
     const t = p && (p.tasks || []).find(x => (x.name ?? "") === pick.task);
     const ws = t ? t.workflows || [] : [];
+    const many = `${ws.length} workflow${ws.length === 1 ? "" : "s"}`;
+    if (head) head.innerHTML = t ? `<span class="lbl">${esc(t.label)} <span class="faint">· ${many}</span></span>`
+      + `<span class="help">Pictures from each workflow folder's thumbnail.webp</span>` : "";
     cards.innerHTML = ws.map(w => `<button type="button" class="wfcard${w.name === pick.workflow ? " on" : ""}"
         data-wf="${esc(w.name)}" title="${esc(w.description || "")}" aria-pressed="${w.name === pick.workflow}">
-        <span class="wfthumb">${w.thumbnail ? `<img src="${esc(catalogThumb(w.name))}" alt="" loading="lazy">` : ""}</span>
-        <span class="wfname">${esc(catalogWorkflowLabel(w))}</span></button>`).join("");
+        <span class="wfthumb">${w.thumbnail ? `<img src="${esc(catalogThumb(w.name))}" alt="" loading="lazy">`
+          : `<span class="nopic">no preview yet</span>`}
+          ${p?.offsite ? '<span class="lbl offsite">Off-site</span>' : ""}</span>
+        <span class="wftext"><span class="wfname">${esc(catalogWorkflowLabel(w))}</span>
+        <span class="wfdesc">${esc(w.description || "")}</span></span></button>`).join("");
   }
   function show(name) {
     const where = catalogWhere(tree, name);
@@ -217,7 +233,8 @@ async function catalogInit() {
   $("#catalogPickers").classList.toggle("plain", !catalogTree);
   if (!catalogTree) return;
   catalogSubmit = catalogPicker(catalogTree, { provider: "#provSelect", task: "#taskSelect", workflow: "#wfSelect",
-                                               search: "#wfSearch", results: "#wfResults", cards: "#wfCards" },
+                                               search: "#wfSearch", results: "#wfResults", cards: "#wfCards",
+                                               cardsHead: "#wfCardsHead" },
                                 () => switchWorkflow());
   catalogSubmit.fill({});
 }

@@ -31,6 +31,8 @@ approved a mockup, asked for the light theme to be the default, and for a switch
 
 ## Consequences
 
+- 0081 lays the page out as the mockup draws it and names the font files as Rodeo's package does.
+
 - The fonts need one copy into the shared folder per farm. The README says which.
 - Other tabs keep their layout: only colour, type and corners changed, so nothing an artist does
   moved.

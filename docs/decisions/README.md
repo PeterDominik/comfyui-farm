@@ -86,3 +86,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0078](0078-a-shots-camera-from-depth-anything-3.md) | A shot's camera from Depth Anything 3, as a Nuke script: a spike on rnd | accepted |
 | [0079](0079-workflow-pictures-and-search.md) | The dashboard's workflow pickers: one for Submit and Batch, a search, pictures | accepted |
 | [0080](0080-rodeo-fx-look-for-the-dashboard.md) | The dashboard in Rodeo FX's look: light by default, a dark theme, Sharp Grotesk | accepted |
+| [0081](0081-the-dashboard-as-the-mockup-draws-it.md) | The dashboard as the approved mockup draws it; Sharp Grotesk by Rodeo's own file names | accepted |
