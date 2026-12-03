@@ -1,4 +1,4 @@
-"""ComfyFarm panel for Nuke: submit and track farm jobs without the web browser.
+"""ComfyFarm panel (Nuke today): submit and track farm jobs without the web browser.
 
 The panel builds its form from the farm's workflow definitions, so it shows the same
 fields as the web dashboard and stays in sync when a workflow changes. Artists
@@ -31,13 +31,7 @@ import os
 import threading
 import time
 
-try:
-    import comfyfarm_client as farm
-except ImportError:   # run straight from a checkout: python client/nuke/comfyfarm_panel.py
-    import os
-    import sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-    import comfyfarm_client as farm
+import comfyfarm_client as farm   # beside this file in client/
 
 STATUS_COLORS = {"preparing": "#ecc98a", "queued": "#cdbdf0", "dispatched": "#b8c6d8", "running": "#9fcdf2",
                  "postprocessing": "#9fcdf2", "done": "#93d6a6", "failed": "#f0a59c", "cancelled": "#a3a9b0"}

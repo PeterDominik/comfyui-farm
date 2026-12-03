@@ -81,7 +81,8 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
 | `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
-| `client/nuke/` | Nuke panel: the dashboard's form and job list inside Nuke |
+| `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
+| `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
 | `deploy/comfyui/` | The farm's ComfyUI: `environment.yaml` (versions, node packs, models) and `extra_model_paths.yaml` (see *The farm's ComfyUI*) |
 | `deploy/shotgrid/menu.yaml` | Which shows have the farm in ShotGrid's right-click menu, and the address it posts to (see *ShotGrid right-click*) |
@@ -157,7 +158,7 @@ If the manager moves to another machine, start it there: artists and agents foll
 ```
 /rdo/bank/comfy_farm/
   manager.json       {"url": "http://<manager>:8000", "version": ..., ...}
-  client/            comfyfarm_client.py and nuke/ (the panel)
+  client/            comfyfarm_client.py, comfyfarm_panel.py and nuke/
 ```
 
 ### An agent on a Linux GPU machine
@@ -963,7 +964,7 @@ its image inputs as input arrows, and its result as its output (decision 0051).
 - With the retention sweeper on, the status says when a version's frames are deleted, and
   *Expired* after. Publish what you keep.
 
-Outside Nuke, `python client/nuke/comfyfarm_panel.py` opens the same panel as a window,
+Outside Nuke, `python client/comfyfarm_panel.py` opens the same panel as a window,
 if PySide6 or PySide2 is installed.
 
 ### Parameters for `ltx25_alpha_gen`
