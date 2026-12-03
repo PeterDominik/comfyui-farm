@@ -28,7 +28,7 @@
       "mode.ref_view_strategy": "saddle_balanced",
       "mode.pose_method": "cam_dec",
       "da3_model": [
-        "94",
+        "111",
         0
       ],
       "image": [
@@ -87,6 +87,19 @@
     "class_type": "ComfyFarmSaveCamera",
     "_meta": {
       "title": "ComfyFarm Save Camera (Nuke)"
+    }
+  },
+  "111": {
+    "inputs": {
+      "frames_at_once": 8,
+      "da3_model": [
+        "94",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmDA3HeadChunks",
+    "_meta": {
+      "title": "ComfyFarm DA3 Head Chunks"
     }
   }
 }
