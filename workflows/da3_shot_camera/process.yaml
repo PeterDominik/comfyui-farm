@@ -67,15 +67,6 @@ params:
       How DA3 works out the camera: cam_dec (its camera decoder, learned) or ray_pose (from its
       3D rays). Try the other if the camera's lens or path looks wrong.
 
-  precision:
-    type: choice
-    label: Precision
-    choices: [fp32, bf16]
-    default: fp32
-    help: >
-      fp32 works with both camera methods. bf16 takes about half the GPU memory, but only with
-      Camera from ray_pose: ComfyUI's cam_dec stops at bf16 with a dtype mismatch.
-
   output_path:
     type: output_folder
     label: Output folder
@@ -96,13 +87,13 @@ runner:
   type: comfyui
   template: workflow_api.json
   # Only ComfyUI's own DA3 nodes (0.46.4, comfy_extras/nodes_depth_anything_3.py) and the farm's.
-  # Load Depth Anything 3 (node 94) at weight_dtype fp32 by default (precision): in multiview mode with cam_dec,
-  # ComfyUI's DA3 camera decoder (comfy/ldm/depth_anything_3/camera.py) casts its input to float32
-  # but not its weights, so 16-bit weights stop the run with a dtype mismatch at fc_t (Peter's
-  # first run on the 3090, 2 December 2026; 0.46.4 and ComfyUI's master alike). DA3-Base is 0.12B
-  # parameters, so fp32 costs about 0.5 GB of weights; its activations are what fill the card.
-  # bf16 halves them, with ray_pose (Peter's 153 frames at 504 ran out on the 3090 at fp32,
-  # with about 13 GB held by other models; the 5090 ran them, 2 December 2026).
+  # Load Depth Anything 3 (node 94) at weight_dtype fp32: ComfyUI's DA3 casts to float32 in
+  # places (its camera decoder's input, the depth head's position embedding) but not its weights,
+  # so 16-bit weights stop a multiview run with a dtype mismatch (Peter's runs on the 3090, 2
+  # December 2026; 0.46.4 and ComfyUI's master alike). DA3-Base at fp32 is about 0.5 GB.
+  # ComfyFarm DA3 Head Chunks (node 111) makes DA3's depth head work 8 frames at a time: it ran
+  # every frame at once at output size, so 153 frames at 504 ran out of memory on the 3090 (the
+  # 5090's 32 GB took them). The backbone and the camera still see the whole shot.
   # Run Depth Anything 3 (node 93) in multiview mode, ref_view_strategy saddle_balanced (the
   # view most like the others anchors the world), upper_bound_resize at the working size.
   # Render (node 92) passes the depth through raw. ComfyFarm Save Camera (node 110) keys the
@@ -118,9 +109,6 @@ runner:
     pose_method:
       targets:
         - {node: "93", input: mode.pose_method, class: DA3Inference}
-    precision:
-      targets:
-        - {node: "94", input: weight_dtype, class: LoadDA3Model}
 
   outputs:
     # Writes the frames. The farm points it at the job's folder, then renames them.

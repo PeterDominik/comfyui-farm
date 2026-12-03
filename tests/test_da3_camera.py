@@ -162,9 +162,10 @@ class TheSpike(unittest.TestCase):
         self.assertEqual((p["108"]["inputs"]["bit_depth"], p["92"]["inputs"]["output.normalization"]), ("32", "raw"))
         # ComfyUI's DA3 camera decoder casts its input to float32, not its weights: fp32 or it stops.
         self.assertEqual(p["94"]["inputs"]["weight_dtype"], "fp32")
-        p = wf.build(wf.validate({"input": "x", "precision": "bf16", "pose_method": "ray_pose"}))
-        self.assertEqual((p["94"]["inputs"]["weight_dtype"], p["93"]["inputs"]["mode.pose_method"]),
-                         ("bf16", "ray_pose"))
+        # Its depth head 8 frames at a time (ComfyFarm DA3 Head Chunks, between the loader and DA3).
+        self.assertEqual((p["93"]["inputs"]["da3_model"], p["111"]["inputs"]), (["111", 0],
+                         {"frames_at_once": 8, "da3_model": ["94", 0]}))
+        self.assertNotIn("precision", wf.params)
         with self.assertRaises(Exception):
             wf.validate({"input": "x", "resolution": "500"})                  # not a multiple of 14
 
@@ -177,3 +178,63 @@ class TheSpike(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def CAT(values, dim):                              # torch.cat's call, with numpy
+    return np.concatenate(values, axis=dim)
+
+
+class HeadChunks(unittest.TestCase):
+    """ComfyFarm DA3 Head Chunks: DA3's depth head on a few frames at a time gives what it gives
+    on all of them at once, joined back in order; numpy's concatenate stands in for torch.cat."""
+
+    class Head:                                     # a DPT head: each frame's depth on its own
+        def __init__(self):
+            self.calls = []
+
+        def forward(self, feats, H, W, patch_start_idx=0, **kwargs):
+            f = feats[0][0]                         # (B, S, N, C)
+            self.calls.append((f.shape[1], H, W, kwargs))
+            return {"depth": f.sum(-1) * H, "ray": np.stack([f.mean(-1)] * 6, -1) + W}
+
+        def __call__(self, *args, **kwargs):        # as nn.Module calls its forward
+            return self.forward(*args, **kwargs)
+
+    def feats(self, views=20):
+        rng = np.random.default_rng(3)
+        return [(rng.random((1, views, 12, 4)), rng.random((1, views, 4))) for _ in range(4)]
+
+    def test_the_same_depth_a_few_frames_at_a_time(self):
+        from comfyfarm_nodes import da3_chunks as DC
+        head, feats = self.Head(), self.feats(20)
+        whole = head(feats, H=280, W=504, patch_start_idx=0)
+        DC.patch_head(head, 8, cat=CAT)
+        head.calls.clear()
+        parts = head(feats, H=280, W=504, patch_start_idx=0, extra=1)
+        self.assertEqual([c[0] for c in head.calls], [8, 8, 4])            # 20 views, 8 at a time
+        self.assertEqual(head.calls[0][1:], (280, 504, {"extra": 1}))
+        self.assertEqual(set(parts), {"depth", "ray"})
+        for key in whole:
+            self.assertEqual(parts[key].shape, whole[key].shape)
+            self.assertTrue(np.array_equal(parts[key], whole[key]), key)
+        self.assertIsInstance(head, self.Head)                              # Run DA3's isinstance checks hold
+
+    def test_few_frames_go_as_they_are_and_repatching_doesnt_stack(self):
+        from comfyfarm_nodes import da3_chunks as DC
+        head = self.Head()
+        DC.patch_head(head, 8, cat=CAT)
+        DC.patch_head(head, 4, cat=CAT)                         # again: around the original
+        head(self.feats(1), H=14, W=14)                                    # mono mode: one view
+        head(self.feats(10), H=14, W=14)
+        self.assertEqual([c[0] for c in head.calls], [1, 4, 4, 2])
+        self.assertEqual(head.forward.comfyfarm_chunks, 4)
+
+    def test_the_node(self):
+        from comfyfarm_nodes import da3_chunks as DC
+        import types
+        diffusion = types.SimpleNamespace(head=self.Head())
+        model = types.SimpleNamespace(model=types.SimpleNamespace(diffusion_model=diffusion))
+        self.assertIs(DC.ComfyFarmDA3HeadChunks().patch(model, 8)[0], model)
+        self.assertEqual(model.model.diffusion_model.head.forward.comfyfarm_chunks, 8)
+        spec = DC.ComfyFarmDA3HeadChunks.INPUT_TYPES()["required"]
+        self.assertEqual((spec["da3_model"], spec["frames_at_once"][1]["default"]), (("DA3_MODEL",), 8))

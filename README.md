@@ -102,7 +102,7 @@ Easy-Use, KJNodes, RES4LYF and ComfyUI-LTXVideo, plus
 [ComfyUI-Chord](https://github.com/ubisoft/ComfyUI-Chord) with `chord_v1.safetensors` in
 `ComfyUI/models/checkpoints` for `chord_pbr`. CHORD's weights are under Ubisoft's
 research-only licence. The farm's own nodes (`comfyui_nodes/`: *ComfyFarm Load Images*,
-*ComfyFarm Load Image*, *ComfyFarm Save Image*, *ComfyFarm Pro Alpha*, *ComfyFarm Save Camera*) come with this repo; the setup scripts link
+*ComfyFarm Load Image*, *ComfyFarm Save Image*, *ComfyFarm Pro Alpha*, *ComfyFarm Save Camera*, *ComfyFarm DA3 Head Chunks*) come with this repo; the setup scripts link
 them into ComfyUI (`--comfyui` on Linux, `-ComfyUIDir` on Windows). The tools for EXR and movie inputs come with the Python
 requirements: `oiiotool` (OpenImageIO, with OpenColorIO) and `ffmpeg` (imageio-ffmpeg).
 
@@ -1143,10 +1143,13 @@ from frame to frame, and solves the shot's camera.
 | `input` | required | A sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 300 frames a job |
 | `resolution` | 504 | The longer side DA3 sees each frame at, 280–1008, a multiple of 14; more takes far more GPU memory |
 | `pose_method` | cam_dec | How DA3 works out the camera: `cam_dec` (its camera decoder) or `ray_pose` (from its 3D rays) |
-| `precision` | fp32 | `bf16` takes about half the GPU memory, with `ray_pose` only (ComfyUI's `cam_dec` stops at bf16) |
 | `output_path` | show default | Root folder: `<this>/<shot>/<source>.da3cam_vNNN.<frame>.exr`, and `<source>.da3cam_vNNN.nk` beside them |
 
 - **Depth:** 32-bit float EXRs, one `Y` channel, DA3's raw depth, no preview movie.
+- **Memory:** *ComfyFarm DA3 Head Chunks* makes DA3's depth head turn 8 frames at a time into
+  depth (it did the whole shot at once, which ran a 24 GB card out of memory at 153 frames);
+  the backbone and the camera still see every frame. DA3 runs at fp32: ComfyUI's DA3 stops on a
+  dtype mismatch at 16 bits in multi-view mode.
 - **Camera:** *ComfyFarm Save Camera* writes one animated Camera2 in a `.nk`, keyed on the
   shot's frames: File › Import Script in Nuke, or paste it. DA3's OpenCV axes are turned to
   Nuke's (y up, looking down -z), as ComfyUI's own DA3 mesh is; `rot_order ZXY`; a 36 mm wide

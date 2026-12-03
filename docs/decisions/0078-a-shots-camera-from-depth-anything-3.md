@@ -35,9 +35,16 @@ every frame attends to every other.
 - **DA3 is loaded at fp32.** ComfyUI's DA3 camera decoder casts its input to float32 but not
   its weights, so in multiview mode with cam_dec 16-bit weights stop the run with a dtype
   mismatch (Peter's first run, 2 December; still so on ComfyUI's master). DA3-Base at fp32 is
-  about 0.5 GB of weights; the spike's memory figures are at fp32. A `precision` choice offers
-  bf16, about half the memory, with ray_pose only (Peter's 153 frames at 504 ran out on the
-  3090 at fp32, with about 13 GB held by other models; the 5090 ran them).
+  about 0.5 GB of weights; the spike's memory figures are at fp32. bf16 doesn't work in
+  multi-view mode at all: the depth head's position embedding is float32 too, so it stops on
+  the same mismatch with either pose method (a `precision` choice offered it for a day).
+- **DA3's depth head works 8 frames at a time** (ComfyFarm DA3 Head Chunks, a farm node
+  between the loader and Run Depth Anything 3). The head turns each frame's features into its
+  depth on its own, but ComfyUI ran all of a shot's frames through it at once, at output size:
+  153 frames at 504 ran the 3090 out of memory, where the 5090's 32 GB took them. The node
+  patches the loaded model's head forward to run on 8 views at a time and join them in order,
+  the same result; the backbone and the camera still see every frame. ComfyUI's compiler
+  (`--disable-comfy-compiler`) isn't involved: DA3 doesn't run through it.
 - **The camera file is copied like any generic output.** ComfyUI's client now takes the path
   the generic route gives as text (it took only a Path, so the 5090's run failed collecting).
 
