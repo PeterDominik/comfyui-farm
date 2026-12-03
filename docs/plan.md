@@ -107,8 +107,8 @@ Griptape. It runs on the three pilot machines and the `rnd` project.
    Griptape is added with no change to core code. The spike (3 December, LTX alpha
    generation) found it is a Griptape Cloud call, so it is off-site: Griptape Cloud is a
    gateway provider with an adapter that speaks its proxy directly, no engine on the farm
-   (decision 0086). Built in pull requests: 1, the provider, adapter and stand-in; 2, a
-   per-provider encode setting for the clip; 3, the LTX alpha definition with its price,
+   (decision 0086). Built in pull requests: 1, the provider, adapter and stand-in; 2, the
+   clip made as good as the provider takes (decision 0087); 3, the LTX alpha definition with its price,
    licence line and policy rule, tried on a real clip.
 9. **More fal.ai models (P6).** `comfyfarm fal draft <endpoint>` drafts a process.yaml from
    fal.ai's schema, and each one is reviewed. Gate: a new model is one reviewed process.yaml
