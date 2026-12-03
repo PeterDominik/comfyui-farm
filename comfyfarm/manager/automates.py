@@ -167,6 +167,74 @@ def build(farm, spec: dict, user: str) -> dict:
     return out
 
 
+def dispatch_node(farm, spec: dict) -> dict:
+    """POST /api/v1/automates/dispatch: the options for Houdini's ComfyFarm dispatch node, a
+    dispatch_graph_rdo that runs the farm's graph after the renders (decision 0087). The same
+    rules and writer as an Automate's (shotgrid.automate), without the Automate's own fields:
+    {graph, workflow, options, words, pairs, params, publish_params, problems, ok}. The node
+    adds the input itself, as it is when it is submitted."""
+    _require(farm)
+    show = str(spec.get("show") or "").strip()[:64] or None
+    wf = farm.registry.workflows.get(str(spec.get("workflow") or ""))
+    if wf is not None and (farm.provider_off(wf) or wf.hidden is True):
+        wf = None
+    problems: list[dict] = []
+    why_not = _why_not(farm, wf, show) if wf is not None else None
+    if wf is None or why_not:
+        problems.append({"field": "workflow", "text": f"{spec.get('workflow') or 'That workflow'} can't run from "
+                                                      f"the farm's graph: {why_not or 'there is no such workflow'}."})
+        return {"graph": farm.cfg.shotgrid.automate.graph, "workflow": None, "options": "", "words": [],
+                "pairs": [], "params": {}, "publish_params": None, "problems": problems, "ok": False}
+    given = {k: v for k, v in (spec.get("params") or {}).items() if k not in wf.ports}
+    params = AU._params(wf, given, problems)
+    publishes = bool(spec.get("publish"))
+    pp: dict = {}
+    if publishes:
+        o = _publish(farm, wf)
+        if o.get("why"):
+            problems.append({"field": "publish", "text": f"{wf.label or wf.name} can't be published from the farm: "
+                                                         f"{o['why']}"})
+        raw = spec.get("publish_params") or {}
+        for key in sorted(set(raw) - set(AU.PUBLISH_KEYS)):
+            problems.append({"field": f"publish.{key}", "text": f"The farm's publish takes {', '.join(AU.PUBLISH_KEYS)}"
+                                                                f", not {key}."})
+        for key in AU.PUBLISH_KEYS:
+            value = raw.get(key)
+            if key == "dry_run":
+                if value:
+                    pp[key] = True
+                continue
+            value = str(value or "").strip()
+            if not value:
+                continue
+            why = AU.unsafe(value, f"The publish's {key}")
+            if why:
+                problems.append({"field": f"publish.{key}", "text": why})
+            elif key == "step" and o.get("steps") and value not in o["steps"]:
+                problems.append({"field": "publish.step", "text": f"{value} isn't one of the steps the farm "
+                                                                  f"publishes to ({', '.join(o['steps'])})."})
+            elif key == "template" and o.get("templates") and value not in o["templates"]:
+                problems.append({"field": "publish.template", "text": f"{value} isn't a usable Nuke template for "
+                                                                      f"{wf.label or wf.name}."})
+            elif key == "description" and len(value) > 500:
+                problems.append({"field": "publish.description", "text": "The daily's description is over 500 "
+                                                                         "characters, the farm's limit."})
+            elif (key, value) not in (("step", o.get("step")), ("template", o.get("template"))):
+                pp[key] = value               # the workflow's own step and template go without saying
+    options, words, pairs = "", [], []
+    if not problems:
+        try:
+            options, words = AU.graph_options(wf.name, params, publish=publishes, publish_params=pp,
+                                              dry_run=bool(spec.get("dry_run")))
+            pairs = AU.dispatch_pairs(words)
+        except ValueError as e:
+            problems.append({"field": "options", "text": f"The farm couldn't write the graph's options ({e}). "
+                                                         f"Tell the farm's admins."})
+    return {"graph": farm.cfg.shotgrid.automate.graph, "workflow": {"name": wf.name, "label": wf.label or wf.name},
+            "options": options, "words": words, "pairs": pairs, "params": params,
+            "publish_params": pp if publishes else None, "problems": problems, "ok": not problems}
+
+
 def _version_step(farm, vid: int) -> tuple[dict | None, bool]:
     """The Version's pipeline step ({id, name} or None), and whether the site has the field."""
     field = farm.cfg.shotgrid.automate.step_field

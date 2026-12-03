@@ -915,7 +915,32 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   `$F4` and other frame expressions become the farm's `%04d`.
 - **A finished job** becomes a File COP in `/img/comfyfarm` (one per map for texture jobs), and
   its menu in the Queue has **Open in RV**.
-- **Create node** is off: the ComfyFarm ROP node comes next.
+- **Create node** makes a ComfyFarm dispatch node in the ROP network, wired from the selected
+  node (decision 0087). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
+  the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
+  Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below).
+
+#### The ComfyFarm dispatch node
+
+A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's graph
+(`shotgrid.automate.graph`), its Graph Options written by the farm. Its ComfyFarm folder picks
+the input, worked out when Tractor submits:
+
+| Input | What the farm gets |
+|---|---|
+| Auto | the slapcomp above it if there is one, else the render's frames |
+| The slapcomp's newest render | `latest:` and its Previous Renders path: the graph takes the newest `vN` when it runs |
+| The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
+| A path | as typed: `/path/x.%04d.exr 1001-1100` |
+
+```
+renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
+renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 beside it
+                \-> comfyfarm_<wf> ---/
+```
+
+Not yet usable on the farm: the graph still requires `--versionId`. Its new `input` parameter
+(and `latest:`) is a change made on Rodeo's network (decision 0087).
 
 Install: *Deploying → Artists (Houdini)*.
 
@@ -1876,6 +1901,7 @@ retention:
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences, publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
+| POST | `/api/v1/automates/dispatch` | Houdini's ComfyFarm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
 | GET | `/api/v1/automates?show=` | Every Daiquiri Automate running the farm's graph (or one show's): `automates` `[{id, url, show, name, status, on, held, workflow, owner, mine, spec…}]` (`spec`: the form that wrote it), `can_publish`, `why` |

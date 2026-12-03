@@ -28,6 +28,8 @@ What is here, none of which writes to ShotGrid:
                       (its status, its step, its shot); the publish type is Daiquiri's alone
   options_of()        the farm's options read back, and spec_of() the form that wrote an
                       Automate, to edit it or copy it to another show (decision 0085)
+  dispatch_pairs()    the same options as a dispatch_graph_rdo's name/value rows, for
+                      Houdini's ComfyFarm dispatch node (decision 0087)
 
 The manager's side (comfyfarm.manager.automates) asks ShotGrid and the farm for the rest."""
 
@@ -40,8 +42,8 @@ import re
 import shlex
 
 __all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "unsafe", "runs_from_a_flip", "form_params", "sequences",
-           "context_of", "matches", "literal", "graph_options", "build", "fires", "shell_safe", "options_of",
-           "spec_of"]
+           "context_of", "matches", "literal", "graph_options", "dispatch_pairs", "build", "fires", "shell_safe",
+           "options_of", "spec_of"]
 
 # What a shell reads in a double-quoted string or around it. Some are safe inside the quotes,
 # but none is needed in a prompt, a name or a description, and refusing them all keeps the
@@ -218,6 +220,22 @@ def graph_options(workflow: str, params: dict | None = None, publish: bool = Fal
     if not shell_safe(options, words):
         raise ValueError("the options wouldn't read back as written")
     return options, words
+
+
+def dispatch_pairs(words: list[str]) -> list[list[str]]:
+    """graph_options()' words as a dispatch_graph_rdo's Graph Options rows, [[name, value]]:
+    Rodeo's tractorSubmit passes each row on as `--name value` (a list, no shell), so a flag
+    (--publish, --dryRun) gets an empty value, which dispatchGraph ignores for a flag."""
+    out: list[list[str]] = []
+    i = 0
+    while i < len(words):
+        name = words[i]
+        if not name.startswith("--"):
+            raise ValueError(f"{name!r} isn't an option's name")
+        value = words[i + 1] if i + 1 < len(words) and not words[i + 1].startswith("--") else None
+        out.append([name[2:], value or ""])
+        i += 1 if value is None else 2
+    return out
 
 
 def _problem(field: str, text: str) -> dict:

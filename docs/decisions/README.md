@@ -92,3 +92,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0084](0084-automates-built-on-the-dashboard.md) | Daiquiri Automates built and tried on the dashboard, their options written by the farm | accepted |
 | [0085](0085-automates-published-to-shotgrid.md) | The farm's Automates written to ShotGrid by the pipeline's client, and listed across shows | accepted |
 | [0086](0086-the-panel-in-houdini.md) | The panel in Houdini, through a host adapter | accepted |
+| [0087](0087-the-comfyfarm-dispatch-node-in-houdini.md) | Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph | accepted |
