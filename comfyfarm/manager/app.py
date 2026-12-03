@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import html
 import os
+import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -282,6 +283,24 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def environments_js():
         """The Machines tab's runner environments and rollouts, read-only (static/environments.js)."""
         return FileResponse(HERE / "static" / "environments.js", media_type="text/javascript", headers=FRESH)
+
+    @app.get("/rodeofx-logo.png", include_in_schema=False)
+    def logo():
+        """The dashboard's header: Rodeo FX's simplified logo, black (decision 0080)."""
+        return FileResponse(HERE / "static" / "rodeofx-logo.png", media_type="image/png", headers=FRESH)
+
+    # The dashboard's font, Sharp Grotesk, is licensed to Rodeo and so not in the repo: its
+    # files are in the shared folder's fonts/ (decision 0080). Without them the page falls
+    # back to the machine's own fonts.
+    FONT_TYPES = {".woff2": "font/woff2", ".woff": "font/woff", ".otf": "font/otf", ".ttf": "font/ttf"}
+
+    @app.get("/fonts/{file}", include_in_schema=False)
+    def font(file: str):
+        kind = FONT_TYPES.get(os.path.splitext(file)[1].lower())
+        path = os.path.join(cfg.share.dir, "fonts", file) if cfg.share.dir else ""
+        if not kind or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}", file) or not os.path.isfile(path):
+            raise HTTPException(404, "No such font.")
+        return FileResponse(path, media_type=kind, headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/client.py", include_in_schema=False)
     def client_download():

@@ -805,7 +805,12 @@ And with an artist's job, on two machines (drain the others):
 
 ## Using it
 
-**Dashboard:** the address in `manager.json` (e.g. `http://wrk1125l.rodeofx.com:9090`). Its tabs:
+**Dashboard:** the address in `manager.json` (e.g. `http://wrk1125l.rodeofx.com:9090`). It is in
+Rodeo FX's look, light by default; the sun and moon in the header switch to the dark theme,
+remembered in that browser. Its font, Sharp Grotesk, is licensed to Rodeo and not in the repo:
+copy `SharpGrotesk-Bold10.woff2`, `SharpGrotesk-Book15.woff2`, `SharpGrotesk-Medium15.woff2` and
+`SharpGrotesk-Medium20.woff2` (rename Rodeo's files to these) into `<share.dir>/fonts/`, and the
+manager serves them. Without them the page uses the machine's fonts (decision 0080). Its tabs:
 
 - **Submit:** pick the provider, the task and the workflow (ComfyUI Local › Masking › SAM3; see
   *Menus: providers and tasks*), fill in the form, check the destination line, submit. The

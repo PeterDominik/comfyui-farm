@@ -3,17 +3,48 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ComfyUI farm</title>
+<title>AI Farm · Rodeo FX</title>
+<script>
+  // The theme before anything is drawn, so a dark page never flashes white (decision 0080).
+  try { document.documentElement.dataset.theme = localStorage.getItem("comfyfarm.theme") === "dark" ? "dark" : "light"; }
+  catch { document.documentElement.dataset.theme = "light"; }
+</script>
 <style>
+  /* Rodeo FX's brand (decision 0080): black and white carry the page, gold is the accent, used
+     sparingly. Green and red say done and failed: there, function comes before the brand. Light
+     is the default; [data-theme="dark"] on <html> is the dark one (the switch in the header). */
+  @font-face { font-family: "Sharp Grotesk 10"; src: url("/fonts/SharpGrotesk-Bold10.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+  @font-face { font-family: "Sharp Grotesk 15"; src: url("/fonts/SharpGrotesk-Book15.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Sharp Grotesk 15"; src: url("/fonts/SharpGrotesk-Medium15.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+  @font-face { font-family: "Sharp Grotesk 20"; src: url("/fonts/SharpGrotesk-Medium20.woff2") format("woff2"); font-weight: 600; font-display: swap; }
   :root {
-    --bg: #15171a; --panel: #1d2024; --panel2: #24282d; --line: #31363c; --text: #d9dde2;
-    --muted: #8b939c; --accent: #e0a24a; --ok: #5fb878; --bad: #e0675b; --run: #5aa3e0; --wait: #a58ad8;
+    --font: "Sharp Grotesk 15", system-ui, "Segoe UI", sans-serif;                  /* body */
+    --font-head: "Sharp Grotesk 10", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;   /* titles */
+    --font-wide: "Sharp Grotesk 20", system-ui, "Segoe UI", sans-serif;             /* labels, tabs, buttons */
     --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --bg: #FFFFFF; --panel: #FFFFFF; --panel2: #F4F4F2; --line: #E2E2DE; --text: #0A0A0A;
+    --muted: #5C5C5C; --accent: #A68B4D; --accent-text: #7A6330; --ok: #2E7D4F; --bad: #C2412F; --run: #8A6F32; --wait: #6B5BA8;
+    --hover: #F7F5F0; --sunk: #FAF9F6; --code: #F6F6F4; --primary-bg: #000000; --primary-fg: #FFFFFF;
+    --shade: rgba(0, 0, 0, .06); --shadow: rgba(0, 0, 0, .14); --backdrop: rgba(0, 0, 0, .35); --logo: none;
     --use: #3987e5; --mem: #d95926;   /* the graphs' two series: checked apart for colour-blind readers on --panel */
+    --b-preparing: #F6EEDC; --c-preparing: #7A5A14; --b-queued: #ECEAF4; --c-queued: #4E4380;
+    --b-dispatched: #E9EDF2; --c-dispatched: #3D4D60; --b-running: #F3EDDF; --c-running: #6E5726;
+    --b-done: #E3F1E8; --c-done: #1F6B40; --b-failed: #F8E1DD; --c-failed: #A33424; --b-cancelled: #EEEEEE; --c-cancelled: #555555;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --bg: #000000; --panel: #0B0B0B; --panel2: #161616; --line: #262626; --text: #F2F2F2;
+    --muted: #9A9A9A; --accent: #A68B4D; --accent-text: #C9AE6F; --ok: #7CC59A; --bad: #E5685A; --run: #C9AE6F; --wait: #a58ad8;
+    --hover: #141414; --sunk: #070707; --code: #050505; --primary-bg: #FFFFFF; --primary-fg: #000000;
+    --shade: rgba(255, 255, 255, .06); --shadow: rgba(0, 0, 0, .6); --backdrop: rgba(0, 0, 0, .65); --logo: invert(1);
+    --b-preparing: #2D2716; --c-preparing: #E3C98A; --b-queued: #24202F; --c-queued: #C9BCEB; --b-dispatched: #1C2026; --c-dispatched: #B8C6D8;
+    --b-running: #2A2416; --c-running: #D9BF84; --b-done: #14291D; --c-done: #93D6A6; --b-failed: #34160F; --c-failed: #F0A59C;
+    --b-cancelled: #1E1E1E; --c-cancelled: #A3A9B0;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  a { color: var(--run); }   /* links (a ShotGrid Version): readable on the dark panels */
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  a { color: var(--accent-text); }   /* links (a ShotGrid Version) */
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
   header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .02em; }
   h1 span { color: var(--accent); }
@@ -46,7 +77,7 @@
   .wfsearch input { width: 100%; }
   .wfresults { position: absolute; z-index: 6; top: calc(100% + 4px); left: 0; width: max(100%, 360px); max-width: calc(100vw - 32px);
                max-height: 420px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
-               box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+               box-shadow: 0 8px 24px var(--shadow); }
   .wfhit { display: flex; gap: 10px; align-items: center; padding: 6px 10px; cursor: pointer; }
   .wfhit.on, .wfhit:hover { background: var(--panel2); }
   .wfhit .wfthumb { width: 48px; height: 48px; flex: none; }
@@ -68,7 +99,7 @@
   textarea { width: 100%; min-height: 54px; resize: vertical; }
   button { cursor: pointer; padding: 5px 12px; }
   button:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); color: #1a1408; border-color: var(--accent); font-weight: 600; }
+  button.primary { background: var(--primary-bg); color: var(--primary-fg); border-color: var(--primary-bg); font-weight: 600; }
   button.small { padding: 2px 8px; font-size: 12px; }
   button:disabled { opacity: .5; cursor: default; }
   form { padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 16px; align-items: start; }
@@ -91,22 +122,23 @@
   th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   tr.row { cursor: pointer; }
-  tr.row:hover td { background: #22262b; }
+  tr.row:hover td { background: var(--hover); }
   .mono { font-family: var(--mono); font-size: 12px; }
   .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
-  .s-preparing { background: #3d3424; color: #ecc98a; } .s-queued { background: #3a3346; color: #cdbdf0; } .s-dispatched { background: #2f3540; color: #b8c6d8; }
-  .s-running, .s-postprocessing { background: #1f3346; color: #9fcdf2; } .s-done { background: #1f3a29; color: #93d6a6; }
-  .s-failed { background: #45231f; color: #f0a59c; } .s-cancelled { background: #33363a; color: #a3a9b0; }
+  .s-preparing { background: var(--b-preparing); color: var(--c-preparing); } .s-queued { background: var(--b-queued); color: var(--c-queued); }
+  .s-dispatched { background: var(--b-dispatched); color: var(--c-dispatched); }
+  .s-running, .s-postprocessing { background: var(--b-running); color: var(--c-running); } .s-done { background: var(--b-done); color: var(--c-done); }
+  .s-failed { background: var(--b-failed); color: var(--c-failed); } .s-cancelled { background: var(--b-cancelled); color: var(--c-cancelled); }
   .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; min-width: 120px; }
   .bar i { display: block; height: 100%; background: var(--run); transition: width .4s; }
   .stage { font-size: 11px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
   .muted { color: var(--muted); }
-  .detail td { background: #191b1e; padding: 14px 18px; }
+  .detail td { background: var(--sunk); padding: 14px 18px; }
   .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 14px; align-items: start; }
   .kv div:nth-child(odd) { color: var(--muted); font-size: 12px; padding-top: 2px; }
   .path { display: flex; gap: 8px; align-items: center; }
   .path code { font-family: var(--mono); font-size: 12px; word-break: break-all; }
-  pre { background: #121417; border: 1px solid var(--line); border-radius: 5px; padding: 10px; max-height: 260px; overflow: auto; font-size: 11px; white-space: pre-wrap; }
+  pre { background: var(--code); border: 1px solid var(--line); border-radius: 5px; padding: 10px; max-height: 260px; overflow: auto; font-size: 11px; white-space: pre-wrap; }
   video { max-width: 520px; width: 100%; border-radius: 5px; border: 1px solid var(--line); background: #000; }
   .warn { color: var(--accent); } .err { color: var(--bad); }
   .empty { padding: 26px; text-align: center; color: var(--muted); }
@@ -115,7 +147,7 @@
   td.problems { color: var(--accent); font-size: 12px; }
   /* Runner environments on the Machines tab (environments.js) */
   th.envcol { text-transform: none; letter-spacing: 0; font-family: var(--mono); font-size: 12px; color: var(--text); }
-  .envsub { font-size: 11px; color: var(--muted); font-weight: 400; font-family: system-ui, "Segoe UI", sans-serif; }
+  .envsub { font-size: 11px; color: var(--muted); font-weight: 400; font-family: var(--font); }
   .enverr { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   div.enverr { padding: 6px 14px; border-bottom: 1px solid var(--line); }
   .envhelp { padding: 8px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
@@ -148,7 +180,7 @@
   .pubmark { font-size: 11px; font-weight: 600; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 0;
            width: min(780px, calc(100vw - 32px)); }
-  dialog::backdrop { background: rgba(0, 0, 0, .55); }
+  dialog::backdrop { background: var(--backdrop); }
   dialog .sechead h2 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
   dialog hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
   .publog { padding: 14px; display: grid; gap: 14px; }
@@ -177,7 +209,7 @@
   .qpick[open] > summary { border-color: var(--accent); }
   .qpop { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; background: var(--panel); border: 1px solid var(--line);
           border-radius: 6px; padding: 8px; min-width: 230px; max-width: min(420px, calc(100vw - 32px)); display: grid; gap: 6px;
-          box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+          box-shadow: 0 8px 24px var(--shadow); }
   .qpop .qfind { width: 100%; }
   .qlist { max-height: 260px; overflow: auto; display: grid; gap: 1px; }
   .qlist label { display: flex; gap: 7px; align-items: center; font-size: 12px; color: var(--text); white-space: nowrap; cursor: pointer;
@@ -198,11 +230,11 @@
   #batchTable input.b-path { width: 280px; } #batchTable input.b-text { width: 220px; } #batchTable input.b-word { width: 110px; }
   #batchTable input[type=number] { width: 80px; }
   #batchTable .b-stick { position: sticky; left: 0; background: var(--panel); z-index: 1; box-shadow: 1px 0 0 var(--line); }
-  #batchTable tr.b-fill td { background: #191b1e; border-bottom: 2px solid var(--line); }
-  #batchTable tr.b-fill td.b-stick { background: #191b1e; }
+  #batchTable tr.b-fill td { background: var(--sunk); border-bottom: 2px solid var(--line); }
+  #batchTable tr.b-fill td.b-stick { background: var(--sunk); }
   /* State stays in view on the right, as the shot does on the left */
   #batchTable .b-end { position: sticky; right: 0; background: var(--panel); z-index: 1; box-shadow: -1px 0 0 var(--line); }
-  #batchTable tr.b-fill td.b-end { background: #191b1e; }
+  #batchTable tr.b-fill td.b-end { background: var(--sunk); }
   .b-shot { display: flex; gap: 8px; align-items: center; cursor: pointer; }
   .b-num { font-size: 11px; min-width: 16px; text-align: right; }
   #batchTable td.b-changed input, #batchTable td.b-changed select { border-color: var(--accent); }
@@ -213,7 +245,7 @@
   #batchFoot { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
   #batchFoot:empty { display: none; }
   #batchTable th.b-pub, #batchTable td.b-pub { background: rgba(232,160,69,.04); }
-  #batchTable tr.b-fill td.b-pub { background: #1d1c1a; }
+  #batchTable tr.b-fill td.b-pub { background: var(--sunk); }
   #batchTable .b-job { margin-top: 3px; }
   #batchTable .b-job .badge { font-size: 10px; padding: 1px 6px; }
   #batchLog { border-top: 1px solid var(--line); font-size: 12px; max-height: 260px; overflow-y: auto; }
@@ -228,16 +260,16 @@
                   color: var(--accent); font-weight: 600; text-decoration: none; cursor: grab; }
   #dropHint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; pointer-events: none;
               background: var(--panel2); border: 1px dashed var(--accent); border-radius: 8px; padding: 10px 16px;
-              font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.5); max-width: calc(100vw - 32px); text-align: center; }
+              font-size: 13px; box-shadow: 0 6px 24px var(--shadow); max-width: calc(100vw - 32px); text-align: center; }
   #dropHint.err { border-color: var(--bad); color: var(--bad); }
   .b-loghead { display: flex; align-items: center; padding: 8px 14px; position: sticky; top: 0; background: var(--panel); }
-  .b-logline { padding: 3px 14px; border-top: 1px solid rgba(255,255,255,.03); }
+  .b-logline { padding: 3px 14px; border-top: 1px solid var(--shade); }
   /* GPU history on the Machines tab (gpu_history.js): a graph per GPU, use and memory on one 0-100% scale */
   .gkey { display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
   .gkey i { display: inline-block; width: 14px; height: 2px; border-radius: 1px; margin-right: 6px;
             vertical-align: 3px; }
   .gkey i.guse { background: var(--use); } .gkey i.gmem { background: var(--mem); }
-  .gkey i.gjobs { height: 10px; width: 10px; vertical-align: -1px; background: rgba(255, 255, 255, .12); }
+  .gkey i.gjobs { height: 10px; width: 10px; vertical-align: -1px; background: var(--shade); }
   .gpugrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 12px;
              padding: 12px 14px; }
   .gpugrid:empty { display: none; }
@@ -251,7 +283,7 @@
   svg.gpusvg text { fill: var(--muted); font: 10px system-ui, "Segoe UI", sans-serif;
                     font-variant-numeric: tabular-nums; }
   svg.gpusvg .ggrid { stroke: var(--line); stroke-width: 1; }
-  svg.gpusvg .gjobs { fill: rgba(255, 255, 255, .06); }
+  svg.gpusvg .gjobs { fill: var(--shade); }
   svg.gpusvg .gline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   svg.gpusvg .guse { stroke: var(--use); } svg.gpusvg .gmem { stroke: var(--mem); }
   svg.gpusvg .gdot.guse { fill: var(--use); } svg.gpusvg .gdot.gmem { fill: var(--mem); }
@@ -279,13 +311,48 @@
   td.nowrap { white-space: nowrap; }
   #tab-alerts > section { min-width: 0; }            /* grid items: the tables scroll inside them, not the page */
   #tab-alerts td:last-child { min-width: 280px; }   /* on a phone the table scrolls, the message stays readable */
+  /* ---- Rodeo FX's look (decision 0080): type and shape over the rules above ---- */
+  header { padding: 14px 24px; }
+  h1.brand { display: flex; align-items: center; gap: 14px; margin: 0; font: 600 11px var(--font-wide); letter-spacing: .22em;
+             text-transform: uppercase; }
+  h1.brand .logo { height: 16px; width: auto; display: block; filter: var(--logo); }
+  h1.brand .brandsep { width: 1px; height: 20px; background: var(--line); }
+  h1.brand span { color: var(--text); }
+  nav.tabs { padding: 0 24px; gap: 22px; }
+  nav.tabs button { padding: 14px 2px 12px; font: 600 11px var(--font-wide); letter-spacing: .14em; text-transform: uppercase; }
+  nav.tabs .count { letter-spacing: 0; }
+  main { padding: 24px; gap: 20px; }
+  section, dialog, .qpop, .wfresults { border-radius: 2px; }
+  .sechead { padding: 14px 16px; }
+  .sechead h2 { font: 700 26px/1 var(--font-head); text-transform: uppercase; letter-spacing: .01em; color: var(--text);
+                white-space: nowrap; flex: 1 0 auto; }
+  dialog .sechead h2 { font: 700 20px/1 var(--font-head); text-transform: uppercase; }
+  th, .kv div:nth-child(odd), form label, .bsrc label { font-family: var(--font-wide); }
+  th { font-size: 10px; letter-spacing: .14em; }
+  form label { letter-spacing: .02em; }
+  input, select, textarea, button, .seg, .qpick > summary, .chip, video, pre, .wfthumb { border-radius: 2px; }
+  input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  button.primary, .seg button, .chip { font-family: var(--font-wide); letter-spacing: .1em; text-transform: uppercase; font-size: 11px; }
+  button.primary { padding: 8px 18px; }
+  .seg button.on { background: var(--text); color: var(--bg); }
+  .seg.themes button { display: inline-flex; align-items: center; padding: 6px 9px; }
+  .bar { height: 4px; border-radius: 2px; }
+  .bar i { background: var(--accent); }
+  .bar.done i { background: var(--ok); }
+  .badge { border-radius: 2px; font-family: var(--font-wide); letter-spacing: .1em; font-size: 10px; }
+  .wfcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .warn, td.problems { color: var(--accent-text); }
 </style>
 </head>
 <body>
 <header>
-  <h1>ComfyUI <span>farm</span></h1>
+  <h1 class="brand"><img src="/rodeofx-logo.png" alt="Rodeo FX" class="logo"><span class="brandsep" aria-hidden="true"></span><span>AI Farm</span></h1>
   <div class="spacer"></div>
   <div class="ident">
+    <div class="seg themes" role="group" aria-label="Theme">
+      <button type="button" data-theme-set="light" aria-label="Light theme" title="Light theme"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      <button type="button" data-theme-set="dark" aria-label="Dark theme" title="Dark theme"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+    </div>
     <a id="alertChip" class="chip alertchip" href="#alerts" hidden></a>
     <span id="live" class="chip"><span class="dot"></span>connecting</span>
     <label id="userBox">user <input id="user" size="12" placeholder="your login"></label>
@@ -670,6 +737,17 @@ if (window.ResizeObserver) {
   const tabsGrew = new ResizeObserver(() => { if (!tabsMoved) tabInView(); });
   $("#tabs").querySelectorAll("button").forEach(b => tabsGrew.observe(b));
 }
+// The theme switch (decision 0080): light by default, kept in this browser.
+function setTheme(t) {
+  t = t === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = t;
+  store.set("comfyfarm.theme", t);
+  document.querySelectorAll("[data-theme-set]").forEach(b => {
+    b.classList.toggle("on", b.dataset.themeSet === t); b.setAttribute("aria-pressed", String(b.dataset.themeSet === t)); });
+}
+document.querySelectorAll("[data-theme-set]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.themeSet)));
+setTheme(document.documentElement.dataset.theme);
+
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
 window.addEventListener("hashchange", () => { if (!deepLink(location.hash)) showTab(location.hash.slice(1)); });
 
@@ -1177,7 +1255,7 @@ function render() {
       <td>${esc(j.user)}</td>
       <td><span class="badge s-${esc(j.status)}">${esc(j.status)}</span></td>
       <td>${["running", "postprocessing", "dispatched"].includes(j.status) || j.status === "done"
-             ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="stage">${esc(j.stage || "")} ${pct}%</div>`
+             ? `<div class="bar${j.status === "done" ? " done" : ""}"><i style="width:${pct}%"></i></div><div class="stage">${esc(j.stage || "")} ${pct}%</div>`
              : `<div class="stage ${j.status === "failed" ? "err" : ""}">${esc(j.status === "failed" ? j.error : (j.stage || ""))}</div>`}</td>
       <td class="muted" style="white-space:nowrap" title="${left != null ? "When it should be done, from past runs of this workflow on that machine's GPU type" : ""}">${esc(wait)}</td>
       <td class="muted" title="${new Date(j.created_at * 1000).toLocaleString()}">${ago(j.created_at)}</td>
