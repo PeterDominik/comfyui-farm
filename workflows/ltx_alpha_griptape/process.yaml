@@ -37,7 +37,10 @@ cost:
   price: 0.20
   provider_price: false
   quantity: {input: seconds}
-publish: false                  # not published through the pipeline during the pilot
+# Published through Daiquiri like the ComfyUI definitions (README: Publishing): the forms offer "Publish when
+# done" and a Publish button, with the template saved for this definition or the global one. The matte's
+# frames are what is published; they are PNGs read as color_picking (publish.read_colorspace), as the
+# ComfyUI alpha workflow's are.
 shotgrid: false                 # not in ShotGrid's right-click menu during the pilot
 # Plates over this are scaled down first: a smaller clip is quicker to send, and Griptape takes at
 # most 3840 x 2160. The matte comes back at this size.
