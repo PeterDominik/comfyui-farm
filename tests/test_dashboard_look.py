@@ -128,6 +128,37 @@ class SecondRound(unittest.TestCase):
         self.assertIn(".money-out { color: var(--bad); }", self.css)
         self.assertNotIn("#3987e5", self.html.lower())          # the old blue is gone
 
+class AdminPages(unittest.TestCase):
+    """The artist's tabs, then Admin with the farm's own pages behind one switch (decision 0083)."""
+
+    def setUp(self):
+        self.html = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.header = self.html[self.html.index("<header>"):self.html.index("</header>")]
+        self.admin = self.html[self.html.index('<nav class="subnav" id="adminNav"'):]
+        self.admin = self.admin[:self.admin.index("</nav>")]
+
+    def test_the_header_has_the_artists_tabs_and_admin(self):
+        tabs = re.findall(r'<button data-tab="([a-z]+)"', self.header)
+        self.assertEqual(tabs, ["submit", "batch", "queue", "admin"])
+        self.assertIn('id="machineCount"', self.header)              # how many machines are online, on Queue
+
+    def test_admin_holds_the_farms_pages_in_three_groups(self):
+        groups = re.findall(r'<div class="seg" role="group" aria-label="([^"]+)">(.*?)</div>', self.admin, re.S)
+        self.assertEqual([(g, re.findall(r'data-tab="([a-z]+)"', b)) for g, b in groups],
+                         [("The farm", ["machines", "runtimes"]), ("Costs", ["usage", "spend"]),
+                          ("Rules", ["policy", "alerts"])])
+        for page in ("machines", "runtimes", "usage", "spend", "policy", "alerts"):
+            self.assertIn(f'id="tab-{page}"', self.html)               # each page as it was, its old link too
+
+    def test_admin_opens_the_page_last_open_there(self):
+        self.assertIn('const ADMIN = ["machines", "runtimes", "usage", "spend", "policy", "alerts"];', self.html)
+        self.assertIn('if (tab === "admin") tab = store.get("comfyfarm.admin") || "machines";', self.html)
+        self.assertIn('if (admin) store.set("comfyfarm.admin", tab);', self.html)
+        self.assertIn('$("#adminNav").hidden = !admin;', self.html)
+
+    def test_a_group_with_nothing_switched_on_is_hidden(self):
+        self.assertIn(".subnav .seg:not(:has(button:not([hidden]))) { display: none; }", self.html)
+
 class Served(unittest.TestCase):
     def setUp(self):
         try:

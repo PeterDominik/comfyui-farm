@@ -210,7 +210,7 @@ class Alerts:
         lines += [f"⚠️ {a['message']}" for a in raised]
         lines += [f"✅ Cleared after {_minutes(round((a['cleared_at'] - a['raised_at']) / 60))}: {a['message']}"
                   for a in cleared]
-        lines.append(f"<{url}/#alerts|Alerts tab>")
+        lines.append(f"<{url}/#alerts|Admin › Alerts>")
         return "\n".join(lines)
 
     async def post(self, raised: list[dict], cleared: list[dict]) -> None:

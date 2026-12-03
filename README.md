@@ -346,7 +346,7 @@ git pull; deploy\windows\setup.ps1 -Agent; deploy\windows\install_startup.ps1 -S
 Queued and running jobs carry on across restarts of either. ComfyUI loads the farm's own
 nodes only at startup, so after a pull that changed them its agent takes no new jobs and,
 once it holds none, restarts ComfyUI itself (when it starts ComfyUI, `comfyui_launch`).
-The Machines tab shows *new farm nodes: restarting ComfyUI when idle* meanwhile. Without
+The Machines page shows *new farm nodes: restarting ComfyUI when idle* meanwhile. Without
 `comfyui_launch`, restart ComfyUI by hand. (`standalone` with services:
 `deploy\windows\update.ps1`.)
 
@@ -426,7 +426,7 @@ the pipeline's Python settings kept out.
 Without `--apply` it only prints the plan. With it, the machine must be drained on the
 dashboard and hold no jobs (it asks the manager; `--no-manager` when the manager is down),
 and ComfyUI's queue must be empty. It keeps the agent from starting ComfyUI meanwhile (the
-Machines tab shows *updating ComfyUI (sync)*), stops the ComfyUI the agent started, does the
+Machines page shows *updating ComfyUI (sync)*), stops the ComfyUI the agent started, does the
 plan, lets the agent start ComfyUI again and verifies. Then *Resume* the machine.
 
 #### The manager syncs the machines
@@ -471,7 +471,7 @@ goes on. The dashboard's Rollouts panel shows the sync with the rollouts.
 Each agent also checks its machine when ComfyUI starts and every `environment_seconds`
 (15 min), compares it with its own checkout's copy of the file and tells the manager what
 differs. So after the file changes, a machine compares with the new one once its code is
-updated. The Machines tab marks
+updated. The Machines page marks
 ComfyUI's version ✓ (matches) or ≠, and lists the differences under the machine. A
 machine that differs keeps taking jobs; missing nodes or models still keep a workflow off
 it, as before. `agent --check` lists the differences as warnings.
@@ -590,7 +590,7 @@ drained when its turn starts and runs the evals of the definitions in the enviro
 it has the release; a failed eval stops the rollout there (see *Evals*). `environments/canary-test` is broken on
 purpose: its check always fails, so a rollout of it shows one stopping at the canary.
 
-The dashboard's Machines tab shows all of it below the machines (decision 0032): a table of
+The dashboard's Machines page shows all of it below the machines (decision 0032): a table of
 machines by environments, each cell what that machine has current (✓ installed and checked)
 or what its environment manager is doing, green when it is what the manager wants, red when
 its install failed, with the error under the table; and the rollouts, each machine marked
@@ -687,10 +687,10 @@ Phase 3's gate, on each machine:
 1. In `agent.yaml`, set `process_runner: {enabled: true}`; restart the agent. `agent --check`
    should say *process gpu_test: its environment is built here* (otherwise `env install
    gpu-test`).
-2. Drain the other machines on the Machines tab, so the jobs go to this one.
+2. Drain the other machines on the Machines page, so the jobs go to this one.
 3. Run a ComfyUI workflow (`ltx25_alpha_gen`), so ComfyUI holds its models.
 4. Run `gpu_test` on a few frames with *Hold GPU memory* at most of the card: 20 on the 3090,
-   28 on the 5090, 44 on the A6000. It should finish with no warning. The Machines tab's
+   28 on the 5090, 44 on the A6000. It should finish with no warning. The Machines page's
    memory tooltip shows ComfyUI freeing its models just before, and the report shows the
    card free.
 5. Run the ComfyUI workflow again: it loads its models again, and finishes.
@@ -746,7 +746,7 @@ run: the machine, its card, the steps it did and how it ended. To try it, with `
 {preempt: true}`:
 
 1. Submit `batch_test` (Python Local › Tests) on any image of `rnd`, with 300 steps.
-2. At step 40 or so, drain its machine on the Machines tab.
+2. At step 40 or so, drain its machine on the Machines page.
 3. Within seconds it stops and is queued again: its stage says *preempted*, and another
    machine takes it and goes on from where it stopped.
 4. When it's done, its report lists two runs on two machines, and its resume folder is gone.
@@ -774,14 +774,14 @@ And with an artist's job, on two machines (drain the others):
   manager's config, then VRAM); a workflow that has never run goes to the biggest GPU
   first. Each job goes to the best machine that is free and can run its workflow; the next
   job to the next machine. Only when every GPU is busy does a machine get a second job,
-  prepared ahead of its current one (the best machine first). The Machines tab's # is the
+  prepared ahead of its current one (the best machine first). The Machines page's # is the
   order for a workflow without run times. Machines whose ComfyUI lacks a workflow's nodes or
   models don't get it, nor do machines its manifest's `requires` keeps it off (too little
   VRAM: the LTX workflows need 32 GB, so the 3090 never gets them; missing tags). A job
   no machine may take now waits in the queue, saying why, and runs once one checks in.
 - **Warm models:** between equal cards (two 5090s), the one that last ran the workflow,
   with its models still loaded, gets the job. A faster free card still comes first.
-- **Drain:** *Drain* on the dashboard's Machines tab lets a machine finish what it holds
+- **Drain:** *Drain* on the dashboard's Machines page lets a machine finish what it holds
   and take no new jobs (before working on it, or restarting it) until *Resume*. It lasts
   across manager restarts.
 - **ETAs:** every finished run is timed per workflow and GPU type (an RTX 5090, whichever
@@ -811,7 +811,10 @@ remembered in that browser. Its font, Sharp Grotesk, is licensed to Rodeo and no
 copy every file of the `Web/WOFF2` folder of Rodeo's Sharp Grotesk package
 (`SharpGroteskBold-10.woff2`, `SharpGroteskMedium-15.woff2`…, as they are named there) into
 `<share.dir>/fonts/`, and the manager serves them. Without them the page uses the machine's fonts
-(decisions 0080, 0081). Its tabs:
+(decisions 0080, 0081). Its tabs are what an artist needs (Submit, Batch, Queue), then *Admin*, which
+holds the farm's own pages behind one switch: Machines and Run times, Usage and Spend, Policy and
+Alerts (decision 0083). Admin opens the page last open there; the old links (`/#machines`,
+`/#usage`…) still open each page.
 
 - **Submit:** pick the provider, the task and the workflow (ComfyUI Local › Masking › SAM3; see
   *Menus: providers and tasks*), fill in the form, check the destination line, submit. The
@@ -827,22 +830,24 @@ copy every file of the `Web/WOFF2` folder of Rodeo's Sharp Grotesk package
   workflow's card with its picture and description.
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
-- **Queue:** everyone's jobs, live, with the workflow each runs and the machine it runs on (for a
-  queued job, → the machine expected to take it). *Wait* shows its place in the queue and when it
-  should be done, or the time left once running. Click a
-  row for input/output paths (copy buttons), the preview movie (▶ in the row: it has one; see
-  *Preview movies*), warnings, errors with traceback, *Run again* and *API JSON*, and on a
-  finished job *Publish…* (see *Publishing*).
-- **Machines:** each GPU machine, in the order they get jobs of a workflow without run times (#): whether it takes jobs, its GPU and
+- **Queue:** everyone's jobs, live, with how many machines are online, the workflow each runs and
+  the machine it runs on (for a queued job, → the machine expected to take it). *Wait* shows its
+  place in the queue and when it should be done, or the time left once running. Click a row for
+  input/output paths (copy buttons), the preview movie (▶ in the row: it has one; see *Preview
+  movies*), warnings, errors with traceback, *Run again* and *API JSON*, and on a finished job
+  *Publish…* (see *Publishing*).
+- **Admin › Machines:** each GPU machine, in the order they get jobs of a workflow without run times (#): whether it takes jobs, its GPU and
   free VRAM, its jobs, versions, and any workflow it can't run (a missing node pack or model)
   and why, folded under one line that opens on a click and stays open as the page updates. *Drain* / *Resume* per machine. Below them, *GPU history*: each GPU's use and memory
   over the last hour, 6 hours, day or week (see *GPU history*).
-- **Run times:** how long each workflow takes on each GPU type, what the ETAs come from, and
+- **Admin › Run times:** how long each workflow takes on each GPU type, what the ETAs come from, and
   the order free GPUs get its jobs in (#: fastest first).
-- **Usage:** jobs, GPU hours and failures over the last 7, 30 or 90 days, per day, show,
+- **Admin › Usage:** jobs, GPU hours and failures over the last 7, 30 or 90 days, per day, show,
   definition or machine (see *Usage*).
-- **Alerts** (while alerts are on): what needs a person, and the latest cleared. While any
-  alert holds, a red chip in the header says how many, on every tab (see *Alerts*).
+- **Admin › Spend** (while an outside provider is on) and **Admin › Policy** (while policy is on):
+  what paid jobs cost against each show's cap, and the rules in force (see *Outside providers* and *Policy*).
+- **Admin › Alerts** (while alerts are on): what needs a person, and the latest cleared. While any
+  alert holds, a red chip in the header says how many, on every tab, and opens this page (see *Alerts*).
 
 **Python / CLI** (`client/comfyfarm_client.py`, or download it from
 `http://<farm-machine>:8000/client.py`):
@@ -987,7 +992,7 @@ The seed and the negative prompt are fixed in the workflow. It needs Wan 2.2's l
 14B model (fp8) and Wan 2.1's VAE in `models/…/WAN/`, `umt5_xxl_fp8_e4m3fn_scaled` as its
 text encoder, and the node packs KJNodes (`WanVideoNAG`), Easy-Use (`easy float`) and
 RES4LYF (the `res_2s` sampler and `beta57` scheduler, named in the manifest's `node_packs`);
-the Machines tab lists what a machine is missing.
+the Machines page lists what a machine is missing.
 
 ```bash
 python comfyfarm_client.py submit wan22_i2i \
@@ -1166,7 +1171,7 @@ from frame to frame, and solves the shot's camera.
   share DA3's units, not metres.
 - **The spike:** the `.nk`'s header says the frames, their size and PyTorch's peak GPU memory
   (since ComfyUI started or the last camera was saved: run it on an idle machine, its VRAM freed
-  first with the Machines tab's Free VRAM, as other models ComfyUI keeps loaded count too). Each machine
+  first with the Machines page's Free VRAM, as other models ComfyUI keeps loaded count too). Each machine
   needs `depth_anything_3_base.safetensors` (Apache-2.0, Comfy-Org's copy) in
   `models/geometry_estimation`.
 
@@ -1405,7 +1410,7 @@ policy:
 - **A file that doesn't validate isn't taken.** The last valid one stays in force, and the
   manager keeps a copy in `data/policy.json` so a restart keeps it too.
   `GET /api/v1/policy` shows the rules in force and what's wrong with the file.
-- **The dashboard's Policy tab**, shown when policy is on, is read-only (decision 0047):
+- **The dashboard's Policy page**, shown when policy is on, is read-only (decision 0047):
   - where the rules came from and when, and the file's error if it isn't taken;
   - the show rules, licence rules and quotas;
   - what is queued or running against each quota, a full one marked;
@@ -1463,7 +1468,7 @@ where that is signed off (decision 0058):
     provider is refused.
 - **`comfyfarm policy check`** lists the provider rules and, for each outside provider, the
   shows that may use it.
-- **The Policy tab** shows them under *Provider rules*.
+- **The Policy page** shows them under *Provider rules*.
 
 #### Budgets
 
@@ -1508,7 +1513,7 @@ budgets:
   courtesy: the cap is what holds.
 - **Shown:**
   - each paid job's money in its Queue row and its details;
-  - each rule's cap and what its shows have spent or hold on the Policy tab, under
+  - each rule's cap and what its shows have spent or hold on the Policy page, under
     *Budgets*;
   - in `comfyfarm policy check`.
 - **An alert** (`alerts.budgets`, on with alerts) fires when a show reaches its `warn_at`
@@ -1543,7 +1548,7 @@ ledger:
 - **Charges no job of the farm's is for** (other use of the same account) are kept and
   shown, apart from the farm's.
 - **Top-ups.** Money put on a provider account is recorded on the manager's host, for the
-  Spend tab: `python -m comfyfarm spend topup fal 50 --note "IT, PO 1234"` (`--account`
+  Spend page: `python -m comfyfarm spend topup fal 50 --note "IT, PO 1234"` (`--account`
   when the ledger knows more than one).
 - **On the manager's host:**
 
@@ -1552,7 +1557,7 @@ ledger:
   python -m comfyfarm spend reconcile       # read the providers' bills now, and say what they settled
   python -m comfyfarm spend topup fal 50    # money put on fal.ai's account
   ```
-- **The Spend tab**, shown when an outside provider is switched on, is read-only:
+- **The Spend page** (Admin › Spend), shown when an outside provider is switched on, is read-only:
   - each show: its cap, what it has spent or holds (billed, at estimates, unsure, running)
     and what is left;
   - each provider account: its balance as the provider last said, what was topped up, what
@@ -1617,7 +1622,7 @@ gpu_history:
 - **`GET /api/v1/workers/{name}/gpu-history?hours=24`** gives a machine's samples over the
   last hours, oldest first. Over a long span they're averaged into steps, about 500 per GPU
   at most: use averaged, memory and jobs at their highest.
-- **On the dashboard,** the Machines tab's *GPU history* panel draws it (decision 0050): a
+- **On the dashboard,** the Machines page's *GPU history* panel draws it (decision 0050): a
   graph per GPU over the last hour, 6 hours, 24 hours or 7 days.
   - Use (gold) and memory in use (red) share one scale, 0 to 100% of the card. Shaded: the
     machine held farm jobs.
@@ -1692,7 +1697,7 @@ alerts:
   - The dashboard: a red chip in the header on every tab, and the *Alerts* tab with the rules,
     what holds (what is wrong and what to do) and the latest cleared.
   - With `google_chat`, one message to that Google Chat space for each check that raised or
-    cleared any, with a link to the Alerts tab.
+    cleared any, with a link to the Alerts page.
 - **Google Chat:**
   - In the space: *Apps & integrations* > *Webhooks* > *Add webhook*. Copy its address into
     `google_chat`.
@@ -1701,7 +1706,7 @@ alerts:
   - `comfyfarm alerts test` on the manager's host posts a test message, to check the address,
     and that the host reaches `chat.googleapis.com` (`HTTPS_PROXY`, if the studio needs one):
     `env -u PYTHONPATH -u PYTHONHOME "$(cat run/python)" -m comfyfarm alerts test`.
-  - A post that fails is logged and shown on the Alerts tab. The alert still holds there.
+  - A post that fails is logged and shown on the Alerts page. The alert still holds there.
 - **`GET /api/v1/alerts`** gives the rules, what holds and the latest cleared, as JSON.
 - **Cleared alerts are kept** `keep_days` (30) in the manager's database.
 
@@ -2746,7 +2751,7 @@ runner:
 The gateway is an agent with `gateway.enabled` in its config (`gateway.example.yaml`),
 run beside the GPU agent on the manager's machine (decisions 0056, 0057). It has the API
 runner alone: no ComfyUI and no GPU, and it says its lanes when it checks in. The
-Machines tab shows its lanes where a GPU machine shows its GPU (`gateway · fal ×2`).
+Machines page shows its lanes where a GPU machine shows its GPU (`gateway · fal ×2`).
 Rollouts, ComfyUI syncs and the Runner environments panel leave it out.
 
 On the manager's machine, from the checkout:
@@ -3069,12 +3074,12 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   agent on another machine logs to `logs/agent-<name>.log` there, and ComfyUI, when its agent
   starts it, to `logs/comfyui-<name>.log`. `farmctl.sh` keeps console output in
   `logs/manager.out` and `logs/agent.out`.
-- **Free VRAM:** *Free VRAM* on the dashboard's Machines tab asks that machine's ComfyUI to
+- **Free VRAM:** *Free VRAM* on the dashboard's Machines page asks that machine's ComfyUI to
   unload its models and empty its cache, when the farm has no job on it (drain it first) and
   ComfyUI has no prompt queued. The memory cell's tooltip then says what ComfyUI held
   before and after, or why it wasn't freed. The next job there loads its models again.
 - **GPU probe:** set `gpu_probe: {enabled: true}` in an agent's `agent.yaml` to have it read
-  its GPUs with `nvidia-smi` (it comes with the NVIDIA driver) every 30 s. The Machines tab
+  its GPUs with `nvidia-smi` (it comes with the NVIDIA driver) every 30 s. The Machines page
   then shows each card's memory in use by any program, not only ComfyUI, with its driver
   and how busy it is in the tooltip. `python -m comfyfarm agent --check` lists the cards it
   finds either way. Jobs are still placed by what ComfyUI reports; the process runner will
