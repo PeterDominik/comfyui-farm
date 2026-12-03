@@ -808,9 +808,10 @@ And with an artist's job, on two machines (drain the others):
 **Dashboard:** the address in `manager.json` (e.g. `http://wrk1125l.rodeofx.com:9090`). It is in
 Rodeo FX's look, light by default; the sun and moon in the header switch to the dark theme,
 remembered in that browser. Its font, Sharp Grotesk, is licensed to Rodeo and not in the repo:
-copy `SharpGrotesk-Bold10.woff2`, `SharpGrotesk-Book15.woff2`, `SharpGrotesk-Medium15.woff2` and
-`SharpGrotesk-Medium20.woff2` (rename Rodeo's files to these) into `<share.dir>/fonts/`, and the
-manager serves them. Without them the page uses the machine's fonts (decision 0080). Its tabs:
+copy every file of the `Web/WOFF2` folder of Rodeo's Sharp Grotesk package
+(`SharpGroteskBold-10.woff2`, `SharpGroteskMedium-15.woff2`…, as they are named there) into
+`<share.dir>/fonts/`, and the manager serves them. Without them the page uses the machine's fonts
+(decisions 0080, 0081). Its tabs:
 
 - **Submit:** pick the provider, the task and the workflow (ComfyUI Local › Masking › SAM3; see
   *Menus: providers and tasks*), fill in the form, check the destination line, submit. The
@@ -820,7 +821,7 @@ manager serves them. Without them the page uses the machine's fonts (decision 00
   and task picked. *Find a workflow…* searches every workflow's name, description, task and
   provider (↑ ↓, Enter). Under the pickers, a card for each workflow of the picked task, with
   its picture when its folder has one (see *Workflow pictures*).
-- **Batch Submit:** many jobs from one table, e.g. one per Version of a ShotGrid playlist, or
+- **Batch** (Batch Submit): many jobs from one table, e.g. one per Version of a ShotGrid playlist, or
   of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*). Its workflow
   is picked as on Submit: provider, task, workflow, or the search.
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to

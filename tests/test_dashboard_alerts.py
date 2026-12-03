@@ -97,7 +97,7 @@ class AlertsTab(unittest.TestCase):
         self.assertIn('<script src="/alerts.js"></script>', html)
         parser = Panels("tab-alerts")
         parser.feed(html)
-        self.assertEqual([(p["h2"], p["tables"]) for p in parser.panels], [("Alerts", 1), ("Cleared", 1)])
+        self.assertEqual([(p["h2"], p["tables"]) for p in parser.panels], [("", 1), ("Cleared", 1)])
         script = SCRIPT.read_text(encoding="utf-8")
         for el in ("alertChip", "alertsTab", "alertCount", "alertsBanner", "alertsNote", "alertsRules", "alertsActive",
                    "alertsCleared"):

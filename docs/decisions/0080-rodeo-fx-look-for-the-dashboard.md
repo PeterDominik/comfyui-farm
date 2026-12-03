@@ -1,6 +1,6 @@
 # 0080. The dashboard in Rodeo FX's look: light by default, a dark theme, Sharp Grotesk
 
-Date: 2026-12-03. Status: accepted.
+Date: 2026-12-03. Status: accepted; the layout and the font files amended by 0081.
 
 ## Context
 

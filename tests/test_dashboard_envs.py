@@ -200,7 +200,7 @@ class MachinesTab(unittest.TestCase):
         parser = Panels()
         parser.feed((STATIC / "index.html").read_text(encoding="utf-8"))
         self.assertEqual([(p["h2"], p["id"], p["hidden"], p["tables"]) for p in parser.panels], [
-            ("Machines", None, False, 1),
+            ("", None, False, 1),                              # the machines: the page's title heads it (0081)
             ("GPU history", "gpuPanel", True, 0),              # graphs, shown once a machine has checked in
             ("Runner environments", "envsPanel", True, 1),     # shown once there is an environment
             ("Rollouts", "rolloutsPanel", True, 1),            # or a rollout
