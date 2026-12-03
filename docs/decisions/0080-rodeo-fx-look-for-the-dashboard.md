@@ -1,6 +1,6 @@
 # 0080. The dashboard in Rodeo FX's look: light by default, a dark theme, Sharp Grotesk
 
-Date: 2026-12-03. Status: accepted; the layout and the font files amended by 0081.
+Date: 2026-12-03. Status: accepted.
 
 ## Context
 
@@ -30,6 +30,8 @@ approved a mockup, asked for the light theme to be the default, and for a switch
   ComfyUI now.
 
 ## Consequences
+
+- 0081 lays the page out as the mockup draws it and names the font files as Rodeo's package does.
 
 - The fonts need one copy into the shared folder per farm. The README says which.
 - Other tabs keep their layout: only colour, type and corners changed, so nothing an artist does

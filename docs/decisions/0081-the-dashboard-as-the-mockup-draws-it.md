@@ -1,10 +1,10 @@
 # 0081. The dashboard as the approved mockup draws it; Sharp Grotesk by Rodeo's own file names
 
-Date: 2026-12-03. Status: accepted. Amends 0080.
+Date: 2026-12-03. Status: accepted.
 
 ## Context
 
-0080 gave the dashboard Rodeo FX's colours, type and logo but kept its old layout: the tabs in a
+This amends 0080. 0080 gave the dashboard Rodeo FX's colours, type and logo but kept its old layout: the tabs in a
 row of their own, small section titles, the workflow menus squeezed into a title bar, square
 cards with only a name, the job's fields all in one grid. Peter compared the deployed page with
 the mockup he had approved and asked for it to match the mockup. He also sent Rodeo's Sharp
