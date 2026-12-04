@@ -193,11 +193,52 @@ same way:
 | `1_click_multiple_character_angles_v1_0` | `templates-1_click_multiple_character_angles-v1.0-1.webp` |
 | `portrait_light_migration` | `templates-portrait_light_migration-1.webp` |
 
+The Griptape Cloud definitions (decision 0216) and fal.ai's SeedVR2 upscales take the picture of the
+template for the same model doing the same thing, at commit `332f91f2ffd7a22f69fe3fd253d3c9244e905d83` of the
+same repository, made the same way. Where a definition offers several models, the picture is of its default one,
+except Seedream: no template shows its default, 4.5, so its two take Seedream 5.0 Lite's, which they also offer.
+The Kling Omni ones show Kling O3, ComfyUI's name for `kling-v3-omni`; Nano Banana Pro's one template covers
+making and editing both. The SeedVR2 upscales show SeedVR2's own (local) upscale templates: the same model.
+
+| Definition | From `templates/` |
+|---|---|
+| `gpt_image_griptape` | `api_openai_gpt_image_26_sunburst_t2i-1.webp` |
+| `gpt_image_edit_griptape` | `api_openai_gpt_image_26_sunburst_image_edit-1.webp` |
+| `seedream_griptape` | `api_bytedance_seedream_5_0_lite_t2i-1.webp` |
+| `seedream_edit_griptape` | `api_bytedance_seedream_5_0_lite_image_edit-1.webp` |
+| `nano_banana_pro_griptape` | `api_nano_banana_pro-1.webp` |
+| `nano_banana_pro_edit_griptape` | `api_nano_banana_pro-1.webp` |
+| `kling4_txt_griptape` | `api_kling4_t2v-1.webp` |
+| `kling4_i2v_griptape` | `api_kling4_i2v-1.webp` |
+| `kling4_refs_griptape` | `api_kling4_r2v-1.webp` |
+| `kling_omni_txt_griptape` | `api_kling_o3_t2v-1.webp` |
+| `kling_omni_i2v_griptape` | `api_kling_o3_flf2v-1.webp` |
+| `kling_omni_refs_griptape` | `api_kling_o3_i2v-1.webp` |
+| `seedance25_txt_griptape` | `api_seedance2_5_t2v-1.webp` |
+| `seedance25_i2v_griptape` | `api_seedance2_5_i2v_1080p-1.webp` |
+| `seedance25_refs_griptape` | `api_seedance2_5_r2v-1.webp` |
+| `seedance2_txt_griptape` | `api_seedance2_0_t2v-1.webp` |
+| `seedance2_i2v_griptape` | `api_seedance2_0_flf2v-1.webp` |
+| `seedance2_refs_griptape` | `api_seedance2_0_r2v-1.webp` |
+| `ltx_hdr_griptape` | `api_ltx_video_sdr2hdr-1.webp` |
+| `rodin_griptape` | `api_rodin_gen2-1.webp` |
+| `seedvr_upscale_image_fal` | `utility_seedvr2_image_upscale-1.webp` |
+| `seedvr_upscale_video_fal` | `utility_seedvr2_video_upscale-1.webp` |
+
 One is made from a clip instead:
 
 | Definition | From |
 |---|---|
 | `ltx_alpha_griptape` | `ltx_alpha.mp4`, a 6 s reel of LTX alpha generation (a plate, keyed on green, on a checkerboard, on black, and its matte), given by Peter on 3 December 2026: a 1080 px square cut from its middle, 8 frames a second (48 frames, looping), 256 px, WebP at quality 60 |
+
+Three have no template for their model and are drawn from code instead ( noise and a
+small flat-shaded mesh renderer, no photograph or model output in them, nothing with a licence to keep):
+
+| Definition | What it shows |
+|---|---|
+| `rodin_txt_griptape` | Rodin Gen-2 text to 3D: a prompt and the turned vase it describes, turning, half shaded and half wireframe (36 frames) |
+| `topaz_matte_griptape` | Topaz matte: a chess pawn as shot, cut out on a checkerboard (alpha), and its mask, in three diagonal bands |
+| `topaz_enhance_griptape` | Topaz enhance (Gigapixel): a landscape split down the middle, blocky low resolution on the left, sharp on the right |
 
 A definition without one shows a blank card. To add or replace one, put a square picture of
 about 256–350 px in its folder as `thumbnail.webp` (or `.png`, `.jpg`) and add it here if it
