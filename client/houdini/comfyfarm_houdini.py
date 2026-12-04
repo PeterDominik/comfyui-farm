@@ -272,7 +272,18 @@ def log(text: str) -> None:
     print(text)
 
 
-create_node = None   # no farm node in Houdini yet: the ROP is the next step
+CREATED_TIP = "Tractor runs it with the renders"
+
+
+def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_on: bool = False,
+                pub_values: dict | None = None, source: dict | None = None, provider: str = "") -> str:
+    """Create node: a ComfyFarm dispatch node in the ROP network (comfyfarm_rop, decision 0092),
+    wired from the selected node: after a slapcomp, or below the renders beside it."""
+    import comfyfarm_rop
+    # The farm's graph gives a workflow its frames as `input`: only those workflows run from it.
+    node, how = comfyfarm_rop.create(wf, raw=raw, publish_on=publish_on, pub_values=pub_values, source=source,
+                                     input_param="input")
+    return f"{node.name()} ({how})"
 
 
 # ---------------------------------------------------------------- menu commands

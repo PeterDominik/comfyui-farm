@@ -683,6 +683,7 @@ def load_host():
       load_result(job, near)                      a finished job in the scene (Read, File COP)
       log(text)                                   the DCC's console
       create_node(...) or None                    "Create node", where the DCC has a farm node
+      CREATED_TIP (optional)                      what to do with the node it created
     """
     # hasattr: outside the DCC, `import nuke` can find client/nuke as an empty namespace package.
     try:
@@ -1479,7 +1480,7 @@ if QtWidgets is not None:
             except Exception as e:  # noqa: BLE001 - shown in the panel
                 self._message(f"Couldn't create the node: {e}", True)
                 return
-            self._message(f"Created {name}: submit from its ComfyFarm tab.")
+            self._message(f"Created {name}: {getattr(host, 'CREATED_TIP', 'submit from its ComfyFarm tab')}.")
 
         # -------------------------------------------------------- jobs
         def _poll(self, force=False):

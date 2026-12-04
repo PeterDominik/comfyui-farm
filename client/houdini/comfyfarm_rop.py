@@ -1,0 +1,251 @@
+"""Houdini's ComfyFarm dispatch node (decision 0092): a farm workflow in a ROP network, run by
+Tractor after the renders, through the farm's Daiquiri graph (comfyfarm_trigger).
+
+The node is Rodeo's own dispatch_graph_rdo: tractorSubmit only submits nodes of its own types,
+and gives each dispatch node a Tractor job that waits (--afterjids) for the jobs of the nodes
+above it. So where the node is wired decides when the AI job runs:
+
+  renders -> merge -> dispatch_nuke_rdo -> ComfyFarm -> tractor_rdo     after the slapcomp
+  renders -> merge -> dispatch_nuke_rdo -\\
+                  \\-> ComfyFarm ---------+-> merge -> tractor_rdo       beside it, after the renders
+
+Its Graph Options are written by the farm (POST /api/v1/automates/dispatch), from the panel's
+form, with the same rules and writer as a Daiquiri Automate's. One more row, `input`, is a
+Python expression evaluated when Tractor submits: the slapcomp's newest render (`latest:` and
+the path its Previous Renders shows; the graph takes the newest vN when it runs), the render
+ROP's frames, or a typed path. Its ComfyFarm folder picks which.
+
+Layout of this file:
+  the core     the input and the rows, and which nodes are which (unit-tested with a fake hou)
+  the node     creating it, its ComfyFarm folder, and wiring it into the network
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+import comfyfarm_client as farm
+import comfyfarm_houdini as H
+
+GRAPH_TYPE = "rdo::dispatch_graph_rdo"
+SLAPCOMP, TRACTOR = "dispatch_nuke_rdo", "tractor_rdo"
+SUBMITTERS = ("tractor_rdo", "dispatch_graph_rdo", "dispatch_nuke_rdo", "dispatch_houdini_rdo", "dispatch_daily_rdo")
+PASS_THROUGH = ("merge", "null", "switch", "subnet", "output")     # tractorSubmit's connection nodes, but Fetch
+LATEST = "latest:"
+INPUT_MODES = ("auto", "slapcomp", "render", "path")
+INPUT_LABELS = ("Auto (the slapcomp above, else the render)", "The slapcomp's newest render",
+                "The render ROP's frames", "A path")
+INPUT_EXPR = "__import__('comfyfarm_rop').input_value(hou.pwd())"
+FORBIDDEN = "\"'$`\\;|&<>{}"     # as the farm's Daiquiri options (comfyfarm.shotgrid.automate)
+USER_DATA = "comfyfarm"
+
+
+class InputError(ValueError):
+    """Why the node has no input to give the farm, as the artist reads it."""
+
+
+# ============================================================== the core
+def kind(node) -> str:
+    """A node type's name without its namespace and version: rdo::tractor_rdo::2.0 -> tractor_rdo."""
+    t = node.type()
+    try:
+        return t.nameComponents()[2]
+    except AttributeError:
+        return t.name()
+
+
+def _inputs(node) -> list:
+    return [n for n in node.inputs() if n is not None]
+
+
+def upstream(node, kinds) -> object | None:
+    """The first node of one of these kinds above `node`, depth first along its inputs."""
+    seen, todo = set(), list(reversed(_inputs(node)))
+    while todo:
+        n = todo.pop()
+        if n.path() in seen:
+            continue
+        seen.add(n.path())
+        if kind(n) in kinds:
+            return n
+        todo.extend(reversed(_inputs(n)))
+    return None
+
+
+def render_rop(node) -> object | None:
+    """The first render above `node` with an image the farm can read: through merges, nulls
+    and dispatch nodes (a slapcomp's own renders), a Fetch followed to its ROP."""
+    seen, todo = set(), list(reversed(_inputs(node)))
+    while todo:
+        n = todo.pop()
+        if n.path() in seen:
+            continue
+        seen.add(n.path())
+        if kind(n) not in PASS_THROUGH + SUBMITTERS and H.node_sequence(n):
+            return n
+        todo.extend(reversed(_inputs(n)))
+    return None
+
+
+def check(value: str, node_path: str) -> str:
+    """The input as the graph gets it (a list item, no shell): one line of plain ASCII, none
+    of the characters the farm's Daiquiri options refuse, and not read as a flag."""
+    value = (value or "").strip()
+    bad = "".join(sorted({c for c in value if c in FORBIDDEN}))
+    if bad:
+        raise InputError(f"{node_path}: the input {value} has {' '.join(bad)}, which the farm's graph refuses. "
+                         f"Render to a path without them.")
+    if any(not " " <= c <= "~" for c in value):
+        raise InputError(f"{node_path}: the input {value} isn't plain ASCII (the graph runs Python 2.7 on some "
+                         f"shows). Render to a plain path.")
+    if value.startswith("-"):
+        raise InputError(f"{node_path}: the input can't start with -, dispatchGraph would read it as an option.")
+    return value
+
+
+def slapcomp_input(slap) -> str:
+    """`latest:` and the frames the slapcomp's Previous Renders shows: the graph takes the
+    newest vN of them when it runs, after the slapcomp's job."""
+    parm = slap.parm("image_filename")
+    first, last = H._frame_range(slap)
+    path = parm.evalAtFrame(first) if parm is not None else ""
+    if not path:
+        raise InputError(f"{slap.path()} shows no previous render, so the farm can't tell where its frames go. "
+                         f"Render the slapcomp once (or press Refresh in its Previous Renders), or set the "
+                         f"ComfyFarm node's Input to the render ROP's frames.")
+    pattern = H.frame_pattern(path, parm.evalAtFrame(first + 1), first, first + 1) or path
+    return LATEST + H.farm_input(pattern.replace("\\", "/"), first, last)
+
+
+def input_value(node) -> str:
+    """The `input` row, when Tractor submits: as the node's ComfyFarm folder says."""
+    mode = _eval(node, "cf_input") or "auto"
+    if mode == "path":
+        value = _eval(node, "cf_path")
+        if not value:
+            raise InputError(f"{node.path()}: Input is A path, and the path is empty. Type the frames "
+                             f"(path.%04d.exr 1001-1100) or pick another Input.")
+        return check(value, node.path())
+    slap = upstream(node, (SLAPCOMP,)) if mode in ("auto", "slapcomp") else None
+    if mode == "slapcomp" and slap is None:
+        raise InputError(f"{node.path()}: Input is the slapcomp's render, and there is no dispatch_nuke_rdo above it. "
+                         f"Wire it after the slapcomp, or pick another Input.")
+    if slap is not None:
+        return check(slapcomp_input(slap), node.path())
+    rop_path = _eval(node, "cf_rop")
+    rop = node.node(rop_path) if rop_path else render_rop(node)
+    value = H.node_sequence(rop) if rop is not None else None
+    if not value:
+        raise InputError(f"{node.path()}: no render above it writes an image the farm can read. Wire it below the "
+                         f"renders' merge, pick the Render ROP in its ComfyFarm folder, or type a path.")
+    return check(value, node.path())
+
+
+def _eval(node, name: str) -> str:
+    parm = node.parm(name)
+    return str(parm.eval()).strip() if parm is not None else ""
+
+
+def node_name(workflow: str) -> str:
+    return "comfyfarm_" + (re.sub(r"[^A-Za-z0-9_]", "_", workflow or "") or "ai")
+
+
+def mode_for(raw: dict, source: dict | None, input_param: str | None) -> tuple[str, str, str]:
+    """(Input, Render ROP, path) for a new node, from the panel's form: the node the input came
+    from (From selected) is the render; a typed path is the path; else Auto."""
+    if source and input_param in source:
+        return "render", source[input_param], ""
+    typed = str(raw.get(input_param) or "").strip() if input_param else ""
+    return ("path", "", typed) if typed else ("auto", "", "")
+
+
+# ============================================================== the node (needs Houdini)
+def _folder(hou, workflow_label: str, mode: str, rop: str, path: str):
+    menu = hou.MenuParmTemplate("cf_input", "Input", INPUT_MODES, INPUT_LABELS, default_value=INPUT_MODES.index(mode))
+    rop_t = hou.StringParmTemplate("cf_rop", "Render ROP", 1, default_value=(rop,),
+                                   string_type=hou.stringParmType.NodeReference,
+                                   help="Empty: the first render above this node with an image.")
+    path_t = hou.StringParmTemplate("cf_path", "Path", 1, default_value=(path,),
+                                    string_type=hou.stringParmType.FileReference,
+                                    help="The frames, as the farm takes them: /path/x.%04d.exr 1001-1100")
+    wf_t = hou.LabelParmTemplate("cf_workflow", "Workflow", column_labels=(workflow_label,))
+    rop_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "render" }')
+    path_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "path" }')
+    return hou.FolderParmTemplate("comfyfarm", "ComfyFarm", parm_templates=(wf_t, menu, rop_t, path_t))
+
+
+def _unique(parent, name: str) -> str:
+    out, i = name, 1
+    while parent.node(out) is not None:
+        i += 1
+        out = f"{name}{i}"
+    return out
+
+
+def _rewire(target, old, new) -> None:
+    for i, n in enumerate(target.inputs()):
+        if n is not None and n.path() == old.path():
+            target.setInput(i, new)
+
+
+def wire(node, anchor) -> str:
+    """Wire the new node from `anchor` (the selected node) toward the Tractor node, and say how.
+    After a slapcomp: the node takes its place above Tractor. Below the renders (a merge, a
+    Fetch, a ROP): the node runs beside the slapcomp, both merged into Tractor."""
+    node.setInput(0, anchor)
+    parent = node.parent()
+    below = [o for o in anchor.outputs() if o.path() != node.path()]
+    if kind(anchor) == SLAPCOMP:
+        for o in below:
+            _rewire(o, anchor, node)
+        return "after the slapcomp" + ("" if below else ": connect it to the Tractor node")
+    tractors = [o for o in below if kind(o) == TRACTOR]
+    for o in tractors:
+        _rewire(o, anchor, node)
+    joined = False
+    for s in (o for o in below if kind(o) in SUBMITTERS and kind(o) != TRACTOR):
+        for t in [o for o in s.outputs() if kind(o) == TRACTOR]:
+            merge = parent.createNode("merge", _unique(parent, "comfyfarm_merge"))
+            merge.setInput(0, s)
+            merge.setInput(1, node)
+            _rewire(t, s, merge)
+            joined = True
+    if joined:
+        return "beside the slapcomp, after the renders"
+    return "after the renders" + ("" if tractors else ": connect it to the Tractor node")
+
+
+def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_values: dict | None = None,
+           source: dict | None = None, input_param: str | None = None, anchor=None, parent=None):
+    """A ComfyFarm dispatch node for the workflow, with the farm's options, wired from `anchor`
+    (or the selected node). Returns (node, how it is wired)."""
+    hou = H._hou()
+    raw = dict(raw or {})
+    pub = dict(pub_values or {}) if publish_on else {}
+    params = {k: v for k, v in raw.items() if k != input_param}
+    got = farm.dispatch_options(wf["name"], params, publish=publish_on, publish_params=pub, show=pub.get("show"))
+    if not got.get("ok"):
+        raise ValueError(" ".join(p["text"] for p in got.get("problems") or []) or "The farm refused the options.")
+    if anchor is None:
+        picked = [n for n in hou.selectedNodes() if n.parent() is not None]
+        anchor = picked[0] if picked else None
+    parent = parent or (anchor.parent() if anchor is not None else hou.node("/out"))
+    node = parent.createNode(GRAPH_TYPE, _unique(parent, node_name(wf["name"])))
+    node.parm("graphName").set(got["graph"])
+    rows = [list(p) for p in got["pairs"]] + [["input", ""]]
+    node.parm("graphOptions").set(len(rows))
+    for i, (name, value) in enumerate(rows):
+        node.parm(f"graphOptionName_{i}").set(name)
+        node.parm(f"graphOptionValue_{i}").set(value)
+    node.parm(f"graphOptionValue_{len(rows) - 1}").setExpression(INPUT_EXPR, hou.exprLanguage.Python)
+    mode, rop, path = mode_for(raw, source, input_param)
+    group = node.parmTemplateGroup()
+    group.append(_folder(hou, (got.get("workflow") or {}).get("label") or wf["name"], mode, rop, path))
+    node.setParmTemplateGroup(group)
+    node.setUserData(USER_DATA, json.dumps({"workflow": wf["name"], "params": params, "publish": publish_on,
+                                            "publish_params": pub, "options": got.get("options")}))
+    node.setComment(f"ComfyFarm: {(got.get('workflow') or {}).get('label') or wf['name']}")
+    how = wire(node, anchor) if anchor is not None else "not wired: connect it between the renders and Tractor"
+    node.moveToGoodPosition()
+    return node, how

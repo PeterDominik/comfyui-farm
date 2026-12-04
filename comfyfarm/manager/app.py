@@ -169,6 +169,17 @@ class AutomateTry(AutomateSpec):
     version: str = Field(..., max_length=500)     # a Version's link, or its id
 
 
+class DispatchSpec(BaseModel):
+    """Houdini's ComfyFarm dispatch node (comfyfarm.manager.automates.dispatch): the panel's
+    form, never the options themselves, which the farm writes."""
+    workflow: str = Field("", max_length=200)
+    params: dict = Field(default_factory=dict)
+    publish: bool = False
+    publish_params: dict = Field(default_factory=dict)
+    dry_run: bool = False
+    show: str = Field("", max_length=64)
+
+
 class TopUp(BaseModel):
     provider: str
     amount: float                       # US dollars; a negative one corrects an earlier one
@@ -520,6 +531,12 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """The Automate the form describes: its ShotGrid fields, the options the farm writes for
         Daiquiri, what stops it (problems) and what to look at (warnings)."""
         return AUT.build(farm, req.model_dump(), _automate_user(req, ident))
+
+    @app.post("/api/v1/automates/dispatch")
+    def automates_dispatch(req: DispatchSpec, ident: Identity = Depends(identity)):
+        """The options for Houdini's ComfyFarm dispatch node: the farm's graph, run by Tractor
+        after the renders (decision 0092). Nothing is queued or written."""
+        return AUT.dispatch_node(farm, req.model_dump())
 
     @app.post("/api/v1/automates/try")
     def automates_try(req: AutomateTry, ident: Identity = Depends(identity)):
