@@ -3042,12 +3042,23 @@ gateway:
         requests: ~/.comfyfarm/griptape_cloud.key
 ```
 
+The models it knows are listed in `comfyfarm/runners/api/griptape_models.py` (decision 0211), each
+reviewed by hand: the proxy's model id, the fields and the values it takes, its inputs, and how its
+body is put together. A definition's endpoint names one (`google/gemini-image`, `openai/gpt-image`,
+`bytedance/seedream`, `topaz/enhance`, `topaz/matting`, `ltx/video-alpha-gen`), and `upload:`,
+`send:` and `fixed:` say what goes into it, as for fal.ai; one that names a field, input or value the
+model doesn't have is refused when it loads. A value that is wrong only for the model a job picked is
+refused before anything is sent, so it costs nothing.
+
 What to know:
-- A clip goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't
-  reach), up to about 11 MB. The gateway makes it as good as fits (decision 0087): CRF 12, then 18, 23,
+- An input goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't
+  reach), up to about 11 MB a file; a model's body holds the file as a data URI, or as base64 alone
+  where the model wants that, and nothing of it is kept in a run's folder. The gateway makes it as good as fits (decision 0087): CRF 12, then 18, 23,
   28 and 33 until it is under the limit, and the job's warnings say when it wasn't the first. One too big
   even then is refused before it is sent, saying to give a shorter range or a smaller `work_resolution`.
-  Results are the model's own files, downloaded at once: their links last an hour.
+  What a model made is read from the generation's artifacts, streamed from the proxy with the key
+  (the links Griptape lists are on Azure too); only LTX alpha generation still uses its own signed
+  links, which last an hour and are downloaded at once.
 - A job still in Griptape's queue can be cancelled. One that has started cannot: Griptape finishes it
   and bills it, and the farm's job shows as cancelled without waiting.
 - Griptape Cloud has no price list or bill the gateway reads, so a definition states its price and the

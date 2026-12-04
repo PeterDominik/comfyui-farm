@@ -448,7 +448,10 @@ class ApiRunner:
                 h.rt.stage = f"uploading {'the input' if count == 1 else f'input {done}/{count}'} to {label}"
                 await self.host.run_progress(h, h.rt.stage, force=True)
                 urls[param].append(await self._upload(adapter, path, label))
-        body = adapter.body(wf.api, values, urls)
+        try:
+            body = adapter.body(wf.api, values, urls)
+        except ApiError as e:           # what the model doesn't take (a size of another model's): nothing was sent
+            raise RunRejected(f"{label} can't be given that: {e}") from None
         sent = {"provider": provider, "account": self.gc.account, "endpoint": wf.api["endpoint"], "body": body}
         await asyncio.to_thread(_write_json, run / "request.json", {**sent, "state": "sending", "at": time.time()})
         req = await self._send(h, adapter, wf.api["endpoint"], body, label)
