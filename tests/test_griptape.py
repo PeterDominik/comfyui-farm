@@ -14,8 +14,10 @@ import json
 import logging
 import os
 import shutil
+import sys
 import time
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -39,6 +41,7 @@ try:   # the gateway talks to providers with httpx
     from comfyfarm.runners.api import griptape as G
     from comfyfarm.runners.api.runner import ApiRunner
     from tests.test_api_runner import Flaky, Logged, RecordingLink, Tmp
+    from tests.test_publish import FAKE_DISPATCH, OUT, PLATE, TEMPLATE
 except ImportError:   # pragma: no cover
     Agent = None
     Tmp = unittest.TestCase
@@ -675,6 +678,77 @@ class TheGatewaysCheck(Tmp):
             bad = cli.check_gateway(cfg)
         self.assertEqual(bad, 1, out.getvalue())
         self.assertIn("no reviewed model ltx/video-other", out.getvalue())
+
+
+@unittest.skipIf(Agent is None, "the gateway needs httpx")
+class ThePublishing(Tmp):
+    """The Griptape definition is published through Daiquiri like the ComfyUI ones (decision 0088):
+    the forms offer it, with the global template, and a finished job is dispatched."""
+
+    def setUp(self):
+        super().setUp()
+        templates = self.tmp / "publishTemplates" / "Nuke"
+        (templates / "_global").mkdir(parents=True)
+        shutil.copy(TEMPLATE, templates / "_global" / "default.nk")
+        fake = self.tmp / "dispatchGraph.py"
+        fake.write_text(FAKE_DISPATCH)
+        self.calls = self.tmp / "calls.jsonl"
+        cmd = (f"CALLS={self.calls} {sys.executable} {fake} update_and_render_nuke --description {{description}} "
+               f"--step {{step}} --entities {{shot}} --workfile {{workfile}} --owner {{user}} --frameRange {{frames}} "
+               f"--show {{show}}")
+        self.cfg = Config.model_validate({
+            "workers": [], "database": str(self.tmp / "farm.db"),
+            "publish": {"enabled": True, "dry_run": False, "templates": str(templates),
+                        "staging": str(templates / ".staging"), "shell": ["/bin/sh", "-c"], "command": cmd,
+                        "show_folder": str(self.tmp / "shows" / "{show}")}})
+        (self.tmp / "shows" / "bri3").mkdir(parents=True)
+        self.store = JobStore(self.tmp / "farm.db")
+        self.addCleanup(self.store.close)
+        self.farm = Farm(self.cfg, self.store, DefinitionRegistry(REPO / "workflows"), EventBus())
+        self.pub = self.farm.publisher
+
+    def test_the_forms_offer_it(self):
+        wf = self.farm.registry.get("ltx_alpha_griptape")
+        self.assertIsNone(self.pub.not_published(wf))
+        self.assertEqual(self.pub.publish_info(wf), {"step": "ai", "graph": "update_and_render_nuke"})
+        o = self.pub.options("ltx_alpha_griptape")
+        self.assertEqual((o["why"], o["templates"], o["template"], o["step"]), (None, ["_global/default"],
+                                                                             "_global/default", "ai"))
+
+    def test_a_template_saved_for_it_comes_first(self):
+        own = Path(self.cfg.publish.templates) / "ltx_alpha_griptape"
+        own.mkdir()
+        shutil.copy(TEMPLATE, own / "default.nk")
+        o = self.pub.options("ltx_alpha_griptape")
+        self.assertEqual((o["templates"], o["template"]), (["default", "_global/default"], "default"))
+
+    def test_the_publish_when_done_a_submit_asks_for_is_checked(self):
+        plan = {"wf": self.farm.registry.get("ltx_alpha_griptape"), "show": "bri3", "shot": "305046_0010"}
+        self.assertEqual(self.farm.publish_preview(plan, {"dry_run": True}),
+                         {"request": {"show": "bri3", "shot": "305046_0010", "step": "ai",
+                                      "template": "_global/default", "description": "Auto Publish", "dry_run": True}})
+        self.assertIn("isn't one of the studio's", self.farm.publish_preview(plan, {"step": "nope"})["why"])
+
+    def test_the_fal_definitions_still_opt_out(self):
+        """Only the Griptape definition publishes for now: the fal.ai pilot's say publish: false."""
+        for name in ("nano_banana2_edit_fal", "kling_o3_pro_edit_fal"):
+            self.assertIn("isn't published", self.pub.options(name)["why"])
+
+    def test_a_finished_job_is_dispatched_to_daiquiri(self):
+        jid = str(uuid.uuid4())
+        job = self.store.insert({
+            "id": jid, "workflow": "ltx_alpha_griptape", "user": "jdoe", "name": "305046_0010", "status": "done",
+            "priority": 0, "params": {}, "prompt": {}, "created_at": time.time(), "finished_at": time.time(),
+            "info": {"show": "bri3", "shot": "305046_0010", "input": {"farm_path": PLATE, "first": 1001, "last": 1050,
+                                                                       "kind": "exr"}, "input_posix": PLATE,
+                     "inputs": {}},
+            "outputs": {"frame_pattern_posix": OUT, "first": 1001, "last": 1050, "frames": 50}})
+        rec = self.pub.start_publish(job["id"], {"description": "A matte"}, "jdoe", wait=True)
+        self.assertEqual(rec["state"], "dispatched", rec.get("error"))
+        self.assertEqual(rec["frames"], "1001-1050")
+        [call] = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        self.assertEqual((call[0], call[call.index("--step") + 1], call[call.index("--entities") + 1]),
+                         ("update_and_render_nuke", "ai", "305046_0010"))
 
 
 class TheStandIn(Tmp):

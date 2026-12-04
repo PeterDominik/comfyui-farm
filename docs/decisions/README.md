@@ -94,3 +94,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0086](0086-griptape-cloud-gateway-provider.md) | Griptape Cloud as a gateway provider: its model proxy spoken directly, no engine on the farm | accepted |
 | [0087](0087-a-clip-as-good-as-the-provider-takes.md) | A clip as good as the provider takes: the gateway steps the encode up until it fits | accepted |
 | [0088](0088-ltx-alpha-generation-from-griptape-cloud.md) | LTX alpha generation from Griptape Cloud: the first Griptape definition, on rnd first | accepted |
+| [0089](0089-the-griptape-definition-is-published-through-daiquiri.md) | The Griptape definition is published through Daiquiri, like the ComfyUI ones | accepted |

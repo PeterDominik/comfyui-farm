@@ -2952,6 +2952,8 @@ Its first model is LTX alpha generation (`ltx/video-alpha-gen`, Griptape's `ltx:
 a matte of a clip, offered as Griptape Cloud > Masking > LTX alpha generation
 (`workflows/ltx_alpha_griptape`, decision 0088): a clip in, the matte as PNG frames numbered like it.
 Its price is a placeholder, $0.20 a second of clip, until Rodeo's rate is known: change `cost.price`.
+It is published through Daiquiri like the ComfyUI workflows (decision 0089): *Publish when done* on Submit and
+the Publish button on a finished job, with the template saved for it or the global one.
 
 It is off until three things say otherwise, as for fal.ai: `providers.enabled: [griptape]` in the
 manager's `config.yaml`, `live: true` for it in `gateway.yaml` (the gateway sends nothing to
