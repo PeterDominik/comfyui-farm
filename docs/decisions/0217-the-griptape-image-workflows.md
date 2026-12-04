@@ -1,4 +1,4 @@
-# 0212. The Griptape image workflows, as the farm's definitions
+# 0217. The Griptape image workflows, as the farm's definitions
 
 Date: 2026-12-04. Status: accepted.
 
@@ -6,7 +6,7 @@ Date: 2026-12-04. Status: accepted.
 
 Griptape's Nuke gizmos for pictures (`nanobananapro`, `gptimage` and `gptimage2`, `seedream_image`,
 `topaz_image_enhance_upscale`, `topaz_image_matte`) run Google's, OpenAI's, ByteDance's and Topaz Labs'
-models through Griptape Cloud's model proxy. Decision 0211 gave the gateway those models; this one
+models through Griptape Cloud's model proxy. Decision 0216 gave the gateway those models; this one
 puts them in the menus. Rodeo wants every gizmo's workflow on the farm, the ones fal.ai already has
 included: for a second price, for a fallback when one provider is down, and for the farm's show rules
 and ledger on every outside job.
@@ -23,7 +23,7 @@ and ledger on every outside job.
   inputs, sent in that order.
 - **A model choice is a parameter** where the gizmo has one (GPT Image's six models, Seedream's three,
   Topaz's five enhance models); Nano Banana is Pro, fixed, as the gizmo is. The model's own limits
-  (a size one model doesn't take) are the adapter's, said before anything is sent (decision 0211).
+  (a size one model doesn't take) are the adapter's, said before anything is sent (decision 0216).
 - **What is written is what the model makes.** Gemini and Seedream 4.5 make JPEGs only, so those
   definitions write `jpg`; GPT Image and Topaz are asked for PNGs (Topaz's matte as PNG is what carries
   the alpha). The runner checks the file's first bytes against the extension, so a mismatch fails the

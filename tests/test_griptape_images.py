@@ -1,4 +1,4 @@
-"""The Griptape Cloud image definitions (decision 0211), each run end to end through the manager, the
+"""The Griptape Cloud image definitions (decision 0216), each run end to end through the manager, the
 gateway agent and the stand-in (tools/mock_griptape.py): what the job sends, what it writes, what it
 costs, and that no input is ever in what a run records. Nothing here ever reaches Griptape Cloud.
 

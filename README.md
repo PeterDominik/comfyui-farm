@@ -3114,7 +3114,7 @@ body is put together. A definition's endpoint names one (`google/gemini-image`, 
 model doesn't have is refused when it loads. A value that is wrong only for the model a job picked is
 refused before anything is sent, so it costs nothing.
 
-Its workflows (decision 0212), under Griptape Cloud in the menus, are Griptape's gizmos' as the farm's
+Its workflows (decision 0217), under Griptape Cloud in the menus, are Griptape's gizmos' as the farm's
 definitions: Image > Nano Banana Pro, GPT Image and Seedream (each as a text one and an *edit* one that takes an
 input and up to three references) and Topaz enhance and upscale; Masking > Topaz matte and LTX alpha
 generation. Their prices are placeholders from the providers' public lists. Only what a model makes is written:
