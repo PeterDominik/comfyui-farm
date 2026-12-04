@@ -458,7 +458,7 @@ class Manager(ManagerSetup):
     def test_dispatch_options_for_houdini(self):
         d = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask",
                                           "params": {"prompt": "people", "input": "/x.%04d.exr"}})
-        self.assertEqual((d["ok"], d["graph"]), (True, HOUDINI_GRAPH))         # not Daiquiri's (decision 0093)
+        self.assertEqual((d["ok"], d["graph"]), (True, HOUDINI_GRAPH))         # not Daiquiri's (decision 0198)
         # The input is the node's own row, not the farm's.
         self.assertEqual(d["pairs"], [["workflow", "sam3_mask"], ["params", "{'prompt': 'people'}"]])
         d = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,

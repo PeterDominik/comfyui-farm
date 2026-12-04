@@ -924,7 +924,7 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 
 A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's Houdini graph,
 `comfyfarm_houdini` (`shotgrid.automate.houdini_graph`; Daiquiri's `comfyfarm_trigger` is left as
-it is, decision 0093), its Graph Options written by the farm. Its ComfyFarm folder picks
+it is, decision 0198), its Graph Options written by the farm. Its ComfyFarm folder picks
 the input, worked out when Tractor submits:
 
 | Input | What the farm gets |
