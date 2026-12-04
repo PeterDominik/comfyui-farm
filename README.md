@@ -849,7 +849,8 @@ Batch's table needs (decision 0199). Under about 1,400 px the tabs get a row of 
   ShotGrid; *Published* lists the farm's on every show (see *Automates*).
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
-- **Queue:** everyone's jobs, live, with how many machines are online, the workflow each runs and
+- **Queue:** everyone's jobs, live, with how many machines are online, the workflow each runs, its
+  provider (ComfyUI Local, Python Local, fal.ai…, as Submit's Provider menu names it; decision 0201) and
   the machine it runs on (for a queued job, → the machine expected to take it). *Wait* shows its
   place in the queue and when it should be done, or the time left once running. Click a row for
   input/output paths (copy buttons), the preview movie (▶ in the row: it has one; see *Preview
@@ -1891,7 +1892,7 @@ retention:
 | GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it; `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
 | POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?}` → job (`publish`: publish it when done, the fields below) |
 | POST | `/api/v1/plan` | Same body as submit; returns the destination folder and first/last file names without queuing, and `eta` (`run`: its seconds, `done_in`: behind the queue, `workers`); with `publish`, also whether publishing it when done would be accepted (`publish`: `{request}` or `{why}`) |
-| GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
+| GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `provider` (`{name, label}` of the definition's, or null), `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
 | GET | `/api/v1/jobs?parent={set id}` | A texture set's batches, in order |
 | GET | `/api/v1/jobs/{id}` | One job (full id or 8-char prefix) |
 | DELETE | `/api/v1/jobs/{id}` | Cancel (queued, waiting in ComfyUI, or running) |

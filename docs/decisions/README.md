@@ -104,6 +104,7 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0093](0093-the-dashboard-loads-less-and-draws-less.md) | The dashboard loads less and draws less | accepted |
 | [0198](0198-a-graph-of-its-own-for-houdini.md) | A graph of its own for Houdini: comfyfarm_houdini, beside Daiquiri's comfyfarm_trigger | accepted |
 | [0199](0199-the-header-in-three-parts-and-pages-full-width.md) | The header in three parts, and pages the window's full width | accepted |
+| [0201](0201-the-queue-shows-each-jobs-provider.md) | The Queue shows each job's provider | accepted |
 | [0207](0207-a-decision-record-takes-its-pull-requests-number.md) | A decision record takes its pull request's number | accepted |
 | [0208](0208-houdinis-node-runs-one-image-workflows.md) | Houdini's ComfyFarm node runs workflows that take one image | accepted |
 | [0209](0209-houdinis-node-takes-the-output-folder.md) | Houdini's ComfyFarm node takes the panel's output folder | accepted |
