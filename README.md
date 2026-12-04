@@ -908,7 +908,7 @@ installed: the client is standard library only.
 ### Houdini panel
 
 The same panel in Houdini (ComfyFarm > Open panel, or a ComfyFarm Python Panel tab), from the
-same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 0086):
+same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 0091):
 
 - **From selected** takes the selected render ROP's image (Mantra, Karma, USD Render,
   RenderMan, Composite), a Fetch's source ROP, or a File COP's file, with the ROP's frame range.
@@ -916,7 +916,7 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 - **A finished job** becomes a File COP in `/img/comfyfarm` (one per map for texture jobs), and
   its menu in the Queue has **Open in RV**.
 - **Create node** makes a ComfyFarm dispatch node in the ROP network, wired from the selected
-  node (decision 0087). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
+  node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
   Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below).
 
@@ -940,7 +940,7 @@ renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 b
 ```
 
 Not yet usable on the farm: the graph still requires `--versionId`. Its new `input` parameter
-(and `latest:`) is a change made on Rodeo's network (decision 0087).
+(and `latest:`) is a change made on Rodeo's network (decision 0092).
 
 Install: *Deploying → Artists (Houdini)*.
 
@@ -2425,8 +2425,9 @@ right-click ▸ ComfyFarm Open ▸   every workflow with an image input
   workflow that publishes (`publish: false` in `menu.yaml` leaves it unticked). The dashboard's
   user is ShotGrid's login when none is entered yet. Nothing is sent until you submit.
 - **Which workflows** is worked out from their manifests (`comfyfarm/shotgrid/menu.py`):
-  those with an image input. `shotgrid: false` in a manifest leaves a workflow out,
-  `shotgrid: {title: …}` names it in the menu.
+  those with an image input. `shotgrid: false` in a manifest leaves a workflow out (and out of
+  the Automate tab), `shotgrid: {menu: false}` out of the menu alone (an Automate may run it,
+  decision 0090), `shotgrid: {title: …}` names it in the menu.
 - **Submit folders, off for now.** `menus: [open, submit, publish]` in `menu.yaml` adds
   *ComfyFarm Submit ▸* and *ComfyFarm Submit + Publish ▸*, for the workflows a Version alone
   can run (one required input taking frames, every other field optional: LTX 2.5 alpha
@@ -2546,10 +2547,12 @@ Automate and tries it, and its options can be copied into ShotGrid by hand.
    `render.comp`, or type one), and the whole show or some sequences (listed from the show's
    shots in ShotGrid, with how many). *More* has Daiquiri's context type and publish-flow
    tokens.
-2. **Workflow:** picked as on Submit, among those a status flip can run: one image input,
-   named `input`, that takes frames, nothing else required, on the farm's own GPUs. The others
-   are listed with why not (an outside provider: a flip never spends money; one image; a
-   second input; textures; `shotgrid: false`; the policy). Its settings, then *Publish the
+2. **Workflow:** picked as on Submit, among those a status flip can run: one input, named
+   `input`, that takes frames or a clip, nothing else required. That includes the outside
+   providers' (fal.ai, Griptape Cloud) when their definition takes a clip (decision 0090): the
+   builder then warns what each match spends and the show's cap, and Try says what one Version
+   costs. The others are listed with why not (one image: its frame would have to be picked; no
+   input for the Version; a second input; textures; `shotgrid: false`; the policy). Its settings, then *Publish the
    result* (step, template, description, as on Submit) and *Dry run* (the farm checks the job
    and queues nothing).
 3. **Try it on a Version:** a Version link or id. The farm says whether the Automate would fire
@@ -2995,7 +2998,51 @@ has nothing to name its job's outputs or say its show (decision 0068). Its Outpu
   numbered from 1001, the studio's first frame (`convert.movie.default_start`). Each run takes
   the next free version. In a shot's folder the frames go into a folder named after the
   shot, as `output_dir` says; a folder with no shot holds them itself.
-- Not in ShotGrid's right-click menu, which starts from a Version: `shotgrid: false`.
+- Not in ShotGrid's right-click menu, which starts from a Version: `shotgrid: {menu: false}` (an Automate
+  may still run it, decision 0090).
+
+#### Griptape Cloud
+
+Griptape Cloud's model proxy is a second outside provider on the gateway (decision 0086): the
+API Griptape's own Nuke nodes use, spoken directly by `comfyfarm/runners/api/griptape.py`, so
+no Griptape engine, library or environment runs on any machine. Rodeo's Griptape account pays.
+Its first model is LTX alpha generation (`ltx/video-alpha-gen`, Griptape's `ltx:video-alpha-gen`),
+a matte of a clip, offered as Griptape Cloud > Masking > LTX alpha generation
+(`workflows/ltx_alpha_griptape`, decision 0088): a clip in, the matte as PNG frames numbered like it.
+Its price is a placeholder, $0.20 a second of clip, until Rodeo's rate is known: change `cost.price`.
+It is published through Daiquiri like the ComfyUI workflows (decision 0089): *Publish when done* on Submit and
+the Publish button on a finished job, with the template saved for it or the global one.
+
+It is off until three things say otherwise, as for fal.ai: `providers.enabled: [griptape]` in the
+manager's `config.yaml`, `live: true` for it in `gateway.yaml` (the gateway sends nothing to
+Griptape Cloud itself without it, and says so), and a policy rule allowing the provider for the
+show (`providers: [{name: ..., shows: [...], allow: [griptape]}]`, decision 0058). The key is the
+account's `GT_CLOUD_API_KEY`, in a file of its own on the gateway's machine only (`chmod 600`, never
+in git, the bank folder or a Griptape bundle's `.env`):
+
+```yaml
+gateway:
+  providers:
+    griptape:
+      lanes: 2                          # its jobs at once; empty: providers/griptape.yaml's
+      url: http://127.0.0.1:8190        # the stand-in (tools/mock_griptape.py); empty with live: true
+      live: false                       # true: send jobs to Griptape Cloud itself, which charges for them
+      keys:
+        requests: ~/.comfyfarm/griptape_cloud.key
+```
+
+What to know:
+- A clip goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't
+  reach), up to about 11 MB. The gateway makes it as good as fits (decision 0087): CRF 12, then 18, 23,
+  28 and 33 until it is under the limit, and the job's warnings say when it wasn't the first. One too big
+  even then is refused before it is sent, saying to give a shorter range or a smaller `work_resolution`.
+  Results are the model's own files, downloaded at once: their links last an hour.
+- A job still in Griptape's queue can be cancelled. One that has started cannot: Griptape finishes it
+  and bills it, and the farm's job shows as cancelled without waiting.
+- Griptape Cloud has no price list or bill the gateway reads, so a definition states its price and the
+  ledger keeps its estimates. Griptape's own budgets can refuse a job: the artist is told which.
+- `python tools/mock_griptape.py --gateway gateway.yaml` is the stand-in for trying a gateway with no
+  account; tests and CI use it and never reach Griptape Cloud.
 
 #### More fal.ai models
 
@@ -3106,7 +3153,8 @@ params:                        # becomes the form in the dashboard, in this orde
                                # publish: false keeps a video/image workflow from being published
 # preview: false               # optional: no preview movie of the frames (see Preview movies)
 # shotgrid: {submit: false}    # optional: ShotGrid's right-click menu (see ShotGrid right-click): false keeps
-                               # it out of the menu, submit: false out of the Submit folders, title: its name there
+                               # it out of the menu and the Automate tab, menu: false out of the menu alone,
+                               # submit: false out of the Submit folders, title: its name there
 # node_packs: [RES4LYF]        # optional: node packs it needs that none of its nodes shows (custom_nodes
                                # folder names), e.g. one adding samplers to KSampler; see The farm's ComfyUI
 

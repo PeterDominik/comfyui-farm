@@ -20,7 +20,8 @@ Where a workflow goes (fit), from its manifest:
               image, which needs its frame picked) and every other field is optional;
               `shotgrid: {submit: false}` keeps it out
   + Publish   one of Submit's that publishes (publishing on)
-  `shotgrid: false` keeps a workflow out of the menu altogether.
+  `shotgrid: false` keeps a workflow out of the menu altogether, and out of the Automate tab;
+  `shotgrid: {menu: false}` keeps it out of the menu alone (decision 0090): an Automate may run it.
 
 Which shows have it, and the rest: deploy/shotgrid/menu.yaml (shotgrid.menu_file), each show
 with every workflow that fits, or a list of them. GET /api/v1/shotgrid/menu gives the items;
@@ -49,6 +50,9 @@ def fit(wf, publishes: bool) -> dict:
         return out
     if wf.shotgrid is False:
         out["why"] = "shotgrid: false in its manifest"
+        return out
+    if isinstance(wf.shotgrid, dict) and wf.shotgrid.get("menu") is False:
+        out["why"] = "shotgrid: {menu: false} in its manifest"
         return out
     port = wf.port
     if port is None:

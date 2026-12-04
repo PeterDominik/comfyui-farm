@@ -91,5 +91,10 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0083](0083-admin-holds-the-farms-pages.md) | The artist's tabs, then Admin with the farm's own pages behind one switch | accepted |
 | [0084](0084-automates-built-on-the-dashboard.md) | Daiquiri Automates built and tried on the dashboard, their options written by the farm | accepted |
 | [0085](0085-automates-published-to-shotgrid.md) | The farm's Automates written to ShotGrid by the pipeline's client, and listed across shows | accepted |
-| [0086](0086-the-panel-in-houdini.md) | The panel in Houdini, through a host adapter | accepted |
-| [0087](0087-the-comfyfarm-dispatch-node-in-houdini.md) | Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph | accepted |
+| [0086](0086-griptape-cloud-gateway-provider.md) | Griptape Cloud as a gateway provider: its model proxy spoken directly, no engine on the farm | accepted |
+| [0087](0087-a-clip-as-good-as-the-provider-takes.md) | A clip as good as the provider takes: the gateway steps the encode up until it fits | accepted |
+| [0088](0088-ltx-alpha-generation-from-griptape-cloud.md) | LTX alpha generation from Griptape Cloud: the first Griptape definition, on rnd first | accepted |
+| [0089](0089-the-griptape-definition-is-published-through-daiquiri.md) | The Griptape definition is published through Daiquiri, like the ComfyUI ones | accepted |
+| [0090](0090-automates-may-run-outside-providers-workflows.md) | Automates may run an outside provider's workflow, with the farm's money guards standing | accepted |
+| [0091](0091-the-panel-in-houdini.md) | The panel in Houdini, through a host adapter | accepted |
+| [0092](0092-the-comfyfarm-dispatch-node-in-houdini.md) | Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph | accepted |

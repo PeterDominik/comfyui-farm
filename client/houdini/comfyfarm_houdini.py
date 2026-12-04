@@ -277,7 +277,7 @@ CREATED_TIP = "Tractor runs it with the renders"
 
 def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_on: bool = False,
                 pub_values: dict | None = None, source: dict | None = None, provider: str = "") -> str:
-    """Create node: a ComfyFarm dispatch node in the ROP network (comfyfarm_rop, decision 0087),
+    """Create node: a ComfyFarm dispatch node in the ROP network (comfyfarm_rop, decision 0092),
     wired from the selected node: after a slapcomp, or below the renders beside it."""
     import comfyfarm_rop
     # The farm's graph gives a workflow its frames as `input`: only those workflows run from it.

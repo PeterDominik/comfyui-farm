@@ -535,7 +535,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     @app.post("/api/v1/automates/dispatch")
     def automates_dispatch(req: DispatchSpec, ident: Identity = Depends(identity)):
         """The options for Houdini's ComfyFarm dispatch node: the farm's graph, run by Tractor
-        after the renders (decision 0087). Nothing is queued or written."""
+        after the renders (decision 0092). Nothing is queued or written."""
         return AUT.dispatch_node(farm, req.model_dump())
 
     @app.post("/api/v1/automates/try")

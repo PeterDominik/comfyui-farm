@@ -1,0 +1,82 @@
+# LTX alpha generation, run by Griptape Cloud (decisions 0086, 0087, 0088): a matte of a clip.
+#
+# An API definition: the job runs at Griptape Cloud, sent by the farm's gateway, never on a farm
+# GPU, and Rodeo's Griptape account pays. The same model the artists run from Griptape's Nuke
+# gizmo, with the farm's menu, show rules and ledger. Full reference: "API definitions and the
+# gateway" and "Griptape Cloud" in README.md.
+#
+# The gateway sends it to Griptape Cloud itself only with providers.griptape.live: true in
+# gateway.yaml (decision 0086); otherwise to the stand-in (tools/mock_griptape.py).
+
+id: ltx_alpha_griptape
+label: LTX alpha generation
+description: >
+  Generates a matte for a clip with Lightricks' LTX, run by Griptape Cloud: the foreground of the
+  shot as a greyscale alpha, one PNG per frame, numbered like the clip. The clip leaves Rodeo's
+  network: it is sent to Griptape Cloud, outside Rodeo, on Rodeo's Griptape account. A long or
+  detailed clip is encoded a little coarser to fit what Griptape takes, and the job says when.
+tag: ltxalpha                   # in the output file names: <source>.ltxalpha_vNNN.<frame>.png
+task: masking                   # in the menus: Griptape Cloud > Masking > LTX alpha generation
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: ltx-alpha-gen           # the same model at other providers, for comparing prices (later)
+class: interactive
+# Griptape Cloud and its queue. A 32-frame 4K clip took 7 minutes (3 December), and how time grows
+# with frames isn't known yet, so this is generous; then it is cancelled (a started job still runs on
+# at Griptape and is billed).
+limits: {max_minutes: 60}
+# No model weights on the farm: the model is Lightricks', run by Griptape Cloud. Rodeo's use of
+# Griptape Cloud is cleared for production (Peter, 3 December), with Griptape's own licence for it
+# (decision 0070).
+models: [{file: ltx/video-alpha-gen, licence: griptape-cloud}]
+# What a job costs (decision 0059): a placeholder until Rodeo's rate is known (Peter, 3 December: start at
+# $0.20 and adjust). Held per second of the clip, the dearer reading for a long clip, so a cap errs
+# on the safe side. Griptape Cloud has no price list the gateway reads (decision 0086): change this
+# number, not the code.
+cost:
+  unit: second
+  price: 0.20
+  provider_price: false
+  quantity: {input: seconds}
+# Published through Daiquiri like the ComfyUI definitions (README: Publishing): the forms offer "Publish when
+# done" and a Publish button, with the template saved for this definition or the global one. The matte's
+# frames are what is published; they are PNGs read as color_picking (publish.read_colorspace), as the
+# ComfyUI alpha workflow's are.
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+# Plates over this are scaled down first: a smaller clip is quicker to send, and Griptape takes at
+# most 3840 x 2160. The matte comes back at this size.
+work_resolution: 1920
+
+params:
+  # A clip (takes: video): a sequence or movie, made one MP4 by the gateway. LTX takes at most 3072
+  # frames; the 11 MB the gateway can send makes a clip of a few seconds to a minute (decision 0087).
+  input:
+    type: input
+    takes: video
+    label: Clip
+    required: true
+    primary: true
+    seconds: {max: 120}         # 3072 frames at 24 fps is 128 seconds: Griptape's own node's limit
+    help: >
+      The clip to cut out: a sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1120, or a .mov/.mp4 (numbered from its
+      timecode). EXRs are converted with the shot's OCIO look first and plates over 1920 pixels
+      scaled down; it is sent as one MP4 at the movie's frame rate, else 24 frames a second. The
+      matte is for the whole frame: one subject, front and centre, works best.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The matte goes into a folder named after the shot inside this one, as
+      <source>.ltxalpha_vNNN.<frame>.png, numbered like the clip's frames. Each run takes the next
+      free version. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  frames: {ext: png, video: true}       # the matte is a video: its frames, numbered on from the clip's first (0074)
+
+runner:
+  type: api
+  endpoint: ltx/video-alpha-gen         # Griptape's ltx:video-alpha-gen (runners/api/griptape.py)
+  upload: {input: video_uri}
+  send: {}
+  fixed: {}

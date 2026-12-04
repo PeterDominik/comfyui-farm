@@ -1,4 +1,4 @@
-# 0087. Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph
+# 0092. Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph
 
 Date: 2026-12-03. Status: accepted.
 

@@ -442,7 +442,7 @@ class ApiRunner:
             if param in video:
                 h.rt.stage = "making the input's video"
                 await self.host.run_progress(h, h.rt.stage, force=True)
-                paths = [await self._clip(h, run, param)]
+                paths = [await self._clip(h, run, param, adapter)]
             for path in paths:
                 done += 1
                 h.rt.stage = f"uploading {'the input' if count == 1 else f'input {done}/{count}'} to {label}"
@@ -459,9 +459,11 @@ class ApiRunner:
         log.info("job %s sent to %s (%s): request %s", h.id[:8], label, wf.api["endpoint"], req["id"])
         self._follow_later(h)
 
-    async def _clip(self, h, run: Path, param: str) -> str:
+    async def _clip(self, h, run: Path, param: str, adapter=None) -> str:
         """An input that takes video (decision 0077), made one MP4 in the run's folder from the
-        frames the agent prepared, at the clip's frame rate (the manager's request.clip)."""
+        frames the agent prepared, at the clip's frame rate (the manager's request.clip). An
+        adapter that takes only so many bytes (`clip_limit`, decision 0087) gets the best quality
+        that fits, and the job says when that wasn't the near-lossless one."""
         from ...fileio import inputs as I
         from ...fileio import preview as PV
         from ...fileio.errors import ConvertError
@@ -474,8 +476,17 @@ class ApiRunner:
             raise RunRejected(f"The job's {param} isn't an input this gateway can read: update the farm's code on "
                               f"both.") from None
         dst = str(run / f"{param}.mp4")
+        limit = getattr(adapter, "clip_limit", None)
         try:
-            return await PV.make_clip(pattern, numbers, clip.get("fps_str") or "24/1", dst, self.cfg.convert)
+            if not limit:
+                return await PV.make_clip(pattern, numbers, clip.get("fps_str") or "24/1", dst, self.cfg.convert)
+            path, crf = await PV.make_clip_within(pattern, numbers, clip.get("fps_str") or "24/1", dst,
+                                                  self.cfg.convert, limit)
+            if crf != PV.CLIP_CRF:
+                h.notes.append(f"The clip was encoded at CRF {crf}, not the near-lossless {PV.CLIP_CRF}, to fit "
+                               f"{self._label(h.job.get('provider') or '')}'s {limit / 2**20:.1f} MB limit: expect a "
+                               f"little less detail in the result.")
+            return path
         except ConvertError as e:
             raise RunRejected(f"Couldn't make the input's video: {e}") from None
         except Exception as e:      # no ffmpeg on the gateway (require_tool)

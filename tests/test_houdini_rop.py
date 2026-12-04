@@ -1,4 +1,4 @@
-"""Houdini's ComfyFarm dispatch node (client/houdini/comfyfarm_rop.py, decision 0087) with a
+"""Houdini's ComfyFarm dispatch node (client/houdini/comfyfarm_rop.py, decision 0092) with a
 stand-in `hou`: the rows the farm writes on a dispatch_graph_rdo, the input it works out when
 Tractor submits (the slapcomp's newest render, the render's frames, a path), and where it is
 wired in Peter's ROP networks: after the slapcomp, or beside it below the renders.

@@ -29,7 +29,7 @@ What is here, none of which writes to ShotGrid:
   options_of()        the farm's options read back, and spec_of() the form that wrote an
                       Automate, to edit it or copy it to another show (decision 0085)
   dispatch_pairs()    the same options as a dispatch_graph_rdo's name/value rows, for
-                      Houdini's ComfyFarm dispatch node (decision 0087)
+                      Houdini's ComfyFarm dispatch node (decision 0092)
 
 The manager's side (comfyfarm.manager.automates) asks ShotGrid and the farm for the rest."""
 
@@ -80,13 +80,14 @@ def unsafe(text: str, what: str) -> str | None:
 
 def runs_from_a_flip(wf, provider=None, refused: str | None = None) -> str | None:
     """Why a workflow can't run from a status flip, or None. The farm's graph gives it the
-    Version as `input`, and nothing else: so it needs one image input of that name that takes
-    frames, no other required input, and the farm's own GPUs (a flip never spends money).
-    `provider`: its catalog.Provider; `refused`: why the policy refuses it on the show."""
+    Version as `input`, and nothing else: so it needs one input of that name that takes frames
+    (or a clip), and no other required input. One at an outside provider may run (decision 0090):
+    the policy (`refused`), the show's cap and the farm's yes above `budgets.confirm_above` stand
+    between a flip and the money, and the builder says what each match spends.
+    `provider`: its catalog.Provider, no longer a reason; `refused`: why the policy refuses it on
+    the show."""
     if not wf.enabled:
         return "it's disabled: " + "; ".join(wf.problems)
-    if wf.cost is not None or (provider is not None and (provider.offsite or provider.target != "pool")):
-        return "it runs at an outside provider, and a status flip never spends money"
     if wf.shotgrid is False:
         return "its definition keeps it out of ShotGrid (shotgrid: false)"
     if getattr(wf, "textures", None):
@@ -282,7 +283,7 @@ def _params(wf, given: dict, problems: list) -> dict:
 
 def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[str] | None,
           steps: list[dict] | None, seqs: list[dict] | None, publish: dict | None, why_not: str | None,
-          shots_total: int | None = None) -> dict:
+          shots_total: int | None = None, spends: dict | None = None) -> dict:
     """The Automate the form describes: {name, fields, options, words, command, params,
     publish_params, problems: [{field, text}], warnings: [{kind, text}], notes, shots}.
 
@@ -292,6 +293,9 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
     - `seqs`: the show's sequences [{code, shots}] (None: ShotGrid can't say).
     - `publish`: what publishing the workflow takes (Publisher.options), or None.
     - `why_not`: why the workflow can't run from a status flip (runs_from_a_flip).
+    - `spends`: for a workflow at an outside provider, {provider, price, cap, confirm_above}, as
+      the manager worked them out (cap: the show's, said as text, or None): the warning that each
+      match spends money (decision 0090).
     Nothing here asks anything: the manager gives what ShotGrid and the farm said."""
     problems: list[dict] = []
     warnings: list[dict] = []
@@ -430,6 +434,16 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
         warnings.append({"kind": "scope", "text": f"The whole show: every matching status flip on {n} of {show} "
                                                   f"queues a farm job. Narrow it to sequences unless that's "
                                                   f"what you want."})
+    if spends and wf is not None and not why_not and not dry:
+        bits = [f"Each Version that matches spends money at {spends['provider']} ({spends['price']})."]
+        if spends.get("cap"):
+            bits.append(spends["cap"])
+        if spends.get("confirm_above"):
+            bits.append(f"A job estimated at ${spends['confirm_above']:g} or more is refused, since a status flip "
+                        f"can't say yes for an artist.")
+        bits.append("A Version that flips to a picked status again runs, and spends, again. Try it on a Version "
+                    "to see what one costs.")
+        warnings.append({"kind": "spends", "text": " ".join(bits)})
     if dry:
         notes.append("Dry run: the farm only checks each job and queues nothing. Take it off once a status flip "
                      "shows it works.")

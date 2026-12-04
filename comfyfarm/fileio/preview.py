@@ -28,8 +28,8 @@ from .errors import ConvertError
 from .media import frame_to_timecode, image_size
 from .tools import require_tool
 
-__all__ = ["PRESET", "rate_text", "movie_size", "movie_command", "why", "make_movie", "CLIP_CRF", "clip_command",
-           "make_clip"]
+__all__ = ["PRESET", "rate_text", "movie_size", "movie_command", "why", "make_movie", "CLIP_CRF", "CLIP_CRFS",
+           "clip_command", "make_clip", "make_clip_within"]
 
 PRESET = "veryfast"     # x264: a few seconds for a shot's frames; slower presets barely shrink it
 
@@ -114,21 +114,26 @@ async def make_movie(frames: dict, settings: dict, dst: str, cc: ConvertConfig) 
 # An input sent to an outside provider as one video (decision 0077): near-lossless, so the
 # model sees the plate, not the encoder. 15 s of HD is about 60 MB, under fal.ai's 200 MB.
 CLIP_CRF = 12
+# For a provider that takes only so many bytes of clip (an adapter's `clip_limit`, decision 0087): the
+# settings tried in turn, near-lossless first, each smaller, until the clip fits.
+CLIP_CRFS = (CLIP_CRF, 18, 23, 28, 33)
 
 
-def clip_command(ffmpeg: list[str], pattern: str, first: int, count: int, fps_str: str, dst: str) -> list[str]:
+def clip_command(ffmpeg: list[str], pattern: str, first: int, count: int, fps_str: str, dst: str,
+                 crf: int = CLIP_CRF) -> list[str]:
     """ffmpeg for an input clip's frames, `pattern` (printf-style) first..first+count-1 -> dst
     (.mp4): H.264 at its own size (each side made even), every frame once at fps_str, BT.709
     as the preview movies are, no audio, no timecode."""
     vf = r"scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p"
     return [*ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y",
             "-framerate", fps_str, "-start_number", str(first), "-i", pattern, "-frames:v", str(count),
-            "-vf", vf, "-c:v", "libx264", "-preset", PRESET, "-crf", str(CLIP_CRF), "-pix_fmt", "yuv420p",
+            "-vf", vf, "-c:v", "libx264", "-preset", PRESET, "-crf", str(crf), "-pix_fmt", "yuv420p",
             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-an",
             "-movflags", "+faststart", "-f", "mp4", dst]
 
 
-async def make_clip(pattern: str, numbers: list[int] | None, fps_str: str, dst: str, cc: ConvertConfig) -> str:
+async def make_clip(pattern: str, numbers: list[int] | None, fps_str: str, dst: str, cc: ConvertConfig,
+                    crf: int = CLIP_CRF) -> str:
     """Write an input clip's frames to dst, one MP4, whole or not at all: `pattern` and
     `numbers` as the loader reads them (inputs.load_path: a converted input's PNGs in the
     scratch folder, else the files given). Its frames must run on with no gap. ConvertError
@@ -143,7 +148,7 @@ async def make_clip(pattern: str, numbers: list[int] | None, fps_str: str, dst: 
         raise ConvertError(f"{os.path.basename(pattern)} isn't a numbered sequence")
     ffmpeg = require_tool(cc, "ffmpeg")
     tmp = f"{dst[:-4]}.{uuid.uuid4().hex[:8]}.part.mp4"
-    code, out = await C._run(clip_command(ffmpeg, printf, numbers[0], len(numbers), fps_str, tmp))
+    code, out = await C._run(clip_command(ffmpeg, printf, numbers[0], len(numbers), fps_str, tmp, crf))
     if code != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
         try:
             os.remove(tmp)
@@ -152,3 +157,15 @@ async def make_clip(pattern: str, numbers: list[int] | None, fps_str: str, dst: 
         raise ConvertError(f"ffmpeg couldn't make it: {why(out) or f'exit {code}'}")
     os.replace(tmp, dst)
     return dst
+
+
+async def make_clip_within(pattern: str, numbers: list[int] | None, fps_str: str, dst: str, cc: ConvertConfig,
+                           limit: int, crfs: tuple = CLIP_CRFS) -> tuple[str, int]:
+    """make_clip at the best quality that fits `limit` bytes: each of `crfs` in turn, the first
+    that fits is kept. Returns the clip's path and the CRF it was made at. A clip too big even at
+    the last is kept, so the caller can say how far over it is. ConvertError as make_clip's."""
+    for crf in crfs:
+        await make_clip(pattern, numbers, fps_str, dst, cc, crf)
+        if os.path.getsize(dst) <= limit:
+            break
+    return dst, crf

@@ -33,7 +33,7 @@ cost:
   quantity: 1                   # num_images, fixed below
   by: {param: resolution, factors: {"1K": 1, "2K": 1, "4K": 2}}
 publish: false                  # not published through the pipeline during the pilot
-shotgrid: false                 # not in ShotGrid's right-click menu during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
 # Inputs larger than this many pixels on their longer side are scaled down first: the model
 # makes images of up to 4K whatever it is given, and a smaller upload is quicker.
 work_resolution: 2048

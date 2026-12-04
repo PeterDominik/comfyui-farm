@@ -1,4 +1,4 @@
-# 0086. The panel in Houdini, through a host adapter
+# 0091. The panel in Houdini, through a host adapter
 
 Date: 2026-12-03. Status: accepted.
 
@@ -37,4 +37,4 @@ places: "From selected", the file browsers, the Read node for a finished job, Nu
 
 - A new DCC is an adapter module and an install, not a second panel. Its tests use a stand-in
   module, like Nuke's (`tests/test_houdini.py`); the panel's Qt widget itself is only run in a DCC.
-- The ROP node: decision 0087.
+- The ROP node: decision 0092.

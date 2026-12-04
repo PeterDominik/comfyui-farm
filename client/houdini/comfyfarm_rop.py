@@ -1,4 +1,4 @@
-"""Houdini's ComfyFarm dispatch node (decision 0087): a farm workflow in a ROP network, run by
+"""Houdini's ComfyFarm dispatch node (decision 0092): a farm workflow in a ROP network, run by
 Tractor after the renders, through the farm's Daiquiri graph (comfyfarm_trigger).
 
 The node is Rodeo's own dispatch_graph_rdo: tractorSubmit only submits nodes of its own types,
