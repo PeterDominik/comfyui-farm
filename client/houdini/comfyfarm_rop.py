@@ -42,7 +42,12 @@ LATEST = "latest:"
 INPUT_MODES = ("auto", "slapcomp", "render", "path")
 INPUT_LABELS = ("Auto (the slapcomp above, else the render)", "The slapcomp's newest render",
                 "The render ROP's frames", "A path")
-INPUT_EXPR = "__import__('comfyfarm_rop').input_value(hou.pwd())"
+# The input row's expression. Whatever goes wrong in it reaches the graph as `error:` and why: Tractor's
+# submit reads a failed expression as an empty value, which the graph's parser rejects with no word of why.
+NOT_LOADED = "the ComfyFarm client is not loaded in this Houdini. Run install_for_me.py and restart Houdini"
+INPUT_EXPR = ("try:\n    import comfyfarm_rop\nexcept Exception:\n    return 'error:" + NOT_LOADED + "'\n"
+              "return comfyfarm_rop.input_row(hou.pwd())")
+ERROR = "error:"
 FORBIDDEN = "\"'$`\\;|&<>{}"     # as the farm's Daiquiri options (comfyfarm.shotgrid.automate)
 USER_DATA = "comfyfarm"
 
@@ -146,6 +151,17 @@ def input_value(node) -> str:
         raise InputError(f"{node.path()}: no render above it writes an image the farm can read. Wire it below the "
                          f"renders' merge, pick the Render ROP in its ComfyFarm folder, or type a path.")
     return check(value, node.path())
+
+
+def input_row(node) -> str:
+    """The `input` row's value: the input, or `error:` and why there is none, for the graph to say
+    in Tractor's log (decision 0214). Never empty, never a character the graph refuses."""
+    try:
+        return input_value(node)
+    except Exception as e:  # noqa: BLE001  any failure must reach the log, not an empty value
+        why = str(e) if isinstance(e, InputError) else f"{node.path()}: {type(e).__name__}: {e}"
+        text = "".join(c if " " <= c <= "~" and c not in FORBIDDEN else " " for c in why)
+        return ERROR + (" ".join(text.split()) or "no input")
 
 
 def _eval(node, name: str) -> str:
