@@ -30,7 +30,7 @@
     --muted: #5F5F5F; --label: #5A5A5A; --faint: #767676; --field: #FFFFFF; --selbg: #F7F1E4; --thumb: #EEEEEC; --hatch: #E3E3E0;
     --accent: #A68B4D; --accent-text: #7A6330; --ok: #2E7D4F; --bad: #C2412F; --run: #8A6F32; --wait: #6B5BA8;
     --hover: #FAFAF8; --sunk: #FFFFFF; --code: #F6F6F4; --primary-bg: #000000; --primary-fg: #FFFFFF;
-    --tb-bg: #FCF4F2; --tb-line: #EBCFCB; --tb-text: #5A2A24;
+    --tb-bg: #FCF4F2; --tb-line: #EBCFCB; --tb-text: #5A2A24; --p-fal: #3B6FB6; --p-griptape: #7A4FA0;
     --shade: rgba(0, 0, 0, .06); --shadow: rgba(0, 0, 0, .14); --backdrop: rgba(0, 0, 0, .35); --logo: none;
     --use: var(--accent); --mem: var(--bad);   /* the graphs' two series: the brand's gold and the failed red (0082) */
     --b-preparing: #F6EEDC; --c-preparing: #7A5A14; --b-queued: #ECEAF4; --c-queued: #4E4380;
@@ -43,7 +43,7 @@
     --muted: #8E8E8E; --label: #9C9C9C; --faint: #6F6F6F; --field: #0E0E0E; --selbg: #17140D; --thumb: #141414; --hatch: #1A1A1A;
     --accent: #A68B4D; --accent-text: #C9AE6F; --ok: #7CC59A; --bad: #E5685A; --run: #C9AE6F; --wait: #a58ad8;
     --hover: #0C0C0C; --sunk: #050505; --code: #050505; --primary-bg: #FFFFFF; --primary-fg: #000000;
-    --tb-bg: #0B0707; --tb-line: #3A2522; --tb-text: #E3D6D4;
+    --tb-bg: #0B0707; --tb-line: #3A2522; --tb-text: #E3D6D4; --p-fal: #7FA6DE; --p-griptape: #B592D9;
     --shade: rgba(255, 255, 255, .06); --shadow: rgba(0, 0, 0, .6); --backdrop: rgba(0, 0, 0, .65); --logo: invert(1);
     --b-preparing: #2D2716; --c-preparing: #E3C98A; --b-queued: #24202F; --c-queued: #C9BCEB; --b-dispatched: #1C2026; --c-dispatched: #B8C6D8;
     --b-running: #2A2416; --c-running: #D9BF84; --b-done: #14291D; --c-done: #93D6A6; --b-failed: #34160F; --c-failed: #F0A59C;
@@ -606,6 +606,12 @@
   table.autotable .acts button { min-height: 36px; padding: 4px 12px; }
   table.autotable .acts button.sure { border-color: var(--bad); color: var(--bad); }
   .badge.s-held { color: var(--c-preparing); } .badge.s-other { color: var(--faint); }
+  /* The Queue's Provider column (decision 0095): each provider's colour, the farm's own GPUs in the brand's gold and
+     grey, an outside provider in its own; one the page doesn't know in the lines' grey */
+  .prov { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .pdot { width: 6px; height: 6px; border-radius: 1px; flex: none; background: var(--line2); }
+  .pdot.p-comfyui-local { background: var(--accent); } .pdot.p-python-local { background: var(--faint); }
+  .pdot.p-fal { background: var(--p-fal); } .pdot.p-griptape { background: var(--p-griptape); }
   /* Too narrow for the three parts in one row (they take up to about 1,380 px with the queue's counts and an alert
      showing): the tabs get a row of their own under the logo and the chips */
   @media (max-width: 1400px) {
@@ -877,7 +883,8 @@
       </div>
     </div>
     <div class="tbox"><table>
-      <thead><tr><th>Job</th><th>Shot / name</th><th>Workflow</th><th>Machine</th><th>User</th><th>Status</th><th>Progress</th><th>Wait</th><th>Submitted</th><th>Took</th><th></th></tr></thead>
+      <thead><tr><th>Job</th><th>Shot / name</th><th>Workflow</th><th>Provider</th><th>Machine</th><th>User</th>
+        <th>Status</th><th>Progress</th><th>Wait</th><th>Submitted</th><th>Took</th><th></th></tr></thead>
       <tbody id="jobs"></tbody>
     </table></div>
   </section>
@@ -1688,7 +1695,7 @@ function detail(j) {
   const keyq = $("#key").value.trim() ? "?key=" + encodeURIComponent($("#key").value.trim()) : "";
   const local = o.maps ? i.output_dir : (o.frame_pattern || i.output_dir);
   const windows = /^(\/\/|[A-Za-z]:[\/])/.test(local || "") ? local : "";   // a Windows farm machine's own path
-  return `<tr class="detail"><td colspan="11"><div class="kv">
+  return `<tr class="detail"><td colspan="12"><div class="kv">
     <div>Workflow</div><div>${esc(j.workflow)}${j.params?.seed != null ? ` · seed ${esc(j.params.seed)}` : ""} · ${j.kind === "set" ? `a set of ${j.info?.set?.batches} batches` : esc(j.worker || "not dispatched")}${j.attempts > 1 ? ` · attempt ${j.attempts}` : ""}</div>
     ${pathRow("Input", i.input_posix ? i.input_posix + (inp.first != null ? ` ${inp.first}-${inp.last}` : "") : inp.farm_path)}
     ${Object.entries(i.sources || {}).map(([name, s]) => `<div>ShotGrid</div><div>${name !== "input" ? esc(name) + ": " : ""}${versionText(s)}</div>`).join("")}
@@ -1727,6 +1734,9 @@ function detail(j) {
 }
 
 const wfLabel = name => state.workflows.find(w => w.name === name)?.label || name || "";
+// Where a job runs, as Submit's Provider menu names it, with the provider's colour (decision 0095)
+const provCell = p => p ? `<span class="prov"><span class="pdot p-${esc(p.name)}" aria-hidden="true"></span>`
+  + `${esc(p.label)}</span>` : "";
 function render() {
   window.batchJobs?.();                         // batch.js: its sent rows' state
   const active = [...state.jobs.values()].filter(j => !["done", "failed", "cancelled"].includes(j.status)).length;
@@ -1738,7 +1748,7 @@ function render() {
   // opening the tab draws it.
   if ($("#tab-queue").hidden) return;
   queueDraw($("#jobs"), visible().map(j => [j.id, queueRow(j)]),
-            `<tr><td colspan="11" class="empty">No ${state.filter === "all" ? "" : state.filter} jobs.</td></tr>`);
+            `<tr><td colspan="12" class="empty">No ${state.filter === "all" ? "" : state.filter} jobs.</td></tr>`);
   // Re-attach the same <video> elements so playback survives live updates.
   document.querySelectorAll(".vslot").forEach(slot => {
     let v = videos.get(slot.dataset.vid);
@@ -1761,6 +1771,7 @@ function queueRow(j) {                          // a job's rows in the table: it
     <td class="mono">${esc(j.short_id)}</td>
     <td>${esc(j.name)}${j.info?.version ? ` <span class="muted">v${String(j.info.version).padStart(3, "0")}</span>` : ""}${j.kind === "set" ? ` <span class="muted">· ${j.info?.set?.batches} batches</span>` : ""}</td>
     <td class="wfcell" title="${esc(j.workflow)}">${esc(wfLabel(j.workflow))}${j.info?.cost ? ` <span class="muted" title="${esc(spendLine(j))}">· ${esc(spendShort(j))}</span>` : ""}</td>
+    <td class="wfcell">${provCell(j.provider)}</td>
     <td class="wfcell">${j.kind === "set" ? "per batch" : j.worker ? esc(j.worker)
       : j.next_worker ? `<span class="muted" title="Expected to take it, from the queue and past run times">→ ${esc(j.next_worker)}</span>` : ""}</td>
     <td>${esc(j.user)}</td>

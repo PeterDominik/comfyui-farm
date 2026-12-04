@@ -100,3 +100,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0092](0092-the-comfyfarm-dispatch-node-in-houdini.md) | Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph | accepted |
 | [0093](0093-the-dashboard-loads-less-and-draws-less.md) | The dashboard loads less and draws less | accepted |
 | [0094](0094-the-header-in-three-parts-and-pages-full-width.md) | The header in three parts, and pages the window's full width | accepted |
+| [0095](0095-the-queue-shows-each-jobs-provider.md) | The Queue shows each job's provider | accepted |
