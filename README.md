@@ -2972,9 +2972,10 @@ gateway:
 
 What to know:
 - A clip goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't
-  reach), up to about 11 MB; a bigger one is refused before it is sent, saying to give a shorter range
-  or a smaller `work_resolution`. Results are the model's own files, downloaded at once: their links last
-  an hour.
+  reach), up to about 11 MB. The gateway makes it as good as fits (decision 0087): CRF 12, then 18, 23,
+  28 and 33 until it is under the limit, and the job's warnings say when it wasn't the first. One too big
+  even then is refused before it is sent, saying to give a shorter range or a smaller `work_resolution`.
+  Results are the model's own files, downloaded at once: their links last an hour.
 - A job still in Griptape's queue can be cancelled. One that has started cannot: Griptape finishes it
   and bills it, and the farm's job shows as cancelled without waiting.
 - Griptape Cloud has no price list or bill the gateway reads, so a definition states its price and the

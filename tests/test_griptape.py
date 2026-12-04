@@ -527,6 +527,40 @@ class TheGriptapeGateway(Tmp):
             if path.is_file() and path != self.keys:
                 self.assertNotIn(KEY.encode(), path.read_bytes(), path)
 
+    def test_the_clip_is_made_as_good_as_the_limit_allows(self):
+        """Decision 0087: Griptape's inline limit is the adapter's clip_limit, so the gateway makes the
+        clip at the best setting that fits, and the job says it wasn't the near-lossless one."""
+        from comfyfarm.fileio import preview as PV
+        from comfyfarm.config import ConvertConfig
+        folder = self.tmp / "shows" / "noise"
+        folder.mkdir()
+        for n in range(1001, 1049):
+            Image.frombytes("RGB", (160, 96), os.urandom(160 * 96 * 3)).save(folder / f"plate.{n:04d}.png")
+        sizes = {}
+        for crf in (12, 18, 23):
+            dst = str(self.tmp / f"measure{crf}.mp4")
+            asyncio.run(PV.make_clip(str(folder / "plate.####.png"), list(range(1001, 1049)), "24/1", dst,
+                                     ConvertConfig(), crf))
+            sizes[crf] = os.path.getsize(dst)
+        limit = (sizes[18] + sizes[23]) // 2                                # 12 and 18 are too big, 23 fits
+        with mock.patch.object(G, "INLINE_MAX", limit):
+            g = self.gateway()
+            jid = self.farm.submit("ltx_alpha_griptape", {"input": f"{self.root}/shows/noise/plate.%04d.png 1001-1048",
+                                                          "output_path": f"{self.root}/shows/out"}, "ann",
+                                   show="rnd")["id"]
+            self.beat(g)
+            j = self.ended(jid)
+        (gen,) = self.mock.generations.values()
+        self.assertLessEqual(gen["input_bytes"], limit)                     # it fitted, and was sent
+        self.assertTrue(any("encoded at CRF 23" in w and "limit" in w for w in j["warnings"]), j["warnings"])
+
+    def test_a_clip_that_fits_at_once_says_nothing(self):
+        g = self.gateway()
+        jid = self.submit()
+        self.beat(g)
+        j = self.ended(jid)
+        self.assertEqual([w for w in j["warnings"] if "encoded at CRF" in w], [])
+
     def test_a_clip_over_the_limit_fails_before_anything_is_sent(self):
         with mock.patch.object(G, "INLINE_MAX", 1000):                      # any clip is over it
             g = self.gateway()

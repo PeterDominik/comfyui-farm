@@ -176,6 +176,11 @@ class Adapter:
     def __repr__(self) -> str:
         return f"<Griptape Cloud adapter {self.proxy}>"
 
+    @property
+    def clip_limit(self) -> int:
+        """The most bytes of clip it takes (INLINE_MAX): the runner makes the clip as good as fits (decision 0087)."""
+        return INLINE_MAX
+
     def problems(self) -> list[str]:
         """Why it can't send anything. Its key is the runner's to check (NEEDS)."""
         if self.live:
