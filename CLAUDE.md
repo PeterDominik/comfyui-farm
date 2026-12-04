@@ -45,6 +45,7 @@ python -m comfyfarm standalone                                   # manager and a
 | `comfyfarm/envs/`, `environments/` | runner environments: uv projects in the repo, locked; published to the bank as releases; built and checked on each machine (`comfyfarm env`) |
 | `comfyfarm/publish/`, `comfyfarm/shotgrid/` | publishing through Daiquiri and Tractor; ShotGrid |
 | `client/` | the shared client and the panel; `nuke/` and `houdini/` adapt it to each DCC |
+| `graphs/` | the farm's own rdo_graph_core graphs, copied to the bank folder: `comfyfarm_houdini` (Houdini's dispatch node); Daiquiri's `comfyfarm_trigger` lives in the bank only |
 | `workflows/` | one folder per definition: `process.yaml` (or the older `manifest.yaml`) and the ComfyUI graph, or a process's code; `tasks.yaml`, the menus' tasks |
 | `deploy/` | per-machine install, start-up and update scripts |
 
@@ -76,7 +77,9 @@ decision record first.
    agent protocol) get contract tests.
 4. New behaviour is off by default and switched on in config after review.
 5. A design choice that is not already in `docs/decisions/` gets a new record in the same
-   pull request.
+   pull request. The record takes that pull request's number (`0207-...md` in PR 207), so
+   open the pull request first (a draft will do). Never take the next free number, and never
+   add a suffix such as `.1`: other sessions work in parallel and would take it too.
 
 Done means: the full suite passes in CI, the layering tests pass, the README and example
 configs match the behaviour, and the pull request says how it was tested and what was not.

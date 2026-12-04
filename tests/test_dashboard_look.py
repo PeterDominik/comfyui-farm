@@ -98,7 +98,7 @@ class AsTheMockupDrawsIt(unittest.TestCase):
 
 
 class FourthRound(unittest.TestCase):
-    """Round four (decision 0094): the header in three parts, pages the window's full width, Batch's sticky cells."""
+    """Round four (decision 0199): the header in three parts, pages the window's full width, Batch's sticky cells."""
 
     def setUp(self):
         self.html = (STATIC / "index.html").read_text(encoding="utf-8")

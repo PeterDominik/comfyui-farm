@@ -4,6 +4,9 @@ One short file per design decision: what was decided, why, and what follows from
 A record is not edited once merged, except for its status. A changed decision gets a new
 record that names the one it replaces. `tests/test_docs.py` checks this index.
 
+Records 0001-0093 were numbered in turn. A newer record takes the number of the pull request
+that adds it, so there are gaps: open the pull request first, then name the record.
+
 | No. | Decision | Status |
 |---|---|---|
 | [0001](0001-build-on-this-repo.md) | Build the AI layer on this repo; Tractor is a place to run jobs | accepted |
@@ -99,4 +102,6 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0091](0091-the-panel-in-houdini.md) | The panel in Houdini, through a host adapter | accepted |
 | [0092](0092-the-comfyfarm-dispatch-node-in-houdini.md) | Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph | accepted |
 | [0093](0093-the-dashboard-loads-less-and-draws-less.md) | The dashboard loads less and draws less | accepted |
-| [0094](0094-the-header-in-three-parts-and-pages-full-width.md) | The header in three parts, and pages the window's full width | accepted |
+| [0198](0198-a-graph-of-its-own-for-houdini.md) | A graph of its own for Houdini: comfyfarm_houdini, beside Daiquiri's comfyfarm_trigger | accepted |
+| [0199](0199-the-header-in-three-parts-and-pages-full-width.md) | The header in three parts, and pages the window's full width | accepted |
+| [0207](0207-a-decision-record-takes-its-pull-requests-number.md) | A decision record takes its pull request's number | accepted |
