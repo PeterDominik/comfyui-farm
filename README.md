@@ -936,7 +936,8 @@ the input, worked out when Tractor submits:
 
 A workflow that takes one image (Flux 2 Klein 4B edit) runs too: the node gets the panel's
 input, which names the frame (`/path/x.%04d.exr 1050`). Given a range instead, the farm refuses
-the job when it plans it and says which frame to name (decision 0208).
+the job when it plans it and says which frame to name (decision 0208). The panel's Output
+folder goes to the node too; left empty, the farm picks it as for any job (decision 0209).
 
 ```
 renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
