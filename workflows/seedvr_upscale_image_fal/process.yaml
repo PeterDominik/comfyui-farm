@@ -1,0 +1,97 @@
+# Drafted by `comfyfarm fal draft fal-ai/seedvr/upscale/image` (decision 0065), then reviewed on 4 December
+# 2026 against fal.ai's schema for the model and Griptape's SeedVR gizmo (upscale_image_seedvr), which calls
+# this same endpoint on fal.ai directly: its settings, its price, what the artist may set and its menu.
+#
+# An API definition (decisions 0055, 0056): the job runs at fal.ai, sent by the farm's gateway, never on a farm
+# GPU. Full reference: "API definitions and the gateway" in README.md. The gateway sends it to fal.ai itself,
+# which charges for it, only with providers.fal.live: true in gateway.yaml (decision 0062); otherwise to the
+# stand-in (tools/mock_fal.py).
+
+id: seedvr_upscale_image_fal
+label: SeedVR2 image upscale
+description: >
+  Upscales an image with SeedVR2 at fal.ai: each side 1.5, 2, 3 or 4 times as long, with the detail the model
+  puts back. The result is a PNG numbered like the input frame. The image leaves Rodeo's network: it is sent to
+  fal.ai, which keeps it an hour.
+tag: seedvrupscaleimage         # in the output file names: <source>.seedvrupscaleimage_vNNN.<frame>.png
+task: image                     # in the menus: fal.ai > Image > SeedVR2 image upscale
+provider: fal                   # providers/fal.yaml: off-site, through the gateway
+family: seedvr-upscale-image    # the same model at other providers, for comparing prices (later)
+class: interactive
+limits: {max_minutes: 10}       # at fal.ai, queue included; then it is cancelled there
+# No model weights on the farm: the model is ByteDance's, run by fal.ai. Listed with fal.ai's terms as its licence,
+# as the other fal.ai models are, so the policy's licence rules see what it uses.
+models: [{file: fal-ai/seedvr/upscale/image, licence: fal-commercial}]
+# What a job costs (decision 0059): fal.ai bills it by the megapixel of the result, at the price its pricing API
+# gives (read by the gateway each day). A job's size follows the input (at most 2048 pixels a side) and the
+# factor (at most 4 a side), which is at most about 50 megapixels, so that many are held: a cap errs on the
+# safe side, and fal.ai's bill settles each job.
+cost:
+  unit: megapixel
+  price: 0.001
+  quantity: 50
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+# Inputs larger than this many pixels on their longer side are scaled down first: a smaller upload is quicker,
+# and the result is that size times the factor.
+work_resolution: 2048
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    primary: true
+    help: >
+      The image to upscale: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's OCIO look first, and
+      images over 2048 pixels are scaled down.
+
+  upscale_factor:
+    type: choice
+    label: Upscale factor
+    choices: ["1.5", "2", "3", "4"]
+    default: "2"
+    help: How many times as long each side of the result is.
+
+  noise_scale:
+    type: float
+    label: Noise scale
+    default: 0.1
+    min: 0
+    max: 1
+    help: "How much noise the model adds before it rebuilds the detail: more is more detail, and less like the input."
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: "Optional: the same seed and input give much the same result again. Leave empty for a new one each run."
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The result goes into a folder named after the shot inside this one, as
+      <source>.seedvrupscaleimage_vNNN.<frame>.png. Each run takes the next free version. Leave empty for the
+      show's renders folder. Never inside .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: api
+  endpoint: fal-ai/seedvr/upscale/image
+  upload: {input: image_url}
+  send: {upscale_factor: upscale_factor, noise_scale: noise_scale, seed: seed}
+  # What each choice sends: the factor as a number, not its text.
+  values:
+    upscale_factor: {"1.5": 1.5, "2": 2, "3": 3, "4": 4}
+  # Never the artist's: the factor, not a target size (decision 0222), a PNG (writes.frames.ext), and the result in
+  # fal.ai's answer itself (sync_mode), so it is never a file on fal.ai's CDN nor kept in the account's request
+  # history (decision 0062). Left to fal.ai's default: enable_safety_checker.
+  fixed:
+    upscale_mode: factor
+    output_format: png
+    sync_mode: true

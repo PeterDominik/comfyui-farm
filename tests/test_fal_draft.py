@@ -309,6 +309,10 @@ class TheReviewedDefinitions(unittest.TestCase):
                 self.assertLessEqual(set(draft["runner"]["fixed"].items()), set(api["fixed"].items()))
                 # A review may name a param for artists (FLUX's size): the fields it sends are the draft's.
                 self.assertLessEqual(set(api["send"].values()), set(draft["runner"]["send"].values()))
+                if endpoint in M.HELD_PER_SECOND:               # by the megapixel, held by the second (0222)
+                    self.assertEqual((wf.cost["unit"], wf.cost.get("provider_price")), ("second", False))
+                    self.assertGreater(wf.cost["price"], 0)
+                    continue
                 if endpoint not in M.UNPRICED:                  # no price: the draft's unit is a guess
                     self.assertEqual(wf.cost["unit"], draft["cost"]["unit"])
                 if endpoint in M.UNPRICED:                      # fal.ai doesn't price it (404): reviewed alone
