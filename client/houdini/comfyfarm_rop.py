@@ -155,7 +155,7 @@ def input_value(node) -> str:
 
 def input_row(node) -> str:
     """The `input` row's value: the input, or `error:` and why there is none, for the graph to say
-    in Tractor's log (decision 0211). Never empty, never a character the graph refuses."""
+    in Tractor's log (decision 0214). Never empty, never a character the graph refuses."""
     try:
         return input_value(node)
     except Exception as e:  # noqa: BLE001  any failure must reach the log, not an empty value

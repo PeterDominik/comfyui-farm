@@ -852,7 +852,7 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
 - **Queue:** everyone's jobs, live, with how many machines are online, where each runs and what: its
   provider (ComfyUI Local, Python Local, fal.ai…, as Submit's Provider menu names it; decision
-  0201), then its workflow, as on Submit (decision 0211), and the machine it runs on (for a queued
+  0201), then its workflow, as on Submit (decision 0214), and the machine it runs on (for a queued
   job, → the machine expected to take it). *Wait* shows its place in the queue and when it should be
   done, or the time left once running. Click a row for input/output paths (copy buttons), the
   preview movie (▶ in the row: it has one; see *Preview movies*), warnings, errors with traceback,
@@ -950,7 +950,7 @@ folder goes to the node too; left empty, the farm picks it as for any job (decis
 
 When the node can't work out its input as Tractor submits it (no render above it, an empty
 path, the client not loaded in that Houdini), its `input` row says `error:` and why, and the
-graph's job fails with that sentence in its Tractor log (decision 0211). Nodes made before this
+graph's job fails with that sentence in its Tractor log (decision 0214). Nodes made before this
 keep their old expression: make them again to get it.
 
 ```

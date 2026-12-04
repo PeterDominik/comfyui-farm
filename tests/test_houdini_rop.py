@@ -304,7 +304,7 @@ class Input(Base):
 
     def test_the_row_is_never_empty(self):
         """Tractor's submit reads a failed expression as empty, which the graph rejects without a word of
-        why: the row gives `error:` and the reason instead (decision 0211)."""
+        why: the row gives `error:` and the reason instead (decision 0214)."""
         node, _ = self.create(self.slap)
         self.assertEqual(R.input_row(node), R.input_value(node))
         node.parm("cf_input").set("path")
