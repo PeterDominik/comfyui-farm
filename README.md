@@ -948,6 +948,11 @@ input, which names the frame (`/path/x.%04d.exr 1050`). Given a range instead, t
 the job when it plans it and says which frame to name (decision 0208). The panel's Output
 folder goes to the node too; left empty, the farm picks it as for any job (decision 0209).
 
+When the node can't work out its input as Tractor submits it (no render above it, an empty
+path, the client not loaded in that Houdini), its `input` row says `error:` and why, and the
+graph's job fails with that sentence in its Tractor log (decision 0214). Nodes made before this
+keep their old expression: make them again to get it.
+
 ```
 renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
 renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 beside it

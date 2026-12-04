@@ -138,6 +138,12 @@ class Execute(unittest.TestCase):
                 self.run_graph(**data)
         self.assertEqual(self.calls, [])
 
+    def test_the_nodes_error_reaches_the_log(self):
+        with self.assertRaises(ValueError) as e:
+            self.run_graph(workflow="w", input="error:/out/n: Input is A path, and the path is empty.")
+        self.assertEqual(str(e.exception), "The ComfyFarm node had no input when it was submitted: "
+                                           "/out/n: Input is A path, and the path is empty.")
+
 
 if __name__ == "__main__":
     unittest.main()
