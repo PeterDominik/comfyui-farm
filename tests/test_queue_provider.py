@@ -4,6 +4,7 @@ workflow."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import sys
 import tempfile
@@ -57,15 +58,19 @@ class TheQueuesColumn(unittest.TestCase):
         self.html = (STATIC / "index.html").read_text(encoding="utf-8")
         self.css = self.html[self.html.index("<style>"):self.html.index("</style>")]
 
-    def test_after_the_workflow(self):
+    def test_before_the_workflow(self):                       # Provider > Task > Workflow, as on Submit (0XXX)
         head = self.html[self.html.index("<th>Job</th><th>Shot / name</th>"):]
         head = head[:head.index("</thead>")]
-        self.assertLess(head.index("<th>Workflow</th>"), head.index("<th>Provider</th>"))
-        self.assertLess(head.index("<th>Provider</th>"), head.index("<th>Machine</th>"))
+        self.assertLess(head.index("<th>Shot / name</th>"), head.index("<th>Provider</th>"))
+        self.assertLess(head.index("<th>Provider</th>"), head.index("<th>Workflow</th>"))
+        self.assertLess(head.index("<th>Workflow</th>"), head.index("<th>Machine</th>"))
         self.assertEqual(head.count("<th"), 12)
         row = self.html[self.html.index("function queueRow(j)"):]
         row = row[:row.index("\n}\n")]
-        self.assertLess(row.index("wfLabel(j.workflow)"), row.index("<td class=\"wfcell\">${provCell(j.provider)}</td>"))
+        cells = re.findall(r"^    <td", row, re.M)
+        self.assertEqual(len(cells), 12)
+        self.assertLess(row.index("<td class=\"wfcell\">${provCell(j.provider)}</td>"), row.index("wfLabel(j.workflow)"))
+        self.assertLess(row.index("${esc(j.name)}"), row.index("${provCell(j.provider)}"))
         self.assertIn('<tr class="detail"><td colspan="12">', self.html)
         self.assertIn('`<tr><td colspan="12" class="empty">No ${state.filter', self.html)
 

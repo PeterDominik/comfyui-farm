@@ -114,7 +114,6 @@ class FourthRound(unittest.TestCase):
         self.assertIn("@media (max-width: 1400px)", self.css)                  # too narrow: the tabs on their own row
 
     def test_pages_the_windows_full_width(self):
-        self.assertNotIn("1440px", self.css)
         self.assertIn("main { width: 100%; margin: 0; padding: 36px 40px 56px;", self.css)
 
     def test_batchs_sticky_cells_never_fade(self):
@@ -127,6 +126,28 @@ class FourthRound(unittest.TestCase):
 
     def test_no_circle_rule_for_any_num(self):                 # Usage's and Spend's number cells are .num
         self.assertNotIn("\n  .num {", self.css)
+
+
+class FifthRound(unittest.TestCase):
+    """Round five (decision 0XXX): the forms centred again, the tables the window's full width."""
+
+    def setUp(self):
+        self.html = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.css = self.html[self.html.index("<style>"):self.html.index("</style>")]
+
+    def test_submit_and_automate_centred(self):
+        self.assertIn("main.centred { max-width: 1440px; margin: 0 auto; }", self.css)
+        self.assertIn('const CENTRED = ["submit", "automate"];', self.html)
+        show = self.html[self.html.index("function showTab(tab)"):]
+        show = show[:show.index("\n}\n")]
+        self.assertIn('$("main").classList.toggle("centred", CENTRED.includes(tab));', show)
+        self.assertIn('<main class="centred">', self.html)                 # Submit opens first: no jump
+
+    def test_the_tables_full_width(self):
+        centred = re.search(r"const CENTRED = (\[[^\]]*\]);", self.html).group(1)
+        for tab in ("batch", "queue", "machines", "runtimes", "usage", "spend", "policy", "alerts"):
+            self.assertNotIn(f'"{tab}"', centred)
+        self.assertEqual(self.css.count("1440px"), 1)                     # main.centred's alone
 
 
 class SecondRound(unittest.TestCase):
