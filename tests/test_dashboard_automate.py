@@ -212,6 +212,22 @@ class PickedShots(unittest.TestCase):
         self.assertEqual((b["open"], b["says"]), (False, "All 2 shots, and new ones as they are added"))
         self.assertEqual([x["open"] for x in picking], [False, False])
 
+    def test_select_all_and_invert(self):                     # decision 0212
+        shots = ["301011_0010", "301011_0070", "301011_0080"]
+        every, flipped, none, found, flipped_found, kept = self.run_js(
+            ["automatePickShots", [shots, [], "", "all"]],
+            ["automatePickShots", [shots, ["301011_0070"], "", "invert"]],
+            ["automatePickShots", [shots, shots, " ", "invert"]],
+            ["automatePickShots", [shots, ["301011_0010"], "0080", "all"]],
+            ["automatePickShots", [shots, ["301011_0010", "301011_0070"], "007", "invert"]],
+            ["automatePickShots", [shots, ["301011_9990"], "", "all"]])
+        self.assertEqual(every, shots)
+        self.assertEqual(flipped, ["301011_0010", "301011_0080"])
+        self.assertEqual(none, [])                                     # then the box says all, for now
+        self.assertEqual(found, ["301011_0010", "301011_0080"])        # the search's, and the one picked before
+        self.assertEqual(flipped_found, ["301011_0010"])               # only what the search finds is swapped
+        self.assertEqual(kept, [*shots, "301011_9990"])                # a shot ShotGrid no longer lists stays
+
     def test_what_the_first_two_steps_come_to(self):
         (one, two), (whole, dry) = self.run_js(["automateSums", [spec(), built(), {"label": "SAM3 mask"}]],
                                                ["automateSums", [spec(scope="show", dry_run=True, publish=True), None,
@@ -265,6 +281,12 @@ class AutomateTab(unittest.TestCase):
         self.assertIn('data-v="sequences">Sequences and shots</button>', self.html)
         self.assertIn("function automateDrawSeqBoxes()", self.script)
         self.assertIn('if (!s().sequences.includes(v)) { leave(v); auto.picking.delete(v); }', self.script)
+        box = self.script[self.script.index("function automateDrawSeqBoxes()"):]
+        box = box[:box.index("\n}\n")]
+        order = [box.index(s) for s in ('class="shotfind"', 'data-seqpick="all"', 'data-seqpick="invert"',
+                                        "data-seqclear>Clear")]
+        self.assertEqual(order, sorted(order))                          # Select all, Invert, then Clear
+        self.assertIn('many.dataset.seqpick', self.script)
 
     def test_new_and_published(self):
         pages = re.search(r'<div class="seg" id="autoPages".*?</div>', self.html, re.S).group(0)
