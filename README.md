@@ -1914,7 +1914,7 @@ retention:
 | GET | `/api/v1/shotgrid` | Whether the ShotGrid lookups work (`enabled`, `set_up`), or `why` not |
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
-| GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences, publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
+| GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/dispatch` | Houdini's ComfyFarm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
@@ -2556,11 +2556,16 @@ Version when it changes status: a SAM3 mask of every new roto precomp of two seq
 `shotgrid.automate.publish: true` too (see *Publishing them* below); until then it builds the
 Automate and tries it, and its options can be copied into ShotGrid by hand.
 
+The form is four numbered steps, each in a box of its own with what it comes to so far beside
+its title (decision 0202).
+
 1. **Show and trigger:** the show, the statuses the Version flips to (Approved ticked), its
    steps (search them; Roto, Compositing…), its publish type (`plate`, `precomp`,
-   `render.comp`, or type one), and the whole show or some sequences (listed from the show's
-   shots in ShotGrid, with how many). *More* has Daiquiri's context type and publish-flow
-   tokens.
+   `render.comp`, or type one), Daiquiri's context type and publish-flow tokens, and the whole
+   show or some sequences (listed from the show's shots in ShotGrid, with how many). Each
+   picked sequence takes all its shots, new ones too, or *Pick shots*: only the shots clicked
+   (search them), and none added later. The context is written for you: `hm152_` for a whole
+   sequence, `hm151_1290$` for a picked shot.
 2. **Workflow:** picked as on Submit, among those a status flip can run: one input, named
    `input`, that takes frames or a clip, nothing else required. That includes the outside
    providers' (fal.ai, Griptape Cloud) when their definition takes a clip (decision 0090): the
