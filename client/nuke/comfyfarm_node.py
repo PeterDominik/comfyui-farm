@@ -316,7 +316,7 @@ def _html(text: str) -> str:
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-# The workflow's picture on its node (decision 0227): above the knobs, and as the node's icon
+# The workflow's picture on its node (decision 0228): above the knobs, and as the node's icon
 # in the DAG. Nuke reads them as files, so they are kept as PNGs on the artist's machine.
 PICTURES = os.path.join(os.path.expanduser("~"), ".nuke", "comfyfarm_pictures")
 PICTURE_WIDTH = 240          # in the Properties panel
