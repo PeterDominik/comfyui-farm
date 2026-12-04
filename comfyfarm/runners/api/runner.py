@@ -113,7 +113,7 @@ def _remove_frames(folder: str, prefix: str) -> None:
             except OSError:
                 pass
 
-# What a ZIP of frames may hold (decision 0215): LTX HDR's is at most 273 frames of 1080p, but the farm leaves room.
+# What a ZIP of frames may hold (decision 0220): LTX HDR's is at most 273 frames of 1080p, but the farm leaves room.
 ZIP_MEMBERS, ZIP_TOTAL, ZIP_FRAME = 4000, 32 * 2**30, 512 * 2**20
 EXR_MAGIC = b"\x76\x2f\x31\x01"
 
@@ -708,7 +708,7 @@ class ApiRunner:
         job = _read_json(run / "job.json") or {}
         movie = (job.get("writes") or {}).get("movie")
         frames_of_video = bool(job.get("video_frames")) and not movie     # decision 0074
-        frames_of_archive = bool(job.get("archive_frames")) and not movie  # decision 0215
+        frames_of_archive = bool(job.get("archive_frames")) and not movie  # decision 0220
         what = "video" if movie or frames_of_video else "archive of frames" if frames_of_archive else "image"
         if not urls:
             await self._fail(h, f"{label} finished, but returned no {what}.")
@@ -811,7 +811,7 @@ class ApiRunner:
 
     async def _archive_frames(self, h, run: Path, url: str, adapter, out_dir: str, prefix: str, label: str,
                               ext: str) -> int:
-        """A model's ZIP of frames, written as they are (decision 0215): downloaded into the run's folder, checked
+        """A model's ZIP of frames, written as they are (decision 0220): downloaded into the run's folder, checked
         to be a ZIP of `ext` files, and unpacked as <prefix>_00001.<ext> on, in the order of their names, for the
         frames handler to rename and number on from the first input frame. The ZIP is kept in the run's folder, not
         on show storage; a ZIP that isn't what it says (too many frames, too large, a member that isn't an image

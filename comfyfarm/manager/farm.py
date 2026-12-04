@@ -865,7 +865,7 @@ class Farm:
             "inputs_posix": {n: (P.to_posix(x.farm_path, pc.mappings) if x else None)
                              for n, x in (plan.get("inputs") or {}).items()},
             "first_frame": plan.get("first_frame"),
-            # A video model's frames (decision 0074), or a ZIP's (0215), are as many as it has, not its input's.
+            # A video model's frames (decision 0074), or a ZIP's (0220), are as many as it has, not its input's.
             "expected_frames": seq.frame_count if seq and not (wf.frames_from_video or wf.frames_from_archive)
             else None,
             "output_dir": out_dir, "output_dir_picked": plan["picked"],

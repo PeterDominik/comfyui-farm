@@ -1,4 +1,4 @@
-# 0215. Frames from a model's ZIP, and LTX HDR from Griptape Cloud
+# 0220. Frames from a model's ZIP, and LTX HDR from Griptape Cloud
 
 Date: 2026-12-04. Status: accepted.
 
@@ -7,7 +7,7 @@ Date: 2026-12-04. Status: accepted.
 Griptape's LTX HDR gizmo (`ltx_hdr`) remakes an SDR clip as HDR. The model (`ltx-hdr-2:video-to-video-hdr`
 on Griptape Cloud's proxy) returns a ZIP of EXR frames, and a 10-bit HLG preview video beside it. A live
 probe on 4 December 2026 (a 48-frame, 640x360 clip, 83 seconds) found the ZIP, read through the artifacts
-(decision 0211), to be flat and stored (not deflated), its members `frame_00000.exr` on (five digits, counting
+(decision 0216), to be flat and stored (not deflated), its members `frame_00000.exr` on (five digits, counting
 from zero, nothing in the ZIP records the clip's own frame numbers), each a half-float RGB EXR tagged
 `colorSpace = ACEScg` with AP1 chromaticities, and as many as the clip had frames. The API runner wrote
 only images or a video's frames; a ZIP of frames is a third way for a model to hand frames over.

@@ -2915,7 +2915,7 @@ runner:
   the gateway's run folder. A definition can keep the video as it is instead, `writes: {movie:
   {ext: mp4}}`: one MP4 named after the job, played by the dashboard. An API definition writes
   frames or a movie, one of them. A model that returns a ZIP of frames instead (Griptape's LTX HDR) says
-  `writes: {frames: {ext: exr, archive: zip}}` (decision 0215): the gateway unpacks the ZIP's EXRs, in the order
+  `writes: {frames: {ext: exr, archive: zip}}` (decision 0220): the gateway unpacks the ZIP's EXRs, in the order
   of their names and under names of its own, and the frames handler numbers them on from the first input frame
   as it does a video's. `kling3_pro_i2v_fal` is Kling 3.0 Pro from a start frame, an
   optional end frame and a prompt, 3 to 15 seconds, no soundtrack (fal.ai > Video > Kling 3.0
@@ -3123,9 +3123,9 @@ definitions: Image > Nano Banana Pro, GPT Image and Seedream (each as a text one
 input and up to three references) and Topaz enhance and upscale; Masking > Topaz matte and LTX alpha
 generation. Their prices are placeholders from the providers' public lists. Only what a model makes is written:
 Nano Banana and Seedream make JPEGs, the others PNGs. Video > Seedance 2.0, Seedance 2.5, Kling Omni and Kling 4.0
-(decision 0214), each as text to video, start frame (and end frame) to video, and reference images to video, written as
+(decision 0219), each as text to video, start frame (and end frame) to video, and reference images to video, written as
 the video's frames; their reference videos and audio need a public URL and are not offered. Video > LTX HDR
-(decision 0215) remakes a clip as scene-linear EXR frames, numbered like it.
+(decision 0220) remakes a clip as scene-linear EXR frames, numbered like it.
 
 What to know:
 - An input goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't

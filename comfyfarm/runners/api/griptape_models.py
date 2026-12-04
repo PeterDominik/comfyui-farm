@@ -391,7 +391,7 @@ MODELS = {
     "ltx/video-alpha-gen": Model(
         proxy=lambda f: "ltx:video-alpha-gen", fields={}, uploads={"video_uri": VIDEO}, needs=("video_uri",),
         assemble=_ltx_alpha, takes=VIDEO, route="result"),
-    # LTX HDR (decision 0215): a clip in, a ZIP of EXR frames out (half float, tagged with the colourspace asked for).
+    # LTX HDR (decision 0220): a clip in, a ZIP of EXR frames out (half float, tagged with the colourspace asked for).
     "ltx/video-hdr": Model(
         proxy=lambda f: "ltx-hdr-2:video-to-video-hdr", fields={"output_colorspace": HDR_SPACES},
         uploads={"video_uri": VIDEO}, needs=("video_uri",), assemble=_ltx_hdr, takes=ARCHIVE),

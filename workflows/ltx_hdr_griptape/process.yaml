@@ -1,4 +1,4 @@
-# LTX HDR, run by Griptape Cloud (decisions 0211, 0215): the model Rodeo's artists run from Griptape's Nuke
+# LTX HDR, run by Griptape Cloud (decisions 0216, 0220): the model Rodeo's artists run from Griptape's Nuke
 # gizmo (ltx_hdr), with the farm's menu, show rules and ledger. Reviewed 4 December 2026 against Griptape's
 # node source and a live probe of the proxy: a 48-frame 640x360 clip came back in 83 seconds as a ZIP of 48 EXRs.
 #
@@ -76,7 +76,7 @@ params:
       folder. Never inside .published.
 
 writes:
-  # LTX HDR's ZIP of EXR frames, unpacked by the gateway and numbered on from the clip's first frame (decision 0215).
+  # LTX HDR's ZIP of EXR frames, unpacked by the gateway and numbered on from the clip's first frame (decision 0220).
   frames: {ext: exr, archive: zip}
   # No preview movie: the frames are scene-linear, which a movie of them would show far too bright.
   preview: false
