@@ -38,7 +38,7 @@ function automateMark(ok) {
 // A shot's sequence, from its code (<sequence>_<number>), as the manager reads it.
 const automateSeqOf = shot => String(shot).slice(0, Math.max(0, String(shot).lastIndexOf("_")));
 
-// The picked shots of each picked sequence (decision 0096): Map sequence -> [shots], none for one
+// The picked shots of each picked sequence (decision 0202): Map sequence -> [shots], none for one
 // taken whole.
 function automatePicked(spec) {
   const seqs = spec.sequences || [], out = new Map(seqs.map(q => [q, []]));
@@ -126,7 +126,7 @@ function automateMatch(spec, opts, built) {
       : "Matches these sequences' shots, and new ones as they are added.")
       + " The farm writes Daiquiri's context for you.";
   }
-  // Some shots picked (decision 0096): each sequence says which of its shots, and only one taken
+  // Some shots picked (decision 0202): each sequence says which of its shots, and only one taken
   // whole gets its new shots.
   const total = new Map((opts?.sequences || []).map(q => [q.code, q.shots]));
   const parts = [...picked].map(([q, shots]) => shots.length ? `${shots.length} of ${q}'s ${total.get(q) ?? "?"} shots`
@@ -138,7 +138,7 @@ function automateMatch(spec, opts, built) {
     + " The farm writes Daiquiri's context for you.";
 }
 
-// A picked sequence's box (decision 0096): [{code, total, shots: [{code, on}], picked, open, says}].
+// A picked sequence's box (decision 0202): [{code, total, shots: [{code, on}], picked, open, says}].
 function automateSeqBoxes(spec, opts, picking) {
   const known = new Map((opts?.sequences || []).map(q => [q.code, q]));
   return [...automatePicked(spec)].map(([code, picked]) => {
@@ -380,7 +380,7 @@ function automateDraw() {
   $("#aDesc").value = s.description || "";
 }
 
-// Each picked sequence's box: all its shots, or the ones picked (decision 0096).
+// Each picked sequence's box: all its shots, or the ones picked (decision 0202).
 function automateDrawSeqBoxes() {
   const s = auto.spec, boxes = automateSeqBoxes(s, auto.opts, auto.picking);
   $("#aSeqBoxes").hidden = s.scope === "show" || !boxes.length;

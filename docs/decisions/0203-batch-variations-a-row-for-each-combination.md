@@ -1,4 +1,4 @@
-# 0097. Batch's Variations: one input, a row for each combination
+# 0203. Batch's Variations: one input, a row for each combination
 
 Date: 2026-12-04. Status: accepted.
 

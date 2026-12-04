@@ -249,7 +249,7 @@
   .b-num { font-size: 11px; min-width: 16px; text-align: right; }
   #batchTable td.b-changed input, #batchTable td.b-changed select { border-color: var(--accent); }
   /* An unticked row fades what it holds. The sticky cells (the shot, the State) are never faded themselves: a
-     see-through sticky cell shows the scrolled columns behind it (decision 0094). */
+     see-through sticky cell shows the scrolled columns behind it (decision 0199). */
   #batchTable tr.b-off td:not(.b-stick):not(.b-end), #batchTable tr.b-off td.b-end > *,
   #batchTable tr.b-off td.b-stick .b-num, #batchTable tr.b-off td.b-stick b { opacity: .45; }
   #batchTable td.b-state { white-space: normal; min-width: 200px; max-width: 340px; font-size: 12px; }
@@ -330,7 +330,7 @@
   .lbl { font: 600 11px/1.3 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; color: var(--label); }
   .faint { color: var(--faint); }
   .help { font-size: 12px; line-height: 1.45; color: var(--muted); }
-  /* The header in three parts (decision 0094): the logo and AI Farm on the left, the tabs in the middle of the
+  /* The header in three parts (decision 0199): the logo and AI Farm on the left, the tabs in the middle of the
      window, the user, alerts, live and theme on the right. Each side is at least as wide as what it holds, so
      where the window is too narrow to centre the tabs they move off the middle instead of under the chips. */
   header { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
@@ -356,7 +356,7 @@
   #userBox:focus-within, #keyBox:focus-within { border-color: var(--accent); }
   .seg.themes { border-color: var(--line2); }
   .seg.themes button { width: 40px; height: 40px; min-height: 0; padding: 0; justify-content: center; color: var(--label); }
-  /* A page: its title, then its panels, the window's full width (decision 0094): Batch's table needs the room */
+  /* A page: its title, then its panels, the window's full width (decision 0199): Batch's table needs the room */
   main { width: 100%; margin: 0; padding: 36px 40px 56px; gap: 32px; }
   main > section.page { background: none; border: 0; display: flex; flex-direction: column; gap: 28px; min-width: 0; }
   .panels { gap: 28px; }
@@ -490,7 +490,7 @@
   #batchFoot { border-top: 1px solid var(--line); padding: 20px 0 0; justify-content: space-between; }
   .qpick > summary { min-height: 44px; display: flex; align-items: center; background: var(--field); border-color: var(--line2);
                      font: 14px var(--font); letter-spacing: 0; text-transform: none; }
-  /* Batch's Variations (decision 0097): the input and its Version on the left, the fields varied on the right */
+  /* Batch's Variations (decision 0203): the input and its Version on the left, the fields varied on the right */
   #srcVary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; align-items: start; }
   #srcVary[hidden] { display: none; }
   .vinput { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -573,7 +573,7 @@
   .autointro { margin: -12px 0 0; max-width: 760px; font-size: 13px; }
   .autogrid { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-start; }
   .automain { flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
-  /* Each step a card of its own (decision 0096): a big gold number, "Step 1 of 4" and its title, and on the right
+  /* Each step a card of its own (decision 0202): a big gold number, "Step 1 of 4" and its title, and on the right
      what it comes to so far; the last step, the one that publishes, edged in gold */
   .autostep { display: flex; flex-direction: column; gap: 22px; min-width: 0; background: var(--panel);
               border: 1px solid var(--line); padding: 28px 32px 32px; }
@@ -585,7 +585,7 @@
   .stephead h3 { margin: 0; font: 800 32px/.9 var(--font-head); letter-spacing: .01em; text-transform: uppercase; }
   .stephead .stepsum { margin-left: auto; text-align: right; max-width: 380px; }
   .stephead .stepsum:empty { display: none; }
-  /* A picked sequence's box: all its shots, or the ones picked (decision 0096) */
+  /* A picked sequence's box: all its shots, or the ones picked (decision 0202) */
   .seqboxes { display: flex; flex-direction: column; gap: 8px; }
   .seqbox { background: var(--field); border: 1px solid var(--line2); }
   .seqhead { display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; flex-wrap: wrap; }
@@ -663,7 +663,7 @@
   table.autotable .acts button { min-height: 36px; padding: 4px 12px; }
   table.autotable .acts button.sure { border-color: var(--bad); color: var(--bad); }
   .badge.s-held { color: var(--c-preparing); } .badge.s-other { color: var(--faint); }
-  /* The Queue's Provider column (decision 0095): each provider's colour, the farm's own GPUs in the brand's gold and
+  /* The Queue's Provider column (decision 0201): each provider's colour, the farm's own GPUs in the brand's gold and
      grey, an outside provider in its own; one the page doesn't know in the lines' grey */
   .prov { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
   .pdot { width: 6px; height: 6px; border-radius: 1px; flex: none; background: var(--line2); }
@@ -799,7 +799,7 @@
       <button type="button" id="qClear" title="Empty the table">Clear</button>
       <div class="qfacets" id="qFacets"></div>
     </div>
-    <!-- Variations (batch.js, decision 0097): one input, a row for each combination of the values picked -->
+    <!-- Variations (batch.js, decision 0203): one input, a row for each combination of the values picked -->
     <div class="bsrc" id="srcVary" hidden>
       <div class="vinput">
         <label class="field">Input, the same for every row<input id="vInput" class="mono" autocomplete="off"
@@ -1828,7 +1828,7 @@ function detail(j) {
 }
 
 const wfLabel = name => state.workflows.find(w => w.name === name)?.label || name || "";
-// Where a job runs, as Submit's Provider menu names it, with the provider's colour (decision 0095)
+// Where a job runs, as Submit's Provider menu names it, with the provider's colour (decision 0201)
 const provCell = p => p ? `<span class="prov"><span class="pdot p-${esc(p.name)}" aria-hidden="true"></span>`
   + `${esc(p.label)}</span>` : "";
 function render() {

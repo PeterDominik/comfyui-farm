@@ -1,4 +1,4 @@
-"""Batch's Variations (static/batch.js, decision 0097): one input, the same for every row, and a row
+"""Batch's Variations (static/batch.js, decision 0203): one input, the same for every row, and a row
 for each combination of the values given to some of the workflow's fields, each named after its
 variation; what the page and its script hold for it.
 

@@ -4,7 +4,7 @@
 // Playlist, Versions picked in ShotGrid (its right-click on a selection, Version links
 // pasted or dropped), or a ShotGrid query (a show's Versions by sequence, shot, name,
 // status, step…: the manager builds ShotGrid's filters from the values it offered); or
-// Variations (decision 0097): one input, the same for every row, and a row for each
+// Variations (decision 0203): one input, the same for every row, and a row for each
 // combination of the values picked for some of the workflow's fields (wedges), each job
 // named after its variation ("hm151_1290 · seed 1 · prompt 2"). The columns are the workflow's own form
 // fields, then (for a workflow that publishes) the publish ones, each with a fill cell
