@@ -683,6 +683,8 @@ def load_host():
       load_result(job, near)                      a finished job in the scene (Read, File COP)
       log(text)                                   the DCC's console
       create_node(...) or None                    "Create node", where the DCC has a farm node
+      create_placeholders(wf, raw, near), placeholders_text(wf, result), PLACEHOLDERS_LABEL/_TIP
+                                                  (optional) "Create placeholders": publish template Reads
       CREATED_TIP (optional)                      what to do with the node it created
     """
     # hasattr: outside the DCC, `import nuke` can find client/nuke as an empty namespace package.
@@ -1053,8 +1055,14 @@ if QtWidgets is not None:
                                      "in: submit, version and publish from the node")
             self.node_btn.setEnabled(getattr(host, "create_node", None) is not None)
             self.node_btn.clicked.connect(lambda *_: self._create_node())
+            # Placeholder Reads for a slapcomp the job's publish fills in (DCCs with publish templates).
+            self.ph_btn = QtWidgets.QPushButton(getattr(host, "PLACEHOLDERS_LABEL", "Create placeholders"))
+            self.ph_btn.setToolTip(getattr(host, "PLACEHOLDERS_TIP", ""))
+            self.ph_btn.setVisible(getattr(host, "create_placeholders", None) is not None)
+            self.ph_btn.clicked.connect(lambda *_: self._create_placeholders())
             actions.addWidget(self.submit_btn)
             actions.addWidget(self.node_btn)
+            actions.addWidget(self.ph_btn)
             actions.addWidget(self.msg_label, 1)
             tl.addLayout(actions)
             self.autoread_check = QtWidgets.QCheckBox(host.AUTO_LOAD_LABEL if host else "Load my jobs when they finish")
@@ -1481,6 +1489,24 @@ if QtWidgets is not None:
                 self._message(f"Couldn't create the node: {e}", True)
                 return
             self._message(f"Created {name}: {getattr(host, 'CREATED_TIP', 'submit from its ComfyFarm tab')}.")
+
+        def _create_placeholders(self):
+            """Create placeholders: Reads named as publishing expects for this workflow's inputs
+            and result, the inputs reading what the form has, to build a slapcomp on."""
+            wf = self._wf()
+            if not wf or getattr(host, "create_placeholders", None) is None:
+                return
+            seq = PanelModel.sequence_param(wf)
+            raw = self._raw()
+            near = None
+            if self._selected_node and seq and raw.get(seq, "").strip() == self._selected_node[1]:
+                near = self._selected_node[0]
+            try:
+                result = host.create_placeholders(wf, raw=raw, near=near)
+            except Exception as e:  # noqa: BLE001 - shown in the panel
+                self._message(f"Couldn't create the placeholders: {e}", True)
+                return
+            self._message(host.placeholders_text(wf, result))
 
         # -------------------------------------------------------- jobs
         def _poll(self, force=False):

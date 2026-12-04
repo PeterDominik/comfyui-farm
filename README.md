@@ -902,6 +902,14 @@ destination line. Nuke stays usable while jobs run, and a Read node for each fin
 created next to its source. Jobs are submitted from the form, or from a ComfyFarm node
 (*ComfyFarm node* below).
 
+**Create placeholders** (next to *Create node*, also *ComfyFarm ▸ Create placeholders…*) adds
+the Read nodes a publish template is built on, named as publishing expects for the chosen
+workflow: `Placeholder_Input_<input>` for each image input (reading what the form has for it,
+so the slapcomp can be built on the real plate) and `Placeholder_Output_Comfyui` for the
+result (empty until a job fills it). Reads already named so are kept, not duplicated. Build
+the slapcomp on them and save it with *Save as Nuke Publish Template…* (*Publish templates*
+below): every publish, from the panel or a Daiquiri Automate, points them at the job's files.
+
 **Install:** each artist runs `python3 /rdo/bank/comfy_farm/client/nuke/install_for_me.py`
 once and restarts Nuke (*Deploying → Artists*). The manager keeps that copy of the client
 up to date, and the panel finds the manager through the `manager.json` next to it.
@@ -2062,7 +2070,8 @@ it unusable for workflows without that input (listed so, with why).
 
 **Publishing a template** (anyone can; every version is kept):
 
-- **In Nuke:** build the comp on a real ComfyFarm output (the panel's Read), save the script,
+- **In Nuke:** start from the panel's *Create placeholders* (the workflow's input and output
+  Reads), or build the comp on a real ComfyFarm output (the panel's Read), save the script,
   then *ComfyFarm ▸ Save as Nuke Publish Template…*. A selected Read is renamed
   `Placeholder_Output_Comfyui` if the script has none (asked first). Pick the workflow (it
   starts on the one the Read came from) or *global*, and a name (`default` is the one

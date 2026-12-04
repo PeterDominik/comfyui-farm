@@ -346,6 +346,110 @@ def open_template() -> None:
     nuke.scriptOpen(dest)
 
 
+# ---------------------------------------------------------------- placeholder Reads (slapcomp)
+INPUT_READ = "Placeholder_Input_"     # + the input's name, e.g. Placeholder_Input_input
+PLACEHOLDERS_LABEL = "Create placeholders"
+PLACEHOLDERS_TIP = ("Read nodes named as publishing expects for this workflow: "
+                    f"{INPUT_READ}<input> for each input and {OUTPUT_READ} for the result. Build the slapcomp "
+                    "on them, then ComfyFarm > Save as Nuke Publish Template")
+
+
+def placeholder_names(wf: dict) -> list[tuple[str, str | None]]:
+    """(Read name, input name or None for the result) for a workflow: an input Read per image
+    input, in form order, then the output Read. Publishing (comfyfarm/publish/nuke.py) points
+    Reads with these names at each job's files, whether it was sent from Nuke or by Daiquiri."""
+    ins = [p["name"] for p in wf.get("params") or [] if p.get("type") == "sequence"]
+    return [(INPUT_READ + name, name) for name in ins] + [(OUTPUT_READ, None)]
+
+
+def parse_input(value: str | None) -> tuple[str, int | None, int | None]:
+    """A form input as typed or from From selected ('path', 'path 1001', 'path 1001-1100'):
+    (path, first, last). No frames: Nones."""
+    value = (value or "").strip()
+    m = re.match(r"^(.*\S)\s+(\d+)(?:-(\d+))?$", value)
+    if not m:
+        return value.replace("\\", "/"), None, None
+    first = int(m.group(2))
+    return m.group(1).replace("\\", "/"), first, int(m.group(3) or first)
+
+
+def _placeholder_origin(near: str | None) -> tuple[int, int]:
+    """Where the row of placeholders starts: under the input's node, else the first selected
+    node, else under everything in the script."""
+    node = nuke.toNode(near) if near else None
+    if node is None:
+        sel = sorted(nuke.selectedNodes(), key=lambda n: (n.ypos(), n.xpos()))
+        node = sel[0] if sel else None
+    if node is not None:
+        return node.xpos(), node.ypos() + 150
+    nodes = nuke.allNodes(recurseGroups=False)
+    if not nodes:
+        return 0, 0
+    return min(n.xpos() for n in nodes), max(n.ypos() for n in nodes) + 150
+
+
+def create_placeholders(wf: dict, raw: dict | None = None, near: str | None = None) -> dict:
+    """The placeholder Reads of a workflow, in a row: the inputs left to right, then the result.
+    An input Read reads what the form has for it (so the comp can be built on the real plate);
+    the result's Read is empty until a job's frames go into it. A Read already named so is kept
+    as it is (Nuke would call a second one ...1, which publishing doesn't read).
+    Returns {"created": [names], "kept": [names]}."""
+    raw = raw or {}
+    x, y = _placeholder_origin(near)
+    created, kept, made = [], [], []
+    for i, (name, param) in enumerate(placeholder_names(wf)):
+        if nuke.toNode(name) is not None:
+            kept.append(name)
+            continue
+        kw = {}
+        path, first, last = parse_input(raw.get(param)) if param else ("", None, None)
+        if path:
+            kw["file"] = path
+        if first is not None:
+            kw.update(first=first, last=last, origfirst=first, origlast=last)
+        read = nuke.nodes.Read(**kw)
+        read.setName(name)
+        read["label"].setValue(f"comfyfarm placeholder\n{wf['name']}" if param is None else f"input {param}")
+        read.setXYpos(x + 120 * i, y)
+        created.append(name)
+        made.append(read)
+    for n in nuke.selectedNodes():
+        n.setSelected(False)
+    for read in made:
+        read.setSelected(True)
+    return {"created": created, "kept": kept}
+
+
+def placeholders_text(wf: dict, result: dict) -> str:
+    """What Create placeholders did, for the panel's message."""
+    parts = []
+    if result["created"]:
+        parts.append("Created " + ", ".join(result["created"]))
+    if result["kept"]:
+        parts.append(("kept " if parts else "Kept ") + ", ".join(result["kept"]) + " (already in the script)")
+    return "; ".join(parts) + (f". Build the slapcomp on them, then ComfyFarm > Save as Nuke Publish Template "
+                               f"for {wf['name']}.")
+
+
+def create_placeholders_for_workflow() -> None:
+    """Menu command: the placeholder Reads for a workflow picked from the farm's list."""
+    try:
+        flows = farm.workflows()
+    except farm.FarmError as e:
+        nuke.message(f"ComfyFarm: {e}")
+        return
+    names = sorted(w["name"] for w in flows)
+    if not names:
+        nuke.message("ComfyFarm: the farm has no workflows.")
+        return
+    p = nuke.Panel("Create placeholders")
+    p.addEnumerationPulldown("Workflow", " ".join(names))
+    if not p.show():
+        return
+    wf = next(w for w in flows if w["name"] == p.value("Workflow"))
+    nuke.message(placeholders_text(wf, create_placeholders(wf)))
+
+
 def load_job() -> None:
     """Menu command: Read node for a finished job, by its id."""
     job_id = nuke.getInput("ComfyFarm job id")
