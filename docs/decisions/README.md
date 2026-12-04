@@ -105,3 +105,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0198](0198-a-graph-of-its-own-for-houdini.md) | A graph of its own for Houdini: comfyfarm_houdini, beside Daiquiri's comfyfarm_trigger | accepted |
 | [0207](0207-a-decision-record-takes-its-pull-requests-number.md) | A decision record takes its pull request's number | accepted |
 | [0208](0208-houdinis-node-runs-one-image-workflows.md) | Houdini's ComfyFarm node runs workflows that take one image | accepted |
+| [0210](0210-comfyfarm-in-a-rops-right-click-menu.md) | ComfyFarm in a ROP's right-click menu | accepted |
