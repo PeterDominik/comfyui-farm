@@ -288,6 +288,10 @@ class Input(Base):
         node, _ = R.create(WF, raw={"input": "/r/fx.%04d.exr 1001-1010"}, source={"input": "/out/fetch_fx"},
                            input_param="input", anchor=self.merge)
         self.assertEqual((node.parm("cf_input").eval(), node.parm("cf_rop").eval()), ("render", "/out/fetch_fx"))
+        one = {"name": "flux2_klein_edit", "params": [{"name": "input", "type": "sequence", "takes": "image"}]}
+        node, _ = R.create(one, raw={"input": "/r/fx.%04d.exr 1050"}, source={"input": "/out/fetch_fx"},
+                           input_param="input", anchor=self.merge)
+        self.assertEqual((node.parm("cf_input").eval(), R.input_value(node)), ("path", "/r/fx.%04d.exr 1050"))
 
     def test_a_slapcomp_never_rendered(self):
         node, _ = self.create(self.slap)
@@ -319,6 +323,12 @@ class Core(unittest.TestCase):
     def test_node_names(self):
         self.assertEqual(R.node_name("ltx2.5-alpha"), "comfyfarm_ltx2_5_alpha")
         self.assertEqual(R.mode_for({}, None, "input"), ("auto", "", ""))
+
+    def test_one_image_keeps_the_forms_frame(self):
+        raw, source = {"input": "/r/fx.%04d.exr 1050"}, {"input": "/out/fetch_fx"}
+        self.assertEqual(R.mode_for(raw, source, "input"), ("render", "/out/fetch_fx", ""))
+        self.assertEqual(R.mode_for(raw, source, "input", one_image=True), ("path", "", "/r/fx.%04d.exr 1050"))
+        self.assertEqual(R.mode_for({}, source, "input", one_image=True), ("render", "/out/fetch_fx", ""))
 
 
 if __name__ == "__main__":

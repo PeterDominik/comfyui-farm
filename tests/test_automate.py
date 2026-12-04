@@ -475,8 +475,12 @@ class Manager(ManagerSetup):
         self.assertEqual(sorted(p["field"] for p in bad["problems"]),
                          ["params.prompt", "publish.colour", "publish.step"])
         self.assertEqual(bad["pairs"], [])
-        no = AUT.dispatch_node(self.farm, {"workflow": "flux2_klein_edit"})
-        self.assertIn("one image", no["problems"][0]["text"])
+        # One image is fine from Houdini: the node's input names the frame (decision 0208).
+        one = AUT.dispatch_node(self.farm, {"workflow": "flux2_klein_edit", "params": {"prompt": "dusk"}})
+        self.assertEqual((one["ok"], one["problems"]), (True, []))
+        self.assertIn("one image", AUT._why_not(self.farm, self.farm.registry.workflows["flux2_klein_edit"], None))
+        no = AUT.dispatch_node(self.farm, {"workflow": "no_such_workflow"})
+        self.assertIn("no such workflow", no["problems"][0]["text"])
         with self.assertRaises(FarmError):
             AUT.dispatch_node(self.make(False), {"workflow": "sam3_mask"})
 
