@@ -2,8 +2,7 @@
 sections and is listed in the index, and CLAUDE.md names commands and files that exist.
 
 Records 0001-0093 were numbered in turn. Since then a record takes the number of the pull
-request that adds it, so agents working in parallel can't take the same one (see the record
-on decision numbers in docs/decisions)."""
+request that adds it, so agents working in parallel can't take the same one (decision 0207)."""
 
 import re
 import unittest
