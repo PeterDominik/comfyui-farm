@@ -106,6 +106,7 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0199](0199-the-header-in-three-parts-and-pages-full-width.md) | The header in three parts, and pages the window's full width | accepted |
 | [0201](0201-the-queue-shows-each-jobs-provider.md) | The Queue shows each job's provider | accepted |
 | [0202](0202-automates-on-picked-shots-in-four-clear-steps.md) | Automates on picked shots, in four clear steps | accepted |
+| [0203](0203-batch-variations-a-row-for-each-combination.md) | Batch's Variations: one input, a row for each combination | accepted |
 | [0207](0207-a-decision-record-takes-its-pull-requests-number.md) | A decision record takes its pull request's number | accepted |
 | [0208](0208-houdinis-node-runs-one-image-workflows.md) | Houdini's ComfyFarm node runs workflows that take one image | accepted |
 | [0209](0209-houdinis-node-takes-the-output-folder.md) | Houdini's ComfyFarm node takes the panel's output folder | accepted |

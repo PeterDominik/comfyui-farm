@@ -2331,16 +2331,17 @@ hold the show and shot lists back; only a ShotGrid that doesn't answer is left a
 ### Batch Submit
 
 The dashboard's **Batch Submit** tab makes one job per row of a table, one workflow per table.
-Two sources fill it, each ShotGrid Version a row with its link as the input (see *ShotGrid
-Version links*):
+Three sources fill it. The first two make each ShotGrid Version a row with its link as the
+input (see *ShotGrid Version links*):
 
 - **Playlist:** paste a ShotGrid Playlist's link (or its id) and *Load*; its Versions come in
   the playlist's order.
 - **ShotGrid query:** a show's Versions found by a few filters (below), in shot order.
+- **Variations:** one input for every row, and a row for each combination of the values given
+  to some of the workflow's fields: wedges (below).
 
-*Variations* is coming.
-
-- **Columns:** the shot, the Version (a link to it) and its frames, then the workflow's own
+- **Columns:** the shot, the Version (a link to it) and its frames (for Variations, the
+  variation and the input), then the workflow's own
   fields, as in the Submit form, then, for a workflow that publishes, *Publish*, *Step*,
   *Nuke template*, *Description* and *Dry run*, then where the row writes and its state
   (which stays in view on the right).
@@ -2375,6 +2376,37 @@ A link opens it with a playlist loaded: `/#batch?playlist=<link or id>&workflow=
 or with Versions: `/#batch?versions=<id>,<id>,…`. `GET /api/v1/shotgrid/playlist?link=`
 and `GET /api/v1/shotgrid/versions?ids=` give the rows
 (`comfyfarm_client.shotgrid_playlist(link)`, `shotgrid_versions(ids)` from Python).
+
+#### Variations
+
+One input, many settings: a workflow wedged on one shot (decision 0203).
+
+- **Input, the same for every row:** a Version link or a path, as on Submit (`<link> 990` for
+  one frame of it). A Version link shows its card under the field: its name, show, shot, frames
+  and status from ShotGrid. Changing the input changes every row not sent yet.
+- **Vary:** *+ Vary another field* picks one of the workflow's fields (any but its inputs and
+  its output folder), then give it values:
+  - a number takes one, several with commas (`1, 2, 5`) or a range (`1 to 8`,
+    `0.5 to 2 step 0.5`), each checked against the field's bounds; the range button adds one in
+    a click (seeds 1 to 8; any other number two steps either side of the fill row's value);
+  - a text takes one at a time, commas and all (a prompt), numbered in its list;
+  - a choice takes the ones picked, and on/off takes both.
+
+  × takes a value out; *Stop varying* drops the field (its values come back if it's varied
+  again). A field varied with no values takes the fill row's.
+- **Make N rows:** a row for each combination, the first field picked changing slowest, 64 at
+  most. Making them again after a change keeps the rows whose values didn't change as they
+  were: their edits, a sent row's job.
+- **The table:** each row's variation, named after the input's shot and its values (a number
+  by its value, a text by its number in the list: `hm151_1290 · seed 3 · prompt 2`), then the
+  input (*same Version*), the workflow's fields with the varied ones in gold (their fill cell
+  says *varies*), where the row writes and its state. Fill, checks and *Submit* are as above.
+  Each job is named after its variation, so the queue tells them apart, and rows going into the
+  same folder take the next versions in the table's order.
+- **Another workflow** makes the rows again with its own fields.
+
+Only the rows' checks, the Version's card and the jobs reach the farm. The panel is kept in
+your browser with the table.
 
 #### The ShotGrid query
 
