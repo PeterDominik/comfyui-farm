@@ -1,0 +1,78 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template utility_relayvsr_video_x2_upscale
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-11-10), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: relayvsr_video_x2_upscale
+label: RelayVSR video upscale 2x
+description: >
+  Upscale real footage 2x with RelayVSR: a large Wan-based model writes reference latents for
+  sparse keyframes and a compact Flash decoder carries them across every frame, so a long clip is
+  restored in one streaming pass at one sampling step. Output is exactly 2x the input at the
+  source frame rate, with the audio track kept. Ideal as the finishing pass after a 480p-768p
+  generation. Outputs the video's frames as 8-bit PNGs, numbered from the input's first frame.
+tag: relayvsrvideox             # in the output file names: <source>.relayvsrvideox_vNNN.<frame>.png
+task: upscale                   # in the menus: ComfyUI Local > Upscale and retime > RelayVSR video upscale 2x
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+
+# The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. relayvsr-license: not
+# confirmed when ported, so rnd only until reviewed.
+models:
+  - {file: relayvsr_x2_lightx2v_int8_convrot.safetensors, licence: apache-2.0}
+  - {file: relayvsr_flash_vae_x2_fp32.safetensors, licence: relayvsr-license}
+
+params:
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    frames: {max: 200}
+    help: >
+      The plate: an image sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from its
+      timecode). EXRs are converted with the shot's OCIO look first. Up to 200 frames.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.relayvsrvideox_vNNN.<frame>.png. Each run takes the next free version. Its
+      parent folder must exist. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "7", class: ComfyFarmLoadImages}
+    seed:
+      targets:
+        - {node: "8", input: value, class: PrimitiveInt}              # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "6", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

@@ -1,0 +1,1532 @@
+{
+  "1": {
+    "inputs": {
+      "path": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImage",
+    "_meta": {
+      "title": "ComfyFarm Load Image"
+    }
+  },
+  "2": {
+    "inputs": {
+      "unet_name": "ming_image_0.2_design_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "3": {
+    "inputs": {
+      "noise": [
+        "8",
+        0
+      ],
+      "guider": [
+        "14",
+        0
+      ],
+      "sampler": [
+        "13",
+        0
+      ],
+      "sigmas": [
+        "6",
+        0
+      ],
+      "latent_image": [
+        "9",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "4": {
+    "inputs": {
+      "vae_name": "ming_image_vae_bf16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "5": {
+    "inputs": {
+      "samples": [
+        "3",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "6": {
+    "inputs": {
+      "scheduler": "simple",
+      "steps": 12,
+      "denoise": 1,
+      "model": [
+        "10",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "BasicScheduler"
+    }
+  },
+  "7": {
+    "inputs": {
+      "clip_name": "ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors",
+      "type": "qwen_image",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "8": {
+    "inputs": {
+      "noise_seed": [
+        "81",
+        0
+      ]
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "RandomNoise"
+    }
+  },
+  "9": {
+    "inputs": {
+      "width": [
+        "15",
+        0
+      ],
+      "height": [
+        "16",
+        0
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptyLatentImage",
+    "_meta": {
+      "title": "Empty Latent Image"
+    }
+  },
+  "10": {
+    "inputs": {
+      "max_shift": 1.15,
+      "base_shift": 0.5,
+      "width": [
+        "15",
+        0
+      ],
+      "height": [
+        "16",
+        0
+      ],
+      "model": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingFlux",
+    "_meta": {
+      "title": "ModelSamplingFlux"
+    }
+  },
+  "11": {
+    "inputs": {
+      "prompt": [
+        "66",
+        0
+      ],
+      "clip": [
+        "7",
+        0
+      ],
+      "images.image_1": [
+        "1",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "TextEncodeMingImageEdit",
+    "_meta": {
+      "title": "Text Encode Ming Image Edit"
+    }
+  },
+  "12": {
+    "inputs": {
+      "attention": "comfy kitchen attention",
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "ModelAttentionBackend",
+    "_meta": {
+      "title": "Model Attention Backend"
+    }
+  },
+  "13": {
+    "inputs": {
+      "s_noise": 1.02,
+      "s_noise_end": 1,
+      "noise_clip_std": 0
+    },
+    "class_type": "SamplerLCM",
+    "_meta": {
+      "title": "SamplerLCM"
+    }
+  },
+  "14": {
+    "inputs": {
+      "model": [
+        "10",
+        0
+      ],
+      "conditioning": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "15": {
+    "inputs": {
+      "value": [
+        "17",
+        0
+      ]
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int (Width)"
+    }
+  },
+  "16": {
+    "inputs": {
+      "value": [
+        "17",
+        1
+      ]
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int"
+    }
+  },
+  "17": {
+    "inputs": {
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "Get Image Size"
+    }
+  },
+  "18": {
+    "inputs": {
+      "width": 896,
+      "height": 1152,
+      "editor_state": {
+        "__value__": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 896,
+            "height": 1152,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "the whole picture reprinted as a mid-century screen-print poster sheet: flat unmodulated colour planes, hand-cut stencil edges, warm off-white paper stock with fine print grain, one faint ink misregistration, a thin dark-ink rule inset a few millimetres from the trimmed edge, no photographic depth of field",
+              "palette": [
+                "#F5F0E3",
+                "#E4B23C",
+                "#2F5FA8",
+                "#1E2A38"
+              ]
+            }
+          },
+          {
+            "x": 0,
+            "y": 0,
+            "width": 896,
+            "height": 555,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "the sunlit tiled facade redrawn as two flat ochre plates, one in full sun and one in shade, split by one crisp diagonal shadow that runs from the top edge near the centre down to the left edge about a fifth of the way down; the tile grout becomes a sparse regular grid of thin lighter lines",
+              "palette": [
+                "#E4B23C",
+                "#C6952F",
+                "#F0C85A"
+              ]
+            }
+          },
+          {
+            "x": 57,
+            "y": 205,
+            "width": 193,
+            "height": 350,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "the left round-headed arch opening cut cleanly through the facade: inside it a flat pale-blue sky with one simplified cream cloud bank, edges stencil-cut, no gradients",
+              "palette": [
+                "#4E86C8",
+                "#A9C9E8",
+                "#F5F0E3"
+              ]
+            }
+          },
+          {
+            "x": 357,
+            "y": 192,
+            "width": 196,
+            "height": 363,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "the centre arch opening, the tallest of the three: flat pale-blue sky, one low cream cloud shape near its base, and the daisy horizon showing as a thin band of small white dots across the bottom of the opening",
+              "palette": [
+                "#4E86C8",
+                "#A9C9E8",
+                "#F5F0E3"
+              ]
+            }
+          },
+          {
+            "x": 652,
+            "y": 200,
+            "width": 203,
+            "height": 355,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "the right arch opening holding a single tree: trunk and crown reduced to a two-tone silhouette of dark olive green and deep umber against the pale blue sky, branches simplified to a few decisive lines, foliage as clustered flat shapes, no leaf texture",
+              "palette": [
+                "#4E86C8",
+                "#6E8B4A",
+                "#3B4A2E"
+              ]
+            }
+          },
+          {
+            "x": 0,
+            "y": 500,
+            "width": 896,
+            "height": 652,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "the daisy meadow drawn as poster shapes: the field as broad olive-green swathes rising to a soft ridge line, every daisy a simple white petal rosette with a flat ochre centre, evenly staggered and overlapping in loose rows, the nearest flowers large and crisp, the distant ones small pale dots",
+              "palette": [
+                "#8FA05A",
+                "#B7C68A",
+                "#F5F0E3",
+                "#E4A62C"
+              ]
+            }
+          },
+          {
+            "x": 348,
+            "y": 486,
+            "width": 170,
+            "height": 88,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "an open parasol held high above her, seen from behind: the canopy a flat disc of deep rust-red silk with a black scalloped lace edge printed as a row of small half-circles and straight thin dark ribs radiating from the centre, a slim dark-wood shaft falling to her raised hand; the canopy tilted slightly to the left, one paler rust tone on its sunlit right half",
+              "palette": [
+                "#9E3B2E",
+                "#6E2A22",
+                "#1E2A38"
+              ]
+            }
+          },
+          {
+            "x": 372,
+            "y": 566,
+            "width": 112,
+            "height": 280,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "a graceful woman standing with her back to the camera, full length, drawn in the same flat screen-print language: a classical floor-length gown of deep rust-red silk, high waisted with one soft vertical fold falling from her shoulder blades to the hem, printed as two flat planes of rust separated by a single crisp fold line; her long hair gathered in a low classical chignon with a thin printed ribbon and two loose strands; bare shoulders and arms as flat warm-skin planes with one darker shadow tone along her right side; slim, tall and perfectly still, her weight on her left foot, one arm raised holding the parasol and the other relaxed at her side; her hem and feet disappearing into the daisies, the pressed grass in front of her printed as a few flat dark strokes",
+              "palette": [
+                "#9E3B2E",
+                "#E8B893",
+                "#1E2A38"
+              ]
+            }
+          },
+          {
+            "x": 0,
+            "y": 956,
+            "width": 896,
+            "height": 196,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "a full-width band of warm cream paper across the foot of the poster, printed flat with a single thin ochre rule along its top edge and no texture, holding the typography with generous air between the lines",
+              "palette": [
+                "#F3EADA",
+                "#C6952F"
+              ]
+            }
+          },
+          {
+            "x": 81,
+            "y": 984,
+            "width": 734,
+            "height": 38,
+            "metadata": {
+              "type": "text",
+              "text": "WHERE THE LIGHT LINGERS",
+              "desc": "the title set in an elegant thin-stroke classical serif, all capitals with very wide letterspacing, ink navy, one line, centred in the band with generous air above and below; spelled exactly as written",
+              "palette": [
+                "#1E2A38"
+              ]
+            }
+          },
+          {
+            "x": 134,
+            "y": 1042,
+            "width": 628,
+            "height": 24,
+            "metadata": {
+              "type": "text",
+              "text": "a meadow, a parasol, an unhurried summer",
+              "desc": "a single lower-case line in a small italic serif, ochre ink, wide letterspacing, centred, the commas kept; spelled exactly as written",
+              "palette": [
+                "#C6952F"
+              ]
+            }
+          },
+          {
+            "x": 197,
+            "y": 1104,
+            "width": 502,
+            "height": 16,
+            "metadata": {
+              "type": "text",
+              "text": "COMFY ORG",
+              "desc": "a very small line of wide-tracked capitals in ink navy at the very foot of the band, centred; spelled exactly C O M F Y space O R G",
+              "palette": [
+                "#1E2A38"
+              ]
+            }
+          }
+        ]
+      },
+      "last_incoming": {
+        "__value__": []
+      },
+      "background": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "CreateBoundingBoxes",
+    "_meta": {
+      "title": "Create Bounding Boxes"
+    }
+  },
+  "19": {
+    "inputs": {
+      "high_level_description": "A mid-century screen-print travel poster: a graceful classical woman in a long gown stands with her back to the camera under an open parasol in a meadow of white daisies, before a sunlit ochre facade pierced by three round-headed arches, the poster typography set in a cream band across the foot.",
+      "background": "the poster environment: a tiled ochre facade pierced by three round-headed arches that open onto a flat pale-blue sky with one cream cloud bank; through the right arch a single tree; a daisy meadow filling the lower half of the frame",
+      "style": "art_style",
+      "style.art_style": "mid-century screen-print travel-poster illustration, flat unmodulated colour planes, hand-cut stencil edges, posterised simplification, slight ink misregistration, warm off-white paper stock with fine print grain; the figure printed in the same flat language with only two or three tones per form",
+      "aesthetics": "mid-century modern, vintage travel poster, classical grace and stillness, elegant romantic figure, nostalgic, print-era, artful",
+      "lighting": "hard late-afternoon sun from the upper right throwing one crisp diagonal shadow across the facade; bright even light over the meadow; the woman and her parasol reading as one clean silhouette against the pale blue sky; no gradients, no lens effects",
+      "medium": "graphic_design",
+      "color_palette": {
+        "__value__": [
+          "#E4B23C",
+          "#2F5FA8",
+          "#9E3B2E",
+          "#8FA05A",
+          "#F5F0E3",
+          "#1E2A38"
+        ]
+      },
+      "element": [
+        "18",
+        2
+      ]
+    },
+    "class_type": "BuildJsonPromptIdeogram",
+    "_meta": {
+      "title": "Build JSON Prompt (Ideogram)"
+    }
+  },
+  "20": {
+    "inputs": {
+      "indent": 0,
+      "dictionary": [
+        "19",
+        0
+      ]
+    },
+    "class_type": "ConvertDictionaryToString",
+    "_meta": {
+      "title": "Convert Dictionary to String (Ideogram prompt → text)"
+    }
+  },
+  "21": {
+    "inputs": {
+      "indent": 0,
+      "array": [
+        "18",
+        2
+      ]
+    },
+    "class_type": "ConvertArrayToString",
+    "_meta": {
+      "title": "Convert Array to String (boxes → text, the queue)"
+    }
+  },
+  "22": {
+    "inputs": {
+      "string": [
+        "20",
+        0
+      ],
+      "regex_pattern": "\"lighting\":\\s*\"([^\"]*)\"",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "23": {
+    "inputs": {
+      "string": [
+        "20",
+        0
+      ],
+      "regex_pattern": "\"medium\":\\s*\"([^\"]*)\"",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "24": {
+    "inputs": {
+      "string": [
+        "20",
+        0
+      ],
+      "regex_pattern": "\"(?:art_style|photo)\":\\s*\"([^\"]*)\"",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "25": {
+    "inputs": {
+      "string": [
+        "20",
+        0
+      ],
+      "regex_pattern": "\"aesthetics\":\\s*\"([^\"]*)\"",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "26": {
+    "inputs": {
+      "string": [
+        "20",
+        0
+      ],
+      "regex_pattern": "\"background\":\\s*\"([^\"]*)\"",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "27": {
+    "inputs": {
+      "string": [
+        "20",
+        0
+      ],
+      "regex_pattern": "\"color_palette\":\\s*(\\[[^\\]]*\\])",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "28": {
+    "inputs": {
+      "string": [
+        "27",
+        0
+      ],
+      "regex_pattern": "^$",
+      "replace": "[]",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "count": 0
+    },
+    "class_type": "RegexReplace",
+    "_meta": {
+      "title": "Replace Text (Regex)"
+    }
+  },
+  "29": {
+    "inputs": {
+      "f_string": "{a}; {b}; aesthetics: {c}",
+      "values.a": [
+        "23",
+        0
+      ],
+      "values.b": [
+        "24",
+        0
+      ],
+      "values.c": [
+        "25",
+        0
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text"
+    }
+  },
+  "30": {
+    "inputs": {
+      "string": [
+        "20",
+        0
+      ],
+      "regex_pattern": "\"high_level_description\":\\s*\"([^\"]*)\"",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "31": {
+    "inputs": {
+      "f_string": "{a} {b}",
+      "values.a": [
+        "30",
+        0
+      ],
+      "values.b": [
+        "26",
+        0
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text"
+    }
+  },
+  "32": {
+    "inputs": {
+      "string": [
+        "31",
+        0
+      ],
+      "regex_pattern": "\"",
+      "replace": "\\\"",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "count": 0
+    },
+    "class_type": "RegexReplace",
+    "_meta": {
+      "title": "Replace Text (Regex)"
+    }
+  },
+  "33": {
+    "inputs": {
+      "f_string": "  {{\"description\": \"{a}\", \"coordinates\": \"cx: 0.500, cy: 0.500, w: 1.000, h: 1.000\", \"hierarchy_and_relation\": \"Base layer: fills the whole canvas, behind every other layer.\", \"color_specs\": {b}}}",
+      "values.a": [
+        "32",
+        0
+      ],
+      "values.b": [
+        "28",
+        0
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text (base layer, whole canvas)"
+    }
+  },
+  "34": {
+    "inputs": {
+      "inputs.input0": [
+        "33",
+        0
+      ],
+      "inputs.input1": [
+        "21",
+        0
+      ]
+    },
+    "class_type": "CreateList",
+    "_meta": {
+      "title": "Create List (seed = base layer + queue)"
+    }
+  },
+  "35": {
+    "inputs": {
+      "mode": "For",
+      "mode.start_iteration_index": 0,
+      "mode.max_iteration": 12,
+      "mode.step": 1,
+      "cache_iterations": false,
+      "initial_iteration_value": [
+        "34",
+        0
+      ]
+    },
+    "class_type": "StartLoop",
+    "_meta": {
+      "title": "Start Loop (one iteration per box)"
+    }
+  },
+  "36": {
+    "inputs": {
+      "index": 0,
+      "list": [
+        "35",
+        4
+      ]
+    },
+    "class_type": "GetItemFromList",
+    "_meta": {
+      "title": "Get Item From List (layers so far)"
+    }
+  },
+  "37": {
+    "inputs": {
+      "index": 1,
+      "list": [
+        "35",
+        4
+      ]
+    },
+    "class_type": "GetItemFromList",
+    "_meta": {
+      "title": "Get Item From List (remaining boxes)"
+    }
+  },
+  "38": {
+    "inputs": {
+      "string": [
+        "37",
+        0
+      ],
+      "regex_pattern": "\\{[^{}]*\\}",
+      "mode": "First Match",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 0
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text (next box)"
+    }
+  },
+  "39": {
+    "inputs": {
+      "string": [
+        "38",
+        0
+      ],
+      "regex_pattern": "\"bbox\":\\s*\\[\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "40": {
+    "inputs": {
+      "string": [
+        "38",
+        0
+      ],
+      "regex_pattern": "\"bbox\":\\s*\\[\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 2
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "41": {
+    "inputs": {
+      "string": [
+        "38",
+        0
+      ],
+      "regex_pattern": "\"bbox\":\\s*\\[\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 3
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "42": {
+    "inputs": {
+      "string": [
+        "38",
+        0
+      ],
+      "regex_pattern": "\"bbox\":\\s*\\[\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 4
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "43": {
+    "inputs": {
+      "value": [
+        "39",
+        0
+      ]
+    },
+    "class_type": "ComfyNumberConvert",
+    "_meta": {
+      "title": "Convert Number"
+    }
+  },
+  "44": {
+    "inputs": {
+      "value": [
+        "40",
+        0
+      ]
+    },
+    "class_type": "ComfyNumberConvert",
+    "_meta": {
+      "title": "Convert Number"
+    }
+  },
+  "45": {
+    "inputs": {
+      "value": [
+        "41",
+        0
+      ]
+    },
+    "class_type": "ComfyNumberConvert",
+    "_meta": {
+      "title": "Convert Number"
+    }
+  },
+  "46": {
+    "inputs": {
+      "value": [
+        "42",
+        0
+      ]
+    },
+    "class_type": "ComfyNumberConvert",
+    "_meta": {
+      "title": "Convert Number"
+    }
+  },
+  "47": {
+    "inputs": {
+      "expression": "(a + b) / 2000",
+      "values.a": [
+        "43",
+        0
+      ],
+      "values.b": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "48": {
+    "inputs": {
+      "expression": "(a + b) / 2000",
+      "values.a": [
+        "44",
+        0
+      ],
+      "values.b": [
+        "46",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "49": {
+    "inputs": {
+      "expression": "(b - a) / 1000",
+      "values.a": [
+        "44",
+        0
+      ],
+      "values.b": [
+        "46",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "50": {
+    "inputs": {
+      "expression": "(b - a) / 1000",
+      "values.a": [
+        "43",
+        0
+      ],
+      "values.b": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "51": {
+    "inputs": {
+      "f_string": "cx: {a:.3f}, cy: {b:.3f}, w: {c:.3f}, h: {d:.3f}",
+      "values.a": [
+        "48",
+        0
+      ],
+      "values.b": [
+        "47",
+        0
+      ],
+      "values.c": [
+        "49",
+        0
+      ],
+      "values.d": [
+        "50",
+        0
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text (Ming coordinates)"
+    }
+  },
+  "52": {
+    "inputs": {
+      "string": [
+        "38",
+        0
+      ],
+      "regex_pattern": "\"desc\":\\s*\"([^\"]*)\"",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "53": {
+    "inputs": {
+      "string": [
+        "52",
+        0
+      ],
+      "regex_pattern": "\"",
+      "replace": "\\\"",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "count": 0
+    },
+    "class_type": "RegexReplace",
+    "_meta": {
+      "title": "Replace Text (Regex)"
+    }
+  },
+  "54": {
+    "inputs": {
+      "string": [
+        "38",
+        0
+      ],
+      "regex_pattern": "\"text\":\\s*\"([^\"]*)\"",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "55": {
+    "inputs": {
+      "f_string": "Text layer reading \"{a}\". ",
+      "values.a": [
+        "54",
+        0
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text"
+    }
+  },
+  "56": {
+    "inputs": {
+      "string": [
+        "55",
+        0
+      ],
+      "regex_pattern": "Text layer reading \"\"\\.\\s*",
+      "replace": "",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "count": 0
+    },
+    "class_type": "RegexReplace",
+    "_meta": {
+      "title": "Replace Text (Regex)"
+    }
+  },
+  "57": {
+    "inputs": {
+      "string": [
+        "38",
+        0
+      ],
+      "regex_pattern": "\"color_palette\":\\s*(\\[[^\\]]*\\])",
+      "mode": "First Group",
+      "case_insensitive": false,
+      "multiline": false,
+      "dotall": false,
+      "group_index": 1
+    },
+    "class_type": "RegexExtract",
+    "_meta": {
+      "title": "Extract Text"
+    }
+  },
+  "58": {
+    "inputs": {
+      "string": [
+        "57",
+        0
+      ],
+      "regex_pattern": "^$",
+      "replace": "[]",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "count": 0
+    },
+    "class_type": "RegexReplace",
+    "_meta": {
+      "title": "Replace Text (Regex)"
+    }
+  },
+  "59": {
+    "inputs": {
+      "string": [
+        "56",
+        0
+      ],
+      "regex_pattern": "\"",
+      "replace": "\\\"",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "count": 0
+    },
+    "class_type": "RegexReplace",
+    "_meta": {
+      "title": "Replace Text (Regex)"
+    }
+  },
+  "60": {
+    "inputs": {
+      "f_string": "  {{\"description\": \"{a}{b}\", \"coordinates\": \"{c}\", \"hierarchy_and_relation\": \"Sits above the layers listed before it.\", \"color_specs\": {d}}}",
+      "values.a": [
+        "59",
+        0
+      ],
+      "values.b": [
+        "53",
+        0
+      ],
+      "values.c": [
+        "51",
+        0
+      ],
+      "values.d": [
+        "58",
+        0
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text (this box as a Ming layer)"
+    }
+  },
+  "61": {
+    "inputs": {
+      "f_string": "{a},\n{b}",
+      "values.a": [
+        "36",
+        0
+      ],
+      "values.b": [
+        "60",
+        0
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text (layers + this layer)"
+    }
+  },
+  "62": {
+    "inputs": {
+      "string": [
+        "37",
+        0
+      ],
+      "regex_pattern": "^\\s*\\[?\\s*\\{[^{}]*\\}\\s*,?",
+      "replace": "",
+      "case_insensitive": true,
+      "multiline": false,
+      "dotall": false,
+      "count": 0
+    },
+    "class_type": "RegexReplace",
+    "_meta": {
+      "title": "Replace Text (Regex) (queue minus this box)"
+    }
+  },
+  "63": {
+    "inputs": {
+      "inputs.input0": [
+        "61",
+        0
+      ],
+      "inputs.input1": [
+        "62",
+        0
+      ]
+    },
+    "class_type": "CreateList",
+    "_meta": {
+      "title": "Create List"
+    }
+  },
+  "64": {
+    "inputs": {
+      "inputs.input0": [
+        "61",
+        0
+      ]
+    },
+    "class_type": "CreateList",
+    "_meta": {
+      "title": "Create List"
+    }
+  },
+  "65": {
+    "inputs": {
+      "accumulate": false,
+      "output_value": [
+        "64",
+        0
+      ],
+      "next_iteration_value": [
+        "63",
+        0
+      ]
+    },
+    "class_type": "EndLoop",
+    "_meta": {
+      "title": "End Loop"
+    }
+  },
+  "66": {
+    "inputs": {
+      "f_string": "{{\"canvas_settings\": {{\"aspect_ratio\": \"{a}\", \"ambient_lighting\": \"{b}\", \"image_style\": \"{c}\"}}, \"layers\": [\n{d}\n]}}",
+      "values.a": [
+        "78",
+        0
+      ],
+      "values.b": [
+        "22",
+        0
+      ],
+      "values.c": [
+        "29",
+        0
+      ],
+      "values.d": [
+        "65",
+        0
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text (Ming caption, Figma style)"
+    }
+  },
+  "67": {
+    "inputs": {
+      "inputs.input0": [
+        "17",
+        0
+      ],
+      "inputs.input1": [
+        "17",
+        1
+      ]
+    },
+    "class_type": "CreateList",
+    "_meta": {
+      "title": "Create List (aspect ratio: width + height)"
+    }
+  },
+  "68": {
+    "inputs": {
+      "mode": "simple",
+      "mode.num_iterations": [
+        "79",
+        1
+      ],
+      "cache_iterations": false,
+      "initial_iteration_value": [
+        "67",
+        0
+      ]
+    },
+    "class_type": "StartLoop",
+    "_meta": {
+      "title": "Start Loop (Euclid gcd; iterations come from width/height)"
+    }
+  },
+  "69": {
+    "inputs": {
+      "index": 0,
+      "list": [
+        "68",
+        4
+      ]
+    },
+    "class_type": "GetItemFromList",
+    "_meta": {
+      "title": "Get Item From List (a)"
+    }
+  },
+  "70": {
+    "inputs": {
+      "index": 1,
+      "list": [
+        "68",
+        4
+      ]
+    },
+    "class_type": "GetItemFromList",
+    "_meta": {
+      "title": "Get Item From List (b)"
+    }
+  },
+  "71": {
+    "inputs": {
+      "expression": "a % b if b > 0 else 0",
+      "values.a": [
+        "69",
+        0
+      ],
+      "values.b": [
+        "70",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression (r = a mod b)"
+    }
+  },
+  "72": {
+    "inputs": {
+      "expression": "b if b > 0 else a",
+      "values.a": [
+        "69",
+        0
+      ],
+      "values.b": [
+        "70",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression (next a = b if b > 0 else a)"
+    }
+  },
+  "73": {
+    "inputs": {
+      "inputs.input0": [
+        "72",
+        1
+      ],
+      "inputs.input1": [
+        "71",
+        1
+      ]
+    },
+    "class_type": "CreateList",
+    "_meta": {
+      "title": "Create List (next pair)"
+    }
+  },
+  "74": {
+    "inputs": {
+      "accumulate": false,
+      "output_value": [
+        "73",
+        0
+      ],
+      "next_iteration_value": [
+        "73",
+        0
+      ]
+    },
+    "class_type": "EndLoop",
+    "_meta": {
+      "title": "End Loop"
+    }
+  },
+  "75": {
+    "inputs": {
+      "index": 0,
+      "list": [
+        "74",
+        0
+      ]
+    },
+    "class_type": "GetItemFromList",
+    "_meta": {
+      "title": "Get Item From List (gcd)"
+    }
+  },
+  "76": {
+    "inputs": {
+      "expression": "a / b",
+      "values.a": [
+        "17",
+        0
+      ],
+      "values.b": [
+        "75",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression (width / gcd)"
+    }
+  },
+  "77": {
+    "inputs": {
+      "expression": "a / b",
+      "values.a": [
+        "17",
+        1
+      ],
+      "values.b": [
+        "75",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression (height / gcd)"
+    }
+  },
+  "78": {
+    "inputs": {
+      "f_string": "{a}:{b}, {c} × {d} px",
+      "values.a": [
+        "76",
+        1
+      ],
+      "values.b": [
+        "77",
+        1
+      ],
+      "values.c": [
+        "17",
+        0
+      ],
+      "values.d": [
+        "17",
+        1
+      ]
+    },
+    "class_type": "StringFormat",
+    "_meta": {
+      "title": "Format Text (canvas aspect ratio + pixels)"
+    }
+  },
+  "79": {
+    "inputs": {
+      "expression": "ceil(1.5 * log2(max(a, b))) + 2",
+      "values.a": [
+        "17",
+        0
+      ],
+      "values.b": [
+        "17",
+        1
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression (loop iterations: ceil(1.5 × log2(max(w, h))) + 2)"
+    }
+  },
+  "80": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "8",
+      "images": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  },
+  "81": {
+    "inputs": {
+      "value": 247081603831298
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Seed"
+    }
+  }
+}

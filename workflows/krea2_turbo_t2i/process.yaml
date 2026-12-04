@@ -1,0 +1,121 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template image_krea2_turbo_t2i
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-06-24), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: krea2_turbo_t2i
+label: Krea-2 Text to Image
+description: >
+  Generate images from text prompts using Krea 2, a foundation model built for aesthetic quality
+  and creative control. It focuses on rendering expressive and artistic styles. Ideal for concept
+  art exploration, visual brainstorming, and creating stylized imagery for design projects.
+  Outputs an 8-bit PNG, numbered 1001.
+tag: krea2turbot2i              # in the output file names: <source>.krea2turbot2i_vNNN.<frame>.png
+task: image                     # in the menus: ComfyUI Local > Image > Krea-2 Text to Image
+hidden: true                    # until it has run on a farm GPU; then take this line out
+
+# The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. Krea 2 Community Licence:
+# custom terms: rnd only until reviewed.
+models:
+  - {file: krea2_turbo_fp8_scaled.safetensors, licence: krea-2-community-license}
+  - {file: qwen3vl_4b_fp8_scaled.safetensors, licence: apache-2.0}
+  - {file: Qwen/qwen_image_vae.safetensors, licence: apache-2.0}
+  - {file: krea2_darkbrush.safetensors, licence: krea-2-community-license}
+
+params:
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words, e.g. "A high-resolution, surreal digital illustration
+      showing a human hand holding a martini glass. The image is overlaid with whimsical,
+      expressive ink-style doodles, including a cartoon figure inside the...".
+
+  aspect:
+    type: choice
+    label: Aspect ratio
+    default: 1:1 (Square)
+    choices:
+      - 1:1 (Square)
+      - 2:3 (Portrait Photo)
+      - 3:2 (Photo)
+      - 3:4 (Portrait Standard)
+      - 4:3 (Standard)
+      - 9:16 (Portrait Widescreen)
+      - 16:9 (Widescreen)
+      - 21:9 (Ultrawide)
+    help: >
+      The shape of the output.
+
+  megapixels:
+    type: float
+    label: Megapixels
+    default: 1.0
+    min: 0.25
+    max: 4.0
+    help: >
+      The output's size in millions of pixels, keeping the aspect ratio: 1 is about 1024 x
+      1024. Larger is slower and needs more GPU memory.
+
+  fast:
+    type: bool
+    label: Fast mode
+    default: false
+    help: >
+      Uses a speed-up LoRA with far fewer steps: much quicker, a little less detail. Off runs
+      the template's full steps.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the result goes, on show storage: it also says the job's show (and shot, in a
+      shot's folder), which names it <shot or show>.krea2turbot2i_vNNN.1001.png. Each run
+      takes the next free version. Never inside .published.
+
+writes:
+  frames: {ext: png}
+shotgrid: {menu: false}         # nothing to start from a Version (decision 0068)
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    prompt:
+      targets:
+        - {node: "13", input: value, class: PrimitiveStringMultiline} # INPUT Prompt
+    aspect:
+      targets:
+        - {node: "21", input: aspect_ratio, class: ResolutionSelector} # Resolution Selector
+    megapixels:
+      targets:
+        - {node: "24", input: value, class: PrimitiveFloat}           # INPUT Megapixels
+    fast:
+      targets:
+        - {node: "17", input: value, class: PrimitiveBoolean}         # INPUT Fast mode
+    seed:
+      targets:
+        - {node: "23", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "22", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

@@ -16,9 +16,13 @@ Python expression evaluated when Tractor submits: the slapcomp's newest render (
 the path its Previous Renders shows; the graph takes the newest vN when it runs), the render
 ROP's frames, or a typed path. Its ComfyFarm folder picks which.
 
+A ROP's right-click menu has ComfyFarm too (OPmenu.xml beside this file, decision 0210): the
+farm's Provider > Task > Workflow tree, as Nuke's Tab menu has it, then a node after that ROP.
+
 Layout of this file:
   the core     the input and the rows, and which nodes are which (unit-tested with a fake hou)
   the node     creating it, its ComfyFarm folder, and wiring it into the network
+  the menu     the right-click menu: pick a workflow, give what it needs, make the node
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ import re
 
 import comfyfarm_client as farm
 import comfyfarm_houdini as H
+from comfyfarm_panel import PanelModel
 
 GRAPH_TYPE = "rdo::dispatch_graph_rdo"
 SLAPCOMP, TRACTOR = "dispatch_nuke_rdo", "tractor_rdo"
@@ -253,3 +258,90 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     how = wire(node, anchor) if anchor is not None else "not wired: connect it between the renders and Tractor"
     node.moveToGoodPosition()
     return node, how
+
+
+# ============================================================== the menu (needs Houdini)
+INPUT_TYPES = ("sequence", "image_sequence")
+
+
+def menu_choices(tree: list | None, workflows: list[dict]) -> dict:
+    """The right-click menu's tree, as hou.ui.selectFromTree takes it: {'Provider/Task/Workflow':
+    (workflow name, why the show may not use it, or None)}, as Nuke's Tab menu lists them.
+    Without the farm's menus (an older farm), the workflows by name. Disabled ones aren't listed."""
+    def part(text: str) -> str:
+        return str(text).replace("/", "-")                  # a / would open another level
+    if tree is None:
+        return {part(w.get("label") or w["name"]): (w["name"], None) for w in workflows if w.get("enabled", True)}
+    out = {}
+    for p in tree:
+        for t in p.get("tasks") or []:
+            for w in t.get("workflows") or []:
+                if not w.get("enabled", True):
+                    continue
+                why = None if w.get("allowed", True) else (w.get("reason") or "The farm's policy refuses it.")
+                path = "/".join(part(x) for x in (PanelModel.provider_text(p), t["label"], PanelModel.workflow_text(w)))
+                out[path] = (w["name"], why)
+    return out
+
+
+def asks(wf: dict) -> list[dict]:
+    """What the menu asks before it makes the node: the settings the workflow needs that have no
+    default (a prompt). The input is worked out by the node, the output folder and the rest are
+    the farm's defaults."""
+    return [p for p in wf.get("params") or [] if p.get("required") and p.get("default") in (None, "")
+            and p.get("type") not in INPUT_TYPES + ("output_folder", "bool") and not p.get("takes")]
+
+
+def takes_one_image(wf: dict, name: str = "input") -> bool:
+    return any(p.get("name") == name and p.get("takes") == "image" for p in wf.get("params") or [])
+
+
+def add_from_menu(node):
+    """Right-click a ROP > ComfyFarm: pick a workflow, fill in what it needs, and get its node
+    wired after that ROP (after a slapcomp, or below the renders beside it), as Create node does."""
+    hou = H._hou()
+
+    def say(text: str):
+        hou.ui.displayMessage(text, title="ComfyFarm", severity=hou.severityType.Warning)
+    if kind(node) == TRACTOR:
+        return say("Right-click the slapcomp (dispatch_nuke_rdo) or the renders' merge: the AI node goes "
+                   "between it and the Tractor node.")
+    try:
+        workflows = farm.workflows()
+        tree = PanelModel(client=farm).load_catalog(PanelModel.rdo_context().get("show"))
+    except farm.FarmError as e:
+        return say(f"The farm can't be reached: {e}")
+    choices = menu_choices(tree, workflows)
+    if not choices:
+        return say("The farm has no workflows to offer.")
+    picked = hou.ui.selectFromTree(sorted(choices, key=str.lower), exclusive=True, title="ComfyFarm",
+                                   message=f"The workflow to run after {node.name()}:")
+    if not picked or picked[0] not in choices:              # cancelled, or a folder picked
+        return None
+    name, why = choices[picked[0]]
+    if why:
+        return say(why)
+    wf = next((w for w in workflows if w["name"] == name), None)
+    if wf is None:
+        return say(f"The farm has no workflow {name} any more.")
+    raw = {}
+    needed = asks(wf)
+    if needed:
+        button, values = hou.ui.readMultiInput(
+            f"{wf.get('label') or name} needs these. The rest are the farm's defaults.",
+            [p.get("label") or p["name"] for p in needed], buttons=("Create", "Cancel"), default_choice=0,
+            close_choice=1, title="ComfyFarm")
+        if button != 0:
+            return None
+        raw = {p["name"]: v.strip() for p, v in zip(needed, values)}
+    if takes_one_image(wf):                     # one image: the render's frame at the playbar's
+        rop = node if kind(node) not in PASS_THROUGH + SUBMITTERS else render_rop(node)
+        frames = H.node_sequence(rop, int(hou.frame())) if rop is not None else None
+        if frames:
+            raw["input"] = frames
+    try:
+        made, how = create(wf, raw=raw, input_param="input", anchor=node)
+    except ValueError as e:
+        return say(f"Couldn't create the node: {e}")
+    hou.ui.setStatusMessage(f"ComfyFarm: {made.name()} ({how})")
+    return made
