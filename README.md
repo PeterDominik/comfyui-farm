@@ -908,7 +908,8 @@ created next to its source. Jobs are submitted from the form, or from a ComfyFar
 **Finding a workflow** works as on the dashboard: type in *Find a workflow* (each word is
 looked for in the name, label, description, task and provider) and pick from the list under
 it, with ↑ ↓ and Enter or a click; or use *Provider*, *Task* and *Workflow*. The picked task's
-workflows are shown as pictures, six a page, artists' ones first; a click picks one. The
+workflows are shown as pictures, two rows a page and as many across as the panel fits (the
+cards keep their size), artists' ones first; a click picks one. The
 picked workflow's card has its picture, where it is in the menus and what it does. Pictures
 are each workflow folder's `thumbnail.webp` (`GET /api/v1/workflows/<name>/thumbnail`, the
 client's `thumbnail(name)`), asked for in the background and kept for the session. A Qt
@@ -1048,6 +1049,10 @@ its image inputs as input arrows, and its result as its output (decision 0051).
     workflows straight under *ComfyFarm*.
 - **Its label** names its provider, then its workflow, then the picked version: *ComfyUI
   Local / ltx25_layout_render / v003 done*.
+- **Its picture**, the workflow's (as in the panel), is at the top of its ComfyFarm tab and is
+  its icon in the node graph. Nuke reads them as files: each artist's copy is in
+  `~/.nuke/comfyfarm_pictures/` (PNGs made from the farm's `thumbnail.webp`, asked for once a
+  session). Nodes made before this get it with *Refresh* (the icon) or *Rebuild* (both).
 - **Inputs:** connect a Read or Write to each input arrow (Dots are fine). The farm reads
   files, so a comp branch needs a Write rendered first. A one-image input takes the current
   frame. A path typed into the input's *path* knob is used instead of the connection.

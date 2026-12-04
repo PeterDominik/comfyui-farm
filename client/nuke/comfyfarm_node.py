@@ -33,6 +33,7 @@ Layout of this file:
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -315,6 +316,35 @@ def _html(text: str) -> str:
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+# The workflow's picture on its node (decision 0227): above the knobs, and as the node's icon
+# in the DAG. Nuke reads them as files, so they are kept as PNGs on the artist's machine.
+PICTURES = os.path.join(os.path.expanduser("~"), ".nuke", "comfyfarm_pictures")
+PICTURE_WIDTH = 240          # in the Properties panel
+ICON_HEIGHT = 32             # in the DAG, left of the label
+
+
+def picture_html(path: str | None) -> str:
+    return f'<img src="{_html(path)}" width="{PICTURE_WIDTH}">' if path else ""
+
+
+def picture_files(name: str, data: bytes | None, folder: str = PICTURES) -> tuple[str, str] | None:
+    """The farm's picture of a workflow (a .webp) as two PNGs Nuke shows: (panel, icon). None
+    when there's no picture or this Qt can't read it."""
+    from comfyfarm_panel import QtCore, QtGui     # Nuke's own Qt
+    if QtGui is None or not data:
+        return None
+    image = QtGui.QImage.fromData(data)
+    if image.isNull():
+        return None
+    os.makedirs(folder, exist_ok=True)
+    stem = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+    paths = (os.path.join(folder, f"{stem}.png"), os.path.join(folder, f"{stem}_icon.png"))
+    smooth = QtCore.Qt.SmoothTransformation
+    image.scaledToWidth(PICTURE_WIDTH, smooth).save(paths[0], "PNG")
+    image.scaledToHeight(ICON_HEIGHT, smooth).save(paths[1], "PNG")
+    return tuple(p.replace("\\", "/") for p in paths)
+
+
 # ============================================================== the node (Nuke)
 try:
     import nuke
@@ -329,6 +359,41 @@ _retention: dict | None = None       # the farm's retention settings (when frame
 _tracked: set[str] = set()           # job ids being followed
 _lock = threading.Lock()
 _poller: threading.Thread | None = None
+_pictures: dict[str, tuple | None] = {}   # workflow -> its picture files (picture_files), once asked
+
+
+def _pictures_of(name: str) -> tuple | None:
+    """In the background: the workflow's picture, asked of the farm once a session."""
+    if name not in _pictures:
+        try:
+            data = farm.thumbnail(name)
+        except (farm.FarmError, AttributeError):
+            return None                  # the farm unreachable: asked again next time
+        _pictures[name] = picture_files(name, data)
+    return _pictures[name]
+
+
+def _apply_picture(node, files: tuple | None) -> None:
+    if not files:
+        return
+    if "cf_picture" in node.knobs():
+        node["cf_picture"].setValue(picture_html(files[0]))
+    if "icon" in node.knobs():
+        node["icon"].setValue(files[1])
+
+
+def show_picture(node) -> None:
+    """The workflow's picture on the node, as soon as the farm gives it; the panel never waits."""
+    name, full = node["cf_name"].value(), node.fullName()
+    if name in _pictures:
+        _apply_picture(node, _pictures[name])
+        return
+
+    def done(files, error):
+        n = _by_name(full)
+        if n is not None and not error:
+            _apply_picture(n, files)
+    _in_background(lambda: _pictures_of(name), done)
 
 
 def _button(name: str, label: str, call: str, startline: bool = False):
@@ -413,6 +478,7 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
         return k
 
     add(nuke.Tab_Knob("cf_tab", "ComfyFarm"))
+    add(nuke.Text_Knob("cf_picture", "", picture_html((_pictures.get(wf["name"]) or (None,))[0])))
     add(nuke.Text_Knob(NODE_TAG, "Workflow", f"<b>{_html(wf.get('label') or wf['name'])}</b>"))
     if wf.get("description"):
         add(nuke.Text_Knob("cf_description", "", _html(wf["description"].strip())))
@@ -574,6 +640,7 @@ def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_o
     node.setSelected(True)
     node["tile_color"].setValue(IDLE_TILE)
     node["label"].setValue(node_label(wf["name"], None, provider))
+    show_picture(node)
     try:
         node.showControlPanel()
     except Exception:  # noqa: BLE001 - no UI (terminal Nuke)
@@ -831,6 +898,7 @@ def refresh(node) -> None:
             records = merge_record(records, job)
         _set_records(n, records)
         show(n)
+        show_picture(n)
         track([j["id"] for j in jobs if j.get("status") not in farm.FINISHED])
         now = next((w for w in _workflows if w["name"] == name), None)
         notes = []
@@ -925,6 +993,7 @@ def rebuild(node) -> None:
     _add_knobs(node, wf, values, job_name, pub_on, pub, keep, provider=provider)
     _connect(node, wf, sources)
     show(node, pick=picked)
+    show_picture(node)
     _note(node, "Rebuilt from the farm's workflow.")
 
 
