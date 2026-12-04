@@ -63,6 +63,9 @@ class Node:
     def setSelected(self, v):  # noqa: N802
         self.selected = v
 
+    def setName(self, name):  # noqa: N802
+        self._name = name
+
 
 def fake_nuke(nodes, first=1001, last=1100):
     n = types.ModuleType("nuke")
@@ -202,6 +205,49 @@ class NukeHelpers(unittest.TestCase):
             nk.save_as_template()
         sv.assert_not_called()
         self.assertIn("Save the script first", fake.messages[-1])
+
+    def test_placeholders_for_a_slapcomp(self):
+        wf = {"name": "wan22_i2i", "params": [
+            {"name": "input", "type": "sequence"}, {"name": "prompt", "type": "text"},
+            {"name": "reference", "type": "sequence"}, {"name": "output", "type": "output_folder"}]}
+        plate = Node("Read", "Plate", x=100, y=200, file=SEQ, first=1001, last=1012)
+        nodes = [plate]
+        nk, _ = self.load(nodes)
+        self.assertEqual(nk.placeholder_names(wf), [("Placeholder_Input_input", "input"),
+                                                    ("Placeholder_Input_reference", "reference"),
+                                                    ("Placeholder_Output_Comfyui", None)])
+        got = nk.create_placeholders(wf, raw={"input": f"{SEQ} 1001-1012", "reference": "R:\\ref\\a.png"},
+                                     near="Plate")
+        self.assertEqual(got, {"created": ["Placeholder_Input_input", "Placeholder_Input_reference",
+                                           "Placeholder_Output_Comfyui"], "kept": []})
+        made = {n.name(): n for n in nodes[1:]}
+        inp, ref, out = (made[k] for k in got["created"])
+        self.assertEqual((inp["file"].value(), inp["first"].value(), inp["last"].value()), (SEQ, 1001, 1012))
+        self.assertEqual(ref["file"].value(), "R:/ref/a.png")
+        self.assertNotIn("file", out.knobs())                                  # empty until a job fills it
+        self.assertEqual(nk.workflow_from_label(out["label"].value()), "wan22_i2i")   # Save as template's guess
+        self.assertEqual([(n.xpos(), n.ypos()) for n in (inp, ref, out)], [(100, 350), (220, 350), (340, 350)])
+        self.assertTrue(all(n.selected for n in (inp, ref, out)) and not plate.selected)
+        again = nk.create_placeholders(wf)                                      # no Placeholder_Output_Comfyui1
+        self.assertEqual(again, {"created": [], "kept": [n for n, _ in nk.placeholder_names(wf)]})
+        self.assertEqual(len(nodes), 4)
+        self.assertIn("kept Placeholder_Input_input", nk.placeholders_text(wf, {"created": ["X"], "kept": got["created"]}))
+
+    def test_placeholder_reads_are_what_publishing_fills(self):
+        """The Reads the button makes are the ones staging points at a job's files."""
+        sys.path.insert(0, str(REPO))
+        self.addCleanup(sys.path.remove, str(REPO))
+        from comfyfarm.publish import nuke as publish_nuke
+        nk, _ = self.load([])
+        names = [n for n, _ in nk.placeholder_names({"name": "w", "params": [{"name": "input", "type": "sequence"}]})]
+        self.assertEqual(names, [publish_nuke.INPUT_READ + "input", publish_nuke.OUTPUT_READ])
+
+    def test_parse_input(self):
+        nk, _ = self.load([])
+        self.assertEqual(nk.parse_input("/a/b.%04d.png 1001-1100"), ("/a/b.%04d.png", 1001, 1100))
+        self.assertEqual(nk.parse_input("/a/b.%04d.png 1050"), ("/a/b.%04d.png", 1050, 1050))
+        self.assertEqual(nk.parse_input(" /a/movie.mov "), ("/a/movie.mov", None, None))
+        self.assertEqual(nk.parse_input(None), ("", None, None))
 
     def test_one_image_workflows_take_the_current_frame(self):
         nodes = [Node("Read", "Plate", file=SEQ, first=1003, last=1100),

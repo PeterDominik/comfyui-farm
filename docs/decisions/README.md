@@ -123,3 +123,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0220](0220-frames-from-a-zip-and-ltx-hdr.md) | Frames from a model's ZIP, and LTX HDR from Griptape Cloud | accepted |
 | [0221](0221-a-file-from-an-api-definition-and-rodin.md) | A file from an API definition, and Rodin from Griptape Cloud | accepted |
 | [0222](0222-seedvr2-upscaling-at-fal.md) | SeedVR2 upscaling, at fal.ai | accepted |
+| [0224](0224-placeholder-reads-for-a-slapcomp.md) | Placeholder Reads for a slapcomp, from the Nuke panel | accepted |
