@@ -131,6 +131,20 @@ class Options(unittest.TestCase):
         self.assertEqual(sorted(imported - set(sys.stdlib_module_names) - {"__future__"}), [])
 
 
+class DispatchRows(unittest.TestCase):
+    """The same options as a dispatch_graph_rdo's Graph Options rows (Houdini, decision 0087)."""
+
+    def test_rows_from_words(self):
+        _, words = A.graph_options("sam3_mask", {"prompt": "people"}, publish=True, publish_params={"step": "roto"},
+                                   dry_run=True)
+        self.assertEqual(A.dispatch_pairs(words), [["workflow", "sam3_mask"], ["params", "{'prompt': 'people'}"],
+                                                   ["publish", ""], ["publishParams", "{'step': 'roto'}"],
+                                                   ["dryRun", ""]])
+        self.assertEqual(A.dispatch_pairs(["--workflow", "x", "--publish"]), [["workflow", "x"], ["publish", ""]])
+        with self.assertRaises(ValueError):
+            A.dispatch_pairs(["workflow", "x"])
+
+
 class Eligible(unittest.TestCase):
     """Which of the repo's workflows can run from a status flip: the Version as `input`, frames,
     nothing else required, the farm's own GPUs."""
@@ -440,6 +454,32 @@ class Manager(ManagerSetup):
             self.assertEqual(e.exception.status, status)
 
 
+    def test_dispatch_options_for_houdini(self):
+        d = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask",
+                                          "params": {"prompt": "people", "input": "/x.%04d.exr"}})
+        self.assertEqual((d["ok"], d["graph"]), (True, GRAPH))
+        # The input is the node's own row, not the farm's.
+        self.assertEqual(d["pairs"], [["workflow", "sam3_mask"], ["params", "{'prompt': 'people'}"]])
+        d = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,
+                                          "publish_params": {"show": "bri3", "shot": "301011_0070", "step": "comp",
+                                                             "template": "_global/default", "description": "",
+                                                             "dry_run": True}})
+        # The workflow's own step and template are left out.
+        self.assertEqual(d["publish_params"], {"show": "bri3", "shot": "301011_0070", "dry_run": True})
+        self.assertEqual(d["pairs"][2:], [
+            ["publish", ""], ["publishParams", "{'show': 'bri3', 'shot': '301011_0070', 'dry_run': True}"]])
+        bad = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "rm -rf; x"},
+                                            "publish": True, "publish_params": {"step": "lay", "colour": "red"}})
+        self.assertFalse(bad["ok"])
+        self.assertEqual(sorted(p["field"] for p in bad["problems"]),
+                         ["params.prompt", "publish.colour", "publish.step"])
+        self.assertEqual(bad["pairs"], [])
+        no = AUT.dispatch_node(self.farm, {"workflow": "flux2_klein_edit"})
+        self.assertIn("one image", no["problems"][0]["text"])
+        with self.assertRaises(FarmError):
+            AUT.dispatch_node(self.make(False), {"workflow": "sam3_mask"})
+
+
 class Paid(ManagerSetup):
     """The farm with Griptape Cloud and fal.ai switched on, the policy allowing them on bri3 with a cap
     (decision 0090): the Automate tab offers their workflows and says what a match spends."""
@@ -533,6 +573,7 @@ class Endpoints(unittest.TestCase):
         self.assertEqual(c.get("/api/v1/automates/options").json()["enabled"], False)
         self.assertEqual(c.post("/api/v1/automates/build", json=spec()).status_code, 404)
         self.assertEqual(c.post("/api/v1/automates/try", json={**spec(), "version": "1"}).status_code, 404)
+        self.assertEqual(c.post("/api/v1/automates/dispatch", json={"workflow": "sam3_mask"}).status_code, 404)
         r = c.get("/automate.js")
         self.assertEqual(r.status_code, 200)
         self.assertIn("javascript", r.headers["content-type"])
@@ -547,6 +588,8 @@ class Endpoints(unittest.TestCase):
         t = c.post("/api/v1/automates/try", json={**spec(), "version": f"{SITE}/detail/Version/4865327"}).json()
         self.assertEqual(t["checks"][-1]["what"], "Dry run")
         self.assertFalse(t["checks"][-1]["ok"])                               # its frames aren't on disk here
+        d = c.post("/api/v1/automates/dispatch", json={"workflow": "sam3_mask", "params": {"prompt": "people"}}).json()
+        self.assertEqual((d["ok"], d["pairs"][0]), (True, ["workflow", "sam3_mask"]))
 
 
 if __name__ == "__main__":

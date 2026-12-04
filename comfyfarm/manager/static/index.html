@@ -1719,7 +1719,7 @@ function render() {
   const running = [...state.jobs.values()].filter(j => ON_MACHINE.includes(j.status)).length;
   $("#queueKicker").textContent = active ? `${running} running · ${active - running} waiting` : "Nothing running";
   renderWorkers();   // the Machines tab lists what each machine runs
-  // The table is drawn while the Queue tab is open, and then only the jobs that changed (queue.js, decision 0091);
+  // The table is drawn while the Queue tab is open, and then only the jobs that changed (queue.js, decision 0093);
   // opening the tab draws it.
   if ($("#tab-queue").hidden) return;
   queueDraw($("#jobs"), visible().map(j => [j.id, queueRow(j)]),

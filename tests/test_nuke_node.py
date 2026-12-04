@@ -515,7 +515,13 @@ class TheNode(Base):
         for mod in ("comfyfarm_panel", "comfyfarm_node"):
             sys.modules.pop(mod, None)
         panel = importlib.import_module("comfyfarm_panel")     # Nuke opens the panel first
-        self.assertTrue(hasattr(panel.farm_node, "create_node"))
+        self.assertEqual(panel.host.__name__, "comfyfarm_nuke")
+        node = importlib.import_module("comfyfarm_node")       # what Create node imports, later
+        self.assertIs(node.PanelModel, panel.PanelModel)
+        for mod in ("comfyfarm_panel", "comfyfarm_node"):
+            sys.modules.pop(mod, None)
+        node = importlib.import_module("comfyfarm_node")       # the Tab menu first
+        self.assertIs(node.PanelModel, importlib.import_module("comfyfarm_panel").PanelModel)
 
     def test_the_tab_menu_by_provider_then_task(self):
         """ComfyFarm > ComfyUI Local > Video > LTX layout render, the farm's menus for the

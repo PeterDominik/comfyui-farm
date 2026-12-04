@@ -1,4 +1,4 @@
-// The Queue tab's table, drawn again only where it changed (decision 0091).
+// The Queue tab's table, drawn again only where it changed (decision 0093).
 //
 // The table used to be rebuilt whole on every live update and every second while a job ran,
 // on whatever tab was open: with a few hundred jobs that is most of what the page spends its

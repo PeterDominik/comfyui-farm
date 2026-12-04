@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The ComfyFarm menu in Houdini's main menu bar (this folder is on HOUDINI_PATH). -->
+<mainMenu>
+  <menuBar>
+    <subMenu id="comfyfarm_menu">
+      <label>ComfyFarm</label>
+      <scriptItem id="comfyfarm_open_panel">
+        <label>Open panel</label>
+        <scriptCode><![CDATA[import comfyfarm_houdini; comfyfarm_houdini.show_panel()]]></scriptCode>
+      </scriptItem>
+      <scriptItem id="comfyfarm_load_job">
+        <label>Load finished job...</label>
+        <scriptCode><![CDATA[import comfyfarm_houdini; comfyfarm_houdini.load_job()]]></scriptCode>
+      </scriptItem>
+    </subMenu>
+  </menuBar>
+</mainMenu>

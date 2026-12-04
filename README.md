@@ -81,7 +81,9 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
 | `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
-| `client/nuke/` | Nuke panel: the dashboard's form and job list inside Nuke |
+| `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
+| `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
+| `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
 | `deploy/comfyui/` | The farm's ComfyUI: `environment.yaml` (versions, node packs, models) and `extra_model_paths.yaml` (see *The farm's ComfyUI*) |
 | `deploy/shotgrid/menu.yaml` | Which shows have the farm in ShotGrid's right-click menu, and the address it posts to (see *ShotGrid right-click*) |
@@ -157,7 +159,7 @@ If the manager moves to another machine, start it there: artists and agents foll
 ```
 /rdo/bank/comfy_farm/
   manager.json       {"url": "http://<manager>:8000", "version": ..., ...}
-  client/            comfyfarm_client.py and nuke/ (the panel)
+  client/            comfyfarm_client.py, comfyfarm_panel.py, nuke/ and houdini/
 ```
 
 ### An agent on a Linux GPU machine
@@ -299,6 +301,18 @@ finds the manager through `manager.json` next to the client. A `COMFYFARM_URL` i
 someone's environment wins, and an address typed into the panel's *Farm* field applies
 until Nuke closes. Later, a Rez package can put `/rdo/bank/comfy_farm/client/nuke` on
 `NUKE_PATH` instead.
+
+### Artists (Houdini)
+
+Each artist runs this once, then restarts Houdini:
+
+```bash
+python3 /rdo/bank/comfy_farm/client/houdini/install_for_me.py
+```
+
+It writes a Houdini package, `comfyfarm.json`, into each of their Houdini preference folders
+(`--version 20.0` names one; `--remove` takes it out again). ComfyFarm is then in the main menu
+bar, and the panel is also a Python Panel tab. A Rez package can set the same instead.
 
 ### One machine (standalone, Windows)
 
@@ -891,6 +905,45 @@ up to date, and the panel finds the manager through the `manager.json` next to i
 The panel works in Nuke 13 to 15 (PySide2) and Nuke 16+ (PySide6), and needs nothing
 installed: the client is standard library only.
 
+### Houdini panel
+
+The same panel in Houdini (ComfyFarm > Open panel, or a ComfyFarm Python Panel tab), from the
+same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 0091):
+
+- **From selected** takes the selected render ROP's image (Mantra, Karma, USD Render,
+  RenderMan, Composite), a Fetch's source ROP, or a File COP's file, with the ROP's frame range.
+  `$F4` and other frame expressions become the farm's `%04d`.
+- **A finished job** becomes a File COP in `/img/comfyfarm` (one per map for texture jobs), and
+  its menu in the Queue has **Open in RV**.
+- **Create node** makes a ComfyFarm dispatch node in the ROP network, wired from the selected
+  node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
+  the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
+  Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below).
+
+#### The ComfyFarm dispatch node
+
+A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's graph
+(`shotgrid.automate.graph`), its Graph Options written by the farm. Its ComfyFarm folder picks
+the input, worked out when Tractor submits:
+
+| Input | What the farm gets |
+|---|---|
+| Auto | the slapcomp above it if there is one, else the render's frames |
+| The slapcomp's newest render | `latest:` and its Previous Renders path: the graph takes the newest `vN` when it runs |
+| The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
+| A path | as typed: `/path/x.%04d.exr 1001-1100` |
+
+```
+renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
+renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 beside it
+                \-> comfyfarm_<wf> ---/
+```
+
+Not yet usable on the farm: the graph still requires `--versionId`. Its new `input` parameter
+(and `latest:`) is a change made on Rodeo's network (decision 0092).
+
+Install: *Deploying → Artists (Houdini)*.
+
 **Artist workflow:**
 
 1. Prerender the plate to a PNG sequence with a Write node (`…/name.%04d.png`), with the
@@ -963,7 +1016,7 @@ its image inputs as input arrows, and its result as its output (decision 0051).
 - With the retention sweeper on, the status says when a version's frames are deleted, and
   *Expired* after. Publish what you keep.
 
-Outside Nuke, `python client/nuke/comfyfarm_panel.py` opens the same panel as a window,
+Outside Nuke, `python client/comfyfarm_panel.py` opens the same panel as a window,
 if PySide6 or PySide2 is installed.
 
 ### Parameters for `ltx25_alpha_gen`
@@ -1848,6 +1901,7 @@ retention:
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences, publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
+| POST | `/api/v1/automates/dispatch` | Houdini's ComfyFarm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
 | GET | `/api/v1/automates?show=` | Every Daiquiri Automate running the farm's graph (or one show's): `automates` `[{id, url, show, name, status, on, held, workflow, owner, mine, spec…}]` (`spec`: the form that wrote it), `can_publish`, `why` |
@@ -3244,7 +3298,7 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   for a browser that takes them (previews, pictures and fonts as they are). The Queue table is
   drawn while the tab is open, and then only the jobs that changed; the Automate tab reads
   ShotGrid when it is opened; a browser tab in the background gets the live updates but asks for
-  nothing else (decision 0091).
+  nothing else (decision 0093).
 - **State:** `data/comfyfarm.db` (SQLite). Back it up or delete it; nothing else depends on it.
 - **Restarts:**
   - Manager restarts mid-job: agents carry on, and report what finished meanwhile when it's back.

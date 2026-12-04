@@ -1,4 +1,4 @@
-"""The dashboard loads less and draws less (decision 0091): the queue's table drawn again only
+"""The dashboard loads less and draws less (decision 0093): the queue's table drawn again only
 where a job changed (static/queue.js) and only while the Queue tab is open, the Machines table
 while its page is open, the Automate tab's ShotGrid reads when it opens, the jobs refreshed in
 parallel and not in a background tab, and the page's text gzipped by the manager.

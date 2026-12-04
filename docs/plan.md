@@ -60,8 +60,8 @@ Every phase keeps Nuke to ComfyUI to publish working and ends at a gate.
 | 13 Identity and alerts | API keys or Rodeo login; alerts to Google Chat or Gmail | A user cannot cancel another user's job |
 | 14 Lend GPUs to Tractor | Optional | A pool GPU serves Tractor overnight and returns warm |
 
-Clients, in parallel: A1 shared client core with Nuke as one host; A2 Maya; A3 Mari;
-A4 launchers (xStudio, Daiquiri Automate).
+Clients, in parallel: A1 shared client core with Nuke as one host; A1b Houdini (the panel,
+decision 0091; the ComfyFarm dispatch node, 0092); A2 Maya; A3 Mari; A4 launchers (xStudio, Daiquiri Automate).
 Nuke farm node (0051): a workflow as a node in the script, from the panel or the Tab menu.
 
 ## Phase 11: new runners and providers
@@ -633,7 +633,7 @@ Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Clou
   run Automate, and checks Hold's status code on Rodeo's site.
 
   Round 4 of Peter's feedback (4 December): first the page made faster without changing how it
-  looks (0091): the queue drawn only where a job changed and only while its tab is open, the
+  looks (0093): the queue drawn only where a job changed and only while its tab is open, the
   Automate tab's ShotGrid reads when it opens, the jobs refreshed in parallel and not in a
   background tab, the text gzipped. Then the header (logo left, tabs centred, the rest right)
   with pages the window's full width and the Batch table fixed; a Provider column in the queue;

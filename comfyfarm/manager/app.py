@@ -56,7 +56,7 @@ code {{ font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere;
 
 class TextGzip:
     """Gzip for the dashboard's text: its page and scripts, and the API's JSON and CSV (decision
-    0091). A visit to the dashboard reads about 470 KB of text, about 115 KB gzipped, which a
+    0093). A visit to the dashboard reads about 470 KB of text, about 115 KB gzipped, which a
     studio's network and a VPN feel. Media (a job's preview movie, the workflows' pictures,
     the fonts, the logo) are compressed already and a movie is read in ranges, so they pass as
     they are, whatever the installed Starlette would leave out on its own."""
@@ -189,6 +189,17 @@ class AutomateSpec(BaseModel):
 
 class AutomateTry(AutomateSpec):
     version: str = Field(..., max_length=500)     # a Version's link, or its id
+
+
+class DispatchSpec(BaseModel):
+    """Houdini's ComfyFarm dispatch node (comfyfarm.manager.automates.dispatch): the panel's
+    form, never the options themselves, which the farm writes."""
+    workflow: str = Field("", max_length=200)
+    params: dict = Field(default_factory=dict)
+    publish: bool = False
+    publish_params: dict = Field(default_factory=dict)
+    dry_run: bool = False
+    show: str = Field("", max_length=64)
 
 
 class TopUp(BaseModel):
@@ -548,6 +559,12 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """The Automate the form describes: its ShotGrid fields, the options the farm writes for
         Daiquiri, what stops it (problems) and what to look at (warnings)."""
         return AUT.build(farm, req.model_dump(), _automate_user(req, ident))
+
+    @app.post("/api/v1/automates/dispatch")
+    def automates_dispatch(req: DispatchSpec, ident: Identity = Depends(identity)):
+        """The options for Houdini's ComfyFarm dispatch node: the farm's graph, run by Tractor
+        after the renders (decision 0092). Nothing is queued or written."""
+        return AUT.dispatch_node(farm, req.model_dump())
 
     @app.post("/api/v1/automates/try")
     def automates_try(req: AutomateTry, ident: Identity = Depends(identity)):

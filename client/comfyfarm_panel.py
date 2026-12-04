@@ -1,26 +1,28 @@
-"""ComfyFarm panel for Nuke: submit and track farm jobs without the web browser.
+"""ComfyFarm panel for Nuke and Houdini: submit and track farm jobs without the web browser.
 
 The panel builds its form from the farm's workflow definitions, so it shows the same
 fields as the web dashboard and stays in sync when a workflow changes. Artists
 prerender the plate to a PNG sequence (or use a movhistory .mov), then, on the Submit tab:
 
-  1. fill in the form: the input with "From selected" (a Read/Write node), "Browse…", or a
-     pasted path
+  1. fill in the form: the input with "From selected" (Nuke: a Read/Write node; Houdini: a
+     render ROP, a Fetch or a File COP), "Browse…", or a pasted path
   2. check the destination line (exact folder and file names, like the web form)
   3. Submit. The Queue tab follows the job (which workflow, on which machine); a Read node
-     is created when it finishes. The Machines tab shows the farm's GPU machines.
+     (Houdini: a File COP) is created when it finishes. The Machines tab shows the farm's
+     GPU machines.
 
 Publishing (workflows that publish, when the farm has it switched on): "Publish when done"
 on the Submit tab, or Publish… on a finished job in the Queue (right-click). The show and
-shot start as the input path's, else the Nuke session's (RDO_CURRENT_SHOW / _SEQUENCE /
+shot start as the input path's, else the session's (RDO_CURRENT_SHOW / _SEQUENCE /
 _SHOT), the step as the session's RDO_CURRENT_STEP; all can be changed. Show and shot
 suggest from ShotGrid (through the farm; ↻ reloads), the sequence narrows the shots down.
 
 Layout of this file:
-  PanelModel      everything the panel does, without Qt or Nuke (unit-tested)
-  ComfyFarmPanel  the Qt widget (PySide6 in Nuke 16, PySide2 in Nuke 13-15)
+  PanelModel      everything the panel does, without Qt or a DCC (unit-tested)
+  load_host       the DCC's adapter: client/nuke/comfyfarm_nuke.py, client/houdini/comfyfarm_houdini.py
+  ComfyFarmPanel  the Qt widget (PySide6 in Nuke 16 and Houdini 20.5+, PySide2 before)
 
-Outside Nuke, `python comfyfarm_panel.py` opens it as a window (needs PySide).
+Outside a DCC, `python comfyfarm_panel.py` opens it as a window (needs PySide).
 """
 
 from __future__ import annotations
@@ -31,13 +33,7 @@ import os
 import threading
 import time
 
-try:
-    import comfyfarm_client as farm
-except ImportError:   # run straight from a checkout: python client/nuke/comfyfarm_panel.py
-    import os
-    import sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-    import comfyfarm_client as farm
+import comfyfarm_client as farm   # beside this file in client/
 
 STATUS_COLORS = {"preparing": "#ecc98a", "queued": "#cdbdf0", "dispatched": "#b8c6d8", "running": "#9fcdf2",
                  "postprocessing": "#9fcdf2", "done": "#93d6a6", "failed": "#f0a59c", "cancelled": "#a3a9b0"}
@@ -674,15 +670,40 @@ try:
 except ImportError:   # no Qt: the model above is still importable (tests, scripts)
     QtCore = QtGui = QtWidgets = None
 
-try:
-    import nuke  # noqa: F401
-    import comfyfarm_nuke as nk
-except ImportError:
-    nuke = nk = None
-if nk is not None:
-    import comfyfarm_node as farm_node   # needs PanelModel (above): imported once it exists
-else:
-    farm_node = None
+
+
+def load_host():
+    """The DCC the panel runs in, as its adapter module (comfyfarm_nuke, comfyfarm_houdini),
+    or None outside any (a plain window: Browse… only). An adapter gives the panel:
+
+      LOAD_LABEL, AUTO_LOAD_LABEL, SELECT_TIP   the words of its buttons and menus
+      selected_sequences(one_frame) -> [(node, farm input)]   "From selected"
+      selection_hint(label)                       why "From selected" found nothing
+      browse_sequence(), browse_folder()          the DCC's own file browser
+      load_result(job, near)                      a finished job in the scene (Read, File COP)
+      log(text)                                   the DCC's console
+      create_node(...) or None                    "Create node", where the DCC has a farm node
+      CREATED_TIP (optional)                      what to do with the node it created
+    """
+    # hasattr: outside the DCC, `import nuke` can find client/nuke as an empty namespace package.
+    try:
+        import nuke
+        if hasattr(nuke, "toNode"):
+            import comfyfarm_nuke
+            return comfyfarm_nuke
+    except ImportError:
+        pass
+    try:
+        import hou
+        if hasattr(hou, "node"):
+            import comfyfarm_houdini
+            return comfyfarm_houdini
+    except ImportError:
+        pass
+    return None
+
+
+host = load_host()   # after PanelModel: the Nuke adapter's farm node imports it
 
 
 if QtWidgets is not None:
@@ -1030,15 +1051,15 @@ if QtWidgets is not None:
             self.node_btn = QtWidgets.QPushButton("Create node")
             self.node_btn.setToolTip("A ComfyFarm node for this workflow in the script, with the form as filled "
                                      "in: submit, version and publish from the node")
-            self.node_btn.setEnabled(farm_node is not None)
+            self.node_btn.setEnabled(getattr(host, "create_node", None) is not None)
             self.node_btn.clicked.connect(lambda *_: self._create_node())
             actions.addWidget(self.submit_btn)
             actions.addWidget(self.node_btn)
             actions.addWidget(self.msg_label, 1)
             tl.addLayout(actions)
-            self.autoread_check = QtWidgets.QCheckBox("Create a Read node when my jobs finish")
-            self.autoread_check.setChecked(str(self.settings.value("auto_read", "true")) == "true" and nk is not None)
-            self.autoread_check.setEnabled(nk is not None)
+            self.autoread_check = QtWidgets.QCheckBox(host.AUTO_LOAD_LABEL if host else "Load my jobs when they finish")
+            self.autoread_check.setChecked(str(self.settings.value("auto_read", "true")) == "true" and host is not None)
+            self.autoread_check.setEnabled(host is not None)
             self.autoread_check.toggled.connect(lambda v: self.settings.setValue("auto_read", "true" if v else "false"))
             tl.addWidget(self.autoread_check)
             tl.addStretch(1)
@@ -1301,9 +1322,10 @@ if QtWidgets is not None:
                 row.addWidget(w, 1)
                 if t == "sequence":
                     sel = QtWidgets.QPushButton("From selected")
-                    sel.setToolTip("Use the selected Read or Write node's file at the current frame" if one else
-                                   "Use the selected Read or Write node's file and frame range")
-                    sel.setEnabled(nk is not None)
+                    what = host.SELECT_TIP if host else "node's file"
+                    sel.setToolTip(f"Use the selected {what} at the current frame" if one else
+                                   f"Use the selected {what} and frame range")
+                    sel.setEnabled(host is not None)
                     sel.clicked.connect(lambda *_, n=p["name"]: self.fill_from_selection(n))
                     row.addWidget(sel)
                 browse = QtWidgets.QPushButton("Browse…")
@@ -1317,8 +1339,8 @@ if QtWidgets is not None:
             return w, w
 
         def _browse(self, widget, kind):
-            if nk is not None:
-                value = nk.browse_sequence() if kind == "sequence" else nk.browse_folder()
+            if host is not None:
+                value = host.browse_sequence() if kind == "sequence" else host.browse_folder()
             elif kind == "sequence":
                 value = QtWidgets.QFileDialog.getOpenFileName(self, "Input")[0]
             else:
@@ -1329,18 +1351,18 @@ if QtWidgets is not None:
         def fill_from_selection(self, name: str | None = None):
             """Fill an input field (default: the primary's) from the selected Read/Write node
             (the form is still the artist's to check and submit)."""
-            if nk is None:
+            if host is None:
                 return
             wf = self._wf() or {"params": []}
             seq = name or PanelModel.sequence_param(wf)
-            found = nk.selected_sequences(one_frame=PanelModel.takes_one(wf, seq))   # one image: the current frame
+            found = host.selected_sequences(one_frame=PanelModel.takes_one(wf, seq))   # one image: the current frame
             if not found or not seq:
                 label = next((i.get("label") or i["name"] for i in PanelModel.inputs(wf) if i["name"] == seq), "the input")
-                self._message(nk.selection_hint(label), True)
+                self._message(host.selection_hint(label), True)
                 return
             self.fields[seq][1].setText(found[0][1])
             if seq == PanelModel.sequence_param(wf):
-                self._selected_node = found[0]          # the result's Read goes next to the primary's node
+                self._selected_node = found[0]          # the result goes next to the primary's node
             if len(found) > 1:
                 self._message(f"{len(found)} nodes selected: used {found[0][0]}.")
 
@@ -1442,25 +1464,23 @@ if QtWidgets is not None:
             """Create node: the workflow as a node in the script, with the form's values, wired
             to the node its input came from (From selected) or that reads the typed path."""
             wf = self._wf()
-            if not wf or farm_node is None:
+            if not wf or getattr(host, "create_node", None) is None:
                 return
             pub_on = bool(self.pub_check is not None and self.pub_check.isChecked())
             pub = self.pub_fields.values() if self.pub_fields is not None else None
-            connect = None
+            source = None
             seq = PanelModel.sequence_param(wf)
             raw = self._raw()
             if self._selected_node and seq and raw.get(seq, "").strip() == self._selected_node[1]:
-                src = nuke.toNode(self._selected_node[0])
-                if src is not None:
-                    connect = {seq: src}
+                source = {seq: self._selected_node[0]}
             try:
-                node = farm_node.create_node(wf, raw=raw, job_name=self.name_edit.text().strip() if self.name_edit else "",
-                                             publish_on=pub_on, pub_values=pub, connect=connect,
-                                             provider=PanelModel.provider_of(self.model.catalog, wf["name"]))
+                name = host.create_node(wf, raw=raw, job_name=self.name_edit.text().strip() if self.name_edit else "",
+                                        publish_on=pub_on, pub_values=pub, source=source,
+                                        provider=PanelModel.provider_of(self.model.catalog, wf["name"]))
             except Exception as e:  # noqa: BLE001 - shown in the panel
                 self._message(f"Couldn't create the node: {e}", True)
                 return
-            self._message(f"Created {node.name()}: submit from its ComfyFarm tab.")
+            self._message(f"Created {name}: {getattr(host, 'CREATED_TIP', 'submit from its ComfyFarm tab')}.")
 
         # -------------------------------------------------------- jobs
         def _poll(self, force=False):
@@ -1534,29 +1554,38 @@ if QtWidgets is not None:
                 out = job.get("outputs") or {}
                 where = (job.get("info") or {}).get("output_dir_posix") if out.get("maps") else out.get("frame_pattern_posix")
                 self._message(f"{job['short_id']} finished: {where}")
-                if self.autoread_check.isChecked() and nk is not None:
-                    nk.create_read(job, near=self.model.sources.get(job["id"]))
+                if self.autoread_check.isChecked() and host is not None:
+                    host.load_result(job, near=self.model.sources.get(job["id"]))
             elif job["status"] == "failed":
                 self._message(f"{job['short_id']} failed: {job.get('error')}", True)
-            if nk is not None:
-                nuke.tprint(f"[comfyfarm] {farm.describe(job)}")
+            if host is not None:
+                host.log(f"[comfyfarm] {farm.describe(job)}")
 
         def _job_of(self, item):
             return self._jobs.get(item.data(0, QtCore.Qt.UserRole)) if item else None
 
         def _read_for(self, item):
             job = self._job_of(item)
-            if job and job["status"] == "done" and nk is not None:
-                nk.create_read(job, near=self.model.sources.get(job["id"]))
+            if job and job["status"] == "done" and host is not None:
+                host.load_result(job, near=self.model.sources.get(job["id"]))
+
+        def _open_in_rv(self, job):
+            why = host.open_in_rv(job)
+            if why:
+                self._message(why, True)
 
         def _job_menu(self, pos):
             job = self._job_of(self.table.itemAt(pos))
             if not job:
                 return
             menu = QtWidgets.QMenu(self)
-            read = menu.addAction("Create Read node")
-            read.setEnabled(job["status"] == "done" and nk is not None)
-            read.triggered.connect(lambda *_: nk.create_read(job, near=self.model.sources.get(job["id"])))
+            read = menu.addAction(host.LOAD_LABEL if host else "Load")
+            read.setEnabled(job["status"] == "done" and host is not None)
+            read.triggered.connect(lambda *_: host.load_result(job, near=self.model.sources.get(job["id"])))
+            if getattr(host, "open_in_rv", None) is not None:   # Houdini: play it, as dispatch_nuke_rdo does
+                rv = menu.addAction("Open in RV")
+                rv.setEnabled(job["status"] == "done")
+                rv.triggered.connect(lambda *_: self._open_in_rv(job))
             copy = menu.addAction("Copy output path")
             info = job.get("info") or {}
             path = (info.get("output_dir_posix") if (job.get("outputs") or {}).get("maps") else None) \

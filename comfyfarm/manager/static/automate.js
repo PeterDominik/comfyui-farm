@@ -198,7 +198,7 @@ async function automateInit() {
   if (!auto.spec.show) auto.spec.show = (auto.opts.shows || [])[0] || "";
   automateWire();
   // The show's options (from ShotGrid) and the list are read when the tab opens, not with the page
-  // (decision 0091): most visits to the dashboard never open it.
+  // (decision 0093): most visits to the dashboard never open it.
   automatePage(store.get(AUTO_PAGE_KEY) === "published" ? "published" : "new", false);
   if (!$("#tab-automate").hidden) automateShown();
 }
