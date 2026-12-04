@@ -1,0 +1,87 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template image_flux2_klein_image_edit_9b_base
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-01-16), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: flux2_klein_image_edit_9b_base
+label: FLUX.2 [Klein] 9B Image Edit
+description: >
+  BFL undistilled foundation model. Maximum flexibility and control. Great for fine-tuning.
+  Outputs an 8-bit PNG, numbered like the input frame.
+tag: flux2kleinimag             # in the output file names: <source>.flux2kleinimag_vNNN.<frame>.png
+task: image                     # in the menus: ComfyUI Local > Image > FLUX.2 [Klein] 9B Image Edit
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+
+# The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. FLUX Non-Commercial Licence
+# (Klein 9B): rnd only.
+models:
+  - {file: Flux2/flux-2-klein-base-9b-fp8.safetensors, licence: flux-non-commercial}
+  - {file: Qwen/qwen_3_8b_fp8mixed.safetensors, licence: apache-2.0}
+  - {file: full_encoder_small_decoder.safetensors, licence: apache-2.0}
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    help: >
+      The image: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's
+      OCIO look first.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words, e.g. "Change the camera angle to a first-person driver's
+      perspective looking through the steering wheel at the dashboard and windshield,
+      maintaining the same white minimalist interior style and lighting".
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.flux2kleinimag_vNNN.<frame>.png. Each run takes the next free version. Its
+      parent folder must exist. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "18", class: ComfyFarmLoadImage}
+    prompt:
+      targets:
+        - {node: "12", input: text, class: CLIPTextEncode}            # CLIP Text Encode (Positive Prompt)
+    seed:
+      targets:
+        - {node: "20", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "19", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

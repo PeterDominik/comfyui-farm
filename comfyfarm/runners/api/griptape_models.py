@@ -1,4 +1,4 @@
-"""The Griptape Cloud models this farm knows (decision 0211), each reviewed by hand.
+"""The Griptape Cloud models this farm knows (decision 0216), each reviewed by hand.
 
 Griptape's model proxy takes one JSON body per model, shaped as that provider shapes it: Gemini's
 `contents`, Seedream's `image` list, Topaz's flat fields. A definition says which model it runs
@@ -414,8 +414,8 @@ MODELS = {
     "ltx/video-alpha-gen": Model(
         proxy=lambda f: "ltx:video-alpha-gen", fields={}, uploads={"video_uri": VIDEO}, needs=("video_uri",),
         assemble=_ltx_alpha, takes=VIDEO, route="result"),
-    # LTX HDR (decision 0215): a clip in, a ZIP of EXR frames out (half float, tagged with the colourspace asked for).
-    # Rodin Gen-2 (decision 0216): images and a prompt in, a 3D model out (the largest, as Griptape's node takes it).
+    # LTX HDR (decision 0220): a clip in, a ZIP of EXR frames out (half float, tagged with the colourspace asked for).
+    # Rodin Gen-2 (decision 0221): images and a prompt in, a 3D model out (the largest, as Griptape's node takes it).
     "rodin/gen2": Model(
         proxy=lambda f: "rodin-gen2", uploads={"image": "images"}, maximum={"image": 5}, assemble=_rodin,
         takes=MODEL_3D,

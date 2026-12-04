@@ -218,7 +218,7 @@ def _process_block(p: dict, runner: dict, kind: str = "process") -> dict:
                 raise ValueError("writes.frames.video: true (the model returns a video, written as its frames) "
                                  "or false")
             m["outputs"]["frames"]["video"] = wf["video"]
-        if "archive" in wf:             # decision 0215: the provider's ZIP of frames
+        if "archive" in wf:             # decision 0220: the provider's ZIP of frames
             if wf["archive"] != "zip":
                 raise ValueError("writes.frames.archive: zip (the model returns a ZIP of the frames, written as "
                                  "they are)")
@@ -762,7 +762,7 @@ class Definition:
 
     @property
     def frames_from_archive(self) -> bool:
-        """An API definition whose model returns a ZIP of frames, written as they are (decision 0215): as many
+        """An API definition whose model returns a ZIP of frames, written as they are (decision 0220): as many
         as the archive has, numbered on from the first input frame (1001 with none)."""
         return (self.outputs.get("frames") or {}).get("archive") == "zip"
 
