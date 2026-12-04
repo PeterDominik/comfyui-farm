@@ -112,3 +112,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0208](0208-houdinis-node-runs-one-image-workflows.md) | Houdini's ComfyFarm node runs workflows that take one image | accepted |
 | [0209](0209-houdinis-node-takes-the-output-folder.md) | Houdini's ComfyFarm node takes the panel's output folder | accepted |
 | [0210](0210-comfyfarm-in-a-rops-right-click-menu.md) | ComfyFarm in a ROP's right-click menu | accepted |
+| [0213](0213-submits-workflow-cards-a-page-at-a-time.md) | Submit's workflow cards a page at a time, the artists' first | accepted |

@@ -37,7 +37,7 @@ function catalogWorkflowLabel(w) {
 }
 
 // A task's workflows, the ones artists see first and those hidden from them after, each kept in
-// the catalogue's order (decision 0XXX): with a hundred hidden ports in Image, the artists' few
+// the catalogue's order (decision 0213): with a hundred hidden ports in Image, the artists' few
 // would be lost among them.
 function catalogArtistsFirst(ws) {
   return [...(ws || []).filter(w => !w.hidden), ...(ws || []).filter(w => w.hidden)];
@@ -48,7 +48,7 @@ function catalogCardLabel(w) {
   return w.label + (w.enabled === false ? " (turned off)" : "");
 }
 
-// Which of a task's cards show (decision 0XXX): `per` a page, page `page` (from 0) of them, kept
+// Which of a task's cards show (decision 0213): `per` a page, page `page` (from 0) of them, kept
 // in range. {page, pages, from, to: the slice, buttons: the page numbers to offer, null for a gap},
 // the first, the last, and the pages either side of this one.
 function catalogPages(count, per, page) {
@@ -146,7 +146,7 @@ function catalogPath(name) {
 // The pickers of one tab, drawn from `tree`: three menus (ids.provider, ids.task, ids.workflow),
 // a search field and its list (ids.search, ids.results) and, where the tab has one, the cards
 // of the picked task's workflows with their pictures (ids.cards, headed by ids.cardsHead), two
-// rows a page with their page buttons (ids.pager, decision 0XXX), or the picked workflow alone
+// rows a page with their page buttons (ids.pager, decision 0213), or the picked workflow alone
 // with its picture and description (ids.picked: Batch, decision 0082).
 // onPick(name) runs after a workflow is picked by any of them; show(name) picks one without it.
 function catalogPicker(tree, ids, onPick) {

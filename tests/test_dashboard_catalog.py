@@ -99,7 +99,7 @@ class Picks(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "node isn't installed")
 class Pages(unittest.TestCase):
-    """Submit's workflow cards, two rows a page (decision 0XXX): the ones artists see first, then
+    """Submit's workflow cards, two rows a page (decision 0213): the ones artists see first, then
     those hidden from them, and which page buttons to offer."""
 
     run_js = Picks.run_js
