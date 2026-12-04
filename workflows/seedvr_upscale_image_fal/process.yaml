@@ -88,7 +88,7 @@ runner:
   # What each choice sends: the factor as a number, not its text.
   values:
     upscale_factor: {"1.5": 1.5, "2": 2, "3": 3, "4": 4}
-  # Never the artist's: the factor, not a target size (decision 0217), a PNG (writes.frames.ext), and the result in
+  # Never the artist's: the factor, not a target size (decision 0222), a PNG (writes.frames.ext), and the result in
   # fal.ai's answer itself (sync_mode), so it is never a file on fal.ai's CDN nor kept in the account's request
   # history (decision 0062). Left to fal.ai's default: enable_safety_checker.
   fixed:

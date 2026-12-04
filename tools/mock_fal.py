@@ -222,7 +222,7 @@ OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/seedvr/upscale/image": "image",
 # Peter's drafts found on 1 December 2026: it bills them by the token).
 UNPRICED = {"bytedance/seedance-2.0/image-to-video", "bytedance/seedance-2.0/text-to-video"}
 # Endpoints fal.ai prices by the megapixel of every frame it makes, which a definition holds by the second of the
-# clip it was given, at a reviewed price (SeedVR2's video, decision 0217): the size isn't known beforehand.
+# clip it was given, at a reviewed price (SeedVR2's video, decision 0222): the size isn't known beforehand.
 HELD_PER_SECOND = {"fal-ai/seedvr/upscale/video"}
 AUDIO = {"fal-ai/kling-video/v3/pro/image-to-video": 1.5, "fal-ai/kling-video/v3/pro/text-to-video": 1.5}
 # What the model API says of each, beside its schema (fal.ai's model pages, 25 November 2026).

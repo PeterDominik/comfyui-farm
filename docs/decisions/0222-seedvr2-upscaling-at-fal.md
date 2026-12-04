@@ -1,4 +1,4 @@
-# 0217. SeedVR2 upscaling, at fal.ai
+# 0222. SeedVR2 upscaling, at fal.ai
 
 Date: 2026-12-04. Status: accepted.
 

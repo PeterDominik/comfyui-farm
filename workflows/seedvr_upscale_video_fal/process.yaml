@@ -105,7 +105,7 @@ runner:
   # What each choice sends: the factor as a number, not its text.
   values:
     upscale_factor: {"1.5": 1.5, "2": 2, "3": 3, "4": 4}
-  # Never the artist's: the factor, not a target size (decision 0217), an MP4 (what the farm writes the frames
+  # Never the artist's: the factor, not a target size (decision 0222), an MP4 (what the farm writes the frames
   # from), the write mode left balanced, and the result in fal.ai's answer itself (sync_mode, decision 0062).
   # Left to fal.ai's default: enable_safety_checker.
   fixed:

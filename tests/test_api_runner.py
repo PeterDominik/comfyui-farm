@@ -996,7 +996,7 @@ class TheGateway(Tmp):
             self.farm.plan("seedance2_i2v_fal", {**values, "duration": "auto"}, show="rnd")
 
     def test_seedvr_image_upscale_is_held_at_its_ceiling_and_sends_the_factor_as_a_number(self):
-        """Decision 0217: $0.001 a megapixel, 50 megapixels held (2048 a side at a factor of 4 at most)."""
+        """Decision 0222: $0.001 a megapixel, 50 megapixels held (2048 a side at a factor of 4 at most)."""
         self.with_definitions("seedvr_upscale_image_fal")
         g = self.gateway()
         self.assertTrue(self.wait(g.runner.read_prices()))
