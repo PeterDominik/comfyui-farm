@@ -1,4 +1,4 @@
-"""Houdini -> comfy-farm: queue one comfy-farm job for the frames a ROP network made (decision 0093).
+"""Houdini -> comfy-farm: queue one comfy-farm job for the frames a ROP network made (decision 0094).
 
 This is the only node of the `comfyfarm_houdini` graph (a PythonProcess, run inside the graph job). Houdini's
 ComfyFarm dispatch node (a dispatch_graph_rdo, decision 0092) dispatches it through Rodeo's tractorSubmit as

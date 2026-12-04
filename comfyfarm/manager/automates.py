@@ -192,7 +192,7 @@ def build(farm, spec: dict, user: str) -> dict:
 def dispatch_node(farm, spec: dict) -> dict:
     """POST /api/v1/automates/dispatch: the options for Houdini's ComfyFarm dispatch node, a
     dispatch_graph_rdo that runs the farm's Houdini graph after the renders (comfyfarm_houdini,
-    decisions 0092 and 0093; comfyfarm_trigger stays Daiquiri's). The same
+    decisions 0092 and 0094; comfyfarm_trigger stays Daiquiri's). The same
     rules and writer as an Automate's (shotgrid.automate), without the Automate's own fields:
     {graph, workflow, options, words, pairs, params, publish_params, problems, ok}. The node
     adds the input itself, as it is when it is submitted."""
