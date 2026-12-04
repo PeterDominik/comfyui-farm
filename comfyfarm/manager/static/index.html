@@ -356,8 +356,11 @@
   #userBox:focus-within, #keyBox:focus-within { border-color: var(--accent); }
   .seg.themes { border-color: var(--line2); }
   .seg.themes button { width: 40px; height: 40px; min-height: 0; padding: 0; justify-content: center; color: var(--label); }
-  /* A page: its title, then its panels, the window's full width (decision 0199): Batch's table needs the room */
+  /* A page: its title, then its panels, the window's full width (decision 0199): Batch's table needs the room.
+     A form is easier to read centred (decision 0211): Submit and Automate keep to 1,440 px in the middle, as before;
+     Batch, the Queue and Admin, which are tables, take the whole width. */
   main { width: 100%; margin: 0; padding: 36px 40px 56px; gap: 32px; }
+  main.centred { max-width: 1440px; margin: 0 auto; }
   main > section.page { background: none; border: 0; display: flex; flex-direction: column; gap: 28px; min-width: 0; }
   .panels { gap: 28px; }
   .sechead.pagehead { padding: 0; border: 0; align-items: flex-end; justify-content: space-between; gap: 24px; }
@@ -726,7 +729,7 @@
   </div>
 </header>
 
-<main>
+<main class="centred">
   <!-- Admin's pages, one switch for all six (decision 0083): the farm, its costs, its rules. Alerts, Policy and
        Spend show while they are switched on (alerts.js, policy.js, spend.js). -->
   <nav class="subnav" id="adminNav" aria-label="Admin pages" hidden>
@@ -983,7 +986,7 @@
       </div>
     </div>
     <div class="tbox"><table>
-      <thead><tr><th>Job</th><th>Shot / name</th><th>Workflow</th><th>Provider</th><th>Machine</th><th>User</th>
+      <thead><tr><th>Job</th><th>Shot / name</th><th>Provider</th><th>Workflow</th><th>Machine</th><th>User</th>
         <th>Status</th><th>Progress</th><th>Wait</th><th>Submitted</th><th>Took</th><th></th></tr></thead>
       <tbody id="jobs"></tbody>
     </table></div>
@@ -1272,11 +1275,14 @@ const about = s => s == null ? "" : s < 60 ? Math.max(5, Math.round(s / 5) * 5) 
 const TABS = ["submit", "batch", "automate", "queue", "machines", "runtimes", "usage", "alerts", "policy", "spend"];
 // Admin holds the farm's own pages (decision 0083); its tab opens the one last open there.
 const ADMIN = ["machines", "runtimes", "usage", "spend", "policy", "alerts"];
+// The pages that are a form, centred at 1,440 px; the others are tables, the window's full width (decision 0211).
+const CENTRED = ["submit", "automate"];
 function showTab(tab) {
   if (tab === "admin") tab = store.get("comfyfarm.admin") || "machines";
   if (!TABS.includes(tab)) tab = "submit";
   const admin = ADMIN.includes(tab);
   for (const t of TABS) $("#tab-" + t).hidden = t !== tab;
+  $("main").classList.toggle("centred", CENTRED.includes(tab));
   $("#tabs").querySelectorAll("button").forEach(b =>
     b.classList.toggle("on", b.dataset.tab === tab || (admin && b.dataset.tab === "admin")));
   $("#adminNav").hidden = !admin;
@@ -1834,7 +1840,8 @@ function detail(j) {
 }
 
 const wfLabel = name => state.workflows.find(w => w.name === name)?.label || name || "";
-// Where a job runs, as Submit's Provider menu names it, with the provider's colour (decision 0201)
+// Where a job runs, as Submit's Provider menu names it, with the provider's colour (decision 0201), before its
+// workflow as on Submit, Provider > Task > Workflow (decision 0211)
 const provCell = p => p ? `<span class="prov"><span class="pdot p-${esc(p.name)}" aria-hidden="true"></span>`
   + `${esc(p.label)}</span>` : "";
 function render() {
@@ -1870,8 +1877,8 @@ function queueRow(j) {                          // a job's rows in the table: it
   return `<tr class="row" data-id="${j.id}">
     <td class="mono">${esc(j.short_id)}</td>
     <td>${esc(j.name)}${j.info?.version ? ` <span class="muted">v${String(j.info.version).padStart(3, "0")}</span>` : ""}${j.kind === "set" ? ` <span class="muted">· ${j.info?.set?.batches} batches</span>` : ""}</td>
-    <td class="wfcell" title="${esc(j.workflow)}">${esc(wfLabel(j.workflow))}${j.info?.cost ? ` <span class="muted" title="${esc(spendLine(j))}">· ${esc(spendShort(j))}</span>` : ""}</td>
     <td class="wfcell">${provCell(j.provider)}</td>
+    <td class="wfcell" title="${esc(j.workflow)}">${esc(wfLabel(j.workflow))}${j.info?.cost ? ` <span class="muted" title="${esc(spendLine(j))}">· ${esc(spendShort(j))}</span>` : ""}</td>
     <td class="wfcell">${j.kind === "set" ? "per batch" : j.worker ? esc(j.worker)
       : j.next_worker ? `<span class="muted" title="Expected to take it, from the queue and past run times">→ ${esc(j.next_worker)}</span>` : ""}</td>
     <td>${esc(j.user)}</td>
