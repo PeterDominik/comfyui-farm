@@ -152,6 +152,18 @@ function automateSeqBoxes(spec, opts, picking) {
   });
 }
 
+// Select all and Invert in a sequence's box (decision 0XXX): on the shots its search finds, every shot without a
+// search; a picked shot the search leaves out stays picked. The picked list, in the sequence's order.
+function automatePickShots(all, picked, find, how) {
+  const t = String(find || "").trim().toLowerCase();
+  const on = new Set(picked || []);
+  for (const shot of all.filter(x => !t || x.toLowerCase().includes(t))) {
+    if (how === "invert" && on.has(shot)) on.delete(shot);
+    else on.add(shot);
+  }
+  return [...all.filter(x => on.has(x)), ...[...on].filter(x => !all.includes(x))];
+}
+
 // What to fix and what to look at, for the side: the problems no field of the form shows (those
 // a field shows are said under it), then the warnings, then what is fine. [{cls, mark, text}]
 function automateNotes(built, shownFields) {
@@ -392,6 +404,10 @@ function automateDrawSeqBoxes() {
     ${b.open ? `<div class="seqshots">
       <div class="pickrow"><input type="search" class="shotfind" placeholder="Find a shot" autocomplete="off"
         aria-label="Find a shot of ${esc(b.code)}" value="${esc(auto.shotFind[b.code] || "")}">
+        <button type="button" data-seqpick="all" title="${esc(`Pick every shot of ${b.code}, or every one the `
+          + "search finds, then click the few to leave out")}">Select all</button>
+        <button type="button" data-seqpick="invert" title="${esc("Pick the shots not picked and leave out the ones "
+          + "picked: those the search finds, while there is a search")}">Invert</button>
         <button type="button" data-seqclear>Clear</button>
         <span class="help">Click shots to add or take them out. New shots of ${esc(b.code)} won't be
         included.</span></div>
@@ -694,10 +710,20 @@ function automateWire() {
   $("#aSeqBoxes").addEventListener("click", e => {
     const seq = e.target.closest(".seqbox")?.dataset.seq;
     const mode = e.target.closest("button[data-seqmode]"), shot = e.target.closest("button[data-shot]");
+    const many = e.target.closest("button[data-seqpick]");
     if (!seq) return;
     if (mode?.dataset.seqmode === "all") { leave(seq); auto.picking.delete(seq); }
     else if (mode) auto.picking.add(seq);
     else if (shot) { s().shots = toggle(s().shots || [], shot.dataset.shot); auto.picking.add(seq); }
+    else if (many) {
+      const box = automateSeqBoxes(s(), auto.opts, auto.picking).find(b => b.code === seq);
+      const mine = (s().shots || []).filter(x => automateSeqOf(x) === seq);
+      const all = (box?.shots || []).map(t => t.code);
+      const next = automatePickShots(all, mine, auto.shotFind[seq] || "", many.dataset.seqpick);
+      leave(seq);
+      s().shots = [...(s().shots || []), ...next];
+      auto.picking.add(seq);
+    }
     else if (e.target.closest("button[data-seqclear]")) { leave(seq); auto.picking.add(seq); }
     else return;
     automateDrawSeqBoxes();
