@@ -828,7 +828,9 @@ copy every file of the `Web/WOFF2` folder of Rodeo's Sharp Grotesk package
 (decisions 0080, 0081). Its tabs are what an artist needs (Submit, Batch, Automate, Queue), then *Admin*, which
 holds the farm's own pages behind one switch: Machines and Run times, Usage and Spend, Policy and
 Alerts (decision 0083). Admin opens the page last open there; the old links (`/#machines`,
-`/#usage`…) still open each page.
+`/#usage`…) still open each page. The header has the logo on the left, the tabs in the middle and
+the user, alerts, live and theme on the right; every page takes the window's full width, which
+Batch's table needs (decision 0094). Under about 1,400 px the tabs get a row of their own.
 
 - **Submit:** pick the provider, the task and the workflow (ComfyUI Local › Masking › SAM3; see
   *Menus: providers and tasks*), fill in the form, check the destination line, submit. The
