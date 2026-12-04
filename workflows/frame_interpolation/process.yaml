@@ -1,0 +1,75 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template utility_video_frame_interpolation
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-04-27), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: frame_interpolation
+label: Frame interpolation (FILM / RIFE)
+description: >
+  Upload a video and select either RIFE or FILM frame interpolation model to generate smoother,
+  higher frame rate video output. Outputs the video's frames as 8-bit PNGs, numbered from the
+  input's first frame.
+tag: frameinterpola             # in the output file names: <source>.frameinterpola_vNNN.<frame>.png
+task: upscale                   # in the menus: ComfyUI Local > Upscale and retime > Frame interpolation (FILM / RIFE)
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+
+# The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared.
+models:
+  - {file: film_net_fp16.safetensors, licence: apache-2.0}
+
+params:
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    frames: {max: 200}
+    help: >
+      The plate: an image sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from its
+      timecode). EXRs are converted with the shot's OCIO look first. Up to 200 frames.
+
+  scale:
+    type: int
+    label: Frame multiplier
+    default: 2
+    min: 1
+    max: 8
+    help: >
+      How many frames come out for each frame in: 2 doubles the frame rate (24 to 48).
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.frameinterpola_vNNN.<frame>.png. Each run takes the next free version. Its
+      parent folder must exist. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "5", class: ComfyFarmLoadImages}
+    scale:
+      targets:
+        - {node: "3", input: value, class: PrimitiveInt}              # INPUT Scale
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "4", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

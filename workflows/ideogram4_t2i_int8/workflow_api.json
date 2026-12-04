@@ -1,0 +1,431 @@
+{
+  "1": {
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": [
+        "31",
+        0
+      ],
+      "multiple": 8
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Resolution Selector"
+    }
+  },
+  "2": {
+    "inputs": {
+      "vae_name": "Flux2/flux2-vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "3": {
+    "inputs": {
+      "conditioning": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "Conditioning Zero Out"
+    }
+  },
+  "4": {
+    "inputs": {
+      "width": [
+        "15",
+        1
+      ],
+      "height": [
+        "16",
+        1
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Empty Flux 2 Latent"
+    }
+  },
+  "5": {
+    "inputs": {
+      "noise": [
+        "10",
+        0
+      ],
+      "guider": [
+        "26",
+        0
+      ],
+      "sampler": [
+        "8",
+        0
+      ],
+      "sigmas": [
+        "9",
+        0
+      ],
+      "latent_image": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "6": {
+    "inputs": {
+      "samples": [
+        "5",
+        0
+      ],
+      "vae": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "7": {
+    "inputs": {
+      "clip_name": "Qwen/qwen3vl_8b_fp8_scaled.safetensors",
+      "type": "ideogram4",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "8": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect"
+    }
+  },
+  "9": {
+    "inputs": {
+      "steps": [
+        "24",
+        1
+      ],
+      "width": [
+        "15",
+        1
+      ],
+      "height": [
+        "16",
+        1
+      ],
+      "mu": [
+        "17",
+        0
+      ],
+      "std": [
+        "19",
+        0
+      ]
+    },
+    "class_type": "Ideogram4Scheduler",
+    "_meta": {
+      "title": "Ideogram 4 Scheduler"
+    }
+  },
+  "10": {
+    "inputs": {
+      "noise_seed": [
+        "30",
+        0
+      ]
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "RandomNoise"
+    }
+  },
+  "11": {
+    "inputs": {
+      "unet_name": "ideogram4_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "12": {
+    "inputs": {
+      "text": "{\"aspect_ratio\":\"1:1\",\"high_level_description\":\"A high-contrast editorial magazine cover in a 1:1 aspect ratio, featuring a close-up of an armored medieval knight and his horse rendered in a desaturated, heavily-grained stone-sculpture style against a textured charcoal backdrop with elegant white layout lines.\",\"compositional_deconstruction\":{\"background\":\"A dark matte charcoal backdrop with a prominent, dense film grain and fine tactile stone texture, structured by ultra-thin, crisp white horizontal and vertical layout rules that create a minimalist editorial frame.\",\"elements\":[{\"type\":\"obj\",\"bbox\":[100,100,830,900],\"desc\":\"Close-up of a medieval knight from the chest up alongside his barded warhorse, presented as a classical stone sculpture. The figure features completely desaturated, monochromatic matte grey tones with realistic dust textures and deep, high-contrast shadows defining the plates of armor and the grip on a large vertical broadsword.\"},{\"type\":\"text\",\"bbox\":[850,50,950,950],\"text\":\"COMFYUI\",\"desc\":\"Large, elegant high-end serif display typography with thin sweeping ligatures spanning the lower portion of the frame in a solid clean white, mirroring the typography style of image_0f5a20.png.\"},{\"type\":\"text\",\"bbox\":[40,50,90,350],\"text\":\"LATENT_GEN // K_SAMPLER\",\"desc\":\"Small white technical sans-serif text in a clean monospace font located in the top-left corner within the border grid.\"},{\"type\":\"text\",\"bbox\":[40,680,90,950],\"text\":\"QUEUE_PROMPT_STATE: 1\",\"desc\":\"Small white data readout text in a monospace font positioned in the top-right corner within the layout line.\"},{\"type\":\"text\",\"bbox\":[400,30,600,150],\"text\":\"NODE MODULES\\n> load_checkpoint\\n> positive_prompt\\n> negative_prompt\",\"desc\":\"A left-aligned vertical block of small white technical data text on the middle-left margin.\"},{\"type\":\"text\",\"bbox\":[400,850,600,970],\"text\":\"SAMPLER FIELDS\\n> steps: 30\\n> denoise: 0.75\\n> seed: 407231\",\"desc\":\"A right-aligned vertical block of small white parameter configuration text on the middle-right margin.\"},{\"type\":\"obj\",\"bbox\":[960,460,985,540],\"desc\":\"A small, clean white horizontal graphic barcode element centered precisely along the absolute bottom edge.\"}]}}",
+      "clip": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Positive Prompt)"
+    }
+  },
+  "13": {
+    "inputs": {
+      "value": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int (Width)"
+    }
+  },
+  "14": {
+    "inputs": {
+      "value": [
+        "1",
+        1
+      ]
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int (Height)"
+    }
+  },
+  "15": {
+    "inputs": {
+      "expression": "max(((a + 15) // 16) * 16, 256)",
+      "values.a": [
+        "13",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "16": {
+    "inputs": {
+      "expression": "max(((a + 15) // 16) * 16, 256)",
+      "values.a": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "17": {
+    "inputs": {
+      "value": [
+        "18",
+        0
+      ]
+    },
+    "class_type": "ComfyNumberConvert",
+    "_meta": {
+      "title": "Convert Number"
+    }
+  },
+  "18": {
+    "inputs": {
+      "json_string": [
+        "21",
+        0
+      ],
+      "key": "mu"
+    },
+    "class_type": "JsonExtractString",
+    "_meta": {
+      "title": "Extract Text from JSON"
+    }
+  },
+  "19": {
+    "inputs": {
+      "value": [
+        "23",
+        0
+      ]
+    },
+    "class_type": "ComfyNumberConvert",
+    "_meta": {
+      "title": "Convert Number"
+    }
+  },
+  "20": {
+    "inputs": {
+      "json_string": "{\n  \"Quality\": {\n    \"num_steps\": 48,\n    \"mu\": 0.0,\n    \"std\": 1.5,\n    \"preset_id\": \"V4_QUALITY_48\"\n  },\n  \"Default\": {\n    \"num_steps\": 20,\n    \"mu\": 0.0,\n    \"std\": 1.75,\n    \"preset_id\": \"V4_DEFAULT_20\"\n  },\n  \"Turbo\": {\n    \"num_steps\": 12,\n    \"mu\": 0.5,\n    \"std\": 1.75,\n    \"preset_id\": \"V4_TURBO_12\"\n  }\n}",
+      "key": [
+        "27",
+        0
+      ]
+    },
+    "class_type": "JsonExtractString",
+    "_meta": {
+      "title": "Extract Text from JSON"
+    }
+  },
+  "21": {
+    "inputs": {
+      "string": [
+        "20",
+        0
+      ],
+      "find": "'",
+      "replace": "\""
+    },
+    "class_type": "StringReplace",
+    "_meta": {
+      "title": "Replace Text"
+    }
+  },
+  "22": {
+    "inputs": {
+      "json_string": [
+        "21",
+        0
+      ],
+      "key": "num_steps"
+    },
+    "class_type": "JsonExtractString",
+    "_meta": {
+      "title": "Extract Text from JSON"
+    }
+  },
+  "23": {
+    "inputs": {
+      "json_string": [
+        "21",
+        0
+      ],
+      "key": "std"
+    },
+    "class_type": "JsonExtractString",
+    "_meta": {
+      "title": "Extract Text from JSON"
+    }
+  },
+  "24": {
+    "inputs": {
+      "value": [
+        "22",
+        0
+      ]
+    },
+    "class_type": "ComfyNumberConvert",
+    "_meta": {
+      "title": "Convert Number"
+    }
+  },
+  "25": {
+    "inputs": {
+      "unet_name": "ideogram4_unconditional_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "26": {
+    "inputs": {
+      "cfg": 7,
+      "model": [
+        "28",
+        0
+      ],
+      "positive": [
+        "12",
+        0
+      ],
+      "model_negative": [
+        "25",
+        0
+      ],
+      "negative": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "DualModelGuider",
+    "_meta": {
+      "title": "Dual Model CFG Guider"
+    }
+  },
+  "27": {
+    "inputs": {
+      "choice": "Default",
+      "index": 1,
+      "option1": "Quality",
+      "option2": "Default",
+      "option3": "Turbo",
+      "option4": ""
+    },
+    "class_type": "CustomCombo",
+    "_meta": {
+      "title": "Custom Combo"
+    }
+  },
+  "28": {
+    "inputs": {
+      "cfg": 3,
+      "start_percent": 0.7,
+      "end_percent": 1,
+      "model": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "CFGOverride",
+    "_meta": {
+      "title": "CFG Override"
+    }
+  },
+  "29": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "8",
+      "images": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  },
+  "30": {
+    "inputs": {
+      "value": 71584314815009
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Seed"
+    }
+  },
+  "31": {
+    "inputs": {
+      "value": 1.0
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "INPUT Megapixels"
+    }
+  }
+}

@@ -174,6 +174,7 @@ class AutomateSpec(BaseModel):
     publish_type: str = Field("", max_length=200)
     scope: str = Field("sequences", pattern="^(show|sequences)$")           # the whole show, or sequences
     sequences: list[str] = Field(default_factory=list, max_length=500)
+    shots: list[str] = Field(default_factory=list, max_length=2000)        # a picked sequence's chosen shots
     context_type: str = Field("", max_length=16)
     tokens: str = Field("", max_length=400)                                 # publish-flow tokens
     workflow: str = Field("", max_length=200)
