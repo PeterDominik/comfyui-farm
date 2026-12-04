@@ -43,14 +43,12 @@ Reading `tractorSubmit` (Peter's `python.zip`, 3 December):
 
 ## Consequences
 
-- **The graph needs a change, on Rodeo's network** (studio-only): `versionId` optional, and an
-  `input` parameter (str, default empty) given to the farm as the job's input instead of the
-  Version. `latest:<path>` means: take the newest `vN` folder beside the one in the path, at the
-  time the graph job runs (after the slapcomp's job), and the same `vN` in the file name. With
-  neither, it fails with a message. With `--publish` and an `input`, show and shot come from the
-  node's ROP context (dispatchGraph adds project and entity; Peter, 4 December), or
-  `publishParams` when given. Until then the node
-  is created but its dispatch fails `dispatchGraph`'s dry run (`versionId` is required).
+- **The graph:** not `comfyfarm_trigger` but a graph of its own, `comfyfarm_houdini` (decision
+  0198, at Peter's request: `comfyfarm_trigger` is in production for Daiquiri and stays as it is).
+  It takes `--input` instead of `--versionId`. `latest:<path>` means: take the newest `vN` folder
+  beside the one in the path, at the time the graph job runs (after the slapcomp's job), and the
+  same `vN` in the file name. With `--publish`, show and shot come from the node's ROP context
+  (dispatchGraph adds project and entity; Peter, 4 December), or `publishParams` when given.
 - A slapcomp never rendered has no Previous Renders path: the node says so when it is submitted;
   the artist renders it once or picks the render's frames.
 - **No version is reserved** (Peter, 4 December): the slapcomp's path can only be assumed before it

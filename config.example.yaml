@@ -320,6 +320,7 @@ shotgrid:
   automate:
     enabled: false
     graph: /rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger   # sg_process: the farm's graph
+    houdini_graph: /rdo/bank/comfy_farm/graphs/comfyfarm_houdini/comfyfarm_houdini   # Houdini's ComfyFarm node
     publish_types: [plate, precomp, render.comp]   # offered first; any other can be typed
     statuses: [apr]          # the trigger statuses ticked on a new Automate
     step_field: sg_pipeline_step   # the Version's step, for Try

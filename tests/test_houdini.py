@@ -205,6 +205,23 @@ class HoudiniHost(unittest.TestCase):
 
 
 class Install(unittest.TestCase):
+    def test_the_installers_run_on_the_pipeline_shells_python(self):
+        """Artists run them with the pipeline shell's python3, 3.6 on Rocky 8: no 3.7+ syntax, no
+        `from __future__ import annotations` (3.7), no `X | None` evaluated at definition."""
+        import ast
+        for path in ("client/houdini/install_for_me.py", "client/nuke/install_for_me.py"):
+            text = (REPO / path).read_text(encoding="utf-8")
+            with self.subTest(path=path):
+                self.assertFalse("from __future__ import annotations" in text, "needs Python 3.7")
+                ast.parse(text, feature_version=(3, 6))
+                for node in ast.walk(ast.parse(text)):
+                    if isinstance(node, (ast.FunctionDef, ast.AnnAssign)):
+                        notes = [a.annotation for a in node.args.args] + [node.returns] \
+                            if isinstance(node, ast.FunctionDef) else [node.annotation]
+                        for n in filter(None, notes):
+                            self.assertFalse(any(isinstance(x, (ast.BinOp, ast.Subscript)) for x in ast.walk(n)),
+                                             f"{ast.unparse(n)} in {path} needs Python 3.9 or 3.10")
+
     def test_the_package_and_where_it_goes(self):
         spec = importlib.util.spec_from_file_location("houdini_install", REPO / "client/houdini/install_for_me.py")
         inst = importlib.util.module_from_spec(spec)   # by path: Nuke has an install_for_me.py too

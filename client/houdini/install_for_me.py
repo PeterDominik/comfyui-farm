@@ -6,9 +6,8 @@ Houdini preferences pointing at this folder. Run it once, from the farm's shared
 
 It goes into every Houdini version you have preferences for (start Houdini once first, or
 name one: --version 20.0). Restart Houdini afterwards: ComfyFarm is in the main menu bar.
-Safe to run again. Standard library only (any Python 3)."""
-
-from __future__ import annotations
+Safe to run again. Standard library only, and Python 3.6 syntax: the pipeline shell's python3
+is 3.6 (Rocky 8), like the Nuke installer's."""
 
 import glob
 import json
@@ -32,7 +31,7 @@ def package(client_dir: str) -> dict:
     }
 
 
-def pref_dirs(home: str, version: str | None = None, env=os.environ) -> list[str]:
+def pref_dirs(home: str, version=None, env=os.environ) -> list:
     """Houdini's preference folders for this user: $HOUDINI_USER_PREF_DIR, else every
     ~/houdiniX.Y (Linux), ~/Documents/houdiniX.Y (Windows), ~/Library/Preferences/houdini/X.Y
     (macOS). With `version`, that one (made on Linux/Windows if it isn't there yet)."""
