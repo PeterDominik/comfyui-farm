@@ -1,7 +1,7 @@
 """The farm's shared folder (`share:` in config.yaml), e.g. /rdo/bank/comfy_farm:
 
     manager.json     where the manager is: written at every start
-    client/          the repo's client/ (comfyfarm_client.py, nuke/), copied at every start
+    client/          the repo's client/ (comfyfarm_client.py, comfyfarm_panel.py, nuke/), copied at every start
 
 Artists put <dir>/client/nuke on NUKE_PATH; the client finds manager.json in the folder
 above its own, and agents can name the file instead of an address (`manager:` in
