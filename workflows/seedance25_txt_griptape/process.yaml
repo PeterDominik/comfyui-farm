@@ -1,0 +1,96 @@
+# Seedance 2.5 (text to video), run by Griptape Cloud (decision 0211): the model Rodeo's artists run from
+# Griptape's Nuke gizmo (seedance_2_0 / seedance_2_5), with the farm's menu, show rules and ledger. Reviewed 4
+# December 2026 against Griptape's node source and a live probe of the proxy.
+#
+# An API definition (decisions 0055, 0056, 0086): the job runs at Griptape Cloud, sent by the farm's
+# gateway, never on a farm GPU, and Rodeo's Griptape account pays. Full reference: "API definitions and
+# the gateway" and "Griptape Cloud" in README.md. The gateway sends it to Griptape Cloud itself only with
+# providers.griptape.live: true in gateway.yaml (decision 0086); otherwise to the stand-in
+# (tools/mock_griptape.py).
+
+id: seedance25_txt_griptape
+label: Seedance 2.5 (text to video)
+description: >
+  Makes a video of 4 to 30 seconds from a prompt alone, with ByteDance's Seedance 2.5, run by
+  Griptape Cloud. No soundtrack. The result is a PNG sequence numbered from 1001, with a preview
+  movie, for Nuke. The prompt leave Rodeo's network: they are sent to Griptape Cloud, and on to
+  ByteDance, outside Rodeo, on Rodeo's Griptape account.
+tag: gtseedance25txt             # in the output file names: <shot>.gtseedance25txt_vNNN.1001.png
+task: video
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: seedance-2-5-text-to-video
+class: interactive
+limits: {max_minutes: 30}       # at Griptape Cloud, queue included; then it is cancelled
+# No model weights on the farm: the model is ByteDance's, run by Griptape Cloud. Rodeo's use of
+# Griptape Cloud is cleared for production (Peter, 3 December), with Griptape's own licence for it (decision 0070).
+models: [{file: bytedance/seedance-2-5, licence: griptape-cloud}]
+# What a job costs (decision 0059): a PLACEHOLDER until Rodeo's rates are known. Griptape Cloud has no price
+# list the gateway reads (decision 0086) and bills in credits; Seedance 2.0's price at fal.ai, a little
+# more, is held (2.5's isn't published), by the second and by the size. Change this number, not the code.
+cost:
+  unit: second
+  price: 0.35
+  provider_price: false
+  quantity: {param: duration}   # the seconds asked for
+  by:
+    param: resolution
+    factors: {"480p": 0.45, "720p": 1, "1080p": 2.21}
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+
+params:
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What happens in the shot: the subject, the action, the camera's move.
+
+  resolution:
+    type: choice
+    label: Resolution
+    choices: ["480p", "720p", "1080p"]
+    default: "720p"
+    help: >
+      The video's size. The bigger ones cost more: about 2.2 times the 720p price at 1080p.
+
+  ratio:
+    type: choice
+    label: Aspect ratio
+    choices: ["16:9", "21:9", "4:3", "1:1", "3:4", "9:16"]
+    default: "16:9"
+    help: >
+      The frame's shape.
+
+  duration:
+    type: choice
+    label: Seconds
+    choices: ["4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "20", "25", "30"]
+    default: "5"
+    help: >
+      The video's length. (The model can also choose a length itself; the farm doesn't offer it, as it
+      can't be priced.)
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the video's frames go, on show storage, e.g.
+      /rdo/shows/<show>/_project_ref/_cg/comfyui/renders: with no input image, it says which show the
+      job is for. They are named after the folder's shot, else its show, as
+      <shot>.gtseedance25txt_vNNN.1001.png, with a preview movie of them. Each run takes the next free
+      version. Never inside .published.
+
+writes:
+  # Griptape's video, written by the gateway as its frames, for Nuke (decision 0074).
+  frames: {ext: png, video: true}
+
+runner:
+  type: api
+  endpoint: bytedance/seedance-2-5
+  upload: {}
+  send: {prompt: prompt, resolution: resolution, ratio: ratio, duration: duration}
+  # Never the artist's: no soundtrack (the frames carry none).
+  fixed:
+    generate_audio: false
