@@ -922,6 +922,11 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
   Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below).
+- **Right-click a ROP ▸ ComfyFarm: add an AI node after this…** does the same without the
+  panel, as Nuke's Tab menu does (decision 0210): pick the workflow in the farm's
+  Provider ▸ Task ▸ Workflow tree, type what it needs that has no default (a prompt), and the
+  node is wired after that ROP. A workflow that takes one image gets the render's frame at the
+  playbar's. Its other settings are the farm's defaults.
 
 #### The ComfyFarm dispatch node
 
