@@ -302,6 +302,29 @@ class Input(Base):
         node.parm("cf_input").set("render")                                    # the renders still work
         self.assertTrue(R.input_value(node).startswith("/rdo/shows/bri3/render/beauty/"))
 
+    def test_the_row_is_never_empty(self):
+        """Tractor's submit reads a failed expression as empty, which the graph rejects without a word of
+        why: the row gives `error:` and the reason instead (decision 0214)."""
+        node, _ = self.create(self.slap)
+        self.assertEqual(R.input_row(node), R.input_value(node))
+        node.parm("cf_input").set("path")
+        row = R.input_row(node)
+        self.assertTrue(row.startswith("error:/out/comfyfarm_sam3_mask: Input is A path"), row)
+        self.assertFalse(set(row) & set(R.FORBIDDEN), row)
+        with mock.patch.object(R, "input_value", side_effect=KeyError("it's gone")):
+            self.assertEqual(R.input_row(node), "error:/out/comfyfarm_sam3_mask: KeyError: it s gone")
+
+    def test_the_expression(self):
+        """A Python expression's text is a function's body: it imports the client, or says it can't."""
+        body = "def expr(hou):\n" + "".join(f"    {line}\n" for line in R.INPUT_EXPR.splitlines())
+        space = {}
+        exec(body, space)                                                    # noqa: S102  our own text
+        node, _ = self.create(self.slap)
+        self.h.pwd = lambda: node
+        self.assertEqual(space["expr"](self.h), R.input_value(node))
+        with mock.patch.dict(sys.modules, {"comfyfarm_rop": None}):
+            self.assertEqual(space["expr"](self.h), "error:" + R.NOT_LOADED)
+
     def test_no_slapcomp_above(self):
         node, _ = self.create(self.merge)
         node.parm("cf_input").set("slapcomp")
