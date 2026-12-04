@@ -32,7 +32,7 @@ again, so it is never paid for twice)."""
 from __future__ import annotations
 
 ADAPTERS = ("fal", "griptape")
-WRITES = ("frames", "movie", "file")    # what an API definition may write: images, a video, or a file (0073, 0216)
+WRITES = ("frames", "movie", "file")    # what an API definition may write: images, a video, or a file (0073, 0221)
 
 
 class ApiError(Exception):

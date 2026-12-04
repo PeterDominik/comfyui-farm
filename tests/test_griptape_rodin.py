@@ -1,4 +1,4 @@
-"""Rodin Gen-2 from Griptape Cloud, and a file written by an API definition (decision 0216): the model's body,
+"""Rodin Gen-2 from Griptape Cloud, and a file written by an API definition (decision 0221): the model's body,
 the largest 3D model taken, what a definition for it is checked against, and both Rodin definitions run end to
 end through the manager, the gateway agent and the stand-in (tools/mock_griptape.py). Nothing here ever reaches
 Griptape Cloud.

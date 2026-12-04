@@ -708,17 +708,17 @@ class ApiRunner:
         job = _read_json(run / "job.json") or {}
         writes = job.get("writes") or {}
         # One file kept as it is, named <prefix>.<ext> for its handler: a video (movie, decision 0073) or any other
-        # file (file, decision 0216: a 3D model).
+        # file (file, decision 0221: a 3D model).
         movie = writes.get("movie") or writes.get("file")
         kept = "movie" if writes.get("movie") else "file"
         frames_of_video = bool(job.get("video_frames")) and not movie     # decision 0074
-        frames_of_archive = bool(job.get("archive_frames")) and not movie  # decision 0215
+        frames_of_archive = bool(job.get("archive_frames")) and not movie  # decision 0220
         what = ("video" if kept == "movie" else "file") if movie else "video" if frames_of_video else \
             "archive of frames" if frames_of_archive else "image"
         if not urls:
             await self._fail(h, f"{label} finished, but returned no {what}.")
             return
-        if movie:                       # the video or the file: named <prefix>.<ext>, for its handler (0073, 0216)
+        if movie:                       # the video or the file: named <prefix>.<ext>, for its handler (0073, 0221)
             out_dir, prefix = movie.get("dir"), movie.get("prefix")
             ext = (movie.get("ext") or ("mp4" if kept == "movie" else "")).lower()
         else:

@@ -3125,7 +3125,7 @@ generation. Their prices are placeholders from the providers' public lists. Only
 Nano Banana and Seedream make JPEGs, the others PNGs. Video > Seedance 2.0, Seedance 2.5, Kling Omni and Kling 4.0
 (decision 0219), each as text to video, start frame (and end frame) to video, and reference images to video, written as
 the video's frames; their reference videos and audio need a public URL and are not offered. Video > LTX HDR
-(decision 0215) remakes a clip as scene-linear EXR frames, numbered like it. Utility > Rodin 3D (decision 0216), from
+(decision 0220) remakes a clip as scene-linear EXR frames, numbered like it. Utility > Rodin 3D (decision 0221), from
 a prompt or from one to five images, writes a GLB, as a file named after the job: an API definition may write a file
 (`writes: {file: {ext: glb}}`) as well as frames or a movie.
 
