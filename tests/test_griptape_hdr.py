@@ -1,4 +1,4 @@
-"""LTX HDR from Griptape Cloud and the frames a ZIP gives (decision 0215): the definition's writes.frames.archive,
+"""LTX HDR from Griptape Cloud and the frames a ZIP gives (decision 0220): the definition's writes.frames.archive,
 the unpacking of a ZIP of EXR frames (its order, its limits, what isn't a frame), and the whole job through the
 manager, the gateway agent and the stand-in (tools/mock_griptape.py). Nothing here ever reaches Griptape Cloud.
 

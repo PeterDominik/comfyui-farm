@@ -3,7 +3,8 @@
 A Daiquiri Automate is a ShotGrid entity (CustomEntity23) that Daiquiri's event daemon reads
 on every Version status change. One fires when its own status is Approved, the Version's new
 status is one of its trigger statuses, the Version's published file is of one of its trigger
-steps and has its publish type, and the shot is in its trigger context. Daiquiri then runs,
+steps and has its publish type, and the shot is in its trigger context (the whole show, some
+sequences, or picked shots of them: context_of()). Daiquiri then runs,
 in a shell on a pipeline blade:
 
   dispatchGraph <sg_process> --step <step> --description "<notice>" --versionId <id>
@@ -41,9 +42,9 @@ import math
 import re
 import shlex
 
-__all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "unsafe", "runs_from_a_flip", "form_params", "sequences",
-           "context_of", "matches", "literal", "graph_options", "dispatch_pairs", "build", "fires", "shell_safe",
-           "options_of", "spec_of"]
+__all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "unsafe", "runs_from_a_flip", "form_params", "sequence_of",
+           "sequences", "context_of", "matches", "literal", "graph_options", "dispatch_pairs", "build", "fires",
+           "shell_safe", "options_of", "spec_of"]
 
 # What a shell reads in a double-quoted string or around it. Some are safe inside the quotes,
 # but none is needed in a prompt, a name or a description, and refusing them all keeps the
@@ -114,22 +115,35 @@ def form_params(wf) -> list[dict]:
     return [p.schema() for n, p in wf.params.items() if n not in wf.ports and p.type != "output_folder"]
 
 
+def sequence_of(shot: str) -> str:
+    """A shot's sequence, from its code (<sequence>_<number>, as lookup.version() reads them)."""
+    return shot.rpartition("_")[0]
+
+
 def sequences(shots: list[dict]) -> list[dict]:
-    """A show's sequences as the pipeline names them, from its shots' codes (<sequence>_<number>,
-    as lookup.version() reads them), with how many shots each has: [{code, shots}]."""
-    count: dict[str, int] = {}
+    """A show's sequences as the pipeline names them, from its shots' codes, with how many shots
+    each has and their codes, to pick some (decision 0202): [{code, shots, names}]."""
+    names: dict[str, list[str]] = {}
     for s in shots:
-        seq = s["code"].rpartition("_")[0]
+        seq = sequence_of(s["code"])
         if seq:
-            count[seq] = count.get(seq, 0) + 1
-    return [{"code": k, "shots": count[k]} for k in sorted(count, key=str.lower)]
+            names.setdefault(seq, []).append(s["code"])
+    return [{"code": k, "shots": len(names[k]), "names": sorted(names[k], key=str.lower)}
+            for k in sorted(names, key=str.lower)]
 
 
-def context_of(show: str, seqs: list[str]) -> str:
-    """Daiquiri's trigger context: the show, or a prefix for each sequence's shots. Daiquiri
-    compares each (a regex) to the Version's context name and to its show's name, so `301011_`
-    is every shot of sequence 301011 and nothing else."""
-    return " ".join(f"{s}_" for s in seqs) if seqs else show
+def context_of(show: str, seqs: list[str], shots: list[str] | None = None) -> str:
+    """Daiquiri's trigger context: the show, or for each sequence a prefix for its shots, or its
+    picked shots. Daiquiri compares each (a regex) to the Version's context name, from its
+    start, and to its show's name: `301011_` is every shot of sequence 301011 and nothing else,
+    new ones too; `301011_0070$` is that one shot (decision 0202)."""
+    if not seqs:
+        return show
+    out = []
+    for seq in seqs:
+        picked = [s for s in shots or [] if sequence_of(s) == seq]
+        out += [f"{s}$" for s in picked] if picked else [f"{seq}_"]
+    return " ".join(out)
 
 
 def matches(context: str, name: str | None, show: str | None) -> bool:
@@ -339,16 +353,25 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
                                                  f"with / between steps (render/workfile)."))
     whole = spec.get("scope") != "sequences"
     picked_seqs = [str(s).strip() for s in spec.get("sequences") or [] if str(s).strip()]
+    picked_shots = list(dict.fromkeys(str(s).strip() for s in spec.get("shots") or [] if str(s).strip()))
     known = {s["code"]: s["shots"] for s in seqs or []}
+    names = {s["code"]: set(s.get("names") or []) for s in seqs or []}
     if whole:
-        picked_seqs = []
+        picked_seqs, picked_shots = [], []
     elif not picked_seqs:
         problems.append(_problem("sequences", "Pick at least one sequence, or the whole show."))
     for s in picked_seqs:
         if not _SEQUENCE.match(s) or (seqs is not None and s not in known):
             problems.append(_problem("sequences", f"{s} isn't one of {show}'s sequences."))
-    context = context_of(show, picked_seqs)
-    shots = shots_total if whole else (sum(known.get(s, 0) for s in picked_seqs) if seqs is not None else None)
+    for s in picked_shots:                         # shots picked in a sequence: only those (decision 0202)
+        seq = sequence_of(s)
+        if not _SEQUENCE.match(s) or seq not in picked_seqs:
+            problems.append(_problem("shots", f"{s} isn't a shot of a picked sequence."))
+        elif seqs is not None and s not in names.get(seq, ()):
+            problems.append(_problem("shots", f"{s} isn't one of {seq}'s shots in ShotGrid."))
+    context = context_of(show, picked_seqs, picked_shots)
+    shots = shots_total if whole else (sum(len([p for p in picked_shots if sequence_of(p) == s]) or known.get(s, 0)
+                                           for s in picked_seqs) if seqs is not None else None)
     ctype = spec.get("context_type") or ""
     if ctype not in CONTEXT_TYPES:
         problems.append(_problem("context_type", "Context type must be Shot, Asset or any."))
@@ -558,6 +581,10 @@ def spec_of(fields: dict, show: str) -> dict | None:
         return None
     context = str(fields.get("sg_trigger_context") or "").split()
     seqs = [c[:-1] for c in context if c.endswith("_") and _SEQUENCE.match(c[:-1])]
+    shots = [c[:-1] for c in context if c.endswith("$") and _SEQUENCE.match(c[:-1]) and sequence_of(c[:-1])]
+    for s in shots:                                # a picked shot's sequence is picked, with only those shots
+        if sequence_of(s) not in seqs:
+            seqs.append(sequence_of(s))
     pp = o["publish_params"]
     return {
         "show": show, "name": str(fields.get("code") or ""), "description": str(fields.get("description") or ""),
@@ -566,7 +593,7 @@ def spec_of(fields: dict, show: str) -> dict | None:
         "publish_type": str(fields.get("sg_publish_type") or ""),
         # The whole show, or its sequences; a context the form can't write (typed in ShotGrid) comes
         # back as the sequences it names, for the artist to check.
-        "scope": "show" if not context or context == [show] else "sequences", "sequences": seqs,
+        "scope": "show" if not context or context == [show] else "sequences", "sequences": seqs, "shots": shots,
         "context_type": str(fields.get("sg_context_type") or ""),
         "tokens": str(fields.get("sg_publishflow_tokens") or ""),
         "workflow": o["workflow"], "params": o["params"], "publish": o["publish"],

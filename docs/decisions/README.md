@@ -103,11 +103,19 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0092](0092-the-comfyfarm-dispatch-node-in-houdini.md) | Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph | accepted |
 | [0093](0093-the-dashboard-loads-less-and-draws-less.md) | The dashboard loads less and draws less | accepted |
 | [0198](0198-a-graph-of-its-own-for-houdini.md) | A graph of its own for Houdini: comfyfarm_houdini, beside Daiquiri's comfyfarm_trigger | accepted |
+| [0199](0199-the-header-in-three-parts-and-pages-full-width.md) | The header in three parts, and pages the window's full width | accepted |
+| [0201](0201-the-queue-shows-each-jobs-provider.md) | The Queue shows each job's provider | accepted |
+| [0202](0202-automates-on-picked-shots-in-four-clear-steps.md) | Automates on picked shots, in four clear steps | accepted |
+| [0203](0203-batch-variations-a-row-for-each-combination.md) | Batch's Variations: one input, a row for each combination | accepted |
+| [0204](0204-workflows-ported-from-comfyui-templates.md) | Workflows ported from ComfyUI's templates: hidden until run on a GPU, each model under its own licence | accepted |
 | [0207](0207-a-decision-record-takes-its-pull-requests-number.md) | A decision record takes its pull request's number | accepted |
 | [0208](0208-houdinis-node-runs-one-image-workflows.md) | Houdini's ComfyFarm node runs workflows that take one image | accepted |
 | [0209](0209-houdinis-node-takes-the-output-folder.md) | Houdini's ComfyFarm node takes the panel's output folder | accepted |
-| [0211](0211-griptape-models-by-their-artifacts.md) | More Griptape Cloud models, and every file read from the generation's artifacts | accepted |
-| [0212](0212-the-griptape-image-workflows.md) | The Griptape image workflows, as the farm's definitions | accepted |
-| [0214](0214-the-griptape-video-workflows.md) | The Griptape video workflows, as the farm's definitions | accepted |
-| [0215](0215-frames-from-a-zip-and-ltx-hdr.md) | Frames from a model's ZIP, and LTX HDR from Griptape Cloud | accepted |
+| [0210](0210-comfyfarm-in-a-rops-right-click-menu.md) | ComfyFarm in a ROP's right-click menu | accepted |
+| [0211](0211-forms-centred-tables-full-width.md) | The forms centred, the tables full width; the queue's Provider before its Workflow | accepted |
+| [0212](0212-select-all-and-invert-among-picked-shots.md) | Select all and Invert among a sequence's picked shots | accepted |
+| [0216](0216-griptape-models-by-their-artifacts.md) | More Griptape Cloud models, and every file read from the generation's artifacts | accepted |
+| [0217](0217-the-griptape-image-workflows.md) | The Griptape image workflows, as the farm's definitions | accepted |
+| [0219](0219-the-griptape-video-workflows.md) | The Griptape video workflows, as the farm's definitions | accepted |
+| [0220](0220-frames-from-a-zip-and-ltx-hdr.md) | Frames from a model's ZIP, and LTX HDR from Griptape Cloud | accepted |
 | [0216](0216-a-file-from-an-api-definition-and-rodin.md) | A file from an API definition, and Rodin from Griptape Cloud | accepted |

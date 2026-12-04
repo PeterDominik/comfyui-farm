@@ -1,4 +1,4 @@
-"""The Griptape Cloud models this farm knows (decision 0211), each reviewed by hand.
+"""The Griptape Cloud models this farm knows (decision 0216), each reviewed by hand.
 
 Griptape's model proxy takes one JSON body per model, shaped as that provider shapes it: Gemini's
 `contents`, Seedream's `image` list, Topaz's flat fields. A definition says which model it runs
