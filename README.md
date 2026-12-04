@@ -3137,7 +3137,9 @@ Its workflows (decision 0217), under Griptape Cloud in the menus, are Griptape's
 definitions: Image > Nano Banana Pro, GPT Image and Seedream (each as a text one and an *edit* one that takes an
 input and up to three references) and Topaz enhance and upscale; Masking > Topaz matte and LTX alpha
 generation. Their prices are placeholders from the providers' public lists. Only what a model makes is written:
-Nano Banana and Seedream make JPEGs, the others PNGs.
+Nano Banana and Seedream make JPEGs, the others PNGs. Video > Seedance 2.0, Seedance 2.5, Kling Omni and Kling 4.0
+(decision 0219), each as text to video, start frame (and end frame) to video, and reference images to video, written as
+the video's frames; their reference videos and audio need a public URL and are not offered.
 
 What to know:
 - An input goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't

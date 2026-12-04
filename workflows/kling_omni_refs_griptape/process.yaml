@@ -1,0 +1,139 @@
+# Kling Omni (reference images to video), run by Griptape Cloud (decision 0216): the model Rodeo's artists run
+# from Griptape's Nuke gizmo (kling_3o / kling_4_0), with the farm's menu, show rules and ledger. Reviewed 4
+# December 2026 against Griptape's node source and a live probe of the proxy.
+#
+# An API definition (decisions 0055, 0056, 0086): the job runs at Griptape Cloud, sent by the farm's
+# gateway, never on a farm GPU, and Rodeo's Griptape account pays. Full reference: "API definitions and
+# the gateway" and "Griptape Cloud" in README.md. The gateway sends it to Griptape Cloud itself only with
+# providers.griptape.live: true in gateway.yaml (decision 0086); otherwise to the stand-in
+# (tools/mock_griptape.py).
+
+id: kling_omni_refs_griptape
+label: Kling Omni (reference images to video)
+description: >
+  Makes a video in the look of up to four reference images (a person, an object, a place) and a
+  prompt, with Kling's Kling Omni model, run by Griptape Cloud. No soundtrack is kept. The result
+  is a PNG sequence numbered on from the start frame, with a preview movie, for Nuke. The images
+  and the prompt leave Rodeo's network: they are sent to Griptape Cloud, and on to Kling, outside
+  Rodeo, on Rodeo's Griptape account.
+tag: gtklingomnirefs             # in the output file names: <source>.gtklingomnirefs_vNNN.<frame>.png
+task: video
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: kling-omni-reference-to-video
+class: interactive
+limits: {max_minutes: 30}       # at Griptape Cloud, queue included; then it is cancelled
+# No model weights on the farm: the model is Kuaishou (Kling)'s, run by Griptape Cloud. Rodeo's use of
+# Griptape Cloud is cleared for production (Peter, 3 December), with Griptape's own licence for it (decision 0070).
+models: [{file: kling/omni, licence: griptape-cloud}]
+# What a job costs (decision 0059): a PLACEHOLDER until Rodeo's rates are known. Griptape Cloud has no price
+# list the gateway reads (decision 0086) and bills in credits; Kling bills in units and their price isn't
+# known, so about $0.20 a second at pro is held, less at std and three times at 4k. Change this number, not
+# the code.
+cost:
+  unit: second
+  price: 0.20
+  provider_price: false
+  quantity: {param: duration}   # the seconds asked for
+  by:
+    param: mode
+    factors: {std: 0.7, pro: 1, "4k": 3}
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+# Frames larger than this many pixels on their longer side are scaled down first: a smaller input is quicker to send,
+# and the proxy takes a file of about 11 MB inline.
+work_resolution: 2048
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Reference image
+    required: true
+    primary: true
+    help: >
+      The first reference image: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's OCIO look
+      first, and frames over 2048 pixels are scaled down.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What happens in the shot. Refer to the images in order as <<<image_1>>>, <<<image_2>>> and so
+      on: the input is the first.
+
+  reference_2:
+    type: input
+    takes: image
+    label: Reference image 2
+    help: >
+      Optional: another reference image, given the same way.
+
+  reference_3:
+    type: input
+    takes: image
+    label: Reference image 3
+    help: >
+      Optional: another reference image, given the same way.
+
+  reference_4:
+    type: input
+    takes: image
+    label: Reference image 4
+    help: >
+      Optional: another reference image, given the same way.
+
+  model_name:
+    type: choice
+    label: Model
+    choices: [kling-v3-omni, kling-video-o1]
+    default: kling-v3-omni
+    help: >
+      Kling v3.0 Omni, or the older Kling Omni (O1): 3 to 10 seconds, and from a prompt or a start
+      frame alone only 5 or 10.
+
+  mode:
+    type: choice
+    label: Quality
+    choices: [std, pro, "4k"]
+    default: pro
+    help: >
+      Std is the cheapest and quickest, pro the usual, 4k the biggest and dearest.
+
+  aspect_ratio:
+    type: choice
+    label: Aspect ratio
+    choices: ["16:9", "9:16", "1:1"]
+    default: "16:9"
+    help: >
+      The frame's shape.
+
+  duration:
+    type: choice
+    label: Seconds
+    choices: ["3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
+    default: "5"
+    help: >
+      The video's length, 3 to 15 seconds.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The video's frames go into a folder named after the shot inside this one, as
+      <source>.gtklingomnirefs_vNNN.<frame>.png, numbered on from the start frame, with a preview
+      movie of them. Each run takes the next free version. Leave empty for the show's renders folder.
+      Never inside .published.
+
+writes:
+  # Griptape's video, written by the gateway as its frames, for Nuke (decision 0074).
+  frames: {ext: png, video: true}
+
+runner:
+  type: api
+  endpoint: kling/omni
+  upload: {input: reference_image, reference_2: reference_image,
+          reference_3: reference_image, reference_4: reference_image}
+  send: {prompt: prompt, model_name: model_name, mode: mode, aspect_ratio: aspect_ratio, duration: duration}
+  fixed: {}
