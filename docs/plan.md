@@ -109,7 +109,7 @@ Griptape. It runs on the three pilot machines and the `rnd` project.
    gateway provider with an adapter that speaks its proxy directly, no engine on the farm
    (decision 0086). Built in pull requests: 1, the provider, adapter and stand-in; 2, the
    clip made as good as the provider takes (decision 0087); 3, the LTX alpha definition with its price,
-   licence line and policy rule, tried on a real clip.
+   licence line and policy rule, tried on a real clip (decision 0088; the first live run, 3 December, passed).
 9. **More fal.ai models (P6).** `comfyfarm fal draft <endpoint>` drafts a process.yaml from
    fal.ai's schema, and each one is reviewed. Gate: a new model is one reviewed process.yaml
    in one pull request.
@@ -161,7 +161,7 @@ After phase 13 (Rodeo login): paid jobs for other shows, and Rodeo's fal.ai acco
 place of Peter's (a key swap on the gateway). Until then a cap rests on a show name the
 client types. Decision records follow the steps from 0054.
 
-Still open: Griptape Cloud's price for LTX alpha generation and its limit on jobs at once, whether the proxy itself holds the 15 MB inline limit, and what the clip's encode setting should be (step 8).
+Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Cloud (the definition carries a $0.20 a second placeholder), Griptape's limit on jobs at once (the gateway has 2 lanes), and whether the proxy itself holds the 15 MB inline limit or only Griptape's nodes do.
 
 ## Progress
 

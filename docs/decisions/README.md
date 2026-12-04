@@ -93,3 +93,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0085](0085-automates-published-to-shotgrid.md) | The farm's Automates written to ShotGrid by the pipeline's client, and listed across shows | accepted |
 | [0086](0086-griptape-cloud-gateway-provider.md) | Griptape Cloud as a gateway provider: its model proxy spoken directly, no engine on the farm | accepted |
 | [0087](0087-a-clip-as-good-as-the-provider-takes.md) | A clip as good as the provider takes: the gateway steps the encode up until it fits | accepted |
+| [0088](0088-ltx-alpha-generation-from-griptape-cloud.md) | LTX alpha generation from Griptape Cloud: the first Griptape definition, on rnd first | accepted |

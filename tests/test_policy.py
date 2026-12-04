@@ -60,6 +60,7 @@ class TheFile(unittest.TestCase):
                           pf.unlisted_models, len(pf.quotas)), (1, "allow", "allow", 4, 2, "deny", 2))
         self.assertEqual([(r.name, r.shows, r.allow, r.deny) for r in pf.providers],
                          [("pilot-fal-on-rnd", ["rnd"], ["fal"], None),
+                          ("pilot-griptape-on-rnd", ["rnd"], ["griptape"], None),
                           ("example-no-python", ["exmpl2604"], None, ["python-local"])])
         b = pf.budgets                  # the pilot's (decision 0060)
         self.assertEqual((b.other_shows, b.confirm_above, b.warn_at), (0, 5, 0.8))
