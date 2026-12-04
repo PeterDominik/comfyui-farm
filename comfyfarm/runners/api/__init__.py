@@ -2,7 +2,7 @@
 
 An API definition runs at an outside provider, on the farm's gateway: runner.py is the
 runner (base.Runner), and each provider has an adapter here, named by its providers/<name>.yaml
-(`adapter: fal` is fal.py). The runner knows jobs, the run folder and the farm's files;
+(`adapter: fal` is fal.py, `adapter: griptape` griptape.py). The runner knows jobs, the run folder and the farm's files;
 an adapter knows one provider's HTTP API and its keys, which it sends to that provider and
 nowhere else.
 
@@ -31,7 +31,7 @@ again, so it is never paid for twice)."""
 
 from __future__ import annotations
 
-ADAPTERS = ("fal",)
+ADAPTERS = ("fal", "griptape")
 WRITES = ("frames", "movie")            # what an API definition may write: images, or a video (decision 0073)
 
 

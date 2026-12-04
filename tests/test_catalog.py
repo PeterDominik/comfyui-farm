@@ -64,10 +64,10 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
     def test_it_loads_in_menu_order(self):
         cat = C.load()
         self.assertEqual(cat.errors, [])
-        self.assertEqual(list(cat.providers), ["comfyui-local", "python-local", "fal"])
+        self.assertEqual(list(cat.providers), ["comfyui-local", "python-local", "fal", "griptape"])
         self.assertEqual([(p.label, p.runner, p.target, p.offsite) for p in cat.providers.values()],
                          [("ComfyUI Local", "comfyui", "pool", False), ("Python Local", "process", "pool", False),
-                          ("fal.ai", "api", "gateway", True)])
+                          ("fal.ai", "api", "gateway", True), ("Griptape Cloud", "api", "gateway", True)])
         self.assertEqual(list(cat.tasks), ["masking", "video", "image", "textures", "utility", "tests"])
         self.assertEqual([t.label for t in cat.tasks.values()], ["Masking", "Video", "Image", "Textures", "Utility",
                                                                   "Tests"])
@@ -176,7 +176,7 @@ class DefinitionPlaceTests(Tmp):
     def test_its_provider(self):
         self.assertEqual(self.definition(provider="comfyui-local").problems, [])
         self.assertEqual(self.definition(provider="nope").problems,
-                         ["provider: nope isn't in providers/ (it has comfyui-local, python-local, fal)"])
+                         ["provider: nope isn't in providers/ (it has comfyui-local, python-local, fal, griptape)"])
         self.assertEqual(self.definition(provider="fal").problems,
                          ["provider: fal runs runner.type api definitions, and this one is runner.type comfyui"])
         self.assertEqual(self.definition("gpu_test", provider="comfyui-local").problems,
@@ -414,8 +414,8 @@ class CheckTests(unittest.TestCase):
             bad = cli.check_catalog() + cli.check_workflows(DefinitionRegistry(REPO / "workflows"))
         self.assertEqual(bad, 0)
         text = out.getvalue()
-        self.assertIn("[ ok ] menus: 3 provider(s) (ComfyUI Local, Python Local, fal.ai), 6 task(s) (Masking, Video, "
-                      "Image, Textures, Utility, Tests)", text)
+        self.assertIn("[ ok ] menus: 4 provider(s) (ComfyUI Local, Python Local, fal.ai, Griptape Cloud), 6 task(s) "
+                      "(Masking, Video, Image, Textures, Utility, Tests)", text)
         self.assertIn("workflow sam3_ltx_alpha (", text)
         self.assertIn("in the menus under ComfyUI Local > Masking", text)
         self.assertIn("in the menus under Python Local > Tests (hidden from artists)", text)

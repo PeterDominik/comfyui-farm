@@ -45,6 +45,18 @@ gateway:
         # run, and the ledger keeps its estimates. For the stand-in, make it up too.
         billing: ~/.comfyfarm/fal_billing.key
 
+    # Griptape Cloud's model proxy (providers/griptape.yaml, decision 0086): off until you take the
+    # # out, list griptape in providers.enabled in the manager's config.yaml, and a policy rule
+    # allows it for the show. Its key is the Griptape account's GT_CLOUD_API_KEY, in a file of its own
+    # (chmod 600), on this machine only. As above, with live: false it sends jobs only to a stand-in
+    # on this machine (python tools/mock_griptape.py --gateway gateway.yaml, make the key up).
+    # griptape:
+    #   lanes: 2                   # its jobs at once; empty: providers/griptape.yaml's
+    #   url: http://127.0.0.1:8190 # the stand-in (tools/mock_griptape.py); empty with live: true
+    #   live: false                # true: send jobs to Griptape Cloud itself, which charges for them (url empty)
+    #   keys:
+    #     requests: ~/.comfyfarm/griptape_cloud.key
+
 log_dir: logs                    # logs/agent-<name>.log; relative = next to this file
 
 paths:
