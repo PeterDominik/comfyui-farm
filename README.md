@@ -2885,7 +2885,11 @@ runner:
   Kling O3 Pro's video edit, a clip of 3 to 15 seconds, a prompt and an optional reference image,
   $0.168 a second of the clip, its result as frames numbered on from the clip's first frame
   (fal.ai > Video > Kling O3 Pro (video edit)). `comfyfarm fal draft` drafts a `video_url` field
-  as such an input.
+  as such an input. `seedvr_upscale_image_fal` and `seedvr_upscale_video_fal` (decision 0217) are
+  SeedVR2's upscale of an image and of a clip, each side 1.5, 2, 3 or 4 times as long (fal.ai >
+  Image / Video): fal.ai bills them by the megapixel of the result, so the image one is held at 50
+  megapixels, the most a job can be, and the video one by the second of the clip, at a reviewed
+  price and the square of the factor (`provider_price: false`).
 - **What it costs** (decision 0059). An API definition has a `cost` block, from its
   provider's page for the model, reviewed like the rest of the definition:
   - `unit`: the provider's billing unit (image);

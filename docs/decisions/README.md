@@ -111,3 +111,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0214](0214-the-griptape-video-workflows.md) | The Griptape video workflows, as the farm's definitions | accepted |
 | [0215](0215-frames-from-a-zip-and-ltx-hdr.md) | Frames from a model's ZIP, and LTX HDR from Griptape Cloud | accepted |
 | [0216](0216-a-file-from-an-api-definition-and-rodin.md) | A file from an API definition, and Rodin from Griptape Cloud | accepted |
+| [0217](0217-seedvr2-upscaling-at-fal.md) | SeedVR2 upscaling, at fal.ai | accepted |

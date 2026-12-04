@@ -995,6 +995,41 @@ class TheGateway(Tmp):
         with self.assertRaises(ParamError):
             self.farm.plan("seedance2_i2v_fal", {**values, "duration": "auto"}, show="rnd")
 
+    def test_seedvr_image_upscale_is_held_at_its_ceiling_and_sends_the_factor_as_a_number(self):
+        """Decision 0217: $0.001 a megapixel, 50 megapixels held (2048 a side at a factor of 4 at most)."""
+        self.with_definitions("seedvr_upscale_image_fal")
+        g = self.gateway()
+        self.assertTrue(self.wait(g.runner.read_prices()))
+        values = {"input": f"{self.root}/shows/plate.png", "output_path": f"{self.root}/shows/out",
+                  "upscale_factor": "3"}
+        plan = self.farm.plan("seedvr_upscale_image_fal", values, show="rnd")
+        self.assertEqual((round(plan["cost"]["amount"], 4), plan["cost"]["source"]), (0.05, "provider"))
+        jid = self.farm.submit("seedvr_upscale_image_fal", values, "ann", show="rnd")["id"]
+        self.beat(g)
+        out = self.ended(jid)["outputs"]
+        self.assertEqual((out["frames"], Path(out["frame_pattern"] % 1).name), (1, "plate.seedvrupscaleimage_v001.0001.png"))
+        body = next(iter(self.mock.requests.values()))["input"]
+        self.assertTrue(body.pop("image_url").startswith(BASE + "/files/"))
+        self.assertEqual(body, {"upscale_factor": 3, "noise_scale": 0.1, "upscale_mode": "factor",
+                                "output_format": "png", "sync_mode": True})
+
+    def test_seedvr_video_upscale_is_priced_by_the_second_and_the_square_of_the_factor(self):
+        self.with_definitions("seedvr_upscale_video_fal")
+        g = self.gateway()
+        values = {"input": self.clip_frames(48), "output_path": f"{self.root}/shows/out"}
+        for factor, amount in (("1.5", 0.28125), ("2", 0.5), ("4", 2.0)):       # 2 seconds at $0.25 a second
+            plan = self.farm.plan("seedvr_upscale_video_fal", {**values, "upscale_factor": factor}, show="rnd")
+            self.assertEqual(round(plan["cost"]["amount"], 5), amount, factor)
+        jid = self.farm.submit("seedvr_upscale_video_fal", {**values, "upscale_factor": "1.5"}, "ann", show="rnd")["id"]
+        self.beat(g)
+        out = self.ended(jid)["outputs"]
+        self.assertEqual((out["frames"], out["first"]), (24, 1001))
+        body = next(iter(self.mock.requests.values()))["input"]
+        self.assertTrue(body.pop("video_url").startswith(BASE + "/files/"))
+        self.assertEqual(body, {"upscale_factor": 1.5, "noise_scale": 0.1, "output_quality": "high",
+                                "upscale_mode": "factor", "output_format": "X264 (.mp4)",
+                                "output_write_mode": "balanced", "sync_mode": True})
+
     def test_a_video_that_isnt_one_fails_the_job_and_leaves_no_frames(self):
         self.with_definitions("kling3_pro_i2v_fal")
         g = self.gateway()

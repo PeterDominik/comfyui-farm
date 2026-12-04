@@ -182,6 +182,22 @@ MODELS = {
         "generate_audio": (bool, False), "return_last_frame": (bool, False), "bitrate_mode": (str, False),
         "codec": (str, False), "end_user_id": (str, False),
     },
+    # SeedVR2, as fal.ai's model API described it on 4 December 2026 (comfyfarm fal draft): an image or a clip in,
+    # upscaled by a factor or to a target, an image or a video out.
+    "fal-ai/seedvr/upscale/image": {
+        "image_url": (str, True), "upscale_mode": ((ENUM, ("target", "factor")), False),
+        "upscale_factor": (float, False), "target_resolution": ((ENUM, ("720p", "1080p", "1440p", "2160p")), False),
+        "noise_scale": (float, False), "seed": (int, False), "enable_safety_checker": (bool, False),
+        "output_format": ((ENUM, ("png", "jpg", "webp")), False), "sync_mode": (bool, False),
+    },
+    "fal-ai/seedvr/upscale/video": {
+        "video_url": (str, True), "upscale_mode": ((ENUM, ("target", "factor")), False),
+        "upscale_factor": (float, False), "target_resolution": ((ENUM, ("720p", "1080p", "1440p", "2160p")), False),
+        "noise_scale": (float, False), "seed": (int, False), "enable_safety_checker": (bool, False),
+        "output_format": ((ENUM, ("X264 (.mp4)", "VP9 (.webm)", "PRORES4444 (.mov)", "GIF (.gif)")), False),
+        "output_quality": ((ENUM, ("low", "medium", "high", "maximum")), False),
+        "output_write_mode": ((ENUM, ("fast", "balanced", "small")), False), "sync_mode": (bool, False),
+    },
     # As fal.ai's page describes it (2 December 2026, its llms.txt): a clip and a prompt in, a video out.
     "fal-ai/kling-video/o3/pro/video-to-video/edit": {
         "prompt": (str, True), "video_url": (str, True), "image_urls": (list, False), "elements": (list, False),
@@ -195,7 +211,8 @@ MODELS = {
     },
 }
 # What each returns, when it isn't a list of images: BiRefNet's one image.
-OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/kling-video/v3/pro/image-to-video": "video",
+OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/seedvr/upscale/image": "image",
+          "fal-ai/seedvr/upscale/video": "video", "fal-ai/kling-video/v3/pro/image-to-video": "video",
           "fal-ai/kling-video/v3/pro/text-to-video": "video", "alibaba/wan-3.0/image-to-video": "video",
           "alibaba/wan-3.0/text-to-video": "video", "bytedance/seedance-2.0/image-to-video": "video",
           "bytedance/seedance-2.0/text-to-video": "video", "fal-ai/kling-video/o3/pro/video-to-video/edit": "video"}
@@ -204,6 +221,9 @@ OUTPUT = {"fal-ai/birefnet/v2": "image", "fal-ai/kling-video/v3/pro/image-to-vid
 # Endpoints fal.ai's pricing API answers 404 for, the whole call with them (Seedance 2.0's, as
 # Peter's drafts found on 1 December 2026: it bills them by the token).
 UNPRICED = {"bytedance/seedance-2.0/image-to-video", "bytedance/seedance-2.0/text-to-video"}
+# Endpoints fal.ai prices by the megapixel of every frame it makes, which a definition holds by the second of the
+# clip it was given, at a reviewed price (SeedVR2's video, decision 0217): the size isn't known beforehand.
+HELD_PER_SECOND = {"fal-ai/seedvr/upscale/video"}
 AUDIO = {"fal-ai/kling-video/v3/pro/image-to-video": 1.5, "fal-ai/kling-video/v3/pro/text-to-video": 1.5}
 # What the model API says of each, beside its schema (fal.ai's model pages, 25 November 2026).
 ABOUT = {
@@ -239,6 +259,12 @@ ABOUT = {
                                                 "description": "Kling 3.0 Pro: Top-tier text-to-video with cinematic "
                                                                "visuals, fluid motion, and native audio generation, "
                                                                "with multi-shot support."},
+    "fal-ai/seedvr/upscale/image": {"display_name": "SeedVR2 image", "category": "image-to-image",
+                                    "license_type": "commercial", "status": "active",
+                                    "description": "Use SeedVR2 to upscale your images."},
+    "fal-ai/seedvr/upscale/video": {"display_name": "SeedVR2 video", "category": "video-to-video",
+                                    "license_type": "commercial", "status": "active",
+                                    "description": "Upscale your videos using SeedVR2 with temporal consistency."},
     "fal-ai/flux-2-pro": {"display_name": "Flux 2 Pro", "category": "text-to-image", "license_type": "commercial",
                           "status": "active", "description": "Image editing with FLUX.2 [pro] from Black Forest "
                           "Labs. Ideal for high-quality image manipulation, style transfer, and sequential editing "
@@ -325,6 +351,8 @@ PRICES = {"fal-ai/nano-banana-2/edit": (0.08, "images", "USD"),      # "images",
           "fal-ai/nano-banana-2": (0.08, "images", "USD"),
           "fal-ai/nano-banana-pro": (0.15, "images", "USD"),
           "fal-ai/birefnet/v2": (0.000575, "compute seconds", "USD"),     # Peter's draft, 25 November
+          "fal-ai/seedvr/upscale/image": (0.001, "megapixels", "USD"),      # its pricing API, 4 December
+          "fal-ai/seedvr/upscale/video": (0.001, "megapixels", "USD"),
           "fal-ai/flux-2-pro": (0.03, "processed megapixels", "USD"),      # Peter's draft, 26 November
           # Billed by the token: fal.ai's pricing API says $1 a "unit" (Peter's drafts, 27 November).
           "openai/gpt-image-2": (1.0, "unit", "USD"),
@@ -640,7 +668,7 @@ class MockFal:
             if ctype != "video/mp4" or body[4:8] != b"ftyp":
                 problems.append({"loc": ["body", "video_url"], "msg": "The video must be an MP4 or MOV file",
                                  "type": "invalid_video"})
-        if data.get("output_format", "png") != "png":
+        if data.get("output_format", "png") not in ("png", "X264 (.mp4)"):       # SeedVR's video is an MP4
             problems.append({"loc": ["body", "output_format"], "msg": "The stand-in makes PNGs only",
                              "type": "feature_not_supported"})
         return problems
