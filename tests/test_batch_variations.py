@@ -1,6 +1,6 @@
-"""Batch's Variations (static/batch.js, decision 0203): one input, the same for every row, and a row
-for each combination of the values given to some of the workflow's fields, each named after its
-variation; what the page and its script hold for it.
+"""Batch's Variations (static/batch.js, decisions 0203 and 0XXX): one input, the same for every row, and
+a table whose every row is one job, named after the values it varies; the publish each row asks for;
+what the page and its script hold for it.
 
 The Variations' arithmetic touches no page, so node runs it alone (with a stand-in `window` for the
 script's one line that needs one). Skipped where node isn't installed; GitHub's runners have it."""
@@ -46,15 +46,20 @@ function afterFreshFill(workflows, rows, fill, fillSet, cols) {
   const moved = bFreshFill(cols);
   return { values: batch.rows.map(r => r.values), moved: moved.map(r => r.key), fill: batch.fill };
 }
-function madeAgain(workflows, rows, fill, v, vcard) {
-  withTable(workflows, rows, fill, {}, v, vcard);
-  return bVarRows(workflows[0], new Map(rows.map(r => [r.key, r])));
+function published(fill, row) {
+  batch.fill = fill;
+  return bPublish(row);
 }
 """
 
 
-def vary(fields, **values):
-    return {"input": "x", "vary": fields, "values": values}
+def vary(fields):
+    return {"input": "x", "vary": fields}
+
+
+def rows(*values):
+    """A table's rows as the arithmetic reads them: their values."""
+    return [{"key": f"r{i}", "values": v} for i, v in enumerate(values)]
 
 
 @unittest.skipUnless(NODE, "node isn't installed")
@@ -78,16 +83,6 @@ class TheArithmetic(unittest.TestCase):
                                      ["bVarKind", [SAMPLER]], ["bVarKind", [FLIP]]),
                          ["whole number, 0 or more", "number, 0.25 to 4", "text", "one of 2", "on or off"])
 
-    def test_a_range_in_one_click(self):
-        seeds, mp, steps, prompt, tight = self.run_js(
-            ["bVarRange", [SEED, ""]], ["bVarRange", [MEGAPIXELS, 1.0]], ["bVarRange", [STEPS, ""]],
-            ["bVarRange", [PROMPT, ""]], ["bVarRange", [{**MEGAPIXELS, "min": 1.0, "max": 1.2}, 1.0]])
-        self.assertEqual(seeds, {"values": [str(i) for i in range(1, 9)], "label": "1 to 8, step 1"})   # eight takes
-        self.assertEqual(mp, {"values": ["0.5", "1", "1.5", "2"], "label": "0.5 to 2, step 0.5"})    # 0 is under 0.25
-        self.assertEqual(steps, {"values": ["16", "18", "20", "22", "24"], "label": "16 to 24, step 2"})   # default
-        self.assertIsNone(prompt)
-        self.assertIsNone(tight)                                                                     # no room for two
-
     def test_values_as_typed(self):
         cases = [(SEED, "1, 2, 5", []), (SEED, "1 to 4", []), (MEGAPIXELS, "0.5 to 2 step 0.5", []),
                  (SEED, "1.5", []), (MEGAPIXELS, "5", []), (SEED, "1 to 100", []), (SEED, "2, 3", ["2"]),
@@ -103,42 +98,92 @@ class TheArithmetic(unittest.TestCase):
         self.assertEqual(got[5]["why"], "1 to 100 is 100 values: 64 at most.")
         self.assertEqual(got[6], {"values": ["3"], "why": ""})                    # the ones already there are left out
         self.assertEqual(got[7]["why"], "Already there.")
-        self.assertEqual(got[8]["why"], "Type a value first, then Add.")
+        self.assertEqual(got[8]["why"], "Type a value first.")
         self.assertIn("Seed takes numbers", got[9]["why"])
         self.assertEqual(got[10], {"values": ["remove the mic, keep its shadow"], "why": ""})   # a text: commas and all
         self.assertEqual(got[11], {"values": ["dpmpp_2m"], "why": ""})
         self.assertEqual(got[12], {"values": [False], "why": ""})
         self.assertEqual(got[13]["why"], "Sampler has no ddim.")
 
-    def test_a_row_for_each_combination(self):
-        v = vary(["seed", "prompt"], seed=["1", "2"], prompt=["remove the mic", "remove the mic, keep its shadow"])
-        combos, count, formula = self.run_js(["bVarCombos", [FLUX, v, {}]], ["bVarCount", [FLUX, v]],
-                                             ["bVarFormula", [FLUX, v]])
-        self.assertEqual([c["label"] for c in combos],     # the first field picked changes slowest; a text by its place
-                         ["seed 1 · prompt 1", "seed 1 · prompt 2", "seed 2 · prompt 1", "seed 2 · prompt 2"])
-        self.assertEqual(combos[1]["vals"], {"seed": "1", "prompt": "remove the mic, keep its shadow"})
-        self.assertEqual(len({c["key"] for c in combos}), 4)
-        self.assertEqual((count, formula), (4, "2 seeds × 2 prompts"))
-        again = self.run_js(["bVarCombos", [FLUX, vary(["seed", "prompt"], seed=["1", "2", "3"],
-                                                       prompt=v["values"]["prompt"]), {}]])[0]
-        self.assertEqual(again[:2], combos[:2])        # the same values, the same key: a row made again keeps its edits
+    def test_a_range_or_lines_make_rows(self):
+        got = self.run_js(["bVarSpread", [SEED, "1 to 4"]], ["bVarSpread", [SEED, "3"]],
+                          ["bVarSpread", [PROMPT, "a, b"]], ["bVarSpread", [MEGAPIXELS, "0.5, 1"]],
+                          ["bVarSpread", [SEED, "1 to 100"]],
+                          ["bVarLines", ["blurry\nwarped\r\n\nnoisy\t1\n"]], ["bVarLines", ["one line\n"]])
+        self.assertEqual(got[0], {"values": ["1", "2", "3", "4"], "why": ""})
+        self.assertIsNone(got[1])                                   # one value: the cell keeps it as it is
+        self.assertIsNone(got[2])                                   # a text's commas are its own
+        self.assertEqual(got[3], {"values": ["0.5", "1"], "why": ""})
+        self.assertEqual(got[4]["why"], "1 to 100 is 100 values: 64 at most.")
+        self.assertEqual(got[5], ["blurry", "warped", "noisy"])     # a spreadsheet's column: each line's first cell
+        self.assertIsNone(got[6])
 
-    def test_the_fill_rows_value_and_the_rest(self):
-        wf = {"name": "x", "params": [INPUT, MEGAPIXELS, SAMPLER, FLIP, SEED]}
-        v = vary(["megapixels", "sampler", "flip", "gone"], megapixels=[], sampler=["euler", "dpmpp_2m"],
-                 flip=[True, False])
-        combos, count, formula = self.run_js(["bVarCombos", [wf, v, {"megapixels": "1.5"}]], ["bVarCount", [wf, v]],
-                                             ["bVarFormula", [wf, v]])
-        self.assertEqual([c["label"] for c in combos][:2], ["megapixels 1.5 · sampler euler · flip on",
-                                                            "megapixels 1.5 · sampler euler · flip off"])
-        self.assertEqual(combos[2]["label"], "megapixels 1.5 · sampler DPM++ 2M · flip on")   # a choice by its label
-        self.assertEqual((count, formula), (4, "1 megapixels × 2 samplers × 2 flips"))  # a field it hasn't: left out
-        self.assertEqual(self.run_js(["bVarCount", [wf, vary([])]], ["bVarFormula", [wf, vary([])]]),
-                         [0, "pick a field to vary"])
+    def test_each_row_named_after_its_values(self):
+        wf = {"name": "x", "params": [INPUT, PROMPT, MEGAPIXELS, SAMPLER, FLIP, SEED]}
+        table = rows({"seed": "3", "prompt": "b"}, {"seed": "1", "prompt": "a"}, {"seed": "3", "prompt": "a"},
+                     {"seed": "", "prompt": "b"})
+        labels, none, gone = self.run_js(["bVarLabels", [wf, vary(["seed", "prompt"]), table]],
+                                         ["bVarLabels", [wf, vary([]), table[:2]]],
+                                         ["bVarLabels", [wf, vary(["gone", "seed"]), table[:1]]])
+        # A number by its value, a text by its place down the table.
+        self.assertEqual(labels, ["seed 3 · prompt 1", "seed 1 · prompt 2", "seed 3 · prompt 2", "seed – · prompt 1"])
+        self.assertEqual(none, ["row 1", "row 2"])
+        self.assertEqual(gone, ["seed 3"])                          # a field this workflow hasn't: left out
+        more = rows({"sampler": "dpmpp_2m", "flip": True, "megapixels": 1.5})
+        self.assertEqual(self.run_js(["bVarLabels", [wf, vary(["sampler", "flip", "megapixels"]), more]])[0],
+                         ["sampler DPM++ 2M · flip on · megapixels 1.5"])
 
-    def test_no_more_than_64(self):
-        v = vary(["seed", "megapixels"], seed=[str(i) for i in range(1, 17)], megapixels=["0.5", "1", "1.5", "2", "3"])
-        self.assertEqual(self.run_js(["bVarCount", [FLUX, v]], ["bVarCombos", [FLUX, v, {}]]), [80, []])
+    def test_every_combination(self):
+        table = rows({"seed": "1", "prompt": "a", "megapixels": "2"}, {"seed": "2", "prompt": "a"},
+                     {"seed": "2", "prompt": "b"})
+        e, = self.run_js(["bVarEvery", [FLUX, vary(["seed", "prompt"]), table]])
+        self.assertEqual((e["n"], e["formula"], e["done"]), (4, "2 seeds × 2 prompts", False))
+        # The first field changing slowest; a combination there already keeps its row (its other cells, its job).
+        self.assertEqual([(c["vals"], c["from"]) for c in e["combos"]],
+                         [({"seed": "1", "prompt": "a"}, 0), ({"seed": "1", "prompt": "b"}, None),
+                          ({"seed": "2", "prompt": "a"}, 1), ({"seed": "2", "prompt": "b"}, 2)])
+        done, = self.run_js(["bVarEvery", [FLUX, vary(["seed", "prompt"]), table + rows({"seed": "1", "prompt": "b"})]])
+        self.assertTrue(done["done"])
+        big = rows(*[{"seed": str(i), "megapixels": str(i % 5)} for i in range(13)])
+        over, nothing = self.run_js(["bVarEvery", [FLUX, vary(["seed", "megapixels"]), big]],
+                                    ["bVarEvery", [FLUX, vary([]), big]])
+        self.assertEqual((over["n"], over["combos"]), (65, []))      # 64 at most
+        self.assertEqual((nothing["n"], nothing["combos"]), (0, []))
+
+    def test_the_same_job_twice(self):
+        table = rows({"input": "x", "seed": "1", "prompt": "a"}, {"input": "x", "seed": 1, "prompt": "a"},
+                     {"input": "x", "seed": "2", "prompt": "a"},
+                     {"input": "x", "seed": "1", "prompt": "a", "$description": "another"})
+        self.assertEqual(self.run_js(["bVarSame", [FLUX, table]])[0], [-1, 0, -1, 0])
+
+    def test_numbered_down_the_table(self):
+        up, empty, steps = self.run_js(["bVarCountUp", [SEED, rows({"seed": "4"}, {"seed": "9"}, {"seed": ""})]],
+                                       ["bVarCountUp", [SEED, rows({"seed": ""}, {})]],
+                                       ["bVarCountUp", [{**STEPS, "multiple_of": 5}, rows({"steps": 20}, {}, {})]])
+        self.assertEqual(up, ["4", "5", "6"])
+        self.assertEqual(empty, ["1", "2"])                         # a seed from 1, though 0 would do
+        self.assertEqual(steps, ["20", "25", "30"])
+
+    def test_a_number_cell_keeps_what_isnt_one(self):
+        row = {"values": {"input": "x", "seed": "7", "megapixels": "1 to 3", "prompt": "a", "negative": ""}}
+        self.assertEqual(self.run_js(["bParams", [FLUX, row]])[0],
+                         {"input": "x", "seed": 7, "megapixels": "1 to 3", "prompt": "a"})   # the farm says why
+
+    def test_published_with_its_variation(self):
+        fill = {"$step": "comp", "$template": "_global/default", "$dry": True, "$description": ""}
+        row = {"label": "seed 2 · prompt 1", "vals": {"seed": "2"},
+               "values": {"$publish": True, "$description": "", "$step": "lay"}}
+        own = {**row, "values": {**row["values"], "$description": " hero take "}}
+        plain = {"values": {"$publish": True, "$description": ""}}
+        off = {**row, "values": {"$publish": False}}
+        got = self.run_js(["published", [fill, row]], ["published", [fill, own]], ["published", [fill, plain]],
+                          ["published", [fill, off]])
+        # The step, template and dry run are "When each job is done"'s, for every row: not a row's own any more.
+        self.assertEqual(got[0], {"step": "comp", "template": "_global/default", "description": "seed 2 · prompt 1",
+                                  "dry_run": True})
+        self.assertEqual(got[1]["description"], "hero take")
+        self.assertIsNone(got[2]["description"])                    # not a variation: the farm's own description
+        self.assertIsNone(got[3])
 
     def test_a_changed_default_leaves_the_varied_fields_alone(self):
         # The farm's default for Megapixels went from 1 to 1.5: the rows following the fill take it, but not
@@ -150,23 +195,6 @@ class TheArithmetic(unittest.TestCase):
         got = self.run_js(["afterFreshFill", [[FLUX], rows, {"megapixels": "1"}, {}, [newer]]])[0]
         self.assertEqual([v["megapixels"] for v in got["values"]], [1.5, "2", "0.5"])
         self.assertEqual((got["moved"], got["fill"]["megapixels"]), (["a"], 1.5))
-
-    def test_made_again_keeps_edits_and_jobs(self):
-        v = vary(["seed"], seed=["1", "2", "3"])
-        v["input"] = "https://rodeofx.shotgrid.autodesk.com/detail/Version/4926244 990"
-        combos = self.run_js(["bVarCombos", [FLUX, v, {}]])[0]
-        edited = {"key": combos[0]["key"], "label": "seed 1", "vals": {"seed": "1"}, "job": None,
-                  "values": {"input": "old", "seed": "1", "megapixels": "2"}}
-        sent = {"key": combos[1]["key"], "label": "seed 2", "vals": {"seed": "2"}, "job": {"id": "j2"},
-                "values": {"input": "old", "seed": "2", "megapixels": "1"}}
-        version = {"shot": "hm151_1290"}
-        rows = self.run_js(["madeAgain", [[FLUX], [edited, sent], {"megapixels": "1", "prompt": "a"}, v,
-                                          {"link": v["input"], "version": version}]])[0]
-        self.assertEqual([r["label"] for r in rows], ["seed 1", "seed 2", "seed 3"])
-        self.assertEqual(rows[0]["values"], {"input": v["input"], "seed": "1", "megapixels": "2"})   # edit, new input
-        self.assertEqual(rows[1], sent)                                                            # sent: as it was
-        self.assertEqual(rows[2]["values"], {"megapixels": "1", "prompt": "a", "input": v["input"], "seed": "3"})
-        self.assertEqual((rows[2]["version"], rows[2]["ticked"], rows[2]["job"]), (version, True, None))
 
     def test_named_after_the_shot_and_the_variation(self):
         self.assertEqual(self.run_js(
@@ -201,13 +229,20 @@ class ThePage(unittest.TestCase):
     def test_its_panel(self):
         panel = self.html[self.html.index('<div class="bsrc" id="srcVary" hidden>'):]
         panel = panel[:panel.index('<div id="plInfo">')]
-        for el in ('id="vInput"', 'id="vCard"', 'id="vCount"', 'id="vRows"', 'id="vMore"', 'id="vClear"', 'id="vMake"'):
+        for el in ('id="vInput"', 'id="vCard"', 'id="vChips"'):
             self.assertIn(el, panel)
         self.assertIn("Input, the same for every row", panel)
-        self.assertIn("Each combination is one row and one job.", panel)
+        self.assertIn("<b>one row is one job</b>", panel)
+        self.assertNotIn('id="vMake"', self.html)                    # no more Make rows: the rows are the table's
+        # Under the table: Add a row, Every combination, Clear; the row's copy and take out in its first cell.
+        self.assertLess(self.html.index('<table id="batchTable">'),
+                        self.html.index('<div class="vtools" id="vTools" hidden>'))
+        for el in ('id="vAdd"', 'id="vEvery"', 'id="vClear"', "data-vcopy=", "data-vdrop=", "data-vcount="):
+            self.assertIn(el, self.js)
         css = self.html[self.html.index("<style>"):self.html.index("</style>")]
         self.assertIn("#srcVary[hidden] { display: none; }", css)          # the grid would show it otherwise
         self.assertIn("#batchTable th.b-vary { color: var(--accent-text); }", css)
+        self.assertIn(".vtools[hidden] { display: none; }", css)
         phone = css[css.index("@media (max-width: 760px)"):]
         self.assertIn("#srcVary { grid-template-columns: minmax(0, 1fr); }", phone)
 
@@ -217,6 +252,15 @@ class ThePage(unittest.TestCase):
         self.assertIn("job: r.job || null, label: r.label, vals: r.vals", self.js)
         self.assertIn("const BATCH_VARY_MAX = 64;", self.js)
         self.assertIn('const BATCH_SRCS = ["playlist", "query", "variations"];', self.js)
+
+    def test_when_each_job_is_done(self):
+        # Under the workflow, on every source: the fill's Publish, step, template, description and dry run.
+        panel = self.html[self.html.index('<div class="wfpanel">', self.html.index('id="tab-batch"')):]
+        panel = panel[:panel.index('<div class="bsrc" id="srcPlaylist">')]
+        self.assertIn('<div class="bpub" id="bPub" hidden></div>', panel)
+        for name in ("$publish", "$step", "$template", "$description", "$dry"):
+            self.assertIn(f'data-pub="{name}"', self.js)
+        self.assertIn("Empty = the row's variation", self.js)
 
     def test_the_readme_says_how(self):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
