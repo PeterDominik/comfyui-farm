@@ -1,0 +1,95 @@
+# Rodin 3D (text to 3D), run by Griptape Cloud (decisions 0211, 0216): the model Rodeo's artists run from
+# Griptape's Nuke gizmo (rodin_3d), with the farm's menu, show rules and ledger. Reviewed 4 December 2026
+# against Griptape's node source and a live probe of the proxy: a prompt alone came back in 119 seconds as one
+# GLB.
+#
+# An API definition (decisions 0055, 0056, 0086): the job runs at Griptape Cloud, sent by the farm's gateway, never
+# on a farm GPU, and Rodeo's Griptape account pays. Full reference: "API definitions and the gateway" and "Griptape
+# Cloud" in README.md. The gateway sends it to Griptape Cloud itself only with providers.griptape.live: true in
+# gateway.yaml (decision 0086); otherwise to the stand-in (tools/mock_griptape.py).
+
+id: rodin_txt_griptape
+label: Rodin 3D (text to 3D)
+description: >
+  Makes a 3D model from a prompt with Hyper3D's Rodin Gen-2, run by Griptape Cloud: a GLB with
+  its textures in it. The prompt leaves Rodeo's network: it is sent to Griptape Cloud, and on to
+  Hyper3D, outside Rodeo, on Rodeo's Griptape account.
+tag: gtrodintxt                              # in the output file names: <shot>.gtrodintxt_vNNN.glb
+task: utility                   # in the menus: Griptape Cloud > Utility > Rodin 3D (text to 3D)
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: rodin-gen2-txt
+class: interactive
+limits: {max_minutes: 30}       # at Griptape Cloud, queue included; then it is cancelled (a started job is billed)
+# No model weights on the farm: the model is Hyper3D's, run by Griptape Cloud. Rodeo's use of Griptape Cloud is
+# cleared for production (Peter, 3 December), with Griptape's own licence for it (decision 0070).
+models: [{file: rodin/gen2, licence: griptape-cloud}]
+# What a job costs (decision 0059): a PLACEHOLDER until Rodeo's rate is known. Griptape Cloud has no price list the
+# gateway reads (decision 0086); Rodin's own answer says 0.5 consumed for the cheapest model, in credits whose price
+# isn't known, so $1.00 a model is held, for the dearest. Change this number, not the code.
+cost:
+  unit: model
+  price: 1.00
+  provider_price: false
+  quantity: 1
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+
+params:
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      The object to make, in plain words: what it is, its shape, its material and look.
+
+  material:
+    type: choice
+    label: Material
+    choices: [PBR, Shaded, All]
+    default: PBR
+    help: >
+      PBR has the maps (colour, roughness, metal, normal) in the GLB; Shaded has the lighting baked into the colour.
+      All makes both and the farm keeps the biggest, the PBR one.
+
+  quality:
+    type: choice
+    label: Quality
+    choices: [extra-low, low, medium, high]
+    default: medium
+    help: >
+      The mesh's detail: about 4,000, 8,000, 18,000 or 50,000 faces (as quads). The finer ones take longer.
+
+  mesh_mode:
+    type: choice
+    label: Mesh
+    choices: [Quad, Raw]
+    default: Quad
+    help: Quad makes a mesh of quadrilaterals, ready to work on; Raw triangles, as the model made them.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    max: 65535
+    default: 42
+    help: The same seed with the same inputs gives much the same model again.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the model goes, on show storage, e.g. /rdo/shows/<show>/_project_ref/_cg/comfyui/renders: with no input
+      image, it says which show the job is for. It is named after the folder's shot, else its show, as
+      <shot>.gtrodintxt_vNNN.glb. Each run takes the next free version. Never inside .published.
+
+writes:
+  file: {ext: glb}                      # Rodin's GLB, named after the job (decision 0216)
+
+runner:
+  type: api
+  endpoint: rodin/gen2
+  upload: {}
+  send: {prompt: prompt, material: material, quality: quality, mesh_mode: mesh_mode, seed: seed}
+  fixed:
+    geometry_file_format: glb

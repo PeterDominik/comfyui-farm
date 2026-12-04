@@ -162,6 +162,14 @@ def _writes(wf, model) -> list[str]:
         elif frames_ext != "png":
             return [f"writes.frames.ext: a video's frames are written as PNGs, not {wf.frames_ext}"]
         return []
+    if model.takes == "model_3d":
+        wrote = (wf.writes or {}).get("file")
+        if wrote is None or frames_ext or movie is not None:
+            return [f"writes: {wf.api['endpoint']} makes a 3D model: write it as a file "
+                    f"(writes: {{file: {{ext: glb}}}})"]
+        if str((wrote or {}).get("ext") or "").lower() != "glb":
+            return ["writes.file.ext: the 3D model is a GLB: writes: {file: {ext: glb}}"]
+        return []
     if model.takes == "archive":
         if movie is not None or from_video or not getattr(wf, "frames_from_archive", False):
             return [f"writes: {wf.api['endpoint']} returns a ZIP of frames: write them as they are "
@@ -475,7 +483,10 @@ class Adapter:
         hour: the runner downloads it at once); the ProRes cutout beside it is not taken yet."""
         if "artifacts" in result:
             kind = result.get("takes")
-            urls = [a["url"] for a in result["artifacts"] if a.get("kind") == kind]
+            made = [a for a in result["artifacts"] if a.get("kind") == kind]
+            if kind == "model_3d":          # a model with several files (a GLB of each material): the largest, as
+                made.sort(key=lambda a: -(a.get("size_bytes") or 0))     # Griptape's own node takes it
+            urls = [a["url"] for a in made]
             return urls if kind == "image" else urls[:1]
         files = result.get("result") if isinstance(result.get("result"), dict) else {}
         url = files.get(RESULT_FILE)

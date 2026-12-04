@@ -32,7 +32,7 @@ from typing import Callable
 
 from . import ApiError
 
-IMAGE, VIDEO, ARCHIVE = "image", "video", "archive"
+IMAGE, VIDEO, ARCHIVE, MODEL_3D = "image", "video", "archive", "model_3d"
 
 
 @dataclass(frozen=True)
@@ -132,6 +132,29 @@ def _within(what: str, value, allowed) -> None:
 # ------------------------------------------------------------------ LTX
 def _ltx_alpha(fields: dict, inputs: dict, info: Info) -> dict:
     return {"video_uri": data(inputs["video_uri"][0])}
+
+
+RODIN_QUALITY = ("extra-low", "low", "medium", "high")        # 4,000, 8,000, 18,000 and 50,000 faces (Quad)
+
+
+def _rodin(fields: dict, inputs: dict, info: Info) -> dict:
+    prompt = str(fields.get("prompt") or "").strip()
+    images = inputs.get("image", [])
+    if not prompt and not images:
+        _refuse("Rodin needs a prompt or at least one image")
+    _within("quality", fields.get("quality", "medium"), RODIN_QUALITY)
+    out = {"tier": "Gen-2", "geometry_file_format": fields.get("geometry_file_format", "glb"),
+           "material": fields.get("material", "PBR"), "quality": fields.get("quality", "medium"),
+           "mesh_mode": fields.get("mesh_mode", "Quad")}
+    if fields.get("seed") is not None:
+        out["seed"] = int(fields["seed"])
+    if prompt:
+        out["prompt"] = prompt
+    if images:
+        out["images"] = [data(t) for t in images]
+        if len(images) > 1:
+            out["condition_mode"] = fields.get("condition_mode", "concat")
+    return out
 
 
 HDR_SPACES = ("acescg", "acescct", "srgb_linear", "aces2065-1")
@@ -392,6 +415,13 @@ MODELS = {
         proxy=lambda f: "ltx:video-alpha-gen", fields={}, uploads={"video_uri": VIDEO}, needs=("video_uri",),
         assemble=_ltx_alpha, takes=VIDEO, route="result"),
     # LTX HDR (decision 0215): a clip in, a ZIP of EXR frames out (half float, tagged with the colourspace asked for).
+    # Rodin Gen-2 (decision 0216): images and a prompt in, a 3D model out (the largest, as Griptape's node takes it).
+    "rodin/gen2": Model(
+        proxy=lambda f: "rodin-gen2", uploads={"image": "images"}, maximum={"image": 5}, assemble=_rodin,
+        takes=MODEL_3D,
+        fields={"prompt": None, "geometry_file_format": ("glb",), "material": ("PBR", "Shaded", "All"),
+                "quality": RODIN_QUALITY, "mesh_mode": ("Quad", "Raw"), "seed": None,
+                "condition_mode": ("concat", "fuse")}),
     "ltx/video-hdr": Model(
         proxy=lambda f: "ltx-hdr-2:video-to-video-hdr", fields={"output_colorspace": HDR_SPACES},
         uploads={"video_uri": VIDEO}, needs=("video_uri",), assemble=_ltx_hdr, takes=ARCHIVE),
