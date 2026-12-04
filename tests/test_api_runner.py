@@ -442,10 +442,10 @@ class WhatIsSent(Tmp):
         self.assertEqual(F.check(self.definition(movie(None), "noext")),
                          ["writes.movie.ext: fal.ai's video models make MP4s: writes: {movie: {ext: mp4}}"])
         self.assertEqual(writes_problems(self.definition(both, "both")),
-                         ["writes: an API definition writes frames or a movie, not both: what a model returns is "
-                          "one or the other"])
+                         ["writes: an API definition writes frames, a movie or a file, one of them: what a model "
+                          "returns is one or the other"])
         self.assertEqual(writes_problems(self.definition(model, "model")),
-                         ["writes.model: an API definition writes frames (images) or a movie (a video)"])
+                         ["writes.model: an API definition writes frames (images), a movie (a video) or a file"])
 
     def test_what_fal_made(self):
         """Its images, or its video (Kling, Seedance and Wan answer {"video": {"url", ...}})."""

@@ -164,6 +164,30 @@ def _videos(d: dict) -> list:
     return [("video", "video/mp4", _VIDEO[0])]
 
 
+def _rodin(d: dict) -> list:
+    bad = _only(d, ("tier", "geometry_file_format", "material", "quality", "mesh_mode", "seed", "prompt", "images",
+                    "condition_mode"), ("tier", "geometry_file_format", "material", "quality", "mesh_mode"))
+    if d.get("tier") != "Gen-2":
+        bad.append({"loc": ["body", "tier"], "msg": "Gen-2"})
+    if not d.get("prompt") and not d.get("images"):
+        bad.append({"loc": ["body"], "msg": "Either images or a prompt must be provided"})
+    if len(d.get("images") or []) > 1 and "condition_mode" not in d:
+        bad.append({"loc": ["body", "condition_mode"], "msg": "needed with more than one image"})
+    if len(d.get("images") or []) <= 1 and "condition_mode" in d:
+        bad.append({"loc": ["body", "condition_mode"], "msg": "only with more than one image"})
+    if not all(_uri(u, "image") for u in d.get("images") or []):
+        bad.append({"loc": ["body", "images"], "msg": "a list of data URIs"})
+    return bad
+
+
+def _glbs(d: dict) -> list:
+    """What Rodin makes: a GLB (several for material All: the biggest has the textures) and a preview image."""
+    small = ("model_3d", "model/gltf-binary", b"glTF\x02\x00\x00\x00" + b"shaded" * 8)
+    big = ("model_3d", "model/gltf-binary", b"glTF\x02\x00\x00\x00" + b"pbr" * 200)
+    return ([small, big] if d.get("material") == "All" else [small if d.get("material") == "Shaded" else big]) \
+        + [("image", "image/webp", b"RIFF\x00\x00\x00\x00WEBP")]
+
+
 def _ltx_hdr(d: dict) -> list:
     bad = _only(d, ("video_uri", "output_colorspace"), ("video_uri",))
     if not _uri(d.get("video_uri"), "video"):
@@ -242,7 +266,7 @@ ARTIFACT_MODELS = {
     "topaz-enhance": (_topaz_enhance, _images), "topaz-matting": (_topaz_matting, _images),
     **{m: (_seedance, _videos) for m in ("dreamina-seedance-2-0-260128", "dreamina-seedance-2-0-fast-260128",
                                          "dreamina-seedance-2-0-mini-260615", "dreamina-seedance-2-5-260628")},
-    "ltx-hdr-2:video-to-video-hdr": (_ltx_hdr, _hdr),
+    "ltx-hdr-2:video-to-video-hdr": (_ltx_hdr, _hdr), "rodin-gen2": (_rodin, _glbs),
     "kling-v3-omni:omnivideo": (_kling_omni, _videos), "kling-video-o1:omnivideo": (_kling_omni, _videos),
     "kling-4.0:omnivideo": (_kling_4, _videos), "kling-4.0-flash:omnivideo": (_kling_4, _videos),
 }

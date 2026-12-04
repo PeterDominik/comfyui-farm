@@ -121,3 +121,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0217](0217-the-griptape-image-workflows.md) | The Griptape image workflows, as the farm's definitions | accepted |
 | [0219](0219-the-griptape-video-workflows.md) | The Griptape video workflows, as the farm's definitions | accepted |
 | [0220](0220-frames-from-a-zip-and-ltx-hdr.md) | Frames from a model's ZIP, and LTX HDR from Griptape Cloud | accepted |
+| [0221](0221-a-file-from-an-api-definition-and-rodin.md) | A file from an API definition, and Rodin from Griptape Cloud | accepted |

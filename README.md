@@ -3131,7 +3131,7 @@ The models it knows are listed in `comfyfarm/runners/api/griptape_models.py` (de
 reviewed by hand: the proxy's model id, the fields and the values it takes, its inputs, and how its
 body is put together. A definition's endpoint names one (`google/gemini-image`, `openai/gpt-image`,
 `bytedance/seedream`, `bytedance/seedance-2`, `bytedance/seedance-2-5`, `kling/omni`, `kling/kling-4`,
-`topaz/enhance`, `topaz/matting`, `ltx/video-alpha-gen`, `ltx/video-hdr`), and `upload:`,
+`topaz/enhance`, `topaz/matting`, `ltx/video-alpha-gen`, `ltx/video-hdr`, `rodin/gen2`), and `upload:`,
 `send:` and `fixed:` say what goes into it, as for fal.ai; one that names a field, input or value the
 model doesn't have is refused when it loads. A value that is wrong only for the model a job picked is
 refused before anything is sent, so it costs nothing.
@@ -3143,7 +3143,9 @@ generation. Their prices are placeholders from the providers' public lists. Only
 Nano Banana and Seedream make JPEGs, the others PNGs. Video > Seedance 2.0, Seedance 2.5, Kling Omni and Kling 4.0
 (decision 0219), each as text to video, start frame (and end frame) to video, and reference images to video, written as
 the video's frames; their reference videos and audio need a public URL and are not offered. Video > LTX HDR
-(decision 0220) remakes a clip as scene-linear EXR frames, numbered like it.
+(decision 0220) remakes a clip as scene-linear EXR frames, numbered like it. Utility > Rodin 3D (decision 0221), from
+a prompt or from one to five images, writes a GLB, as a file named after the job: an API definition may write a file
+(`writes: {file: {ext: glb}}`) as well as frames or a movie.
 
 What to know:
 - An input goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't

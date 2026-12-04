@@ -50,7 +50,7 @@ CONTRACT = 1                            # job.json's shape
 KEEP_DAYS = 7                           # run folders left by failed runs, kept to look at
 RESULT_TRIES = 6                        # asking for what it made, when the provider stumbles
 MAGIC = {"png": (b"\x89PNG\r\n\x1a\n",), "jpg": (b"\xff\xd8\xff",), "jpeg": (b"\xff\xd8\xff",),
-         "webp": (b"RIFF",)}
+         "webp": (b"RIFF",), "glb": (b"glTF",)}
 # An MP4 or a QuickTime movie: its first box is "ftyp", 4 bytes in (ISO base media format).
 BOXED = ("mp4", "mov", "m4v")
 # The job may have reached the provider, but the gateway can't tell: it is never sent again.
@@ -706,15 +706,21 @@ class ApiRunner:
         await asyncio.to_thread(_write_json, run / "result.json", _short(result))
         urls = adapter.outputs(result)
         job = _read_json(run / "job.json") or {}
-        movie = (job.get("writes") or {}).get("movie")
+        writes = job.get("writes") or {}
+        # One file kept as it is, named <prefix>.<ext> for its handler: a video (movie, decision 0073) or any other
+        # file (file, decision 0221: a 3D model).
+        movie = writes.get("movie") or writes.get("file")
+        kept = "movie" if writes.get("movie") else "file"
         frames_of_video = bool(job.get("video_frames")) and not movie     # decision 0074
         frames_of_archive = bool(job.get("archive_frames")) and not movie  # decision 0220
-        what = "video" if movie or frames_of_video else "archive of frames" if frames_of_archive else "image"
+        what = ("video" if kept == "movie" else "file") if movie else "video" if frames_of_video else \
+            "archive of frames" if frames_of_archive else "image"
         if not urls:
             await self._fail(h, f"{label} finished, but returned no {what}.")
             return
-        if movie:                       # the video: named <prefix>.<ext>, for the movie handler (0073)
-            out_dir, prefix, ext = movie.get("dir"), movie.get("prefix"), (movie.get("ext") or "mp4").lower()
+        if movie:                       # the video or the file: named <prefix>.<ext>, for its handler (0073, 0221)
+            out_dir, prefix = movie.get("dir"), movie.get("prefix")
+            ext = (movie.get("ext") or ("mp4" if kept == "movie" else "")).lower()
         else:
             out_dir, prefix, ext = job.get("output_dir"), job.get("frames_prefix"), (job.get("ext") or "png").lower()
         if not (out_dir and prefix):
@@ -738,7 +744,8 @@ class ApiRunner:
             await self.host.run_succeeded(h, ended)
             return
         for i, url in enumerate(urls, 1):
-            name = (f"{prefix}.{ext}" if i == 1 else f"{prefix}_{i}.{ext}") if movie else f"{prefix}_{i:05d}.{ext}"
+            dot = f".{ext}" if ext else ""
+            name = (f"{prefix}{dot}" if i == 1 else f"{prefix}_{i}{dot}") if movie else f"{prefix}_{i:05d}{dot}"
             dest = os.path.join(out_dir, name)
             part = dest + ".part"
             try:
@@ -753,7 +760,7 @@ class ApiRunner:
                 head = await asyncio.to_thread(_head, part)
                 if not _is(ext, head):
                     raise ApiError(f"{what} {i} isn't a {ext.upper()} file, which the definition writes "
-                                   + ("(writes.movie.ext)" if movie else
+                                   + (f"(writes.{kept}.ext)" if movie else
                                       "(writes.frames.ext; output_format in its runner block)"))
                 await asyncio.to_thread(os.replace, part, dest)
             except (ApiError, OSError) as e:
@@ -761,7 +768,8 @@ class ApiRunner:
                 await self._fail(h, f"{label} finished, but the gateway couldn't download what it made: "
                                     f"{getattr(e, 'strerror', None) or e}")
                 return
-        ended = {"reason": "done", "request_id": req["id"], ("videos" if movie else "images"): len(urls),
+        ended = {"reason": "done", "request_id": req["id"],
+                 ("videos" if kept == "movie" else "files") if movie else "images": len(urls),
                  "metrics": st.get("metrics") or {}}
         await asyncio.to_thread(self._ended, h.pid, ended)
         h.rt.ended = True

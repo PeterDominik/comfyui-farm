@@ -32,7 +32,7 @@ again, so it is never paid for twice)."""
 from __future__ import annotations
 
 ADAPTERS = ("fal", "griptape")
-WRITES = ("frames", "movie")            # what an API definition may write: images, or a video (decision 0073)
+WRITES = ("frames", "movie", "file")    # what an API definition may write: images, a video, or a file (0073, 0221)
 
 
 class ApiError(Exception):
@@ -51,9 +51,10 @@ def writes_problems(wf) -> list[str]:
     kinds = sorted({*(wf.writes or {}), *(["frames"] if getattr(wf, "frames_ext", None) else [])})
     other = [k for k in kinds if k not in WRITES]
     if other:
-        return [f"writes.{other[0]}: an API definition writes frames (images) or a movie (a video)"]
+        return [f"writes.{other[0]}: an API definition writes frames (images), a movie (a video) or a file"]
     if len(kinds) > 1:
-        return ["writes: an API definition writes frames or a movie, not both: what a model returns is one or the other"]
+        return ["writes: an API definition writes frames, a movie or a file, one of them: what a model returns is "
+                "one or the other"]
     return []
 
 
