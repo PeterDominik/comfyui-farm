@@ -2363,7 +2363,7 @@ input (see *ShotGrid Version links*):
   the same folder show `v002+`: they take the next versions, in the order they're sent.
 - **Publishing:** *When each job is done*, under the workflow, on every source: *Publish it to
   its shot* ticks Publish on the ticked rows, as the fill row does, and then shows the step,
-  the Nuke template, the description and *Dry run* (decision 0XXX). The step, template and dry
+  the Nuke template, the description and *Dry run* (decision 0215). The step, template and dry
   run are every row's; Publish and Description are the table's columns too, so a row can
   differ. Each row publishes to its own Version's show and shot. When the workflow can't be
   published, it says why.
@@ -2388,7 +2388,7 @@ and `GET /api/v1/shotgrid/versions?ids=` give the rows
 
 #### Variations
 
-One input, many settings: a workflow wedged on one shot (decisions 0203, 0XXX). The table is
+One input, many settings: a workflow wedged on one shot (decisions 0203, 0215). The table is
 written row by row: **one row is one job**, with exactly the values it shows, so which values
 run together is yours to say.
 

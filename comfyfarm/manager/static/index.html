@@ -490,7 +490,7 @@
   #batchFoot { border-top: 1px solid var(--line); padding: 20px 0 0; justify-content: space-between; }
   .qpick > summary { min-height: 44px; display: flex; align-items: center; background: var(--field); border-color: var(--line2);
                      font: 14px var(--font); letter-spacing: 0; text-transform: none; }
-  /* Batch: "When each job is done", under the workflow on every source (decision 0XXX) */
+  /* Batch: "When each job is done", under the workflow on every source (decision 0215) */
   .bpub { display: flex; gap: 16px 20px; flex-wrap: wrap; align-items: flex-end; border-top: 1px solid var(--line);
           padding-top: 16px; min-width: 0; }
   .bpub[hidden] { display: none; }
@@ -502,7 +502,7 @@
   .bpub label.check { display: flex; align-items: center; gap: 10px; min-height: 44px; font: 14px var(--font);
                       letter-spacing: 0; text-transform: none; color: var(--text); }
   .bpub > .help { flex: 1 1 300px; padding-bottom: 8px; }
-  /* Batch's Variations (decisions 0203, 0XXX): the input and its Version on the left, the fields varied on the
+  /* Batch's Variations (decisions 0203, 0215): the input and its Version on the left, the fields varied on the
      right, the rows in the table with their tools under it */
   #srcVary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
   #srcVary[hidden] { display: none; }
@@ -808,7 +808,7 @@
       <button type="button" id="qClear" title="Empty the table">Clear</button>
       <div class="qfacets" id="qFacets"></div>
     </div>
-    <!-- Variations (batch.js, decisions 0203, 0XXX): one input, and a table whose every row is one job -->
+    <!-- Variations (batch.js, decisions 0203, 0215): one input, and a table whose every row is one job -->
     <div class="bsrc" id="srcVary" hidden>
       <div class="vinput">
         <label class="field">Input, the same for every row<input id="vInput" class="mono" autocomplete="off"

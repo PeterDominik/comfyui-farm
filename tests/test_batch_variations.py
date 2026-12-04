@@ -1,4 +1,4 @@
-"""Batch's Variations (static/batch.js, decisions 0203 and 0XXX): one input, the same for every row, and
+"""Batch's Variations (static/batch.js, decisions 0203 and 0215): one input, the same for every row, and
 a table whose every row is one job, named after the values it varies; the publish each row asks for;
 what the page and its script hold for it.
 

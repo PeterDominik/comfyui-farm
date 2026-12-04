@@ -4,7 +4,7 @@
 // Playlist, Versions picked in ShotGrid (its right-click on a selection, Version links
 // pasted or dropped), or a ShotGrid query (a show's Versions by sequence, shot, name,
 // status, step…: the manager builds ShotGrid's filters from the values it offered); or
-// Variations (decisions 0203, 0XXX): one input, the same for every row, and the rows written
+// Variations (decisions 0203, 0215): one input, the same for every row, and the rows written
 // as a table, each one job with the values it shows (wedges), each job named after its
 // variation ("hm151_1290 · seed 1 · prompt 2"). The columns are the workflow's own form
 // fields, then (for a workflow that publishes) Publish and its Description, each with a fill
@@ -71,7 +71,7 @@ const bTail = dir => (dir || "").split("/").filter(Boolean).pop() || dir || "";
 
 // The publish settings, for a workflow that publishes: each row to its own Version's shot. Publish
 // and its Description are the table's columns, a row's own (`table`); the step, the template and
-// the dry run are set under the workflow, "When each job is done", for every row (decision 0XXX).
+// the dry run are set under the workflow, "When each job is done", for every row (decision 0215).
 function bPubAll(wf) {
   const o = batch.pub[wf.name];
   if (!wf.publish || !o || o.why) return [];
@@ -159,7 +159,7 @@ function batchRestore() {
   batch.src = BATCH_SRCS.includes(saved.src) ? saved.src : "playlist";
   batch.q = { ...Q_EMPTY(), ...(saved.q || {}) };
   batch.v = { ...V_EMPTY(), ...(saved.v || {}) };
-  delete batch.v.values;                        // the value lists Variations had before its table (decision 0XXX)
+  delete batch.v.values;                        // the value lists Variations had before its table (decision 0215)
   batch.rows = (saved.rows || []).map(r => ({ ...r, firstCheck: false, plan: null, error: null, checking: false, gen: 0 }));
 }
 
@@ -530,7 +530,7 @@ function bindQuery() {
 
 // ------------------------------------------------------------- Variations
 // One input, the same for every row (a Version link or a path, as on Submit), and a table whose
-// every row is one job with exactly the values it shows (decision 0XXX): rows are added, copied and
+// every row is one job with exactly the values it shows (decision 0215): rows are added, copied and
 // taken out one by one, so which values run together is written down, not worked out. The fields
 // varied come first, in gold, and name each row, a number by its value and a text by its place
 // down the table ("seed 3 · prompt 2"); its job is named after the shot and that ("hm151_1290 ·
@@ -1107,7 +1107,7 @@ function bGroups() {                            // ticked rows going into the sa
 }
 // "When each job is done", under the workflow on every source: Publish for the ticked rows, as the
 // fill row sets it, and the step, template and dry run of every row's publish; or why the
-// workflow can't publish (decision 0XXX).
+// workflow can't publish (decision 0215).
 function bRenderPub() {
   const el = $("#bPub"), wf = bWf();
   if (!el || el.contains(document.activeElement)) return;
