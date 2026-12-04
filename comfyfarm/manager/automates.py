@@ -58,6 +58,27 @@ def _publish(farm, wf) -> dict:
     return {k: o.get(k) for k in ("why", "steps", "step", "templates", "labels", "template", "dry_run")}
 
 
+def _spends(farm, wf, show: str) -> dict | None:
+    """What a status flip spends on this workflow, for the builder's warning (decision 0090): None for
+    one on the farm's own GPUs. {provider, price, cap (said as text, or None), confirm_above}."""
+    if wf is None or wf.cost is None:
+        return None
+    provider = farm.provider_of(wf)
+    c = wf.cost
+    out = {"provider": provider.label if provider is not None else (wf.provider or "an outside provider"),
+           "price": f"about ${c['price']:g} a {c['unit']}" if c.get("price") else "priced by the provider",
+           "cap": None, "confirm_above": None}
+    try:
+        b = farm.policy.budget(show)
+    except PolicyRefused as e:
+        out["cap"] = f"{show or 'The show'} has no budget to spend from: {e}"
+        return out
+    left = max(float(b["cap"]) - farm.store.spent(show), 0.0)
+    out["cap"] = f"{show}'s cap is ${float(b['cap']):g}, with ${left:.2f} left."
+    out["confirm_above"] = b.get("confirm_above")
+    return out
+
+
 def _why_not(farm, wf, show: str | None) -> str | None:
     provider = farm.provider_of(wf)
     refused = None
@@ -152,7 +173,8 @@ def build(farm, spec: dict, user: str) -> dict:
     publish = _publish(farm, wf) if wf is not None and not why_not and spec.get("publish") else None
     out = AU.build(spec, wf, show=sg["show"], graph=a.graph, user=user, statuses=None if sg["statuses"] is None
                    else [s["value"] for s in sg["statuses"]], steps=sg["steps"], seqs=sg["sequences"],
-                   publish=publish, why_not=why_not, shots_total=sg["shots"])
+                   publish=publish, why_not=why_not, shots_total=sg["shots"],
+                   spends=_spends(farm, wf, sg["show"]) if wf is not None and not why_not else None)
     first = []
     if not show:
         first.append({"field": "show", "text": "Pick a show."})
@@ -216,6 +238,13 @@ def try_on(farm, spec: dict, link: str, user: str) -> dict:
                     + (f" into {summary['output_dir_posix'] or summary['output_dir']}" if summary.get("output_dir")
                        else ""))
             ok = True
+            cost = summary.get("cost")
+            if cost:                    # at an outside provider (decision 0090): what this Version would cost
+                says += f". {cost['text']}"
+                if cost.get("confirm"):
+                    ok = False
+                    says += (f" That is at or over the ${cost['confirm_above']:g} the farm asks an artist to confirm, "
+                             f"and a status flip has no one to ask: it would be refused.")
             if built["publish_params"] is not None:
                 pp = built["publish_params"]
                 pub = farm.publish_preview(plan, {"description": pp.get("description") or "Daiquiri's notice", **pp})

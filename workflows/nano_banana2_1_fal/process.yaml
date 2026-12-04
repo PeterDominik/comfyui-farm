@@ -39,7 +39,7 @@ cost:
   provider_price: false
   by: {param: resolution, factors: {"1K": 1, "2K": 1.4, "4K": 2.7}}
 publish: false                  # not published through the pipeline during the pilot
-shotgrid: false                 # no input for a ShotGrid Version
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
 
 params:
   prompt:

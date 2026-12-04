@@ -2371,8 +2371,9 @@ right-click ▸ ComfyFarm Open ▸   every workflow with an image input
   workflow that publishes (`publish: false` in `menu.yaml` leaves it unticked). The dashboard's
   user is ShotGrid's login when none is entered yet. Nothing is sent until you submit.
 - **Which workflows** is worked out from their manifests (`comfyfarm/shotgrid/menu.py`):
-  those with an image input. `shotgrid: false` in a manifest leaves a workflow out,
-  `shotgrid: {title: …}` names it in the menu.
+  those with an image input. `shotgrid: false` in a manifest leaves a workflow out (and out of
+  the Automate tab), `shotgrid: {menu: false}` out of the menu alone (an Automate may run it,
+  decision 0090), `shotgrid: {title: …}` names it in the menu.
 - **Submit folders, off for now.** `menus: [open, submit, publish]` in `menu.yaml` adds
   *ComfyFarm Submit ▸* and *ComfyFarm Submit + Publish ▸*, for the workflows a Version alone
   can run (one required input taking frames, every other field optional: LTX 2.5 alpha
@@ -2492,10 +2493,12 @@ Automate and tries it, and its options can be copied into ShotGrid by hand.
    `render.comp`, or type one), and the whole show or some sequences (listed from the show's
    shots in ShotGrid, with how many). *More* has Daiquiri's context type and publish-flow
    tokens.
-2. **Workflow:** picked as on Submit, among those a status flip can run: one image input,
-   named `input`, that takes frames, nothing else required, on the farm's own GPUs. The others
-   are listed with why not (an outside provider: a flip never spends money; one image; a
-   second input; textures; `shotgrid: false`; the policy). Its settings, then *Publish the
+2. **Workflow:** picked as on Submit, among those a status flip can run: one input, named
+   `input`, that takes frames or a clip, nothing else required. That includes the outside
+   providers' (fal.ai, Griptape Cloud) when their definition takes a clip (decision 0090): the
+   builder then warns what each match spends and the show's cap, and Try says what one Version
+   costs. The others are listed with why not (one image: its frame would have to be picked; no
+   input for the Version; a second input; textures; `shotgrid: false`; the policy). Its settings, then *Publish the
    result* (step, template, description, as on Submit) and *Dry run* (the farm checks the job
    and queues nothing).
 3. **Try it on a Version:** a Version link or id. The farm says whether the Automate would fire
@@ -2941,7 +2944,8 @@ has nothing to name its job's outputs or say its show (decision 0068). Its Outpu
   numbered from 1001, the studio's first frame (`convert.movie.default_start`). Each run takes
   the next free version. In a shot's folder the frames go into a folder named after the
   shot, as `output_dir` says; a folder with no shot holds them itself.
-- Not in ShotGrid's right-click menu, which starts from a Version: `shotgrid: false`.
+- Not in ShotGrid's right-click menu, which starts from a Version: `shotgrid: {menu: false}` (an Automate
+  may still run it, decision 0090).
 
 #### Griptape Cloud
 
@@ -3095,7 +3099,8 @@ params:                        # becomes the form in the dashboard, in this orde
                                # publish: false keeps a video/image workflow from being published
 # preview: false               # optional: no preview movie of the frames (see Preview movies)
 # shotgrid: {submit: false}    # optional: ShotGrid's right-click menu (see ShotGrid right-click): false keeps
-                               # it out of the menu, submit: false out of the Submit folders, title: its name there
+                               # it out of the menu and the Automate tab, menu: false out of the menu alone,
+                               # submit: false out of the Submit folders, title: its name there
 # node_packs: [RES4LYF]        # optional: node packs it needs that none of its nodes shows (custom_nodes
                                # folder names), e.g. one adding samplers to KSampler; see The farm's ComfyUI
 

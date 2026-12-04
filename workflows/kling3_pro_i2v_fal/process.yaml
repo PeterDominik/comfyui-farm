@@ -31,7 +31,7 @@ cost:
   price: 0.14
   quantity: {param: duration}   # the seconds asked for: 5 seconds is held at $0.70, billed $0.56
 publish: false                  # not published through the pipeline during the pilot
-shotgrid: false                 # not offered on ShotGrid Versions during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
 work_resolution: 2048           # frames over this are scaled down first: a smaller upload is quicker
 
 params:

@@ -30,7 +30,7 @@ cost:
   price: 0.168
   quantity: {input: seconds}    # 120 frames at 24 fps: 5 seconds, $0.84
 publish: false                  # not published through the pipeline during the pilot
-shotgrid: false                 # not offered on ShotGrid Versions during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
 # Kling takes 720 to 3840 pixels a side and a file of at most 200 MB: plates over 1920 are scaled
 # down first, which keeps 15 seconds of near-lossless H.264 well under it.
 work_resolution: 1920
