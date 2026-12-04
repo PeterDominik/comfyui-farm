@@ -1,0 +1,143 @@
+# Topaz image enhance, run by Griptape Cloud (decision 0211): the model Rodeo's artists run from Griptape's Nuke
+# gizmo (topaz_image_enhance_upscale), with the farm's menu, show rules and ledger. Reviewed 4 December 2026 against
+# Griptape's node source and a live probe of the proxy.
+#
+# An API definition (decisions 0055, 0056, 0086): the job runs at Griptape Cloud, sent by the farm's
+# gateway, never on a farm GPU, and Rodeo's Griptape account pays. Full reference: "API definitions and
+# the gateway" and "Griptape Cloud" in README.md. The gateway sends it to Griptape Cloud itself only with
+# providers.griptape.live: true in gateway.yaml (decision 0086); otherwise to the stand-in
+# (tools/mock_griptape.py).
+
+id: topaz_enhance_griptape
+label: Topaz enhance and upscale
+description: >
+  Upscales and cleans up an image with Topaz Labs' Gigapixel models, run by Griptape Cloud: a size
+  in percent of the input's, with sharpening, denoising and compression repair as options. The
+  result is a PNG numbered like the input frame. The image leaves Rodeo's network: it is sent to
+  Griptape Cloud, and on to Topaz Labs, outside Rodeo, on Rodeo's Griptape account.
+tag: gttopaz                     # in the output file names: <source>.gttopaz_vNNN.<frame>.png
+task: image
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: topaz-enhance
+class: interactive
+limits: {max_minutes: 20}       # at Griptape Cloud, queue included; then it is cancelled
+# No model weights on the farm: the model is Topaz Labs's, run by Griptape Cloud. Rodeo's use of
+# Griptape Cloud is cleared for production (Peter, 3 December), with Griptape's own licence for it (decision 0070).
+models: [{file: topaz/enhance, licence: griptape-cloud}]
+# What a job costs (decision 0059): a PLACEHOLDER until Rodeo's rates are known. Griptape Cloud has no price
+# list the gateway reads (decision 0086) and bills in credits; the credit's price in dollars isn't known, so
+# one image is held at a guess. Change this number, not the code.
+cost:
+  unit: image
+  price: 0.15                   # a job is billed in credits by its size in megapixels (one credit up to 24 MP)
+  provider_price: false
+  quantity: 1
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+# Inputs larger than this many pixels on their longer side are scaled down first, which also keeps the file under
+# the proxy's inline limit (about 11 MB); the result is that size times the percentage, so ask for the size wanted.
+work_resolution: 2048
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    primary: true
+    help: >
+      The image to enhance: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's OCIO look first, and
+      images over 2048 pixels are scaled down.
+
+  model:
+    type: choice
+    label: Model
+    choices: ["Standard V2", "Low Resolution V2", "CGI", "High Fidelity V2", "Text Refine"]
+    default: "Standard V2"
+    help: >
+      Standard V2 for most pictures, Low Resolution V2 for small or soft ones, CGI for renders, High Fidelity V2 for
+      the finest detail, Text Refine for pictures with writing.
+
+  scale_percent:
+    type: int
+    label: Size in percent
+    min: 1
+    max: 500
+    default: 200
+    help: "The result's size as a percentage of the input's: 200 doubles each side."
+
+  sharpen:
+    type: float
+    label: Sharpen
+    min: 0.0
+    max: 1.0
+    default: 0.0
+    help: How much to sharpen, 0 to 1.
+
+  denoise:
+    type: float
+    label: Denoise
+    min: 0.0
+    max: 1.0
+    default: 0.0
+    help: How much noise to remove, 0 to 1.
+
+  fix_compression:
+    type: float
+    label: Fix compression
+    min: 0.0
+    max: 1.0
+    default: 0.0
+    help: How much of the blockiness of a compressed picture to repair, 0 to 1.
+
+  face_enhancement:
+    type: bool
+    label: Enhance faces
+    default: false
+    help: Give the faces in the picture extra care.
+
+  face_enhancement_strength:
+    type: float
+    label: Face strength
+    min: 0.0
+    max: 1.0
+    default: 0.5
+    help: "With Enhance faces: how strongly, 0 to 1."
+
+  face_enhancement_creativity:
+    type: float
+    label: Face creativity
+    min: 0.0
+    max: 1.0
+    default: 0.5
+    help: "With Enhance faces: how freely the model may redraw them, 0 to 1."
+
+  subject_detection:
+    type: choice
+    label: Subject
+    choices: [All, Foreground, Background]
+    default: All
+    help: Which part of the picture the model works on.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The result goes into a folder named after the shot inside this one, as <source>.gttopaz_vNNN.<frame>.png.
+      Each run takes the next free version. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: api
+  endpoint: topaz/enhance
+  upload: {input: image}
+  send: {model: model, scale_percent: scale_percent, sharpen: sharpen, denoise: denoise,
+         fix_compression: fix_compression, face_enhancement: face_enhancement,
+         face_enhancement_strength: face_enhancement_strength,
+         face_enhancement_creativity: face_enhancement_creativity, subject_detection: subject_detection}
+  # Never the artist's: a PNG (writes.frames.ext).
+  fixed:
+    output_format: png

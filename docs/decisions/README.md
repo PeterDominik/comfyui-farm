@@ -107,3 +107,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0208](0208-houdinis-node-runs-one-image-workflows.md) | Houdini's ComfyFarm node runs workflows that take one image | accepted |
 | [0209](0209-houdinis-node-takes-the-output-folder.md) | Houdini's ComfyFarm node takes the panel's output folder | accepted |
 | [0211](0211-griptape-models-by-their-artifacts.md) | More Griptape Cloud models, and every file read from the generation's artifacts | accepted |
+| [0212](0212-the-griptape-image-workflows.md) | The Griptape image workflows, as the farm's definitions | accepted |

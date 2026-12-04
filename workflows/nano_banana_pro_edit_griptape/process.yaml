@@ -1,0 +1,133 @@
+# Nano Banana Pro edit, run by Griptape Cloud (decision 0211): the model Rodeo's artists run from Griptape's Nuke
+# gizmo (nanobananapro), with the farm's menu, show rules and ledger. Reviewed 4 December 2026 against
+# Griptape's node source and a live probe of the proxy.
+#
+# An API definition (decisions 0055, 0056, 0086): the job runs at Griptape Cloud, sent by the farm's
+# gateway, never on a farm GPU, and Rodeo's Griptape account pays. Full reference: "API definitions and
+# the gateway" and "Griptape Cloud" in README.md. The gateway sends it to Griptape Cloud itself only with
+# providers.griptape.live: true in gateway.yaml (decision 0086); otherwise to the stand-in
+# (tools/mock_griptape.py).
+
+id: nano_banana_pro_edit_griptape
+label: Nano Banana Pro edit
+description: >
+  Edits an image as the prompt says, with Google's Nano Banana Pro, run by Griptape Cloud, with up
+  to three more images as references (a look, an object, a person to put in). The result is a JPEG
+  numbered like the input frame. The images and the prompt leave Rodeo's network: they are sent to
+  Griptape Cloud, outside Rodeo, on Rodeo's Griptape account.
+tag: gtnanobananapro             # in the output file names: <source>.gtnanobananapro_vNNN.<frame>.jpg
+task: image
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: nano-banana-pro-edit
+class: interactive
+limits: {max_minutes: 10}       # at Griptape Cloud, queue included; then it is cancelled
+# No model weights on the farm: the model is Google's, run by Griptape Cloud. Rodeo's use of
+# Griptape Cloud is cleared for production (Peter, 3 December), with Griptape's own licence for it (decision 0070).
+models: [{file: google/gemini-image, licence: griptape-cloud}]
+# What a job costs (decision 0059): a PLACEHOLDER until Rodeo's rates are known. Griptape Cloud has no price
+# list the gateway reads (decision 0086) and bills in credits; Google's list price for the model, rounded
+# up, is held. Change this number, not the code.
+cost:
+  unit: image
+  price: 0.15                   # Nano Banana Pro's list price is about $0.13 at 1K and 2K, $0.24 at 4K
+  provider_price: false
+  quantity: 1                   # one image a job (Gemini makes one)
+  by: {param: image_size, factors: {"1K": 1, "2K": 1, "4K": 2}}
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+# Inputs larger than this many pixels on their longer side are scaled down first: a smaller input is quicker to send,
+# and the proxy takes a file of about 11 MB inline.
+work_resolution: 2048
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    primary: true
+    help: >
+      The image to edit: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's OCIO look first, and
+      images over 2048 pixels are scaled down.
+
+  reference:
+    type: input
+    takes: image
+    label: Reference image
+    help: "Optional: another image the prompt can refer to, given the same way. Sent after the input, in order."
+
+  reference_2:
+    type: input
+    takes: image
+    label: Reference image 2
+    help: "Optional: another image the prompt can refer to, given the same way. Sent after the input, in order."
+
+  reference_3:
+    type: input
+    takes: image
+    label: Reference image 3
+    help: "Optional: another image the prompt can refer to, given the same way. Sent after the input, in order."
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: What to change, in plain words, e.g. "remove the crane in the background".
+
+  aspect_ratio:
+    type: choice
+    label: Aspect ratio
+    choices: ["21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16"]
+    default: "16:9"
+    help: The shape of the result, width to height.
+
+  image_size:
+    type: choice
+    label: Size
+    choices: ["1K", "2K", "4K"]
+    default: "1K"
+    help: >
+      The size of the result on its longer side. 4K costs about twice what 1K and 2K do.
+
+  use_google_search:
+    type: bool
+    label: Search the web
+    default: false
+    help: "Let the model look things up on the web while it makes the picture (it can add to the price)."
+
+  temperature:
+    type: float
+    label: Temperature
+    min: 0.0
+    max: 2.0
+    default: 1.0
+    help: How adventurous the model is. 1.0 is its usual.
+
+  top_p:
+    type: float
+    label: Top P
+    min: 0.0
+    max: 1.0
+    default: 0.95
+    help: How much of the likeliest choices it picks from. 0.95 is its usual.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The result goes into a folder named after the shot inside this one, as <source>.gtnanobananapro_vNNN.<frame>.jpg.
+      Each run takes the next free version. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  frames: {ext: jpg}                  # Gemini's picture is a JPEG
+
+runner:
+  type: api
+  endpoint: google/gemini-image
+  # The input first, then the references, in order: they are the prompt's first, second image.
+  upload: {input: image, reference: image, reference_2: image, reference_3: image}
+  send: {prompt: prompt, aspect_ratio: aspect_ratio, image_size: image_size, use_google_search: use_google_search,
+          temperature: temperature, top_p: top_p}
+  fixed:
+    model: gemini-3-pro-image
