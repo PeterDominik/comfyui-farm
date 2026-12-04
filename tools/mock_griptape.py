@@ -164,6 +164,26 @@ def _videos(d: dict) -> list:
     return [("video", "video/mp4", _VIDEO[0])]
 
 
+def _ltx_hdr(d: dict) -> list:
+    bad = _only(d, ("video_uri", "output_colorspace"), ("video_uri",))
+    if not _uri(d.get("video_uri"), "video"):
+        bad.append({"loc": ["body", "video_uri"], "msg": "a data URI of a video"})
+    if d.get("output_colorspace", "acescg") not in ("acescg", "acescct", "srgb_linear", "aces2065-1"):
+        bad.append({"loc": ["body", "output_colorspace"], "msg": "not one of the colourspaces"})
+    return bad
+
+
+def _hdr(d: dict) -> list:
+    """What LTX HDR makes: a ZIP of EXR frames (stored, 0-based, as the real ones are) and a preview video."""
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for n in range(24):
+            z.writestr(f"frame_{n:05d}.exr", b"\x76\x2f\x31\x01" + bytes([n]) * 64)
+    return [("archive", "application/zip", buf.getvalue())] + _videos(d)
+
+
 def _seedance(d: dict) -> list:
     v25 = d.get("model") == "dreamina-seedance-2-5-260628"
     required = ("model", "resolution", "ratio", "duration", "generate_audio", "content")
@@ -222,6 +242,7 @@ ARTIFACT_MODELS = {
     "topaz-enhance": (_topaz_enhance, _images), "topaz-matting": (_topaz_matting, _images),
     **{m: (_seedance, _videos) for m in ("dreamina-seedance-2-0-260128", "dreamina-seedance-2-0-fast-260128",
                                          "dreamina-seedance-2-0-mini-260615", "dreamina-seedance-2-5-260628")},
+    "ltx-hdr-2:video-to-video-hdr": (_ltx_hdr, _hdr),
     "kling-v3-omni:omnivideo": (_kling_omni, _videos), "kling-video-o1:omnivideo": (_kling_omni, _videos),
     "kling-4.0:omnivideo": (_kling_4, _videos), "kling-4.0-flash:omnivideo": (_kling_4, _videos),
 }

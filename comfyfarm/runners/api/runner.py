@@ -113,6 +113,45 @@ def _remove_frames(folder: str, prefix: str) -> None:
             except OSError:
                 pass
 
+# What a ZIP of frames may hold (decision 0220): LTX HDR's is at most 273 frames of 1080p, but the farm leaves room.
+ZIP_MEMBERS, ZIP_TOTAL, ZIP_FRAME = 4000, 32 * 2**30, 512 * 2**20
+EXR_MAGIC = b"\x76\x2f\x31\x01"
+
+
+def _unpack_frames(archive: str, out_dir: str, prefix: str, ext: str) -> int:
+    """The frames of a ZIP, as <prefix>_00001.<ext> on, in the order of their names (natural order: frame_2 before
+    frame_10); ApiError for a ZIP that isn't a ZIP of such frames. Written under names of the farm's own, never
+    the archive's, so a member's path can't take a file anywhere."""
+    import re
+    import shutil
+    import zipfile
+
+    def natural(name: str):
+        return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
+    try:
+        zf = zipfile.ZipFile(archive)
+    except (zipfile.BadZipFile, OSError):
+        raise ApiError("what it returned isn't a ZIP file that can be read") from None
+    with zf:
+        members = sorted((i for i in zf.infolist() if not i.is_dir() and i.filename.lower().endswith("." + ext)),
+                         key=lambda i: natural(i.filename))
+        if not members:
+            raise ApiError(f"the ZIP it returned holds no .{ext} frames")
+        if len(members) > ZIP_MEMBERS or sum(i.file_size for i in members) > ZIP_TOTAL or any(
+                i.file_size > ZIP_FRAME for i in members):
+            raise ApiError(f"the ZIP it returned is bigger than the farm unpacks ({ZIP_MEMBERS} frames, "
+                           f"{ZIP_TOTAL // 2**30} GB, {ZIP_FRAME // 2**20} MB a frame)")
+        for n, info in enumerate(members, 1):
+            dest = os.path.join(out_dir, f"{prefix}_{n:05d}.{ext}")
+            with zf.open(info) as src, open(dest, "wb") as out:
+                head = src.read(4)
+                if ext == "exr" and head != EXR_MAGIC:
+                    raise ApiError(f"{info.filename} in the ZIP isn't an EXR file")
+                out.write(head)
+                shutil.copyfileobj(src, out, 1 << 20)
+    return len(members)
+
+
 def _is(ext: str, head: bytes) -> bool:
     """Whether a downloaded file's first bytes are those of its extension's format."""
     if ext in BOXED:
@@ -419,7 +458,8 @@ class ApiRunner:
         job = {"contract": CONTRACT, "job": h.id, "attempt": h.attempt, "definition": wf.name, "digest": wf.digest,
                "provider": provider, "account": self.gc.account, "endpoint": wf.api["endpoint"], "params": values,
                "files": files, "output_dir": request.get("out_dir"), "frames_prefix": request.get("frames_prefix"),
-               "ext": wf.frames_ext, "video_frames": wf.frames_from_video, "writes": request.get("writes") or {},
+               "ext": wf.frames_ext, "video_frames": wf.frames_from_video, "archive_frames": wf.frames_from_archive,
+               "writes": request.get("writes") or {},
                "seconds": self._seconds(wf)}
         await asyncio.to_thread(self._make_folder, run, job)
         h.pid = h.attempt
@@ -668,7 +708,8 @@ class ApiRunner:
         job = _read_json(run / "job.json") or {}
         movie = (job.get("writes") or {}).get("movie")
         frames_of_video = bool(job.get("video_frames")) and not movie     # decision 0074
-        what = "video" if movie or frames_of_video else "image"
+        frames_of_archive = bool(job.get("archive_frames")) and not movie  # decision 0220
+        what = "video" if movie or frames_of_video else "archive of frames" if frames_of_archive else "image"
         if not urls:
             await self._fail(h, f"{label} finished, but returned no {what}.")
             return
@@ -681,14 +722,17 @@ class ApiRunner:
             return
         h.rt.stage = f"downloading from {label}"
         await self.host.run_progress(h, h.rt.stage, force=True)
-        if frames_of_video:
+        if frames_of_video or frames_of_archive:
             try:
-                count = await self._video_frames(h, run, urls[0], adapter, out_dir, prefix, label)
+                if frames_of_video:
+                    count = await self._video_frames(h, run, urls[0], adapter, out_dir, prefix, label)
+                else:
+                    count = await self._archive_frames(h, run, urls[0], adapter, out_dir, prefix, label, ext)
             except (ApiError, OSError) as ex:
                 await self._fail(h, f"Couldn't bring back what {label} made: {ex}")
                 return
-            ended = {"reason": "done", "request_id": req["id"], "videos": 1, "frames": count,
-                     "metrics": st.get("metrics") or {}}
+            ended = {"reason": "done", "request_id": req["id"], ("videos" if frames_of_video else "archives"): 1,
+                     "frames": count, "metrics": st.get("metrics") or {}}
             await asyncio.to_thread(self._ended, h.pid, ended)
             h.rt.ended = True
             await self.host.run_succeeded(h, ended)
@@ -764,6 +808,37 @@ class ApiRunner:
             raise ApiError(f"ffmpeg couldn't read {label}'s video: "
                            f"{err.decode(errors='replace').strip()[-400:] or f'exit {proc.returncode}'}")
         return written
+
+    async def _archive_frames(self, h, run: Path, url: str, adapter, out_dir: str, prefix: str, label: str,
+                              ext: str) -> int:
+        """A model's ZIP of frames, written as they are (decision 0220): downloaded into the run's folder, checked
+        to be a ZIP of `ext` files, and unpacked as <prefix>_00001.<ext> on, in the order of their names, for the
+        frames handler to rename and number on from the first input frame. The ZIP is kept in the run's folder, not
+        on show storage; a ZIP that isn't what it says (too many frames, too large, a member that isn't an image
+        of the kind) is refused and leaves nothing."""
+        archive = run / "frames.zip"
+        part = str(archive) + ".part"
+        try:
+            for attempt in range(3):
+                try:
+                    await adapter.download(url, part)
+                    break
+                except ApiError as e:
+                    if e.kind == "refused" or attempt == 2:
+                        raise
+                    await asyncio.sleep(2 ** attempt)
+            if not (await asyncio.to_thread(_head, part)).startswith(b"PK\x03\x04"):
+                raise ApiError("what it returned isn't a ZIP file")
+            await asyncio.to_thread(os.replace, part, archive)
+        finally:
+            await asyncio.to_thread(lambda: os.path.exists(part) and os.remove(part))
+        h.rt.stage = "unpacking the frames"
+        await self.host.run_progress(h, h.rt.stage, force=True)
+        try:
+            return await asyncio.to_thread(_unpack_frames, str(archive), out_dir, prefix, ext)
+        except ApiError:
+            await asyncio.to_thread(_remove_frames, out_dir, prefix)
+            raise
 
     async def _fail(self, h, message: str, reason: str = "failed") -> None:
         if h.rt is not None:

@@ -2932,7 +2932,10 @@ runner:
   input), as many as the video has, and makes its preview movie. The video itself stays in
   the gateway's run folder. A definition can keep the video as it is instead, `writes: {movie:
   {ext: mp4}}`: one MP4 named after the job, played by the dashboard. An API definition writes
-  frames or a movie, one of them. `kling3_pro_i2v_fal` is Kling 3.0 Pro from a start frame, an
+  frames or a movie, one of them. A model that returns a ZIP of frames instead (Griptape's LTX HDR) says
+  `writes: {frames: {ext: exr, archive: zip}}` (decision 0220): the gateway unpacks the ZIP's EXRs, in the order
+  of their names and under names of its own, and the frames handler numbers them on from the first input frame
+  as it does a video's. `kling3_pro_i2v_fal` is Kling 3.0 Pro from a start frame, an
   optional end frame and a prompt, 3 to 15 seconds, no soundtrack (fal.ai > Video > Kling 3.0
   Pro (start frame to video)); `kling3_pro_t2v_fal` the same from a prompt alone, at 16:9, 9:16
   or 1:1. fal.ai's pricing API says $0.14 a second for both, its page $0.112 with no
@@ -3128,7 +3131,7 @@ The models it knows are listed in `comfyfarm/runners/api/griptape_models.py` (de
 reviewed by hand: the proxy's model id, the fields and the values it takes, its inputs, and how its
 body is put together. A definition's endpoint names one (`google/gemini-image`, `openai/gpt-image`,
 `bytedance/seedream`, `bytedance/seedance-2`, `bytedance/seedance-2-5`, `kling/omni`, `kling/kling-4`,
-`topaz/enhance`, `topaz/matting`, `ltx/video-alpha-gen`), and `upload:`,
+`topaz/enhance`, `topaz/matting`, `ltx/video-alpha-gen`, `ltx/video-hdr`), and `upload:`,
 `send:` and `fixed:` say what goes into it, as for fal.ai; one that names a field, input or value the
 model doesn't have is refused when it loads. A value that is wrong only for the model a job picked is
 refused before anything is sent, so it costs nothing.
@@ -3139,7 +3142,8 @@ input and up to three references) and Topaz enhance and upscale; Masking > Topaz
 generation. Their prices are placeholders from the providers' public lists. Only what a model makes is written:
 Nano Banana and Seedream make JPEGs, the others PNGs. Video > Seedance 2.0, Seedance 2.5, Kling Omni and Kling 4.0
 (decision 0219), each as text to video, start frame (and end frame) to video, and reference images to video, written as
-the video's frames; their reference videos and audio need a public URL and are not offered.
+the video's frames; their reference videos and audio need a public URL and are not offered. Video > LTX HDR
+(decision 0220) remakes a clip as scene-linear EXR frames, numbered like it.
 
 What to know:
 - An input goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't

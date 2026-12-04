@@ -211,13 +211,21 @@ def _process_block(p: dict, runner: dict, kind: str = "process") -> dict:
         m["writes"] = kinds             # the generic route (decision 0036)
     if "frames" in w:
         wf = _section(w["frames"], "writes.frames")
-        _keys(wf, "writes.frames", ("ext", "video") if kind == "api" else ("ext",))
+        _keys(wf, "writes.frames", ("ext", "video", "archive") if kind == "api" else ("ext",))
         m["outputs"] = {"frames": {"ext": wf.get("ext", "png")}}
         if "video" in wf:               # decision 0074: the provider's video, as frames
             if not isinstance(wf["video"], bool):
                 raise ValueError("writes.frames.video: true (the model returns a video, written as its frames) "
                                  "or false")
             m["outputs"]["frames"]["video"] = wf["video"]
+        if "archive" in wf:             # decision 0220: the provider's ZIP of frames
+            if wf["archive"] != "zip":
+                raise ValueError("writes.frames.archive: zip (the model returns a ZIP of the frames, written as "
+                                 "they are)")
+            if wf.get("video"):
+                raise ValueError("writes.frames: video and archive are two ways to get frames from one file: "
+                                 "say one")
+            m["outputs"]["frames"]["archive"] = "zip"
     if "preview" in w:
         if w["preview"] == "own":
             raise ValueError(f"writes.preview: own isn't something {'a process' if kind == 'process' else 'an API'} "
@@ -751,6 +759,12 @@ class Definition:
         """An API definition whose model returns a video, written as its frames (decision 0074):
         as many as the video has, numbered on from the first input frame (1001 with none)."""
         return bool((self.outputs.get("frames") or {}).get("video"))
+
+    @property
+    def frames_from_archive(self) -> bool:
+        """An API definition whose model returns a ZIP of frames, written as they are (decision 0220): as many
+        as the archive has, numbered on from the first input frame (1001 with none)."""
+        return (self.outputs.get("frames") or {}).get("archive") == "zip"
 
     @property
     def frames_ext(self) -> str | None:
