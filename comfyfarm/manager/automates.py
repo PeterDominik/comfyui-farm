@@ -191,7 +191,8 @@ def build(farm, spec: dict, user: str) -> dict:
 
 def dispatch_node(farm, spec: dict) -> dict:
     """POST /api/v1/automates/dispatch: the options for Houdini's ComfyFarm dispatch node, a
-    dispatch_graph_rdo that runs the farm's graph after the renders (decision 0092). The same
+    dispatch_graph_rdo that runs the farm's Houdini graph after the renders (comfyfarm_houdini,
+    decisions 0092 and 0093; comfyfarm_trigger stays Daiquiri's). The same
     rules and writer as an Automate's (shotgrid.automate), without the Automate's own fields:
     {graph, workflow, options, words, pairs, params, publish_params, problems, ok}. The node
     adds the input itself, as it is when it is submitted."""
@@ -205,7 +206,7 @@ def dispatch_node(farm, spec: dict) -> dict:
     if wf is None or why_not:
         problems.append({"field": "workflow", "text": f"{spec.get('workflow') or 'That workflow'} can't run from "
                                                       f"the farm's graph: {why_not or 'there is no such workflow'}."})
-        return {"graph": farm.cfg.shotgrid.automate.graph, "workflow": None, "options": "", "words": [],
+        return {"graph": farm.cfg.shotgrid.automate.houdini_graph, "workflow": None, "options": "", "words": [],
                 "pairs": [], "params": {}, "publish_params": None, "problems": problems, "ok": False}
     given = {k: v for k, v in (spec.get("params") or {}).items() if k not in wf.ports}
     params = AU._params(wf, given, problems)
@@ -252,7 +253,8 @@ def dispatch_node(farm, spec: dict) -> dict:
         except ValueError as e:
             problems.append({"field": "options", "text": f"The farm couldn't write the graph's options ({e}). "
                                                          f"Tell the farm's admins."})
-    return {"graph": farm.cfg.shotgrid.automate.graph, "workflow": {"name": wf.name, "label": wf.label or wf.name},
+    return {"graph": farm.cfg.shotgrid.automate.houdini_graph,
+            "workflow": {"name": wf.name, "label": wf.label or wf.name},
             "options": options, "words": words, "pairs": pairs, "params": params,
             "publish_params": pp if publishes else None, "problems": problems, "ok": not problems}
 
