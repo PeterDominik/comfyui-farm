@@ -97,15 +97,44 @@ class AsTheMockupDrawsIt(unittest.TestCase):
         self.assertIn('<span class="nopic">no preview yet</span>', catalog)
 
 
+class FourthRound(unittest.TestCase):
+    """Round four (decision 0199): the header in three parts, pages the window's full width, Batch's sticky cells."""
+
+    def setUp(self):
+        self.html = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.css = self.html[self.html.index("<style>"):self.html.index("</style>")]
+        self.header = self.html[self.html.index("<header>"):self.html.index("</header>")]
+
+    def test_logo_left_tabs_in_the_middle_the_rest_right(self):
+        self.assertIn("grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);", self.css)
+        self.assertIn("justify-content: center;", self.css[self.css.index("  nav.tabs { display: flex; gap: 36px"):])
+        order = [self.header.index(s) for s in ('class="brand"', 'id="tabs"', 'id="userBox"', 'id="alertChip"',
+                                                'id="live"', 'class="seg themes"')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("@media (max-width: 1400px)", self.css)                  # too narrow: the tabs on their own row
+
+    def test_pages_the_windows_full_width(self):
+        self.assertNotIn("1440px", self.css)
+        self.assertIn("main { width: 100%; margin: 0; padding: 36px 40px 56px;", self.css)
+
+    def test_batchs_sticky_cells_never_fade(self):
+        self.assertNotIn("#batchTable tr.b-off td:not(.b-stick) {", self.css)
+        fade = self.css[self.css.index("#batchTable tr.b-off td:not(.b-stick):not(.b-end)"):]
+        fade = fade[:fade.index("}")]
+        self.assertIn("#batchTable tr.b-off td.b-end > *", fade)
+        self.assertIn("opacity: .45;", fade)
+        self.assertIn("#batchTable .b-stick, #batchTable .b-end { background: var(--sunk); }", self.css)
+
+    def test_no_circle_rule_for_any_num(self):                 # Usage's and Spend's number cells are .num
+        self.assertNotIn("\n  .num {", self.css)
+
+
 class SecondRound(unittest.TestCase):
     """Round two of the artists' feedback (decision 0082)."""
 
     def setUp(self):
         self.html = (STATIC / "index.html").read_text(encoding="utf-8")
         self.css = self.html[self.html.index("<style>"):self.html.index("</style>")]
-
-    def test_the_header_lines_up_with_the_page(self):
-        self.assertIn("padding: 0 max(32px, calc((100% - 1440px) / 2 + 32px));", self.css)
 
     def test_batch_shows_the_picked_workflow(self):
         self.assertIn('<div class="wfpicked" id="bPicked" aria-live="polite"></div>', self.html)

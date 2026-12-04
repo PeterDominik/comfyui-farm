@@ -79,7 +79,7 @@ def _spends(farm, wf, show: str) -> dict | None:
     return out
 
 
-def _why_not(farm, wf, show: str | None) -> str | None:
+def _why_not(farm, wf, show: str | None, one_image: bool = False) -> str | None:
     provider = farm.provider_of(wf)
     refused = None
     if show:
@@ -87,7 +87,7 @@ def _why_not(farm, wf, show: str | None) -> str | None:
             farm.policy.check(wf.name, show, wf.models if wf.models_listed else None, provider=provider)
         except PolicyRefused as e:
             refused = str(e)
-    return AU.runs_from_a_flip(wf, provider, refused)
+    return AU.runs_from_a_flip(wf, provider, refused, one_image=one_image)
 
 
 def workflows(farm, show: str | None) -> list[dict]:
@@ -202,14 +202,28 @@ def dispatch_node(farm, spec: dict) -> dict:
     if wf is not None and (farm.provider_off(wf) or wf.hidden is True):
         wf = None
     problems: list[dict] = []
-    why_not = _why_not(farm, wf, show) if wf is not None else None
+    # The node's input names its frames, so a workflow that takes one image may run: the farm
+    # refuses a range for it when the job is planned, saying which frame to name (decision 0208).
+    why_not = _why_not(farm, wf, show, one_image=True) if wf is not None else None
     if wf is None or why_not:
         problems.append({"field": "workflow", "text": f"{spec.get('workflow') or 'That workflow'} can't run from "
                                                       f"the farm's graph: {why_not or 'there is no such workflow'}."})
         return {"graph": farm.cfg.shotgrid.automate.houdini_graph, "workflow": None, "options": "", "words": [],
                 "pairs": [], "params": {}, "publish_params": None, "problems": problems, "ok": False}
     given = {k: v for k, v in (spec.get("params") or {}).items() if k not in wf.ports}
+    # The panel's form has the output folder, which an Automate leaves to the farm (decision 0209):
+    # the node passes it on when it is given, checked for the shell. Empty, the farm picks it.
+    extra = {k: str(given.pop(k) or "").strip() for k in [k for k in given if k in wf.params
+                                                           and wf.params[k].type == "output_folder"]}
     params = AU._params(wf, given, problems)
+    for name, value in sorted(extra.items()):
+        if not value:
+            continue
+        why = AU.unsafe(value, wf.params[name].label or name)
+        if why:
+            problems.append({"field": f"params.{name}", "text": why})
+        else:
+            params[name] = value
     publishes = bool(spec.get("publish"))
     pp: dict = {}
     if publishes:

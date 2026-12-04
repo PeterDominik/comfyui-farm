@@ -828,7 +828,9 @@ copy every file of the `Web/WOFF2` folder of Rodeo's Sharp Grotesk package
 (decisions 0080, 0081). Its tabs are what an artist needs (Submit, Batch, Automate, Queue), then *Admin*, which
 holds the farm's own pages behind one switch: Machines and Run times, Usage and Spend, Policy and
 Alerts (decision 0083). Admin opens the page last open there; the old links (`/#machines`,
-`/#usage`…) still open each page.
+`/#usage`…) still open each page. The header has the logo on the left, the tabs in the middle and
+the user, alerts, live and theme on the right; every page takes the window's full width, which
+Batch's table needs (decision 0199). Under about 1,400 px the tabs get a row of their own.
 
 - **Submit:** pick the provider, the task and the workflow (ComfyUI Local › Masking › SAM3; see
   *Menus: providers and tasks*), fill in the form, check the destination line, submit. The
@@ -847,7 +849,8 @@ Alerts (decision 0083). Admin opens the page last open there; the old links (`/#
   ShotGrid; *Published* lists the farm's on every show (see *Automates*).
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
-- **Queue:** everyone's jobs, live, with how many machines are online, the workflow each runs and
+- **Queue:** everyone's jobs, live, with how many machines are online, the workflow each runs, its
+  provider (ComfyUI Local, Python Local, fal.ai…, as Submit's Provider menu names it; decision 0201) and
   the machine it runs on (for a queued job, → the machine expected to take it). *Wait* shows its
   place in the queue and when it should be done, or the time left once running. Click a row for
   input/output paths (copy buttons), the preview movie (▶ in the row: it has one; see *Preview
@@ -933,6 +936,11 @@ the input, worked out when Tractor submits:
 | The slapcomp's newest render | `latest:` and its Previous Renders path: the graph takes the newest `vN` when it runs |
 | The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
 | A path | as typed: `/path/x.%04d.exr 1001-1100` |
+
+A workflow that takes one image (Flux 2 Klein 4B edit) runs too: the node gets the panel's
+input, which names the frame (`/path/x.%04d.exr 1050`). Given a range instead, the farm refuses
+the job when it plans it and says which frame to name (decision 0208). The panel's Output
+folder goes to the node too; left empty, the farm picks it as for any job (decision 0209).
 
 ```
 renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
@@ -1884,7 +1892,7 @@ retention:
 | GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it; `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
 | POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?}` → job (`publish`: publish it when done, the fields below) |
 | POST | `/api/v1/plan` | Same body as submit; returns the destination folder and first/last file names without queuing, and `eta` (`run`: its seconds, `done_in`: behind the queue, `workers`); with `publish`, also whether publishing it when done would be accepted (`publish`: `{request}` or `{why}`) |
-| GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
+| GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `provider` (`{name, label}` of the definition's, or null), `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
 | GET | `/api/v1/jobs?parent={set id}` | A texture set's batches, in order |
 | GET | `/api/v1/jobs/{id}` | One job (full id or 8-char prefix) |
 | DELETE | `/api/v1/jobs/{id}` | Cancel (queued, waiting in ComfyUI, or running) |
@@ -1906,7 +1914,7 @@ retention:
 | GET | `/api/v1/shotgrid` | Whether the ShotGrid lookups work (`enabled`, `set_up`), or `why` not |
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
-| GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences, publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
+| GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/dispatch` | Houdini's ComfyFarm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
@@ -2323,16 +2331,17 @@ hold the show and shot lists back; only a ShotGrid that doesn't answer is left a
 ### Batch Submit
 
 The dashboard's **Batch Submit** tab makes one job per row of a table, one workflow per table.
-Two sources fill it, each ShotGrid Version a row with its link as the input (see *ShotGrid
-Version links*):
+Three sources fill it. The first two make each ShotGrid Version a row with its link as the
+input (see *ShotGrid Version links*):
 
 - **Playlist:** paste a ShotGrid Playlist's link (or its id) and *Load*; its Versions come in
   the playlist's order.
 - **ShotGrid query:** a show's Versions found by a few filters (below), in shot order.
+- **Variations:** one input for every row, and a row for each combination of the values given
+  to some of the workflow's fields: wedges (below).
 
-*Variations* is coming.
-
-- **Columns:** the shot, the Version (a link to it) and its frames, then the workflow's own
+- **Columns:** the shot, the Version (a link to it) and its frames (for Variations, the
+  variation and the input), then the workflow's own
   fields, as in the Submit form, then, for a workflow that publishes, *Publish*, *Step*,
   *Nuke template*, *Description* and *Dry run*, then where the row writes and its state
   (which stays in view on the right).
@@ -2367,6 +2376,37 @@ A link opens it with a playlist loaded: `/#batch?playlist=<link or id>&workflow=
 or with Versions: `/#batch?versions=<id>,<id>,…`. `GET /api/v1/shotgrid/playlist?link=`
 and `GET /api/v1/shotgrid/versions?ids=` give the rows
 (`comfyfarm_client.shotgrid_playlist(link)`, `shotgrid_versions(ids)` from Python).
+
+#### Variations
+
+One input, many settings: a workflow wedged on one shot (decision 0203).
+
+- **Input, the same for every row:** a Version link or a path, as on Submit (`<link> 990` for
+  one frame of it). A Version link shows its card under the field: its name, show, shot, frames
+  and status from ShotGrid. Changing the input changes every row not sent yet.
+- **Vary:** *+ Vary another field* picks one of the workflow's fields (any but its inputs and
+  its output folder), then give it values:
+  - a number takes one, several with commas (`1, 2, 5`) or a range (`1 to 8`,
+    `0.5 to 2 step 0.5`), each checked against the field's bounds; the range button adds one in
+    a click (seeds 1 to 8; any other number two steps either side of the fill row's value);
+  - a text takes one at a time, commas and all (a prompt), numbered in its list;
+  - a choice takes the ones picked, and on/off takes both.
+
+  × takes a value out; *Stop varying* drops the field (its values come back if it's varied
+  again). A field varied with no values takes the fill row's.
+- **Make N rows:** a row for each combination, the first field picked changing slowest, 64 at
+  most. Making them again after a change keeps the rows whose values didn't change as they
+  were: their edits, a sent row's job.
+- **The table:** each row's variation, named after the input's shot and its values (a number
+  by its value, a text by its number in the list: `hm151_1290 · seed 3 · prompt 2`), then the
+  input (*same Version*), the workflow's fields with the varied ones in gold (their fill cell
+  says *varies*), where the row writes and its state. Fill, checks and *Submit* are as above.
+  Each job is named after its variation, so the queue tells them apart, and rows going into the
+  same folder take the next versions in the table's order.
+- **Another workflow** makes the rows again with its own fields.
+
+Only the rows' checks, the Version's card and the jobs reach the farm. The panel is kept in
+your browser with the table.
 
 #### The ShotGrid query
 
@@ -2548,11 +2588,16 @@ Version when it changes status: a SAM3 mask of every new roto precomp of two seq
 `shotgrid.automate.publish: true` too (see *Publishing them* below); until then it builds the
 Automate and tries it, and its options can be copied into ShotGrid by hand.
 
+The form is four numbered steps, each in a box of its own with what it comes to so far beside
+its title (decision 0202).
+
 1. **Show and trigger:** the show, the statuses the Version flips to (Approved ticked), its
    steps (search them; Roto, Compositing…), its publish type (`plate`, `precomp`,
-   `render.comp`, or type one), and the whole show or some sequences (listed from the show's
-   shots in ShotGrid, with how many). *More* has Daiquiri's context type and publish-flow
-   tokens.
+   `render.comp`, or type one), Daiquiri's context type and publish-flow tokens, and the whole
+   show or some sequences (listed from the show's shots in ShotGrid, with how many). Each
+   picked sequence takes all its shots, new ones too, or *Pick shots*: only the shots clicked
+   (search them), and none added later. The context is written for you: `hm152_` for a whole
+   sequence, `hm151_1290$` for a picked shot.
 2. **Workflow:** picked as on Submit, among those a status flip can run: one input, named
    `input`, that takes frames or a clip, nothing else required. That includes the outside
    providers' (fal.ai, Griptape Cloud) when their definition takes a clip (decision 0090): the

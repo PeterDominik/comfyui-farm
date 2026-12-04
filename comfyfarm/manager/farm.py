@@ -128,6 +128,7 @@ class Farm:
         if job:
             if L.paid(job):
                 job = {**job, "spend": self.store.spend_of(job["id"])}   # where its money is (decision 0060)
+            job = {**job, "provider": self.job_provider(job)}            # the Queue's Provider column (0201)
             self.events.publish({"type": "job", "job": job})
             if job.get("parent_id"):
                 self._refresh_set(job["parent_id"])
@@ -230,7 +231,7 @@ class Farm:
         j = self.store.update(set_id, **fields)
         if j and fields["status"] in FINISHED and parent["status"] not in FINISHED:
             log.info("set %s %s: %s", set_id[:8], fields["status"], fields["stage"])
-        self.events.publish({"type": "job", "job": j})
+        self.events.publish({"type": "job", "job": {**j, "provider": self.job_provider(j)} if j else j})
         return j
 
     def set_eta(self, set_id: str) -> float | None:
@@ -253,7 +254,9 @@ class Farm:
         position = {j["id"]: i + 1 for i, j in enumerate(self.store.queued(with_prompt=False))}
         published = self.store.latest_publishes([j["id"] for j in jobs if j["status"] == "done"])
         spend = self.store.spend_for([j["id"] for j in jobs if L.paid(j)])
+        providers = C.current().providers
         for j in jobs:
+            j["provider"] = self.job_provider(j, providers)             # where it runs (decision 0201)
             j["publish"] = publish_summary(published.get(j["id"]))     # the latest publish of it
             if j["id"] in spend:
                 j["spend"] = spend[j["id"]]                             # where its money is (decision 0060)
@@ -471,6 +474,18 @@ class Farm:
         """The definitions the policy may name: those turned off too (decision 0066), so a rule
         naming one stays valid for when it comes back."""
         return set(self.registry.workflows) | set(getattr(self.registry, "disabled", {}))
+
+    def job_provider(self, job: dict, providers: dict | None = None) -> dict | None:
+        """Where a job's definition runs, {name, label} as Submit's Provider menu names it, for the
+        Queue's Provider column (decision 0201). The definition as it is now, a turned-off one too;
+        None when the farm no longer has it. `providers`: the catalogue's, read once for a list."""
+        name = job.get("workflow")
+        wf = self.registry.workflows.get(name) or getattr(self.registry, "disabled", {}).get(name)
+        provider = getattr(wf, "provider", None)
+        if not isinstance(provider, str):
+            return None
+        p = (C.current().providers if providers is None else providers).get(provider)
+        return {"name": provider, "label": p.label if p else provider}
 
     def provider_off(self, wf) -> str | None:
         """Why a definition's provider isn't switched on on this farm (decision 0055), or None.
