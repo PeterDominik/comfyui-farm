@@ -154,6 +154,65 @@ def _images(d: dict) -> list:
     return [("image", mime_, make()) for _ in range(int(d.get("n") or 1))]
 
 
+_VIDEO: list = []
+
+
+def _videos(d: dict) -> list:
+    """What a video model makes: one MP4 (made once: it takes ffmpeg)."""
+    if not _VIDEO:
+        _VIDEO.append(tiny_mp4())
+    return [("video", "video/mp4", _VIDEO[0])]
+
+
+def _seedance(d: dict) -> list:
+    v25 = d.get("model") == "dreamina-seedance-2-5-260628"
+    required = ("model", "resolution", "ratio", "duration", "generate_audio", "content")
+    allowed = required + (("output_format", "watermark", "return_last_frame", "omni_reference_task_type")
+                          if v25 else ())
+    bad = _only(d, allowed, required + (("output_format", "watermark", "return_last_frame") if v25 else ()))
+    content = d.get("content") or []
+    if not (content and content[0].get("type") == "text"):
+        bad.append({"loc": ["body", "content"], "msg": "the first item is the prompt"})
+    roles = []
+    for item in content[1:]:
+        roles.append(item.get("role"))
+        if not (item.get("type") == "image_url" and _uri((item.get("image_url") or {}).get("url"), "image")
+                and item.get("role") in ("first_frame", "last_frame", "reference_image")):
+            bad.append({"loc": ["body", "content"], "msg": "an image is image_url with a data URI and a role"})
+    if "reference_image" in roles and ("first_frame" in roles or "last_frame" in roles):
+        bad.append({"loc": ["body", "content"], "msg": "frames and references can't be mixed"})
+    if v25 and ("reference_image" in roles) != ("omni_reference_task_type" in d):
+        bad.append({"loc": ["body", "omni_reference_task_type"], "msg": "sent with references, and only then"})
+    return bad
+
+
+def _kling_omni(d: dict) -> list:
+    bad = _only(d, ("model_name", "mode", "aspect_ratio", "duration", "multi_shot", "prompt", "image_list"),
+                ("model_name", "mode", "aspect_ratio", "duration", "multi_shot", "prompt"))
+    for item in d.get("image_list") or []:
+        data_ = item.get("image_url", "")
+        if not (isinstance(data_, str) and data_ and not data_.startswith("data:")):
+            bad.append({"loc": ["body", "image_list"], "msg": "an image is base64 alone, with no data: prefix"})
+        if item.get("type") not in (None, "first_frame", "end_frame"):
+            bad.append({"loc": ["body", "image_list"], "msg": "type is first_frame or end_frame"})
+    return bad
+
+
+def _kling_4(d: dict) -> list:
+    bad = _only(d, ("contents", "settings"), ("contents", "settings"))
+    contents = d.get("contents") or []
+    if not (contents and contents[0].get("type") == "prompt" and contents[0].get("text")):
+        bad.append({"loc": ["body", "contents"], "msg": "the first item is the prompt"})
+    for item in contents[1:]:
+        url = item.get("url", "")
+        if not (item.get("type") in ("first_frame", "refer_image", "middle_frame", "last_frame") and url
+                and not url.startswith("data:") and item.get("id")):
+            bad.append({"loc": ["body", "contents"], "msg": "an image is base64 alone, with a type and an id"})
+    if set(d.get("settings") or {}) != {"resolution", "duration", "aspect_ratio", "audio"}:
+        bad.append({"loc": ["body", "settings"], "msg": "needs resolution, duration, aspect_ratio and audio"})
+    return bad
+
+
 # model id -> (what its body must hold, what it makes). LTX alpha is checked by LTX_ALPHA and makes links.
 ARTIFACT_MODELS = {
     "gemini-3-pro-image": (_gemini, _images), "gemini-3.1-flash-image": (_gemini, _images),
@@ -161,6 +220,10 @@ ARTIFACT_MODELS = {
                                     "gpt-image-2.6-flare", "gpt-image-2.6-sunburst")},
     **{m: (_seedream, _images) for m in ("dola-seedream-5-0-pro-260628", "seedream-5-0-260128", "seedream-4-5-251128")},
     "topaz-enhance": (_topaz_enhance, _images), "topaz-matting": (_topaz_matting, _images),
+    **{m: (_seedance, _videos) for m in ("dreamina-seedance-2-0-260128", "dreamina-seedance-2-0-fast-260128",
+                                         "dreamina-seedance-2-0-mini-260615", "dreamina-seedance-2-5-260628")},
+    "kling-v3-omni:omnivideo": (_kling_omni, _videos), "kling-video-o1:omnivideo": (_kling_omni, _videos),
+    "kling-4.0:omnivideo": (_kling_4, _videos), "kling-4.0-flash:omnivideo": (_kling_4, _videos),
 }
 MODELS = {ALPHA: LTX_ALPHA, **ARTIFACT_MODELS}
 

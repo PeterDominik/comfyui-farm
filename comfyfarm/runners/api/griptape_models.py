@@ -255,6 +255,127 @@ def _topaz_matting(fields: dict, inputs: dict, info: Info) -> dict:
             "mode": fields.get("mode", "alpha"), "image": data(inputs["image"][0])}
 
 
+# ------------------------------------------------------------------ ByteDance (Seedance)
+SEEDANCE_20 = {"dreamina-seedance-2-0-260128": ("480p", "720p", "1080p", "4k"),
+               "dreamina-seedance-2-0-fast-260128": ("480p", "720p"),
+               "dreamina-seedance-2-0-mini-260615": ("480p", "720p")}
+SEEDANCE_25 = "dreamina-seedance-2-5-260628"
+SEEDANCE_RATIOS = ("adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16")
+
+
+def _seedance_content(fields: dict, inputs: dict, adaptive: bool) -> tuple[list, bool]:
+    """Seedance's content list: the prompt, then the frames or the reference images (never both), and
+    whether it holds references. Videos and audio would need a public URL: they are not offered."""
+    first, last = inputs.get("first_frame", []), inputs.get("last_frame", [])
+    refs = inputs.get("reference_image", [])
+    if refs and (first or last):
+        _refuse("a start or end frame and reference images can't be given together: Seedance takes one or the other")
+    if len(refs) > 9:
+        _refuse(f"Seedance takes up to 9 reference images, not {len(refs)}")
+    if (first or last) and adaptive and fields.get("ratio", "adaptive") != "adaptive":
+        _refuse("with a start or end frame the ratio is adaptive: it follows the frame")
+    content = [{"type": "text", "text": str(fields.get("prompt") or "").strip()}]
+    for role, tokens in (("first_frame", first), ("last_frame", last), ("reference_image", refs)):
+        content += [{"type": "image_url", "image_url": {"url": data(t)}, "role": role} for t in tokens]
+    return content, bool(refs)
+
+
+def _seedance_20(fields: dict, inputs: dict, info: Info) -> dict:
+    model = fields["model"]
+    res = fields.get("resolution", "720p")
+    _within("resolution", res, SEEDANCE_20[model])
+    seconds = int(fields.get("duration", 5))
+    if seconds != -1 and not 4 <= seconds <= 15:
+        _refuse(f"duration {seconds} isn't one this model takes: 4 to 15 seconds")
+    content, _ = _seedance_content(fields, inputs, adaptive=False)
+    return {"model": model, "resolution": res, "ratio": fields.get("ratio", "adaptive"), "duration": seconds,
+            "generate_audio": bool(fields.get("generate_audio", False)), "content": content}
+
+
+def _seedance_25(fields: dict, inputs: dict, info: Info) -> dict:
+    res = fields.get("resolution", "720p")
+    _within("resolution", res, ("480p", "720p", "1080p"))
+    seconds = int(fields.get("duration", 5))
+    if seconds != -1 and not 4 <= seconds <= 30:
+        _refuse(f"duration {seconds} isn't one this model takes: 4 to 30 seconds")
+    content, refs = _seedance_content(fields, inputs, adaptive=True)
+    out = {"model": SEEDANCE_25, "resolution": res, "ratio": fields.get("ratio", "adaptive"), "duration": seconds,
+           "generate_audio": bool(fields.get("generate_audio", False)),
+           "output_format": fields.get("output_format", "mp4"), "watermark": False, "return_last_frame": False,
+           "content": content}
+    if refs:
+        out["omni_reference_task_type"] = "reference"
+    return out
+
+
+# ------------------------------------------------------------------ Kling
+KLING_V3 = ("kling-v3-omni", "kling-video-o1")
+KLING_V3_RATIOS = ("16:9", "9:16", "1:1")
+KLING_4 = {"kling-4.0": (("720p", "1080p"), 30), "kling-4.0-flash": (("720p",), 20)}
+KLING_4_RATIOS = ("adaptive", "16:9", "9:16", "1:1", "21:9")
+
+
+def _kling_prompt(fields: dict) -> str:
+    prompt = str(fields.get("prompt") or "").strip()
+    if not prompt:
+        _refuse("a prompt is needed")
+    if len(prompt) > 2500:
+        _refuse(f"the prompt is {len(prompt)} characters; Kling takes up to 2500")
+    return prompt
+
+
+def _kling_v3(fields: dict, inputs: dict, info: Info) -> dict:
+    name = fields["model_name"]
+    seconds = int(fields.get("duration", 5))
+    first, end = inputs.get("first_frame", []), inputs.get("end_frame", [])
+    refs = inputs.get("reference_image", [])
+    _within("mode", fields.get("mode", "pro"), ("std", "pro", "4k"))
+    _within("aspect_ratio", fields.get("aspect_ratio", "16:9"), KLING_V3_RATIOS)
+    if name == "kling-video-o1":
+        _within("duration", seconds, (5, 10) if not refs and not end else tuple(range(3, 11)))
+    elif not 3 <= seconds <= 15:
+        _refuse(f"duration {seconds} isn't one this model takes: 3 to 15 seconds")
+    if end and not first:
+        _refuse("an end frame needs a start frame")
+    total = len(refs) + len(first) + len(end)
+    if total > 7:
+        _refuse(f"Kling takes up to 7 images, not {total}")
+    if end and total > 2:
+        _refuse("with an end frame Kling takes only the start and end frames: leave out the references")
+    out = {"model_name": name, "mode": fields.get("mode", "pro"),
+           "aspect_ratio": fields.get("aspect_ratio", "16:9"), "duration": seconds, "multi_shot": False,
+           "prompt": _kling_prompt(fields)}
+    images = [{"image_url": raw(t)} for t in refs]
+    images += [{"image_url": raw(t), "type": "first_frame"} for t in first]
+    images += [{"image_url": raw(t), "type": "end_frame"} for t in end]
+    if images:
+        out["image_list"] = images
+    return out
+
+
+def _kling_4(fields: dict, inputs: dict, info: Info) -> dict:
+    model = fields["model"]
+    resolutions, longest = KLING_4[model]
+    res = fields.get("resolution", resolutions[-1])
+    _within("resolution", res, resolutions)
+    seconds = int(fields.get("duration", 5))
+    if not 3 <= seconds <= longest:
+        _refuse(f"duration {seconds} isn't one {model} takes: 3 to {longest} seconds")
+    _within("aspect_ratio", fields.get("aspect_ratio", "16:9"), KLING_4_RATIOS)
+    first, last = inputs.get("first_frame", []), inputs.get("last_frame", [])
+    refs = inputs.get("reference_image", [])
+    if last and model == "kling-4.0-flash":
+        _refuse("Kling 4.0 Flash takes a start frame but no end frame")
+    if len(refs) + len(first) + len(last) > 10:
+        _refuse("Kling 4.0 takes up to 10 images")
+    contents = [{"type": "prompt", "text": _kling_prompt(fields)}]
+    contents += [{"type": "first_frame", "url": raw(t), "id": "first_frame"} for t in first]
+    contents += [{"type": "refer_image", "url": raw(t), "id": f"image_{i}"} for i, t in enumerate(refs, 1)]
+    contents += [{"type": "last_frame", "url": raw(t), "id": "last_frame"} for t in last]
+    return {"contents": contents, "settings": {"resolution": res, "duration": seconds,
+                                               "aspect_ratio": fields.get("aspect_ratio", "16:9"), "audio": "native"}}
+
+
 FORMATS = ("jpeg", "png", "webp")
 MODELS = {
     # LTX alpha generation (decision 0086): the model's own links, read from its result.
@@ -288,6 +409,30 @@ MODELS = {
                 "face_enhancement_strength": None, "face_enhancement_creativity": None,
                 "subject_detection": ("Foreground", "Background", "All"), "sharpen": None, "denoise": None,
                 "fix_compression": None, "scale_percent": None, "strength": None}),
+    "bytedance/seedance-2": Model(
+        proxy=lambda f: f["model"], required=("model", "prompt"), assemble=_seedance_20, takes=VIDEO,
+        uploads={"first_frame": "image", "last_frame": "image", "reference_image": "images"},
+        maximum={"reference_image": 9},
+        fields={"model": tuple(SEEDANCE_20), "prompt": None, "resolution": ("480p", "720p", "1080p", "4k"),
+                "ratio": SEEDANCE_RATIOS, "duration": None, "generate_audio": (True, False)}),
+    "bytedance/seedance-2-5": Model(
+        proxy=lambda f: SEEDANCE_25, required=("prompt",), assemble=_seedance_25, takes=VIDEO,
+        uploads={"first_frame": "image", "last_frame": "image", "reference_image": "images"},
+        maximum={"reference_image": 9},
+        fields={"prompt": None, "resolution": ("480p", "720p", "1080p"), "ratio": SEEDANCE_RATIOS, "duration": None,
+                "generate_audio": (True, False), "output_format": ("mp4", "mov")}),
+    "kling/omni": Model(
+        proxy=lambda f: f"{f['model_name']}:omnivideo", required=("model_name", "prompt"), assemble=_kling_v3,
+        takes=VIDEO, uploads={"first_frame": "image", "end_frame": "image", "reference_image": "images"},
+        maximum={"reference_image": 7},
+        fields={"model_name": KLING_V3, "prompt": None, "mode": ("std", "pro", "4k"),
+                "aspect_ratio": KLING_V3_RATIOS, "duration": None}),
+    "kling/kling-4": Model(
+        proxy=lambda f: f"{f['model']}:omnivideo", required=("model", "prompt"), assemble=_kling_4, takes=VIDEO,
+        uploads={"first_frame": "image", "last_frame": "image", "reference_image": "images"},
+        maximum={"reference_image": 10},
+        fields={"model": tuple(KLING_4), "prompt": None, "resolution": ("720p", "1080p"),
+                "aspect_ratio": KLING_4_RATIOS, "duration": None}),
     "topaz/matting": Model(
         proxy=lambda f: "topaz-matting", uploads={"image": "image"}, needs=("image",), assemble=_topaz_matting,
         fields={"output_format": FORMATS, "mode": ("alpha", "segmentation")}),
