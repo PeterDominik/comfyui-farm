@@ -839,7 +839,10 @@ Batch's table needs (decision 0199). Under about 1,400 px the tabs get a row of 
   `/#submit?workflow=<name>&input=<path or Version link>` opens the form filled in, its provider
   and task picked. *Find a workflow…* searches every workflow's name, description, task and
   provider (↑ ↓, Enter). Under the pickers, a card for each workflow of the picked task, with
-  its picture when its folder has one (see *Workflow pictures*).
+  its picture when its folder has one (see *Workflow pictures*): two rows a page, as many a row
+  as the page's width takes, with the page buttons under them, opening on the page that holds
+  the picked workflow. The ones artists see come first, then those hidden from them, tagged
+  *Hidden from artists* on their picture.
 - **Batch** (Batch Submit): many jobs from one table, e.g. one per Version of a ShotGrid playlist, or
   of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*). Its workflow
   is picked as on Submit: provider, task, workflow, or the search; under the pickers, the picked

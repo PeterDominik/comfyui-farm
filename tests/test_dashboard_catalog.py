@@ -98,6 +98,57 @@ class Picks(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "node isn't installed")
+class Pages(unittest.TestCase):
+    """Submit's workflow cards, two rows a page (decision 0XXX): the ones artists see first, then
+    those hidden from them, and which page buttons to offer."""
+
+    run_js = Picks.run_js
+
+    def test_the_artists_workflows_first(self):
+        tree = [{"name": "comfyui-local", "label": "ComfyUI Local", "offsite": False, "tasks": [
+                    {"name": "image", "label": "Image", "workflows": [
+                        {"name": "port_a", "label": "Port A", "hidden": True},
+                        {"name": "flux", "label": "Flux", "hidden": False},
+                        {"name": "port_b", "label": "Port B", "hidden": True, "enabled": False},
+                        {"name": "wan", "label": "Wan", "hidden": False}]}]}]
+        port_b = {"label": "Port B", "hidden": True, "enabled": False}
+        first, picked, labels = self.run_js(["catalogPick", [tree, None, None, None]],
+                                            ["catalogPick", [tree, "comfyui-local", "image", "port_b"]],
+                                            ["catalogCardLabel", [port_b]])
+        self.assertEqual([o["value"] for o in first["workflows"]], ["flux", "wan", "port_a", "port_b"])
+        self.assertEqual(first["workflow"], "flux")                  # an artist's, not the first port
+        self.assertEqual(picked["workflow"], "port_b")
+        self.assertEqual(labels, "Port B (turned off)")              # hidden shows on its picture instead
+
+    def test_the_real_image_task_with_its_ports(self):
+        cat = C.load()
+        own = [wf for wf in DefinitionRegistry(REPO / "workflows").workflows.values()
+               if cat.providers[wf.provider].target == "pool"]
+        tree = json.loads(json.dumps(cat.tree(own, hidden=True)))
+        image = next(t for p in tree for t in p["tasks"] if t["name"] == "image")
+        hidden = [w["hidden"] for w in image["workflows"]]
+        self.assertGreater(len(hidden), 12)                          # more than one page
+        ordered, = self.run_js(["catalogArtistsFirst", [image["workflows"]]])
+        flags = [w["hidden"] for w in ordered]
+        self.assertEqual(flags, sorted(flags))                       # every artist's before every hidden one
+        self.assertEqual(sorted(w["name"] for w in ordered), sorted(w["name"] for w in image["workflows"]))
+
+    def test_which_page_buttons(self):
+        one, first, middle, last, beyond, empty, two = self.run_js(
+            ["catalogPages", [5, 12, 0]], ["catalogPages", [105, 12, 0]], ["catalogPages", [105, 12, 4]],
+            ["catalogPages", [105, 12, 8]], ["catalogPages", [105, 12, 40]], ["catalogPages", [0, 12, 3]],
+            ["catalogPages", [24, 12, 1]])
+        self.assertEqual(one, {"page": 0, "pages": 1, "from": 0, "to": 5, "buttons": [0]})
+        self.assertEqual(first, {"page": 0, "pages": 9, "from": 0, "to": 12, "buttons": [0, 1, None, 8]})
+        self.assertEqual(middle["buttons"], [0, None, 3, 4, 5, None, 8])
+        self.assertEqual((middle["from"], middle["to"]), (48, 60))
+        self.assertEqual(last, {"page": 8, "pages": 9, "from": 96, "to": 105, "buttons": [0, None, 7, 8]})
+        self.assertEqual(beyond["page"], 8)                          # kept in range
+        self.assertEqual(empty, {"page": 0, "pages": 1, "from": 0, "to": 0, "buttons": [0]})
+        self.assertEqual(two["buttons"], [0, 1])
+
+
+@unittest.skipUnless(NODE, "node isn't installed")
 class Search(Picks):
     def test_every_word_anywhere_label_first(self):
         tree = farm_tree()
@@ -142,7 +193,10 @@ class SubmitTab(unittest.TestCase):
         self.assertIn("await catalogInit();", html)
         self.assertIn("catalogShow(d.workflow); renderForm();", html)
         self.assertIn('api("/api/v1/catalog?hidden=true")', script)
-        for el in ("wfSearch", "wfResults", "wfCards"):
+        # The page buttons come under the cards, and the hidden tag on each card's picture.
+        self.assertLess(html.index('id="wfCards"'), html.index('id="wfPager"'))
+        self.assertIn('<span class="lbl hidtag">Hidden from artists</span>', script)
+        for el in ("wfSearch", "wfResults", "wfCards", "wfPager"):
             self.assertIn(f'id="{el}"', html)
             self.assertIn(f'"#{el}"', script)
 
