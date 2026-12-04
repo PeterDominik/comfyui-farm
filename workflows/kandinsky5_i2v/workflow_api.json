@@ -1,0 +1,294 @@
+{
+  "1": {
+    "inputs": {
+      "path": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImage",
+    "_meta": {
+      "title": "ComfyFarm Load Image"
+    }
+  },
+  "2": {
+    "inputs": {
+      "unet_name": "Kandinsky/kandinsky5lite_i2v_5s.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "3": {
+    "inputs": {
+      "vae_name": "Hunyuan/hunyuan_video_vae_bf16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "4": {
+    "inputs": {
+      "clip_name1": "Qwen/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+      "clip_name2": "clip_l.safetensors",
+      "type": "kandinsky5",
+      "device": "default"
+    },
+    "class_type": "DualCLIPLoader",
+    "_meta": {
+      "title": "Load CLIP (Dual)"
+    }
+  },
+  "5": {
+    "inputs": {
+      "text": "Cinematic dynamic scene in deep blue dream haze: The camera glides slowly forward, focusing on tightly closed crystal flower buds (starlight-sparkled, translucent) that sway gently with misty currents. As the lens pans right, more closed blooms blur into pulsing bokeh; sequined leaves tremble, scattering glimmers that trail light streaks. The camera then pulls back softly, the blue tone deepening from cyan to indigo, while the buds’ subtle sway syncs with drifting mist—all motion flowing in a quiet, breath-like rhythm, wrapping the scene in immersive, glittering cinematic serenity.",
+      "clip": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Positive Prompt)"
+    }
+  },
+  "6": {
+    "inputs": {
+      "text": "",
+      "clip": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Negative Prompt)"
+    }
+  },
+  "7": {
+    "inputs": {
+      "upscale_method": "lanczos",
+      "width": [
+        "19",
+        0
+      ],
+      "height": [
+        "19",
+        1
+      ],
+      "crop": "center",
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "ImageScale",
+    "_meta": {
+      "title": "Upscale Image"
+    }
+  },
+  "8": {
+    "inputs": {
+      "shift": 5,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingSD3",
+    "_meta": {
+      "title": "ModelSamplingSD3"
+    }
+  },
+  "9": {
+    "inputs": {
+      "width": [
+        "19",
+        0
+      ],
+      "height": [
+        "19",
+        1
+      ],
+      "length": [
+        "16",
+        0
+      ],
+      "batch_size": 1,
+      "positive": [
+        "5",
+        0
+      ],
+      "negative": [
+        "6",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "start_image": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "Kandinsky5ImageToVideo",
+    "_meta": {
+      "title": "Kandinsky5ImageToVideo"
+    }
+  },
+  "10": {
+    "inputs": {
+      "seed": [
+        "15",
+        0
+      ],
+      "steps": 50,
+      "cfg": 5,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "beta",
+      "denoise": 1,
+      "model": [
+        "8",
+        0
+      ],
+      "positive": [
+        "9",
+        0
+      ],
+      "negative": [
+        "9",
+        1
+      ],
+      "latent_image": [
+        "9",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "11": {
+    "inputs": {
+      "index": 0,
+      "destination": [
+        "10",
+        0
+      ],
+      "source": [
+        "9",
+        3
+      ]
+    },
+    "class_type": "ReplaceVideoLatentFrames",
+    "_meta": {
+      "title": "Replace Video Latent Frames"
+    }
+  },
+  "12": {
+    "inputs": {
+      "samples": [
+        "13",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "13": {
+    "inputs": {
+      "start_frame_count": 4,
+      "reference_frame_count": 5,
+      "latent": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "NormalizeVideoLatentStart",
+    "_meta": {
+      "title": "NormalizeVideoLatentStart"
+    }
+  },
+  "14": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "8",
+      "images": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  },
+  "15": {
+    "inputs": {
+      "value": 611409204875324
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Seed"
+    }
+  },
+  "16": {
+    "inputs": {
+      "value": 121
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Frames"
+    }
+  },
+  "17": {
+    "inputs": {
+      "value": 0.39
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "INPUT Megapixels"
+    }
+  },
+  "18": {
+    "inputs": {
+      "upscale_method": "lanczos",
+      "megapixels": [
+        "17",
+        0
+      ],
+      "resolution_steps": 16,
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "ImageScaleToTotalPixels",
+    "_meta": {
+      "title": "Scale Image to Total Pixels"
+    }
+  },
+  "19": {
+    "inputs": {
+      "image": [
+        "18",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "Get Image Size"
+    }
+  }
+}

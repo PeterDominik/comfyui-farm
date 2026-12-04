@@ -5,7 +5,7 @@ It speaks the parts of the proxy the gateway uses: submit (POST models/<model>),
 status, its result, its artifacts (the list, and each one streamed from the proxy's own route, with
 the key, as the proxy does) and cancel (only while it is queued), and serves the files a result
 names, all on one address. It checks the key the way the proxy does (a Bearer token), and runs
-the models the farm knows (decisions 0086, 0211) in a few seconds, each checked by what its
+the models the farm knows (decisions 0086, 0216) in a few seconds, each checked by what its
 body must hold: LTX alpha generation (ltx:video-alpha-gen), a video in, a matte (a tiny grey MP4) and
 a ProRes cutout (a made-up .mov) out, as signed links that stop working after an hour; the others
 (images, videos) make their files as artifacts.

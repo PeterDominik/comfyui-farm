@@ -315,6 +315,91 @@ class Input(Base):
         self.assertEqual(R.check(" /r/a b.%04d.exr 1-2 ", "/out/n"), "/r/a b.%04d.exr 1-2")
 
 
+TREE = [{"label": "ComfyUI Local", "tasks": [
+    {"label": "Masking", "workflows": [{"name": "sam3_mask", "label": "SAM3 mask"}]},
+    {"label": "Image", "workflows": [{"name": "flux2_klein_edit", "label": "Flux 2 Klein 4B edit"},
+                                     {"name": "old", "label": "Old", "enabled": False}]}]},
+    {"label": "fal.ai", "offsite": True, "tasks": [
+        {"label": "Video", "workflows": [{"name": "kling", "label": "Kling O3 / edit", "allowed": False,
+                                          "reason": "fal.ai isn't allowed on bri3."}]}]}]
+FORMS = [{"name": "sam3_mask", "label": "SAM3 mask", "params": [
+             {"name": "input", "type": "sequence", "required": True},
+             {"name": "prompt", "type": "text", "label": "Prompt", "required": True},
+             {"name": "threshold", "type": "float", "default": 0.5},
+             {"name": "output_path", "type": "output_folder"}]},
+         {"name": "flux2_klein_edit", "label": "Flux 2 Klein 4B edit", "params": [
+             {"name": "input", "type": "sequence", "takes": "image", "required": True},
+             {"name": "prompt", "type": "text", "label": "Prompt", "required": True}]}]
+
+
+class Menu(Base):
+    """Right-click a ROP > ComfyFarm (decision 0210)."""
+
+    def setUp(self):
+        super().setUp()
+        self.said, self.picked, self.typed = [], [], (0, ("people",))
+        self.h.severityType = types.SimpleNamespace(Warning=1)
+        self.h.ui = types.SimpleNamespace(
+            displayMessage=lambda text, **kw: self.said.append(text),
+            selectFromTree=lambda choices, **kw: (self.choices.extend(choices), tuple(self.picked))[1],
+            readMultiInput=lambda message, labels, **kw: (self.labels.extend(labels), self.typed)[1],
+            setStatusMessage=lambda text: self.said.append(text))
+        self.choices, self.labels = [], []
+        for name, value in (("workflows", FORMS), ("catalog", {"providers": TREE})):
+            patch = mock.patch.object(farm, name, return_value=value, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(R.PanelModel, "load_catalog", lambda model, show=None: TREE)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_tree(self):
+        self.assertEqual(R.menu_choices(TREE, FORMS), {
+            "ComfyUI Local/Masking/SAM3 mask": ("sam3_mask", None),
+            "ComfyUI Local/Image/Flux 2 Klein 4B edit": ("flux2_klein_edit", None),
+            "fal.ai  (off-site)/Video/Kling O3 - edit  (not on this show)": ("kling", "fal.ai isn't allowed on bri3.")})
+        self.assertEqual(R.menu_choices(None, FORMS)["SAM3 mask"], ("sam3_mask", None))     # an older farm
+
+    def test_asks_what_has_no_default(self):
+        self.assertEqual([p["name"] for p in R.asks(FORMS[0])], ["prompt"])
+
+    def test_a_node_after_the_slapcomp(self):
+        self.picked = ["ComfyUI Local/Masking/SAM3 mask"]
+        node = R.add_from_menu(self.slap)
+        self.assertIn("ComfyUI Local/Masking/SAM3 mask", self.choices)
+        self.assertEqual(self.labels, ["Prompt"])
+        self.assertIs(node.inputs()[0], self.slap)
+        self.assertIs(self.tractor.inputs()[0], node)
+        self.assertEqual(self.asked[0][0][:2], ("sam3_mask", {"prompt": "people"}))
+        self.assertEqual(node.parm("cf_input").eval(), "auto")
+        self.assertIn("after the slapcomp", self.said[-1])
+
+    def test_one_image_takes_the_renders_frame(self):
+        self.picked = ["ComfyUI Local/Image/Flux 2 Klein 4B edit"]
+        node = R.add_from_menu(self.merge)
+        self.assertEqual((node.parm("cf_input").eval(), R.input_value(node)),
+                         ("path", "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"))
+
+    def test_what_makes_no_node(self):
+        self.picked = ["fal.ai  (off-site)/Video/Kling O3 - edit  (not on this show)"]
+        self.assertIsNone(R.add_from_menu(self.slap))
+        self.assertEqual(self.said, ["fal.ai isn't allowed on bri3."])
+        for picked, typed in (([], (0, ("people",))), (["ComfyUI Local"], (0, ("people",))),
+                              (["ComfyUI Local/Masking/SAM3 mask"], (1, ("",)))):
+            self.picked, self.typed = picked, typed
+            with self.subTest(picked=picked, typed=typed):
+                self.assertIsNone(R.add_from_menu(self.slap))
+        self.assertIsNone(R.add_from_menu(self.tractor))
+        self.assertIn("Right-click the slapcomp", self.said[-1])
+        self.assertEqual(self.h.created, [])
+
+    def test_the_menu_file(self):
+        import xml.etree.ElementTree as ET
+        item = ET.parse(REPO / "client" / "houdini" / "OPmenu.xml").getroot().find("menu/scriptItem")
+        self.assertIn('== "Driver"', item.find("context/expression").text)
+        self.assertIn("comfyfarm_rop.add_from_menu(kwargs[\"node\"])", item.find("scriptCode").text)
+
+
 class Core(unittest.TestCase):
     def test_kind(self):
         self.assertEqual(R.kind(types.SimpleNamespace(type=lambda: NodeType("rdo::tractor_rdo::2.0.0"))), "tractor_rdo")

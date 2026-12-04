@@ -1,4 +1,4 @@
-# 0211. More Griptape Cloud models, and every file read from the generation's artifacts
+# 0216. More Griptape Cloud models, and every file read from the generation's artifacts
 
 Date: 2026-12-04. Status: accepted.
 
