@@ -78,7 +78,7 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
         self.assertEqual(reg.load_errors, {})
         self.assertEqual({n: wf.task for n, wf in reg.workflows.items() if wf.runner_type != "api" and n not in PORTED},
                          TASKS_OF)
-        # The ports from ComfyUI's templates (decision 0093): ComfyUI on the farm's GPUs, in the tasks a model makes.
+        # The ports from ComfyUI's templates (decision 0094): ComfyUI on the farm's GPUs, in the tasks a model makes.
         self.assertEqual({(reg.workflows[n].runner_type, reg.workflows[n].task in ("masking", "video", "image",
                                                                                     "upscale", "utility"))
                           for n in PORTED}, {("comfyui", True)})
@@ -93,7 +93,7 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
                 self.assertEqual(wf.provider, "python-local" if wf.runner_type == "process" else "comfyui-local")
                 self.assertIsNone(wf.provider_named)
                 self.assertIsNone(wf.family)
-                # The farm's own tests, and the template ports until each has run on a GPU (decision 0093).
+                # The farm's own tests, and the template ports until each has run on a GPU (decision 0094).
                 self.assertEqual(wf.hidden, name in ("gpu_test", "batch_test") or name in PORTED)
 
     def test_where_each_shows(self):
@@ -303,7 +303,7 @@ class TreeTests(unittest.TestCase):
     def test_the_farms_menus(self):
         cat = C.load()
         reg = DefinitionRegistry(REPO / "workflows")
-        for name in PORTED:                     # hidden: in no artist's menu (decision 0093)
+        for name in PORTED:                     # hidden: in no artist's menu (decision 0094)
             reg.workflows.pop(name)
         shown = flat(cat.tree(reg.workflows.values()))
         fal = [x for x in shown if x[0] == "fal.ai"]

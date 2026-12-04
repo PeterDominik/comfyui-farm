@@ -81,7 +81,7 @@ class ProcessYamlTests(unittest.TestCase):
         return folder
 
     def test_the_farms_workflows_are_the_same_written_either_way(self):
-        # The farm's own, which were manifests once; the ports from ComfyUI's templates (decision 0093) never were.
+        # The farm's own, which were manifests once; the ports from ComfyUI's templates (decision 0094) never were.
         own = {n: wf for n, wf in self.registry.workflows.items() if n not in PORTED}
         self.assertEqual((len(own), len(self.registry.workflows)), (14, 14 + len(PORTED)))
         for name, new in own.items():

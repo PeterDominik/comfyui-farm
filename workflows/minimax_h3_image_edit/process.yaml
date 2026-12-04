@@ -20,7 +20,7 @@ task: image                     # in the menus: ComfyUI Local > Image > MiniMax-
 hidden: true                    # until it has run on a farm GPU; then take this line out
 shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
 
-# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# The weights it loads and their licence (decisions 0044, 0070, 0094). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. MiniMax H3 licence: excludes
 # some territories (US, EU): rnd only until reviewed.
 models:

@@ -2658,7 +2658,7 @@ stops a machine from running the workflow. The pictures that came from ComfyUI's
 
 ### Workflows ported from ComfyUI's templates
 
-155 definitions are ported from ComfyUI's own templates (Comfy-Org/workflow_templates, decision 0093):
+155 definitions are ported from ComfyUI's own templates (Comfy-Org/workflow_templates, decision 0094):
 text to image, image edit, image and text to video, depth, normals and pose maps, upscalers (a new task,
 *Upscale and retime*) and more. Each `process.yaml` says which template and commit it came from.
 
@@ -2669,7 +2669,7 @@ text to image, image edit, image and text to video, depth, normals and pose maps
   workflows run on rnd only until the licence is reviewed and added to `policy.yaml`.
 - Their knobs are few: the prompt, a seed, the size or the clip's length, and where it matters the one
   setting that defines the workflow. Everything else is as the template sets it.
-- To port a newer template, follow the same steps (decision 0093): export it from ComfyUI's frontend at the
+- To port a newer template, follow the same steps (decision 0094): export it from ComfyUI's frontend at the
   farm's pinned version, swap in the farm's load and save nodes, name the models with their network
   sub-folder, expose the knobs as `INPUT <Name>` primitives, and run `python -m comfyfarm check`.
 
@@ -3311,6 +3311,11 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   object each, for a log collector. Fields: `ts` (UTC), `level`, `logger`, `role` (`manager` or
   `agent`), `host`, `agent` (its name, on an agent), `msg`, and, when the line is about one, `job`
   (the 8-character id) and `worker`; `error` holds a traceback. Off by default.
+- **Dashboard speed:** the manager gzips the dashboard's page, its scripts and the API's answers
+  for a browser that takes them (previews, pictures and fonts as they are). The Queue table is
+  drawn while the tab is open, and then only the jobs that changed; the Automate tab reads
+  ShotGrid when it is opened; a browser tab in the background gets the live updates but asks for
+  nothing else (decision 0093).
 - **State:** `data/comfyfarm.db` (SQLite). Back it up or delete it; nothing else depends on it.
 - **Restarts:**
   - Manager restarts mid-job: agents carry on, and report what finished meanwhile when it's back.

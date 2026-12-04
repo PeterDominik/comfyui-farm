@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
+from starlette.middleware.gzip import GZipMiddleware
 
 from .. import __version__
 from ..config import Config
@@ -51,6 +52,27 @@ def _ami_page(message: str, link: tuple[str, str] = ("/", "Open the farm's dashb
 main {{ max-width: 620px; margin: 0 auto; }} h1 {{ font-size: 18px; }} a {{ color: #6fb3ff; }}
 code {{ font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }}</style></head>
 <body><main><h1>{html.escape(title)}</h1><p>{message}</p><p><a href="{html.escape(link[0])}">{html.escape(link[1])}</a></p></main></body></html>"""
+
+
+class TextGzip:
+    """Gzip for the dashboard's text: its page and scripts, and the API's JSON and CSV (decision
+    0093). A visit to the dashboard reads about 470 KB of text, about 115 KB gzipped, which a
+    studio's network and a VPN feel. Media (a job's preview movie, the workflows' pictures,
+    the fonts, the logo) are compressed already and a movie is read in ranges, so they pass as
+    they are, whatever the installed Starlette would leave out on its own."""
+
+    MEDIA = ("/preview", "/thumbnail", ".png", ".webp", ".woff2", ".woff", ".otf", ".ttf")
+
+    def __init__(self, app, minimum_size: int = 1024):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size, compresslevel=6)
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] == "http" and not path.endswith(self.MEDIA) and not path.startswith("/fonts/"):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
 
 
 @dataclass
@@ -226,6 +248,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         await farm.stop()
 
     app = FastAPI(title="ComfyUI farm", version=__version__, lifespan=lifespan)
+    app.add_middleware(TextGzip)
     app.state.farm = farm
     app.state.desk = desk
     app.state.agents = agents
@@ -298,6 +321,11 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def gpu_history_js():
         """The Machines tab's GPU history graphs (static/gpu_history.js)."""
         return FileResponse(HERE / "static" / "gpu_history.js", media_type="text/javascript", headers=FRESH)
+
+    @app.get("/queue.js", include_in_schema=False)
+    def queue_js():
+        """The Queue tab's table, drawn again only where it changed (static/queue.js)."""
+        return FileResponse(HERE / "static" / "queue.js", media_type="text/javascript", headers=FRESH)
 
     @app.get("/gateway.js", include_in_schema=False)
     def gateway_js():

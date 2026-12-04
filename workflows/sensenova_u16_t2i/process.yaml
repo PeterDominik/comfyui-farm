@@ -18,7 +18,7 @@ tag: sensenovau16t2             # in the output file names: <source>.sensenovau1
 task: image                     # in the menus: ComfyUI Local > Image > SenseNova U1.6 Text to Image
 hidden: true                    # until it has run on a farm GPU; then take this line out
 
-# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# The weights it loads and their licence (decisions 0044, 0070, 0094). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Qwen-Image 2.1 licence: research only, not Apache
 # like earlier Qwen-Image: rnd only. sensenova-u1-license: not confirmed when ported, so rnd only
 # until reviewed.
