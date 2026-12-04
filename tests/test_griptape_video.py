@@ -1,4 +1,4 @@
-"""The Griptape Cloud video definitions (decision 0214), each run end to end through the manager, the
+"""The Griptape Cloud video definitions (decision 0219), each run end to end through the manager, the
 gateway agent and the stand-in (tools/mock_griptape.py): what the job sends, the frames it writes
 from the video, what it costs, and what is refused before anything is sent. Nothing here ever
 reaches Griptape Cloud.

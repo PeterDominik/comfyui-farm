@@ -116,4 +116,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0212](0212-select-all-and-invert-among-picked-shots.md) | Select all and Invert among a sequence's picked shots | accepted |
 | [0216](0216-griptape-models-by-their-artifacts.md) | More Griptape Cloud models, and every file read from the generation's artifacts | accepted |
 | [0217](0217-the-griptape-image-workflows.md) | The Griptape image workflows, as the farm's definitions | accepted |
-| [0214](0214-the-griptape-video-workflows.md) | The Griptape video workflows, as the farm's definitions | accepted |
+| [0219](0219-the-griptape-video-workflows.md) | The Griptape video workflows, as the farm's definitions | accepted |
