@@ -96,3 +96,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0088](0088-ltx-alpha-generation-from-griptape-cloud.md) | LTX alpha generation from Griptape Cloud: the first Griptape definition, on rnd first | accepted |
 | [0089](0089-the-griptape-definition-is-published-through-daiquiri.md) | The Griptape definition is published through Daiquiri, like the ComfyUI ones | accepted |
 | [0090](0090-automates-may-run-outside-providers-workflows.md) | Automates may run an outside provider's workflow, with the farm's money guards standing | accepted |
+| [0091](0091-the-panel-in-houdini.md) | The panel in Houdini, through a host adapter | accepted |

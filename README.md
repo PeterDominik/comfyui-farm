@@ -83,6 +83,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
+| `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
 | `deploy/comfyui/` | The farm's ComfyUI: `environment.yaml` (versions, node packs, models) and `extra_model_paths.yaml` (see *The farm's ComfyUI*) |
 | `deploy/shotgrid/menu.yaml` | Which shows have the farm in ShotGrid's right-click menu, and the address it posts to (see *ShotGrid right-click*) |
@@ -158,7 +159,7 @@ If the manager moves to another machine, start it there: artists and agents foll
 ```
 /rdo/bank/comfy_farm/
   manager.json       {"url": "http://<manager>:8000", "version": ..., ...}
-  client/            comfyfarm_client.py, comfyfarm_panel.py and nuke/
+  client/            comfyfarm_client.py, comfyfarm_panel.py, nuke/ and houdini/
 ```
 
 ### An agent on a Linux GPU machine
@@ -300,6 +301,18 @@ finds the manager through `manager.json` next to the client. A `COMFYFARM_URL` i
 someone's environment wins, and an address typed into the panel's *Farm* field applies
 until Nuke closes. Later, a Rez package can put `/rdo/bank/comfy_farm/client/nuke` on
 `NUKE_PATH` instead.
+
+### Artists (Houdini)
+
+Each artist runs this once, then restarts Houdini:
+
+```bash
+python3 /rdo/bank/comfy_farm/client/houdini/install_for_me.py
+```
+
+It writes a Houdini package, `comfyfarm.json`, into each of their Houdini preference folders
+(`--version 20.0` names one; `--remove` takes it out again). ComfyFarm is then in the main menu
+bar, and the panel is also a Python Panel tab. A Rez package can set the same instead.
 
 ### One machine (standalone, Windows)
 
@@ -891,6 +904,20 @@ up to date, and the panel finds the manager through the `manager.json` next to i
 
 The panel works in Nuke 13 to 15 (PySide2) and Nuke 16+ (PySide6), and needs nothing
 installed: the client is standard library only.
+
+### Houdini panel
+
+The same panel in Houdini (ComfyFarm > Open panel, or a ComfyFarm Python Panel tab), from the
+same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 0091):
+
+- **From selected** takes the selected render ROP's image (Mantra, Karma, USD Render,
+  RenderMan, Composite), a Fetch's source ROP, or a File COP's file, with the ROP's frame range.
+  `$F4` and other frame expressions become the farm's `%04d`.
+- **A finished job** becomes a File COP in `/img/comfyfarm` (one per map for texture jobs), and
+  its menu in the Queue has **Open in RV**.
+- **Create node** is off: the ComfyFarm ROP node comes next.
+
+Install: *Deploying → Artists (Houdini)*.
 
 **Artist workflow:**
 

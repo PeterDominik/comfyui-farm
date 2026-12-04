@@ -60,8 +60,8 @@ Every phase keeps Nuke to ComfyUI to publish working and ends at a gate.
 | 13 Identity and alerts | API keys or Rodeo login; alerts to Google Chat or Gmail | A user cannot cancel another user's job |
 | 14 Lend GPUs to Tractor | Optional | A pool GPU serves Tractor overnight and returns warm |
 
-Clients, in parallel: A1 shared client core with Nuke as one host; A2 Maya; A3 Mari;
-A4 launchers (xStudio, Daiquiri Automate).
+Clients, in parallel: A1 shared client core with Nuke as one host; A1b Houdini (the panel,
+decision 0091; then a ComfyFarm dispatch ROP); A2 Maya; A3 Mari; A4 launchers (xStudio, Daiquiri Automate).
 Nuke farm node (0051): a workflow as a node in the script, from the panel or the Tab menu.
 
 ## Phase 11: new runners and providers
