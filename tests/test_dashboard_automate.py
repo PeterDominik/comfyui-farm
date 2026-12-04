@@ -176,7 +176,7 @@ class Says(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "node isn't installed")
 class PickedShots(unittest.TestCase):
-    """Some shots of a sequence (decision 0096): what the page says and draws for them."""
+    """Some shots of a sequence (decision 0202): what the page says and draws for them."""
     run_js = Says.run_js
     OPTS = {"shots": 40, "sequences": [
         {"code": "301011", "shots": 3, "names": ["301011_0010", "301011_0070", "301011_0080"]},
@@ -243,7 +243,7 @@ class AutomateTab(unittest.TestCase):
             with self.subTest(id=el):
                 self.assertIn(f'id="{el}"', self.html)
 
-    def test_four_steps_as_cards(self):                           # decision 0096
+    def test_four_steps_as_cards(self):                           # decision 0202
         main = self.html[self.html.index('<div class="automain">'):self.html.index('<aside class="autoside"')]
         self.assertEqual(re.findall(r'<span class="bignum" aria-hidden="true">(\d+)</span>', main),
                          ["01", "02", "03", "04"])

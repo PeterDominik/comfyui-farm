@@ -287,7 +287,7 @@ class ReadBack(unittest.TestCase):
         self.assertEqual(A.spec_of({**f, "sg_trigger_context": "bri3"}, "bri3")["scope"], "show")
         hand = A.spec_of({**f, "sg_trigger_context": "301011_ !-301011_0010"}, "bri3")
         self.assertEqual((hand["scope"], hand["sequences"]), ("sequences", ["301011"]))
-        picked = A.spec_of({**f, "sg_trigger_context": "302065_ 301011_0070$ 301011_0010$"}, "bri3")   # decision 0096
+        picked = A.spec_of({**f, "sg_trigger_context": "302065_ 301011_0070$ 301011_0010$"}, "bri3")   # decision 0202
         self.assertEqual((picked["sequences"], picked["shots"]), (["302065", "301011"], ["301011_0070", "301011_0010"]))
         self.assertIsNone(A.spec_of({**f, "sg_options": "--build"}, "bri3"))
 

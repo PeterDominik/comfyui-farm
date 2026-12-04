@@ -830,7 +830,7 @@ holds the farm's own pages behind one switch: Machines and Run times, Usage and 
 Alerts (decision 0083). Admin opens the page last open there; the old links (`/#machines`,
 `/#usage`…) still open each page. The header has the logo on the left, the tabs in the middle and
 the user, alerts, live and theme on the right; every page takes the window's full width, which
-Batch's table needs (decision 0094). Under about 1,400 px the tabs get a row of their own.
+Batch's table needs (decision 0199). Under about 1,400 px the tabs get a row of their own.
 
 - **Submit:** pick the provider, the task and the workflow (ComfyUI Local › Masking › SAM3; see
   *Menus: providers and tasks*), fill in the form, check the destination line, submit. The
@@ -850,7 +850,7 @@ Batch's table needs (decision 0094). Under about 1,400 px the tabs get a row of 
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
 - **Queue:** everyone's jobs, live, with how many machines are online, the workflow each runs, its
-  provider (ComfyUI Local, Python Local, fal.ai…, as Submit's Provider menu names it; decision 0095) and
+  provider (ComfyUI Local, Python Local, fal.ai…, as Submit's Provider menu names it; decision 0201) and
   the machine it runs on (for a queued job, → the machine expected to take it). *Wait* shows its
   place in the queue and when it should be done, or the time left once running. Click a row for
   input/output paths (copy buttons), the preview movie (▶ in the row: it has one; see *Preview
@@ -925,8 +925,9 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 
 #### The ComfyFarm dispatch node
 
-A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's graph
-(`shotgrid.automate.graph`), its Graph Options written by the farm. Its ComfyFarm folder picks
+A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's Houdini graph,
+`comfyfarm_houdini` (`shotgrid.automate.houdini_graph`; Daiquiri's `comfyfarm_trigger` is left as
+it is, decision 0198), its Graph Options written by the farm. Its ComfyFarm folder picks
 the input, worked out when Tractor submits:
 
 | Input | What the farm gets |
@@ -942,8 +943,13 @@ renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 b
                 \-> comfyfarm_<wf> ---/
 ```
 
-Not yet usable on the farm: the graph still requires `--versionId`. Its new `input` parameter
-(and `latest:`) is a change made on Rodeo's network (decision 0092).
+**The graph** is in the repository, `graphs/comfyfarm_houdini/`: the graph file (written by its
+`build.py`) and the script it runs, `resources/comfyfarm_houdini.py` (standard library, Python 2.7
+and 3, like `comfyfarm_trigger`'s). It takes `--workflow`, `--input` (frames, or `latest:` and
+frames: the newest `vN` folder beside the one in the path, when it runs), `--params`,
+`--publish`, `--publishParams` and `--dryRun`; a publish's show and shot come from the node's
+ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` gives them. Installing
+it is a step on Rodeo's network: copy the folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
 Install: *Deploying → Artists (Houdini)*.
 
@@ -2546,7 +2552,7 @@ Version when it changes status: a SAM3 mask of every new roto precomp of two seq
 Automate and tries it, and its options can be copied into ShotGrid by hand.
 
 The form is four numbered steps, each in a box of its own with what it comes to so far beside
-its title (decision 0096).
+its title (decision 0202).
 
 1. **Show and trigger:** the show, the statuses the Version flips to (Approved ticked), its
    steps (search them; Roto, Compositing…), its publish type (`plate`, `precomp`,

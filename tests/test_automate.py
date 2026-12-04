@@ -27,6 +27,7 @@ from comfyfarm.shotgrid import automate as A
 
 REPO = Path(__file__).resolve().parent.parent
 GRAPH = "/rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger"
+HOUDINI_GRAPH = "/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/comfyfarm_houdini"
 SITE = "https://rodeofx.shotgrid.autodesk.com"
 STEPS = [{"id": 1, "code": "Ingest", "short_name": "ingest", "entity_type": "Project"},
          {"id": 2, "code": "Compositing", "short_name": "comp", "entity_type": "Shot"},
@@ -198,7 +199,7 @@ class Context(unittest.TestCase):
         self.assertTrue(A.matches("dev_ !-dev_bramoul", "dev_0010", "x"))
         self.assertFalse(A.matches("", "dev_0010", "x"))
 
-    def test_picked_shots(self):                                   # decision 0096
+    def test_picked_shots(self):                                   # decision 0202
         self.assertEqual(A.context_of("bri3", ["301011", "302065"], ["301011_0070", "301011_0010"]),
                          "301011_0070$ 301011_0010$ 302065_")
         self.assertEqual(A.context_of("bri3", ["301011"], ["302065_0010"]), "301011_")    # not of a picked sequence
@@ -229,7 +230,7 @@ class Built(unittest.TestCase):
                                        f"--workflow sam3_mask --params \"{{'prompt': 'people'}}\"")
         self.assertEqual(b["notes"], ["Nothing is published back to ShotGrid, so it can't trigger itself."])
 
-    def test_on_picked_shots(self):                                # decision 0096
+    def test_on_picked_shots(self):                                # decision 0202
         b = build(sequences=["301011", "302065"], shots=["301011_0070", "301011_0010"])
         self.assertEqual(b["problems"], [])
         self.assertEqual(b["fields"]["sg_trigger_context"], "301011_0070$ 301011_0010$ 302065_")
@@ -485,7 +486,7 @@ class Manager(ManagerSetup):
     def test_dispatch_options_for_houdini(self):
         d = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask",
                                           "params": {"prompt": "people", "input": "/x.%04d.exr"}})
-        self.assertEqual((d["ok"], d["graph"]), (True, GRAPH))
+        self.assertEqual((d["ok"], d["graph"]), (True, HOUDINI_GRAPH))         # not Daiquiri's (decision 0198)
         # The input is the node's own row, not the farm's.
         self.assertEqual(d["pairs"], [["workflow", "sam3_mask"], ["params", "{'prompt': 'people'}"]])
         d = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,

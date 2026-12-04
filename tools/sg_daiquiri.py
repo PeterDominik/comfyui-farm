@@ -171,7 +171,7 @@ def publish(sg, req: dict, schema: dict, apply: bool, say) -> dict:
     for k in ("sg_trigger_status", "sg_publish_type", "sg_trigger_context", "sg_context_type", "sg_publishflow_tokens"):
         v = fields.get(k)
         if k == "sg_trigger_context" and isinstance(v, str):
-            # A picked shot ends with $, its end (decision 0096): only there, at the end of a
+            # A picked shot ends with $, its end (decision 0202): only there, at the end of a
             # pattern, where no shell reads it.
             v = " ".join(w[:-1] if w.endswith("$") else w for w in v.split(" "))
         if v is not None and (not isinstance(v, str) or any(c in v for c in "\"'$`;|&<>\n\r")):

@@ -1,4 +1,4 @@
-# 0096. Automates on picked shots, in four clear steps
+# 0202. Automates on picked shots, in four clear steps
 
 Date: 2026-12-04. Status: accepted.
 

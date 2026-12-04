@@ -121,7 +121,7 @@ def sequence_of(shot: str) -> str:
 
 def sequences(shots: list[dict]) -> list[dict]:
     """A show's sequences as the pipeline names them, from its shots' codes, with how many shots
-    each has and their codes, to pick some (decision 0096): [{code, shots, names}]."""
+    each has and their codes, to pick some (decision 0202): [{code, shots, names}]."""
     names: dict[str, list[str]] = {}
     for s in shots:
         seq = sequence_of(s["code"])
@@ -135,7 +135,7 @@ def context_of(show: str, seqs: list[str], shots: list[str] | None = None) -> st
     """Daiquiri's trigger context: the show, or for each sequence a prefix for its shots, or its
     picked shots. Daiquiri compares each (a regex) to the Version's context name, from its
     start, and to its show's name: `301011_` is every shot of sequence 301011 and nothing else,
-    new ones too; `301011_0070$` is that one shot (decision 0096)."""
+    new ones too; `301011_0070$` is that one shot (decision 0202)."""
     if not seqs:
         return show
     out = []
@@ -362,7 +362,7 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
     for s in picked_seqs:
         if not _SEQUENCE.match(s) or (seqs is not None and s not in known):
             problems.append(_problem("sequences", f"{s} isn't one of {show}'s sequences."))
-    for s in picked_shots:                         # shots picked in a sequence: only those (decision 0096)
+    for s in picked_shots:                         # shots picked in a sequence: only those (decision 0202)
         seq = sequence_of(s)
         if not _SEQUENCE.match(s) or seq not in picked_seqs:
             problems.append(_problem("shots", f"{s} isn't a shot of a picked sequence."))

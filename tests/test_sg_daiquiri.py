@@ -159,7 +159,7 @@ class Tool(unittest.TestCase):
         return self.run_tool({"action": "publish", "show": "bri3", "owner": "jdoe", "status": "apr", "id": None,
                               "fields": fields(**kw.pop("f", {})), **kw}, apply)
 
-    def test_picked_shots_end_with_a_dollar(self):                 # decision 0096: only at a pattern's end
+    def test_picked_shots_end_with_a_dollar(self):                 # decision 0202: only at a pattern's end
         code, result, _ = self.publish(f={"sg_trigger_context": "301011_0070$ 301011_0010$ 302065_"})
         self.assertEqual((code, result["ok"]), (0, True))
         self.assertEqual(self.site.writes[0][2]["sg_trigger_context"], "301011_0070$ 301011_0010$ 302065_")
