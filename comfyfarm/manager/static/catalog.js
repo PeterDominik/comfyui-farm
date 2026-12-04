@@ -152,7 +152,8 @@ function catalogPath(name) {
 function catalogPicker(tree, ids, onPick) {
   const el = id => (id ? $(id) : null);
   const search = el(ids.search), list = el(ids.results), cards = el(ids.cards), head = el(ids.cardsHead);
-  const picked = el(ids.picked), pager = el(ids.pager);
+  const picked = el(ids.picked);
+  const pager = el(ids.pager);
   let hits = [], at = 0;
   let shown = null, page = 0, per = 0;          // the cards' pick, their page, and how many a page
 
