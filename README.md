@@ -934,6 +934,10 @@ the input, worked out when Tractor submits:
 | The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
 | A path | as typed: `/path/x.%04d.exr 1001-1100` |
 
+A workflow that takes one image (Flux 2 Klein 4B edit) runs too: the node gets the panel's
+input, which names the frame (`/path/x.%04d.exr 1050`). Given a range instead, the farm refuses
+the job when it plans it and says which frame to name (decision 0208).
+
 ```
 renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
 renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 beside it

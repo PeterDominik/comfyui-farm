@@ -152,12 +152,14 @@ def node_name(workflow: str) -> str:
     return "comfyfarm_" + (re.sub(r"[^A-Za-z0-9_]", "_", workflow or "") or "ai")
 
 
-def mode_for(raw: dict, source: dict | None, input_param: str | None) -> tuple[str, str, str]:
+def mode_for(raw: dict, source: dict | None, input_param: str | None,
+             one_image: bool = False) -> tuple[str, str, str]:
     """(Input, Render ROP, path) for a new node, from the panel's form: the node the input came
-    from (From selected) is the render; a typed path is the path; else Auto."""
-    if source and input_param in source:
-        return "render", source[input_param], ""
+    from (From selected) is the render; a typed path is the path; else Auto. A workflow that takes
+    one image keeps the form's path, which names the frame: the render's would be all its frames."""
     typed = str(raw.get(input_param) or "").strip() if input_param else ""
+    if source and input_param in source and not (one_image and typed):
+        return "render", source[input_param], ""
     return ("path", "", typed) if typed else ("auto", "", "")
 
 
@@ -240,7 +242,8 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
         node.parm(f"graphOptionName_{i}").set(name)
         node.parm(f"graphOptionValue_{i}").set(value)
     node.parm(f"graphOptionValue_{len(rows) - 1}").setExpression(INPUT_EXPR, hou.exprLanguage.Python)
-    mode, rop, path = mode_for(raw, source, input_param)
+    one = any(p.get("name") == input_param and p.get("takes") == "image" for p in wf.get("params") or [])
+    mode, rop, path = mode_for(raw, source, input_param, one_image=one)
     group = node.parmTemplateGroup()
     group.append(_folder(hou, (got.get("workflow") or {}).get("label") or wf["name"], mode, rop, path))
     node.setParmTemplateGroup(group)
