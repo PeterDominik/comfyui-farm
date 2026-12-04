@@ -20,13 +20,22 @@ class InTheFolder(unittest.TestCase):
         reg = DefinitionRegistry(REPO / "workflows")
         wfs = reg.workflows
         self.assertEqual(wfs["sam3_mask"].thumbnail, REPO / "workflows" / "sam3_mask" / "thumbnail.webp")
-        self.assertIsNone(wfs["multimatte"].thumbnail)
         self.assertTrue(wfs["sam3_mask"].schema()["thumbnail"])
-        self.assertFalse(wfs["multimatte"].schema()["thumbnail"])
         tree = C.load().tree(wfs.values(), hidden=True)
         said = {w["name"]: w["thumbnail"] for p in tree for t in p["tasks"] for w in t["workflows"]}
         self.assertTrue(said["sam3_mask"])
-        self.assertFalse(said["multimatte"])
+
+    def test_a_definition_without_one(self):
+        # Every definition in the repo has a picture now, so one is taken away from a copy.
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        shutil.copytree(REPO / "workflows" / "multimatte", tmp / "multimatte")
+        (tmp / "multimatte" / "thumbnail.webp").unlink()
+        wf = DefinitionRegistry(tmp).workflows["multimatte"]
+        self.assertIsNone(wf.thumbnail)
+        self.assertFalse(wf.schema()["thumbnail"])
+        tree = C.load().tree([wf], hidden=True)
+        self.assertFalse([w["thumbnail"] for p in tree for t in p["tasks"] for w in t["workflows"]][0])
 
     def test_every_picture_is_listed_with_where_it_came_from(self):
         listed = (REPO / "workflows" / "THUMBNAILS.md").read_text(encoding="utf-8")
@@ -39,7 +48,7 @@ class InTheFolder(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         src = REPO / "workflows" / "gpu_test"
-        shutil.copytree(src, tmp / "gpu_test")
+        shutil.copytree(src, tmp / "gpu_test", ignore=shutil.ignore_patterns("thumbnail.*"))
         before = DefinitionRegistry(tmp).workflows["gpu_test"]
         self.assertIsNone(before.thumbnail)
         for n in reversed(THUMBNAILS):
@@ -70,8 +79,11 @@ class Served(unittest.TestCase):
         r = c.get("/api/v1/workflows/sam3_mask/thumbnail")
         self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/webp"))
         self.assertEqual(r.content, (REPO / "workflows" / "sam3_mask" / "thumbnail.webp").read_bytes())
-        self.assertEqual(c.get("/api/v1/workflows/multimatte/thumbnail").status_code, 404)
         self.assertEqual(c.get("/api/v1/workflows/nope/thumbnail").status_code, 404)
+        # A definition without one: a copy of the workflows without their pictures.
+        shutil.copytree(REPO / "workflows", self.tmp / "workflows", ignore=shutil.ignore_patterns("thumbnail.*"))
+        c = self.make({"workflows_dir": str(self.tmp / "workflows")})
+        self.assertEqual(c.get("/api/v1/workflows/multimatte/thumbnail").status_code, 404)
 
     def test_with_api_keys_the_key_may_come_in_the_address(self):
         c = self.make({"auth": {"api_keys": {"k1": "pdominik"}}})

@@ -195,7 +195,8 @@ same way:
 
 The Griptape Cloud definitions (decision 0216) and fal.ai's SeedVR2 upscales take the picture of the
 template for the same model doing the same thing, at commit `332f91f2ffd7a22f69fe3fd253d3c9244e905d83` of the
-same repository, made the same way. Where a definition offers several models, the picture is of its default one,
+same repository, made the same way, and so do fal.ai's older Nano Banana Pro edit and Seedance 2.0 ones. Where a
+definition offers several models, the picture is of its default one,
 except Seedream: no template shows its default, 4.5, so its two take Seedream 5.0 Lite's, which they also offer.
 The Kling Omni ones show Kling O3, ComfyUI's name for `kling-v3-omni`; Nano Banana Pro's one template covers
 making and editing both. The SeedVR2 upscales show SeedVR2's own (local) upscale templates: the same model.
@@ -224,23 +225,33 @@ making and editing both. The SeedVR2 upscales show SeedVR2's own (local) upscale
 | `rodin_griptape` | `api_rodin_gen2-1.webp` |
 | `seedvr_upscale_image_fal` | `utility_seedvr2_image_upscale-1.webp` |
 | `seedvr_upscale_video_fal` | `utility_seedvr2_video_upscale-1.webp` |
+| `nano_banana_pro_edit_fal` | `api_nano_banana_pro-1.webp` |
+| `seedance2_i2v_fal` | `api_seedance2_0_flf2v-1.webp` |
+| `seedance2_t2v_fal` | `api_seedance2_0_t2v-1.webp` |
 
-One is made from a clip instead:
+Two are made from a clip instead:
 
 | Definition | From |
 |---|---|
 | `ltx_alpha_griptape` | `ltx_alpha.mp4`, a 6 s reel of LTX alpha generation (a plate, keyed on green, on a checkerboard, on black, and its matte), given by Peter on 3 December 2026: a 1080 px square cut from its middle, 8 frames a second (48 frames, looping), 256 px, WebP at quality 60 |
+| `ltx25_alpha_gen` | the same picture as `ltx_alpha_griptape`: the same LTX alpha generation model, run locally with its IC-LoRA |
 
-Three have no template for their model and are drawn from code instead ( noise and a
-small flat-shaded mesh renderer, no photograph or model output in them, nothing with a licence to keep):
+The rest have no template for their model and function and are drawn from code instead (noise, a small
+flat-shaded mesh renderer, no photograph or model output in them, nothing with a licence to keep):
 
 | Definition | What it shows |
 |---|---|
 | `rodin_txt_griptape` | Rodin Gen-2 text to 3D: a prompt and the turned vase it describes, turning, half shaded and half wireframe (36 frames) |
 | `topaz_matte_griptape` | Topaz matte: a chess pawn as shot, cut out on a checkerboard (alpha), and its mask, in three diagonal bands |
 | `topaz_enhance_griptape` | Topaz enhance (Gigapixel): a landscape split down the middle, blocky low resolution on the left, sharp on the right |
+| `sam3_ltx_alpha` | SAM3 x LTX alpha: a pawn picked by a word, boxed and tinted as tracked, and its matte |
+| `multimatte` | MultiMatte: a prompt (“glass bottle”), the bottle, and its soft matte |
+| `wan22_i2i` | Wan 2.2 image to image: a rough, flat input reworked into a finished landscape, with a prompt |
+| `chord_pbr` | CHORD PBR: a cobbled texture's base colour, normal, height and roughness maps |
+| `gpu_test` | GPU test: a picture blurred, inverted and graded, in three bands |
+| `batch_test` | Batch test: progress bars counting steps (animated) |
 
-A definition without one shows a blank card. To add or replace one, put a square picture of
+Every definition has one now; a new one without shows a blank card. To add or replace one, put a square picture of
 about 256–350 px in its folder as `thumbnail.webp` (or `.png`, `.jpg`) and add it here if it
 comes from somewhere with a licence to keep.
 
