@@ -169,6 +169,59 @@ class Says(unittest.TestCase):
         self.assertEqual(other["params"], {"prompt": "people"})
         edit, = self.run_js(["automateEdit", [{"id": 901, "spec": s}]])
         self.assertEqual((edit["id"], edit["name"], edit["sequences"]), (901, "Masks", ["301011", "302065"]))
+        picked = {**s, "shots": ["301011_0070"]}
+        other, same = self.run_js(["automateCopy", [picked, "raa"]], ["automateCopy", [picked, "bri3"]])
+        self.assertEqual((other["shots"], same["shots"]), ([], ["301011_0070"]))   # another show: other shots
+
+
+@unittest.skipUnless(NODE, "node isn't installed")
+class PickedShots(unittest.TestCase):
+    """Some shots of a sequence (decision 0096): what the page says and draws for them."""
+    run_js = Says.run_js
+    OPTS = {"shots": 40, "sequences": [
+        {"code": "301011", "shots": 3, "names": ["301011_0010", "301011_0070", "301011_0080"]},
+        {"code": "302065", "shots": 2, "names": ["302065_0010", "302065_0020"]}]}
+
+    def test_the_match_line(self):
+        some, none, unknown = self.run_js(
+            ["automateMatch", [spec(shots=["301011_0070"]), self.OPTS, built(shots=3)]],
+            ["automateMatch", [spec(shots=[]), self.OPTS, built()]],
+            ["automateMatch", [spec(shots=["301011_0070"]), {}, None]])
+        self.assertEqual(some, "Fires on 1 of 301011's 3 shots and all 2 of 302065: 3 shots now. New shots of 302065 "
+                               "are included as they are added; not of the others. The farm writes Daiquiri's context "
+                               "for you.")
+        self.assertTrue(none.startswith("Matches 3 shots now"))                    # as before when none is picked
+        self.assertTrue(unknown.startswith("Fires on 1 of 301011's ? shots and all of 302065."))
+        only, = self.run_js(["automateMatch", [spec(sequences=["301011"], shots=["301011_0070"]), self.OPTS,
+                                               built(shots=1)]])
+        self.assertIn("1 shot now. New shots aren't included.", only)
+
+    def test_how_it_will_run_names_the_shots(self):
+        chain, = self.run_js(["automateChain", [spec(shots=["301011_0070", "301011_0010"]), built(), None]])
+        self.assertEqual(chain[0]["what"], "A precomp Version in Roto on shot 301011_0070 or 301011_0010, or sequence "
+                                           "302065 flips to apr or psh.")
+
+    def test_each_sequences_box(self):
+        boxes, picking = self.run_js(["automateSeqBoxes", [spec(shots=["301011_0070"]), self.OPTS, None]],
+                                     ["automateSeqBoxes", [spec(), self.OPTS, None]])
+        a, b = boxes
+        self.assertEqual((a["code"], a["total"], a["picked"], a["open"]), ("301011", 3, ["301011_0070"], True))
+        self.assertEqual(a["shots"], [{"code": "301011_0010", "on": False}, {"code": "301011_0070", "on": True},
+                                      {"code": "301011_0080", "on": False}])
+        self.assertEqual(a["says"], "1 of 3 shots: only these, not new ones")
+        self.assertEqual((b["open"], b["says"]), (False, "All 2 shots, and new ones as they are added"))
+        self.assertEqual([x["open"] for x in picking], [False, False])
+
+    def test_what_the_first_two_steps_come_to(self):
+        (one, two), (whole, dry) = self.run_js(["automateSums", [spec(), built(), {"label": "SAM3 mask"}]],
+                                               ["automateSums", [spec(scope="show", dry_run=True, publish=True), None,
+                                                                 None]])
+        self.assertEqual(one, "apr or psh · Roto · precomp · 3 shots")
+        self.assertEqual(two, "SAM3 mask · no publish")
+        self.assertEqual(whole, "no status · no step · precomp · the whole show")
+        self.assertEqual(dry, "no workflow picked · a daily in its step · dry run")
+        (none, _), = self.run_js(["automateSums", [spec(sequences=[]), built(shots=0), None]])
+        self.assertTrue(none.endswith(" · no shots picked"))
 
 
 class AutomateTab(unittest.TestCase):
@@ -189,6 +242,29 @@ class AutomateTab(unittest.TestCase):
         for el in ids:
             with self.subTest(id=el):
                 self.assertIn(f'id="{el}"', self.html)
+
+    def test_four_steps_as_cards(self):                           # decision 0096
+        main = self.html[self.html.index('<div class="automain">'):self.html.index('<aside class="autoside"')]
+        self.assertEqual(re.findall(r'<span class="bignum" aria-hidden="true">(\d+)</span>', main),
+                         ["01", "02", "03", "04"])
+        self.assertEqual(re.findall(r'class="lbl">(Step \d of 4[^<]*)</span>', main),
+                         ["Step 1 of 4", "Step 2 of 4", "Step 3 of 4 · optional", "Step 4 of 4"])
+        self.assertIn('<div class="autostep last">', main)
+        self.assertIn(".autostep { display: flex; flex-direction: column; gap: 22px; min-width: 0; "
+                      "background: var(--panel);", self.html)
+        self.assertNotIn('class="num"', main)
+
+    def test_context_type_and_tokens_always_shown(self):
+        step1 = self.html[self.html.index("<h3>When it fires</h3>"):self.html.index("<h3>What runs</h3>")]
+        self.assertNotIn("<details", step1)
+        self.assertIn('<label class="field" data-field="context_type">Context type<select id="aCtx">', step1)
+        self.assertIn('<label class="field" data-field="tokens">Publish-flow tokens<input id="aTokens"', step1)
+
+    def test_shots_picked_in_their_sequences(self):
+        self.assertIn('<div class="seqboxes" id="aSeqBoxes" data-field="shots" hidden></div>', self.html)
+        self.assertIn('data-v="sequences">Sequences and shots</button>', self.html)
+        self.assertIn("function automateDrawSeqBoxes()", self.script)
+        self.assertIn('if (!s().sequences.includes(v)) { leave(v); auto.picking.delete(v); }', self.script)
 
     def test_new_and_published(self):
         pages = re.search(r'<div class="seg" id="autoPages".*?</div>', self.html, re.S).group(0)

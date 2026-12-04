@@ -31,7 +31,8 @@ SITE = "https://rodeofx.shotgrid.autodesk.com"
 STEPS = [{"id": 1, "code": "Ingest", "short_name": "ingest", "entity_type": "Project"},
          {"id": 2, "code": "Compositing", "short_name": "comp", "entity_type": "Shot"},
          {"id": 3, "code": "Roto", "short_name": "roto", "entity_type": "Shot"}]
-SEQS = [{"code": "301011", "shots": 19}, {"code": "302065", "shots": 2}]
+SEQS = [{"code": "301011", "shots": 19, "names": [f"301011_{n:04d}" for n in range(10, 200, 10)]},
+        {"code": "302065", "shots": 2, "names": ["302065_0010", "302065_0020"]}]
 PUBLISH = {"why": None, "steps": ["comp", "roto", "prep"], "step": "comp", "templates": ["_global/default", "alpha"],
            "labels": {}, "template": "_global/default", "dry_run": False}
 
@@ -53,7 +54,7 @@ def registry() -> DefinitionRegistry:
 
 def spec(**kw) -> dict:
     return {"show": "bri3", "statuses": ["apr", "psh"], "steps": [1], "publish_type": "plate", "scope": "sequences",
-            "sequences": ["301011"], "context_type": "", "tokens": "", "workflow": "sam3_mask",
+            "sequences": ["301011"], "shots": [], "context_type": "", "tokens": "", "workflow": "sam3_mask",
             "params": {"prompt": "people"}, "publish": False, "publish_step": "", "template": "",
             "publish_description": "", "dry_run": False, "name": "", "description": "", **kw}
 
@@ -183,7 +184,8 @@ class Eligible(unittest.TestCase):
 class Context(unittest.TestCase):
     def test_sequences_from_shot_names(self):
         shots = [{"code": "301011_0010"}, {"code": "301011_0020"}, {"code": "dev_bramoul_010"}, {"code": "loose"}]
-        self.assertEqual(A.sequences(shots), [{"code": "301011", "shots": 2}, {"code": "dev_bramoul", "shots": 1}])
+        self.assertEqual(A.sequences(shots), [{"code": "301011", "shots": 2, "names": ["301011_0010", "301011_0020"]},
+                                              {"code": "dev_bramoul", "shots": 1, "names": ["dev_bramoul_010"]}])
 
     def test_daiquiris_context(self):
         self.assertEqual(A.context_of("bri3", []), "bri3")
@@ -195,6 +197,18 @@ class Context(unittest.TestCase):
         self.assertFalse(A.matches("dev_ !-dev_bramoul", "dev_bramoul_010", "x"))  # Daiquiri's leave-out
         self.assertTrue(A.matches("dev_ !-dev_bramoul", "dev_0010", "x"))
         self.assertFalse(A.matches("", "dev_0010", "x"))
+
+    def test_picked_shots(self):                                   # decision 0096
+        self.assertEqual(A.context_of("bri3", ["301011", "302065"], ["301011_0070", "301011_0010"]),
+                         "301011_0070$ 301011_0010$ 302065_")
+        self.assertEqual(A.context_of("bri3", ["301011"], ["302065_0010"]), "301011_")    # not of a picked sequence
+        context = "301011_0070$ 302065_"
+        self.assertTrue(A.matches(context, "301011_0070", "bri3"))
+        self.assertFalse(A.matches(context, "301011_00700", "bri3"))
+        self.assertFalse(A.matches(context, "301011_0070b", "bri3"))
+        self.assertFalse(A.matches(context, "301011_0080", "bri3"))
+        self.assertTrue(A.matches(context, "302065_0990", "bri3"))
+        self.assertEqual(A.sequence_of("dev_bramoul_010"), "dev_bramoul")
 
 
 class Built(unittest.TestCase):
@@ -214,6 +228,19 @@ class Built(unittest.TestCase):
                                        f'"<Daiquiri\'s notice>" --versionId <the Version> --sgEventId <the event> '
                                        f"--workflow sam3_mask --params \"{{'prompt': 'people'}}\"")
         self.assertEqual(b["notes"], ["Nothing is published back to ShotGrid, so it can't trigger itself."])
+
+    def test_on_picked_shots(self):                                # decision 0096
+        b = build(sequences=["301011", "302065"], shots=["301011_0070", "301011_0010"])
+        self.assertEqual(b["problems"], [])
+        self.assertEqual(b["fields"]["sg_trigger_context"], "301011_0070$ 301011_0010$ 302065_")
+        self.assertEqual(b["shots"], 4)                                    # two picked, and all 2 of 302065
+        b = build(sequences=["301011"], shots=["301011_0075", "302065_0010", "301011_0010;id"])
+        self.assertEqual([p["text"] for p in b["problems"]],
+                         ["301011_0075 isn't one of 301011's shots in ShotGrid.",
+                          "302065_0010 isn't a shot of a picked sequence.",
+                          "301011_0010;id isn't a shot of a picked sequence."])
+        b = build(scope="show", shots=["301011_0070"])                     # the whole show: no shots picked
+        self.assertEqual((b["problems"], b["fields"]["sg_trigger_context"]), ([], "bri3"))
 
     def test_defaults_stay_out_of_the_options(self):
         b = build(params={"prompt": "people", "threshold": "0.5"})          # sam3_mask's default threshold
@@ -407,7 +434,8 @@ class Manager(ManagerSetup):
         self.assertEqual(o["statuses"], [{"value": "apr", "label": "Approved"}, {"value": "psh", "label": "Pushed"},
                                          {"value": "rev", "label": "Pending Review"}])
         self.assertEqual([s["code"] for s in o["steps"]], ["Compositing", "Ingest", "Roto"])
-        self.assertEqual(o["sequences"], [{"code": "301011", "shots": 2}, {"code": "302065", "shots": 1}])
+        self.assertEqual(o["sequences"], [{"code": "301011", "shots": 2, "names": ["301011_0070", "301011_0080"]},
+                                          {"code": "302065", "shots": 1, "names": ["302065_0010"]}])
         self.assertEqual(o["shots"], 3)
         self.assertEqual(o["graph"], GRAPH)
         ws = {w["name"]: w for w in o["workflows"]}
@@ -581,7 +609,8 @@ class Endpoints(unittest.TestCase):
     def test_on(self):
         c = self.make(True)
         self.assertEqual(c.get("/api/v1/automates/options?show=bri3").json()["sequences"],
-                         [{"code": "301011", "shots": 2}, {"code": "302065", "shots": 1}])
+                         [{"code": "301011", "shots": 2, "names": ["301011_0070", "301011_0080"]},
+                          {"code": "302065", "shots": 1, "names": ["302065_0010"]}])
         b = c.post("/api/v1/automates/build", json=spec(), headers={"X-User": "jdoe"}).json()
         self.assertEqual((b["ok"], b["fields"]["sg_job_owner"]), (True, "jdoe"))
         self.assertEqual(c.post("/api/v1/automates/build", json={**spec(), "scope": "everything"}).status_code, 422)

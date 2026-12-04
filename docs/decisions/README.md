@@ -101,3 +101,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0093](0093-the-dashboard-loads-less-and-draws-less.md) | The dashboard loads less and draws less | accepted |
 | [0094](0094-the-header-in-three-parts-and-pages-full-width.md) | The header in three parts, and pages the window's full width | accepted |
 | [0095](0095-the-queue-shows-each-jobs-provider.md) | The Queue shows each job's provider | accepted |
+| [0096](0096-automates-on-picked-shots-in-four-clear-steps.md) | Automates on picked shots, in four clear steps | accepted |

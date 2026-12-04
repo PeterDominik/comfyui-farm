@@ -21,11 +21,12 @@ const AUTO_KEY = "comfyfarm.automate";             // the form, kept in this bro
 const AUTO_PAGE_KEY = "comfyfarm.automate.page";    // New or Published, the one last open
 const AUTO_STEPS_SHOWN = 30;                        // steps listed for a search; the picked ones always are
 const AUTO_BLANK = {
-  show: "", statuses: null, steps: [], publish_type: "", scope: "sequences", sequences: [], context_type: "",
+  show: "", statuses: null, steps: [], publish_type: "", scope: "sequences", sequences: [], shots: [], context_type: "",
   tokens: "", workflow: "", params: {}, publish: false, publish_step: "", template: "", publish_description: "",
   dry_run: false, name: "", description: "", id: null };
 const auto = { opts: null, spec: null, built: null, tried: null, picker: null, timer: 0, asked: 0, stepFind: "",
-               wired: false, page: "new", list: null, listShow: "", publishing: false, drawn: false };
+               wired: false, page: "new", list: null, listShow: "", publishing: false, drawn: false,
+               picking: new Set(), shotFind: {} };   // the sequences whose shots are picked, and their searches
 
 // ------------------------------------------------------------- what the page says
 // A check's mark: ✓ it passes, ✕ it doesn't, – the farm can't tell.
@@ -34,15 +35,29 @@ function automateMark(ok) {
   return ok === false ? { mark: "✕", cls: "no" } : { mark: "–", cls: "maybe" };
 }
 
+// A shot's sequence, from its code (<sequence>_<number>), as the manager reads it.
+const automateSeqOf = shot => String(shot).slice(0, Math.max(0, String(shot).lastIndexOf("_")));
+
+// The picked shots of each picked sequence (decision 0096): Map sequence -> [shots], none for one
+// taken whole.
+function automatePicked(spec) {
+  const seqs = spec.sequences || [], out = new Map(seqs.map(q => [q, []]));
+  for (const shot of spec.shots || []) out.get(automateSeqOf(shot))?.push(shot);
+  return out;
+}
+
 // How it will run, from ShotGrid to the result: [{who, what}].
 function automateChain(spec, built, wf) {
   const f = built?.fields || {};
   const steps = (f.sg_trigger_steps || []).map(s => s.name);
   const statuses = (f.sg_trigger_status || "").split(",").filter(Boolean);
   const show = f.project || spec.show || "the show";
-  const seqs = spec.sequences || [];
+  const seqs = spec.sequences || [], picked = automatePicked(spec);
+  const whole = seqs.filter(q => !picked.get(q).length), shots = seqs.flatMap(q => picked.get(q));
   const where = spec.scope === "show" ? `any shot of ${show}`
-    : seqs.length ? `sequence ${seqs.join(" or ")}` : "(no sequence picked)";
+    : !seqs.length ? "(no sequence picked)"
+    : !shots.length ? `sequence ${seqs.join(" or ")}`
+    : [`shot ${shots.join(" or ")}`, ...(whole.length ? [`sequence ${whole.join(" or ")}`] : [])].join(", or ");
   const label = wf?.label || "(no workflow picked)";
   const text = Object.values(built?.params || {}).find(v => typeof v === "string" && v.trim());
   const run = `${label}${text ? ` "${text}"` : ""}`;
@@ -61,6 +76,20 @@ function automateChain(spec, built, wf) {
       : { who: "Show storage",
           what: "The result is written next to the shot's other farm outputs. Nothing is published." },
   ];
+}
+
+// What each of the first two steps comes to so far, beside its title: [step 1's, step 2's].
+function automateSums(spec, built, wf) {
+  const f = built?.fields || {};
+  const statuses = (f.sg_trigger_status || "").split(",").filter(Boolean).join(" or ");
+  const steps = (f.sg_trigger_steps || []).map(x => x.name).join(", ");
+  const n = built?.shots;
+  const where = spec.scope === "show" ? "the whole show" : !(spec.sequences || []).length ? "no shots picked"
+    : n != null ? `${n} shot${n === 1 ? "" : "s"}` : spec.sequences.join(", ");
+  return [[statuses || "no status", steps || "no step", f.sg_publish_type || spec.publish_type || "no publish type",
+           where].join(" · "),
+          [wf?.label || "no workflow picked", spec.publish ? `a daily in ${built?.publish_step || "its step"}`
+            : "no publish", ...(spec.dry_run ? ["dry run"] : [])].join(" · ")];
 }
 
 // The Automate's fields as ShotGrid will hold them: [{k, v, cls}].
@@ -90,10 +119,37 @@ function automateMatch(spec, opts, built) {
       : `Matches every shot of ${show}.`;
   }
   if (!(spec.sequences || []).length) return "";        // what to do is said under the field
-  const n = built?.shots;
-  return (n != null ? `Matches ${n} shot${n === 1 ? "" : "s"} now, and new shots of these sequences as they are added.`
-    : "Matches these sequences' shots, and new ones as they are added.")
+  const n = built?.shots, picked = automatePicked(spec);
+  if (![...picked.values()].some(x => x.length)) {
+    return (n != null
+      ? `Matches ${n} shot${n === 1 ? "" : "s"} now, and new shots of these sequences as they are added.`
+      : "Matches these sequences' shots, and new ones as they are added.")
+      + " The farm writes Daiquiri's context for you.";
+  }
+  // Some shots picked (decision 0096): each sequence says which of its shots, and only one taken
+  // whole gets its new shots.
+  const total = new Map((opts?.sequences || []).map(q => [q.code, q.shots]));
+  const parts = [...picked].map(([q, shots]) => shots.length ? `${shots.length} of ${q}'s ${total.get(q) ?? "?"} shots`
+    : total.has(q) ? `all ${total.get(q)} of ${q}` : `all of ${q}`);
+  const whole = [...picked].filter(([, shots]) => !shots.length).map(([q]) => q);
+  return `Fires on ${parts.join(" and ")}${n != null ? `: ${n} shot${n === 1 ? "" : "s"} now` : ""}.`
+    + (whole.length ? ` New shots of ${whole.join(" and ")} are included as they are added; not of the others.`
+      : " New shots aren't included.")
     + " The farm writes Daiquiri's context for you.";
+}
+
+// A picked sequence's box (decision 0096): [{code, total, shots: [{code, on}], picked, open, says}].
+function automateSeqBoxes(spec, opts, picking) {
+  const known = new Map((opts?.sequences || []).map(q => [q.code, q]));
+  return [...automatePicked(spec)].map(([code, picked]) => {
+    const q = known.get(code), total = q?.shots ?? null;
+    const open = picked.length > 0 || !!picking?.has(code);
+    const says = picked.length ? `${picked.length} of ${total ?? "?"} shots: only these, not new ones`
+      : open ? `Click shots to pick them. None picked yet, so all ${total ?? ""} shots for now`.replace("  ", " ")
+      : `All ${total != null ? total + " " : ""}shots, and new ones as they are added`;
+    return { code, total, picked, open, says,
+             shots: (q?.names || picked).map(n => ({ code: n, on: picked.includes(n) })) };
+  });
 }
 
 // What to fix and what to look at, for the side: the problems no field of the form shows (those
@@ -167,7 +223,7 @@ function automateRow(a, canPublish) {
 function automateCopy(spec, show) {
   const same = show === spec.show;
   return { ...AUTO_BLANK, ...spec, params: { ...(spec.params || {}) }, id: null, show,
-           sequences: same ? [...(spec.sequences || [])] : [],
+           sequences: same ? [...(spec.sequences || [])] : [], shots: same ? [...(spec.shots || [])] : [],
            scope: spec.scope === "show" ? "show" : "sequences",
            name: same && spec.name ? `${spec.name} (copy)` : spec.name || "" };
 }
@@ -315,12 +371,43 @@ function automateDraw() {
   $("#aSeqs").innerHTML = (o.sequences || []).map(q => autoChip(q.code,
     `<span class="mono">${esc(q.code)}</span> <span class="help">${q.shots} shot${q.shots === 1 ? "" : "s"}</span>`,
     (s.sequences || []).includes(q.code))).join("");
+  automateDrawSeqBoxes();
   $("#aCtx").value = s.context_type || "";
   $("#aTokens").value = s.tokens || "";
   automateDrawParams();
   $("#aDry").checked = !!s.dry_run;
   $("#aName").value = s.name || "";
   $("#aDesc").value = s.description || "";
+}
+
+// Each picked sequence's box: all its shots, or the ones picked (decision 0096).
+function automateDrawSeqBoxes() {
+  const s = auto.spec, boxes = automateSeqBoxes(s, auto.opts, auto.picking);
+  $("#aSeqBoxes").hidden = s.scope === "show" || !boxes.length;
+  $("#aSeqBoxes").innerHTML = boxes.map(b => `<div class="seqbox" data-seq="${esc(b.code)}">
+    <div class="seqhead"><b class="mono">${esc(b.code)}</b><span class="help">${esc(b.says)}</span>
+      <div class="seg" role="group" aria-label="${esc(b.code)}: all shots or some"><button type="button"
+        data-seqmode="all"${b.open ? "" : ' class="on"'}>All shots</button><button type="button"
+        data-seqmode="pick"${b.open ? ' class="on"' : ""}>Pick shots</button></div></div>
+    ${b.open ? `<div class="seqshots">
+      <div class="pickrow"><input type="search" class="shotfind" placeholder="Find a shot" autocomplete="off"
+        aria-label="Find a shot of ${esc(b.code)}" value="${esc(auto.shotFind[b.code] || "")}">
+        <button type="button" data-seqclear>Clear</button>
+        <span class="help">Click shots to add or take them out. New shots of ${esc(b.code)} won't be
+        included.</span></div>
+      <div class="picks shots" role="group" aria-label="Shots of ${esc(b.code)}">${b.shots.map(t =>
+        `<button type="button" class="pick shot${t.on ? " on" : ""}" data-shot="${esc(t.code)}" aria-pressed="${t.on}">`
+        + `${esc(t.code)}</button>`).join("")}</div></div>` : ""}</div>`).join("");
+  $("#aSeqBoxes").querySelectorAll(".seqbox")
+    .forEach(box => automateFindShots(box, auto.shotFind[box.dataset.seq] || ""));
+}
+
+// A sequence's shots that a search finds; the picked ones always show.
+function automateFindShots(box, find) {
+  const t = find.trim().toLowerCase();
+  box.querySelectorAll("button[data-shot]").forEach(b => {
+    b.hidden = !!t && !b.dataset.shot.toLowerCase().includes(t) && !b.classList.contains("on");
+  });
 }
 
 function automateDrawSteps() {
@@ -382,6 +469,7 @@ function automateDrawSide() {
     `<li><span class="cdot" aria-hidden="true"></span><div><span class="who">${esc(c.who)}</span>` +
     `<span class="what">${esc(c.what)}</span></div></li>`).join("");
   $("#aMatch").textContent = automateMatch(s, auto.opts, b);
+  [$("#aSum1").textContent, $("#aSum2").textContent] = automateSums(s, b, wf);
   // The problems a field shows are said under it; the rest go to the side.
   document.querySelectorAll("#tab-automate .why").forEach(e => e.remove());
   document.querySelectorAll("#tab-automate .bad-field").forEach(e => e.classList.remove("bad-field"));
@@ -590,14 +678,37 @@ function automateWire() {
   });
   $("#aShow").onchange = () => {
     // Another show makes it another Automate: an Automate stays on its show.
-    s().show = $("#aShow").value; s().sequences = []; s().id = null; automateKeep(); automateLoad(s().show);
+    s().show = $("#aShow").value; s().sequences = []; s().shots = []; s().id = null; auto.picking.clear();
+    automateKeep(); automateLoad(s().show);
   };
   chips("#aTypes", v => { s().publish_type = v; });
   $("#aType").oninput = () => { s().publish_type = $("#aType").value.trim(); automateChanged();
     $("#aTypes").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === s().publish_type)); };
   chips("#aStatuses", v => { s().statuses = toggle(s().statuses || [], v); });
   chips("#aSteps", v => { s().steps = toggle(s().steps || [], Number(v)); });
-  chips("#aSeqs", v => { s().sequences = toggle(s().sequences || [], v); });
+  const leave = seq => { s().shots = (s().shots || []).filter(x => automateSeqOf(x) !== seq); };
+  chips("#aSeqs", v => {
+    s().sequences = toggle(s().sequences || [], v);
+    if (!s().sequences.includes(v)) { leave(v); auto.picking.delete(v); }     // its shots go with it
+  });
+  $("#aSeqBoxes").addEventListener("click", e => {
+    const seq = e.target.closest(".seqbox")?.dataset.seq;
+    const mode = e.target.closest("button[data-seqmode]"), shot = e.target.closest("button[data-shot]");
+    if (!seq) return;
+    if (mode?.dataset.seqmode === "all") { leave(seq); auto.picking.delete(seq); }
+    else if (mode) auto.picking.add(seq);
+    else if (shot) { s().shots = toggle(s().shots || [], shot.dataset.shot); auto.picking.add(seq); }
+    else if (e.target.closest("button[data-seqclear]")) { leave(seq); auto.picking.add(seq); }
+    else return;
+    automateDrawSeqBoxes();
+    automateChanged();
+  });
+  $("#aSeqBoxes").addEventListener("input", e => {
+    const find = e.target.closest("input.shotfind"), box = find?.closest(".seqbox");
+    if (!box) return;
+    auto.shotFind[box.dataset.seq] = find.value;
+    automateFindShots(box, find.value);
+  });
   chips("#aScope", v => { s().scope = v; });
   $("#aStepFind").oninput = () => { auto.stepFind = $("#aStepFind").value; automateDrawSteps(); };
   $("#aCtx").onchange = () => { s().context_type = $("#aCtx").value; automateChanged(); };

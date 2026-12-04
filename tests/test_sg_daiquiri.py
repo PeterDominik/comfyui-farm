@@ -159,6 +159,11 @@ class Tool(unittest.TestCase):
         return self.run_tool({"action": "publish", "show": "bri3", "owner": "jdoe", "status": "apr", "id": None,
                               "fields": fields(**kw.pop("f", {})), **kw}, apply)
 
+    def test_picked_shots_end_with_a_dollar(self):                 # decision 0096: only at a pattern's end
+        code, result, _ = self.publish(f={"sg_trigger_context": "301011_0070$ 301011_0010$ 302065_"})
+        self.assertEqual((code, result["ok"]), (0, True))
+        self.assertEqual(self.site.writes[0][2]["sg_trigger_context"], "301011_0070$ 301011_0010$ 302065_")
+
     def test_publishes_it_approved_on_its_show(self):
         code, result, _ = self.publish()
         self.assertEqual((code, result["ok"], result["action"], result["applied"]), (0, True, "created", True))
@@ -185,6 +190,7 @@ class Tool(unittest.TestCase):
             "name": ({"f": {"code": 'Roto "masks"'}}, "The name has"),
             "description": ({"f": {"description": "café"}}, "The description has"),
             "context": ({"f": {"sg_trigger_context": "x; id"}}, "sg_trigger_context"),
+            "a $ inside": ({"f": {"sg_trigger_context": "301011_$HOME"}}, "sg_trigger_context"),
             "no step": ({"f": {"sg_trigger_steps": []}}, "no step"),
             "status": ({"status": "live"}, "can't be live on this site: it takes apr, hld, old, rdy"),
             "show": ({"show": "nope"}, "No ShotGrid project has tank_name nope"),

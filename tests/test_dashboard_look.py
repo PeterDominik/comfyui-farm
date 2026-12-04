@@ -125,8 +125,7 @@ class FourthRound(unittest.TestCase):
         self.assertIn("opacity: .45;", fade)
         self.assertIn("#batchTable .b-stick, #batchTable .b-end { background: var(--sunk); }", self.css)
 
-    def test_the_step_numbers_circle_is_automates_alone(self):
-        self.assertIn("  .stephead .num { display: inline-flex;", self.css)
+    def test_no_circle_rule_for_any_num(self):                 # Usage's and Spend's number cells are .num
         self.assertNotIn("\n  .num {", self.css)
 
 

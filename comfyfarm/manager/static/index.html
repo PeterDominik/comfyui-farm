@@ -533,13 +533,31 @@
   /* Automate (automate.js, decision 0084): the form on the left in four steps, how it will run on the right */
   .autointro { margin: -12px 0 0; max-width: 760px; font-size: 13px; }
   .autogrid { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-start; }
-  .automain { flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 32px; }
-  .autostep { display: flex; flex-direction: column; gap: 18px; border-top: 1px solid var(--line); padding-top: 22px; min-width: 0; }
-  .stephead { display: flex; align-items: center; gap: 12px; }
-  .stephead h3 { margin: 0; font: 500 16px/1.2 var(--font-wide); letter-spacing: .02em; }
-  .stephead .num { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
-                   flex: none; border-radius: 50%; border: 1px solid var(--accent); color: var(--accent-text);
-                   font: 700 11px var(--font-wide); }
+  .automain { flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+  /* Each step a card of its own (decision 0096): a big gold number, "Step 1 of 4" and its title, and on the right
+     what it comes to so far; the last step, the one that publishes, edged in gold */
+  .autostep { display: flex; flex-direction: column; gap: 22px; min-width: 0; background: var(--panel);
+              border: 1px solid var(--line); padding: 28px 32px 32px; }
+  .autostep.last { border-color: var(--accent); }
+  .stephead { display: flex; align-items: flex-end; gap: 18px; padding-bottom: 18px; flex-wrap: wrap;
+              border-bottom: 1px solid var(--line2); }
+  .stephead .bignum { font: 800 52px/.8 var(--font-head); color: var(--accent); letter-spacing: .01em; flex: none; }
+  .stephead .stepname { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .stephead h3 { margin: 0; font: 800 32px/.9 var(--font-head); letter-spacing: .01em; text-transform: uppercase; }
+  .stephead .stepsum { margin-left: auto; text-align: right; max-width: 380px; }
+  .stephead .stepsum:empty { display: none; }
+  /* A picked sequence's box: all its shots, or the ones picked (decision 0096) */
+  .seqboxes { display: flex; flex-direction: column; gap: 8px; }
+  .seqbox { background: var(--field); border: 1px solid var(--line2); }
+  .seqhead { display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; flex-wrap: wrap; }
+  .seqhead b { font-size: 14px; }
+  .seqhead .help { flex: 1 1 200px; }
+  .seqhead .seg button { min-height: 36px; }
+  .seqshots { border-top: 1px solid var(--line); padding: 12px 16px 16px; display: flex; flex-direction: column;
+              gap: 10px; }
+  .seqshots .pickrow { align-items: center; }
+  .picks.shots { gap: 6px; }
+  button.pick.shot { min-height: 32px; padding: 0 10px; font: 12px var(--mono); }
   #tab-automate .field.wide, #tab-automate .check.wide { grid-column: 1 / -1; }
   #tab-automate label.field, #tab-automate .field > .lbl { font: 600 11px/1.3 var(--font-wide); letter-spacing: .16em;
                                                           text-transform: uppercase; color: var(--label); }
@@ -627,6 +645,7 @@
     .fields { grid-template-columns: minmax(0, 1fr); }
     .pickers .or { display: none; }
     .autoside { position: static; padding: 16px; }
+    .autostep { padding: 20px 16px 24px; }
     .tried .check { grid-template-columns: 22px minmax(0, 1fr); }
     .tried .check > :last-child { grid-column: 2; }
   }
@@ -759,7 +778,9 @@
     <div class="autogrid" id="autoGrid">
       <div class="automain">
         <div class="autostep">
-          <div class="stephead"><span class="num">1</span><h3>When it fires</h3></div>
+          <div class="stephead"><span class="bignum" aria-hidden="true">01</span><div class="stepname"><span
+            class="lbl">Step 1 of 4</span><h3>When it fires</h3></div>
+            <span class="help stepsum" id="aSum1"></span></div>
           <div class="fields">
             <label class="field" data-field="show">Show<select id="aShow"></select></label>
             <div class="field" data-field="publish_type"><span class="lbl">Publish type</span>
@@ -772,27 +793,29 @@
               <div class="pickrow"><input id="aStepFind" type="search" placeholder="Find a step" autocomplete="off"
                 aria-label="Find a step"><span class="help" id="aStepNote"></span></div>
               <div class="picks" id="aSteps" role="group" aria-label="Trigger steps"></div></div>
+            <label class="field" data-field="context_type">Context type<select id="aCtx">
+              <option value="">Any</option><option value="Shot">Shot</option><option value="Asset">Asset</option>
+              </select>
+              <span class="help">What the Version is published on.</span></label>
+            <label class="field" data-field="tokens">Publish-flow tokens<input id="aTokens" class="mono"
+              placeholder="element=mp01|el01" autocomplete="off"><span class="help">Optional: only publishes with these
+              tokens.</span></label>
             <div class="field wide" data-field="sequences"><span class="lbl">On the shots of</span>
               <div class="pickrow">
                 <div class="seg" id="aScope" role="group" aria-label="Where">
-                  <button type="button" data-v="show">The whole show</button><button type="button" data-v="sequences">Sequences</button>
+                  <button type="button" data-v="show">The whole show</button><button type="button"
+                    data-v="sequences">Sequences and shots</button>
                 </div>
                 <div class="picks" id="aSeqs" role="group" aria-label="Sequences"></div>
               </div>
+              <div class="seqboxes" id="aSeqBoxes" data-field="shots" hidden></div>
               <span class="help" id="aMatch"></span></div>
           </div>
-          <details class="more"><summary class="lbl">More conditions: context type, publish-flow tokens</summary>
-            <div class="fields">
-              <label class="field" data-field="context_type">Context type<select id="aCtx">
-                <option value="">Any</option><option value="Shot">Shot</option><option value="Asset">Asset</option></select></label>
-              <label class="field" data-field="tokens">Publish-flow tokens<input id="aTokens" class="mono" placeholder="element=mp01|el01"
-                autocomplete="off"></label>
-            </div>
-          </details>
         </div>
 
         <div class="autostep">
-          <div class="stephead"><span class="num">2</span><h3>What runs</h3></div>
+          <div class="stephead"><span class="bignum" aria-hidden="true">02</span><div class="stepname"><span
+            class="lbl">Step 2 of 4</span><h3>What runs</h3></div><span class="help stepsum" id="aSum2"></span></div>
           <div class="pickers plain" id="autoPickers" data-field="workflow">
             <div class="field wfsearch"><label class="lbl" for="aSearch">Find a workflow</label>
               <div class="searchbox"><svg class="searchicon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="aSearch" type="search" placeholder="Search by name, task or what it does"
@@ -820,7 +843,8 @@
         </div>
 
         <div class="autostep">
-          <div class="stephead"><span class="num">3</span><h3>Try it on a Version</h3></div>
+          <div class="stephead"><span class="bignum" aria-hidden="true">03</span><div class="stepname"><span
+            class="lbl">Step 3 of 4 · optional</span><h3>Try it on a Version</h3></div></div>
           <div class="pickrow">
             <label class="field grow">A ShotGrid Version link<input id="aTry" class="mono" autocomplete="off"
               placeholder="https://rodeofx.shotgrid.autodesk.com/detail/Version/…"></label>
@@ -831,8 +855,9 @@
           <div id="aTried" aria-live="polite"></div>
         </div>
 
-        <div class="autostep">
-          <div class="stephead"><span class="num">4</span><h3>Publish to ShotGrid</h3></div>
+        <div class="autostep last">
+          <div class="stephead"><span class="bignum" aria-hidden="true">04</span><div class="stepname"><span
+            class="lbl">Step 4 of 4</span><h3>Publish to ShotGrid</h3></div></div>
           <span class="help" id="aPubNote"></span>
           <div class="pickrow top">
             <label class="field grow" data-field="name">Name<input id="aName" autocomplete="off"></label>
@@ -852,7 +877,10 @@
         <div class="sidehead"><span class="lbl">How it will run</span><span class="help">updates as you fill in the form</span></div>
         <ol class="chain" id="aChain"></ol>
         <div class="notes" id="aNotes"></div>
-        <div class="sideblock"><span class="lbl">In ShotGrid › Daiquiri Automates</span><div class="kv" id="aFields"></div></div>
+        <div class="sideblock"><span class="lbl">In ShotGrid › Daiquiri Automates</span>
+          <div class="kv" id="aFields"></div>
+          <span class="help">In the trigger context, a picked shot is its name with $ (only that shot), a whole sequence
+            its name with _ (every shot, new ones too), as Daiquiri reads them.</span></div>
         <div class="sideblock"><span class="lbl">What Daiquiri runs on a match</span><pre class="cmd" id="aCmd"></pre>
           <span class="help">The farm writes the options itself from the form. Daiquiri runs them in a shell, so they are
             never typed by hand.</span></div>
