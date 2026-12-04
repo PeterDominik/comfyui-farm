@@ -87,7 +87,7 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
             with self.subTest(definition=name):
                 self.assertEqual(wf.problems, [])
                 if wf.runner_type == "api":         # an API definition names its provider (decision 0055)
-                    provider = "griptape" if name == "ltx_alpha_griptape" else "fal"
+                    provider = "griptape" if name.endswith("_griptape") else "fal"
                     self.assertEqual((wf.provider, wf.provider_named), (provider, provider))
                     continue
                 self.assertEqual(wf.provider, "python-local" if wf.runner_type == "process" else "comfyui-local")
@@ -322,7 +322,10 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(sorted(fal), sorted(("fal.ai", cat.tasks[wf.task].label, n) for n, wf in reg.workflows.items()
                                              if wf.runner_type == "api" and wf.provider == "fal"))
         # Griptape Cloud's after it (order 40).
-        self.assertEqual(griptape, [("Griptape Cloud", "Masking", "ltx_alpha_griptape")])
+        self.assertEqual(sorted(griptape), sorted(("Griptape Cloud", cat.tasks[wf.task].label, n)
+                                                  for n, wf in reg.workflows.items()
+                                                  if wf.runner_type == "api" and wf.provider == "griptape"))
+        self.assertIn(("Griptape Cloud", "Masking", "ltx_alpha_griptape"), griptape)
         self.assertEqual(shown[-1], griptape[-1])
         self.assertIn(("fal.ai", "Image", "nano_banana2_edit_fal"), fal)
         tree = cat.tree(reg.workflows.values(), hidden=True)

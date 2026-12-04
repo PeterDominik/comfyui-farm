@@ -363,18 +363,23 @@ class TheShippedDefinition(Tmp):
 
 
 @unittest.skipIf(Agent is None or Image is None, "the gateway needs httpx and Pillow")
-class TheGriptapeGateway(Tmp):
-    """The manager and the gateway agent in this process, against the stand-in."""
+class GatewayHarness(Tmp):
+    """The manager and the gateway agent in this process, against the stand-in; the definitions in
+    DEFINITIONS (folders of workflows/) are the ones the farm knows."""
+
+    DEFINITIONS = ("ltx_alpha_griptape",)
 
     def setUp(self):
         super().setUp()
         self.root = root = str(self.tmp).replace("\\", "/")
-        shutil.copytree(SHIPPED, self.tmp / "workflows" / "ltx_alpha_griptape")
+        for name in self.DEFINITIONS:
+            shutil.copytree(REPO / "workflows" / name, self.tmp / "workflows" / name)
         (self.tmp / "shows" / "out").mkdir(parents=True)
         # Griptape Cloud is outside Rodeo: the farm's policy must allow it for the show (decision 0058).
         (self.tmp / "policy.yaml").write_text(
-            "version: 1\nproviders:\n  - {name: pilot-on-rnd, shows: [rnd], allow: [griptape], reason: The pilot}\n"
-            "budgets:\n  rules:\n  - {name: pilot-rnd, shows: [rnd], cap: 50, reason: The pilot}\n", encoding="utf-8")
+            "version: 1\nproviders:\n  - {name: pilot-on-rnd, shows: [rnd, out], allow: [griptape], reason: The pilot}\n"
+            "budgets:\n  rules:\n  - {name: pilot-rnd, shows: [rnd, out], cap: 50, reason: The pilot}\n",
+            encoding="utf-8")
         self.cfg = Config.model_validate({
             "database": f"{root}/farm.db", "workers": [], "workflows_dir": f"{root}/workflows",
             "convert": {"scratch_dir": f"{root}/scratch"}, "preview": {"enabled": False},
@@ -462,6 +467,10 @@ class TheGriptapeGateway(Tmp):
         self.assertEqual(j["status"], status, j.get("error"))
         return j
 
+
+
+@unittest.skipIf(Agent is None or Image is None, "the gateway needs httpx and Pillow")
+class TheGriptapeGateway(GatewayHarness):
     def test_it_checks_in_with_its_lanes(self):
         self.gateway()
         a = self.desk.agents[GATEWAY]

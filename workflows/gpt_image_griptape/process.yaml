@@ -1,0 +1,112 @@
+# GPT Image, run by Griptape Cloud (decision 0216): the model Rodeo's artists run from Griptape's Nuke
+# gizmo (gptimage / gptimage2), with the farm's menu, show rules and ledger. Reviewed 4 December 2026 against
+# Griptape's node source and a live probe of the proxy.
+#
+# An API definition (decisions 0055, 0056, 0086): the job runs at Griptape Cloud, sent by the farm's
+# gateway, never on a farm GPU, and Rodeo's Griptape account pays. Full reference: "API definitions and
+# the gateway" and "Griptape Cloud" in README.md. The gateway sends it to Griptape Cloud itself only with
+# providers.griptape.live: true in gateway.yaml (decision 0086); otherwise to the stand-in
+# (tools/mock_griptape.py).
+
+id: gpt_image_griptape
+label: GPT Image
+description: >
+  Makes an image from a prompt with OpenAI's GPT Image, run by Griptape Cloud. The result is a
+  PNG. The prompt leaves Rodeo's network: it is sent to Griptape Cloud, and on to OpenAI, outside
+  Rodeo, on Rodeo's Griptape account.
+tag: gtgptimage                  # in the output file names: <shot>.gtgptimage_vNNN.1001.png
+task: image
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: gpt-image
+class: interactive
+limits: {max_minutes: 10}       # at Griptape Cloud, queue included; then it is cancelled
+# No model weights on the farm: the model is OpenAI's, run by Griptape Cloud. Rodeo's use of
+# Griptape Cloud is cleared for production (Peter, 3 December), with Griptape's own licence for it (decision 0070).
+models: [{file: openai/gpt-image, licence: griptape-cloud}]
+# What a job costs (decision 0059): a PLACEHOLDER until Rodeo's rates are known. Griptape Cloud has no price
+# list the gateway reads (decision 0086) and bills in credits; OpenAI's list prices, rounded up, and by
+# quality only, not by size: a 4K picture costs more than held. Change this number, not the code.
+cost:
+  unit: image
+  price: 0.08                   # medium: OpenAI's first GPT Image is $0.04 at 1024 px, the newer ones are dearer
+  provider_price: false
+  quantity: 1                   # one image a job (n is fixed below)
+  by: {param: quality, factors: {low: 0.5, medium: 1, high: 4}}
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+
+params:
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What to make, in plain words: the subject, the framing, the light, any text to write in the picture.
+
+  model:
+    type: choice
+    label: Model
+    choices: ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare",
+             "gpt-image-2", "gpt-image-1.5"]
+    default: "gpt-image-2.6-sunburst"
+    help: >
+      OpenAI's GPT Image model. gpt-image-1.5 makes only the three small sizes; the 2.6 ones take Complexity.
+
+  size:
+    type: choice
+    label: Size
+    choices: ["1024x1024", "1536x1024", "1024x1536", "1792x1024", "1024x1792", "2880x2880", "3840x2160",
+              "2160x3840"]
+    default: "1024x1024"
+    help: The result's size in pixels. The bigger ones cost more.
+
+  quality:
+    type: choice
+    label: Quality
+    choices: [low, medium, high]
+    default: medium
+    help: How much work the model puts in. High costs about four times what medium does.
+
+  complexity:
+    type: choice
+    label: Complexity
+    choices: [low, medium, high]
+    default: high
+    help: "Only the 2.6 models use it: how much the model puts in the picture. The others ignore it."
+
+  background:
+    type: choice
+    label: Background
+    choices: [auto, opaque]
+    default: auto
+    help: Opaque makes sure the picture has no transparent areas.
+
+  moderation:
+    type: choice
+    label: Moderation
+    choices: [auto, low]
+    default: auto
+    help: How strictly OpenAI checks the prompt and the picture. Low is less strict.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the result goes, on show storage, e.g. /rdo/shows/<show>/_project_ref/_cg/comfyui/renders: with no
+      input image, it says which show the job is for. It is named after the folder's shot, else its show, as
+      <shot>.gtgptimage_vNNN.1001.png. Each run takes the next free version. Never inside .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: api
+  endpoint: openai/gpt-image
+  upload: {}
+  send: {prompt: prompt, model: model, size: size, quality: quality, complexity: complexity, background: background,
+          moderation: moderation}
+  # Never the artist's: one image a job, a PNG (writes.frames.ext).
+  fixed:
+    n: 1
+    output_format: png

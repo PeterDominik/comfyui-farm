@@ -148,7 +148,8 @@ def _topaz_matting(d: dict) -> list:
 
 def _images(d: dict) -> list:
     """What an image model makes: n images (Seedream, Gemini, Topaz: one), in the format asked for."""
-    fmt = d.get("output_format") or ("jpeg" if "contents" in d else "png")
+    seedream = "seedream" in str(d.get("model"))             # 4.5 makes only JPEGs and is sent no output_format
+    fmt = d.get("output_format") or ("jpeg" if "contents" in d or seedream else "png")
     mime_, make = IMAGES.get(fmt, IMAGES["png"])
     return [("image", mime_, make()) for _ in range(int(d.get("n") or 1))]
 
