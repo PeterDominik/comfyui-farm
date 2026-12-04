@@ -52,6 +52,7 @@ PLACEHOLDER = "REQUIRED"                                           # the graph's
 TIMEOUT = 30                                                       # seconds, per request
 PUBLISH_KEYS = ("show", "shot", "step", "template", "description", "dry_run")   # the farm's `publish` object
 LATEST = "latest:"
+ERROR = "error:"                                                   # the node's input row: why it has none
 RANGE = re.compile(r"^(.*\S)\s+(-?\d+(?:-\d+)?)$")                 # 'path first-last' or 'path frame'
 VERSION_DIR = re.compile(r"^v(\d+)$")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")                 # a show's or a shot's name
@@ -207,6 +208,9 @@ def execute(processInput, processArguments=None):
     if not workflow or workflow == PLACEHOLDER:
         raise ValueError("No workflow: the ComfyFarm node's Graph Options need --workflow <name>.")
     given = _text(data.get("input"))
+    if given.startswith(ERROR):        # the node couldn't work out its input when Tractor submitted it
+        why = given[len(ERROR):].strip().rstrip(".")
+        raise ValueError("The ComfyFarm node had no input when it was submitted: %s." % why)
     if not given or given == PLACEHOLDER:
         raise ValueError("No input: the ComfyFarm node's Graph Options need --input <frames>.")
     frames = latest(given[len(LATEST):].strip()) if given.startswith(LATEST) else given
