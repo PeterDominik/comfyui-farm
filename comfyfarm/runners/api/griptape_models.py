@@ -32,7 +32,7 @@ from typing import Callable
 
 from . import ApiError
 
-IMAGE, VIDEO = "image", "video"
+IMAGE, VIDEO, ARCHIVE = "image", "video", "archive"
 
 
 @dataclass(frozen=True)
@@ -132,6 +132,15 @@ def _within(what: str, value, allowed) -> None:
 # ------------------------------------------------------------------ LTX
 def _ltx_alpha(fields: dict, inputs: dict, info: Info) -> dict:
     return {"video_uri": data(inputs["video_uri"][0])}
+
+
+HDR_SPACES = ("acescg", "acescct", "srgb_linear", "aces2065-1")
+
+
+def _ltx_hdr(fields: dict, inputs: dict, info: Info) -> dict:
+    space = fields.get("output_colorspace", "acescg")
+    _within("output_colorspace", space, HDR_SPACES)
+    return {"video_uri": data(inputs["video_uri"][0]), "output_colorspace": space}
 
 
 # ------------------------------------------------------------------ Google (Nano Banana)
@@ -382,6 +391,10 @@ MODELS = {
     "ltx/video-alpha-gen": Model(
         proxy=lambda f: "ltx:video-alpha-gen", fields={}, uploads={"video_uri": VIDEO}, needs=("video_uri",),
         assemble=_ltx_alpha, takes=VIDEO, route="result"),
+    # LTX HDR (decision 0215): a clip in, a ZIP of EXR frames out (half float, tagged with the colourspace asked for).
+    "ltx/video-hdr": Model(
+        proxy=lambda f: "ltx-hdr-2:video-to-video-hdr", fields={"output_colorspace": HDR_SPACES},
+        uploads={"video_uri": VIDEO}, needs=("video_uri",), assemble=_ltx_hdr, takes=ARCHIVE),
     "google/gemini-image": Model(
         proxy=lambda f: f["model"], required=("model", "prompt"), uploads={"image": "images"},
         maximum={"image": 14}, assemble=_gemini,

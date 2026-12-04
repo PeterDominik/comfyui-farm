@@ -109,3 +109,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0211](0211-griptape-models-by-their-artifacts.md) | More Griptape Cloud models, and every file read from the generation's artifacts | accepted |
 | [0212](0212-the-griptape-image-workflows.md) | The Griptape image workflows, as the farm's definitions | accepted |
 | [0214](0214-the-griptape-video-workflows.md) | The Griptape video workflows, as the farm's definitions | accepted |
+| [0215](0215-frames-from-a-zip-and-ltx-hdr.md) | Frames from a model's ZIP, and LTX HDR from Griptape Cloud | accepted |

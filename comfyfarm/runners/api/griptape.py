@@ -162,6 +162,13 @@ def _writes(wf, model) -> list[str]:
         elif frames_ext != "png":
             return [f"writes.frames.ext: a video's frames are written as PNGs, not {wf.frames_ext}"]
         return []
+    if model.takes == "archive":
+        if movie is not None or from_video or not getattr(wf, "frames_from_archive", False):
+            return [f"writes: {wf.api['endpoint']} returns a ZIP of frames: write them as they are "
+                    f"(writes: {{frames: {{ext: exr, archive: zip}}}})"]
+        if frames_ext != "exr":
+            return [f"writes.frames.ext: the ZIP holds EXR frames, not {frames_ext or 'nothing'}"]
+        return []
     return [f"writes: the farm can't write {model.takes} yet"]
 
 
