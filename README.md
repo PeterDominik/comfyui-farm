@@ -2370,8 +2370,12 @@ input (see *ShotGrid Version links*):
   again after each change: *ready* (with notes, e.g. a Version read from its movie, and where
   it publishes), or why it can't run. A row that can't run starts unticked. Rows going into
   the same folder show `v002+`: they take the next versions, in the order they're sent.
-- **Publishing:** each row publishes to its own Version's show and shot; step, template,
-  description and dry run come from the columns (fill them for all, change them per row).
+- **Publishing:** *When each job is done*, under the workflow, on every source: *Publish it to
+  its shot* ticks Publish on the ticked rows, as the fill row does, and then shows the step,
+  the Nuke template, the description and *Dry run* (decision 0215). The step, template and dry
+  run are every row's; Publish and Description are the table's columns too, so a row can
+  differ. Each row publishes to its own Version's show and shot. When the workflow can't be
+  published, it says why.
 - **Submit:** *Submit N jobs* sends the ticked ready rows, one ordinary job each, one at a
   time in the table's order; each row also has its own *Submit*. It asks first when that's
   more than 20 jobs. A
@@ -2393,31 +2397,37 @@ and `GET /api/v1/shotgrid/versions?ids=` give the rows
 
 #### Variations
 
-One input, many settings: a workflow wedged on one shot (decision 0203).
+One input, many settings: a workflow wedged on one shot (decisions 0203, 0215). The table is
+written row by row: **one row is one job**, with exactly the values it shows, so which values
+run together is yours to say.
 
 - **Input, the same for every row:** a Version link or a path, as on Submit (`<link> 990` for
   one frame of it). A Version link shows its card under the field: its name, show, shot, frames
-  and status from ShotGrid. Changing the input changes every row not sent yet.
+  and status from ShotGrid. The table starts with one row, the fill row's values, once there's
+  an input; changing it changes every row not sent yet.
 - **Vary:** *+ Vary another field* picks one of the workflow's fields (any but its inputs and
-  its output folder), then give it values:
-  - a number takes one, several with commas (`1, 2, 5`) or a range (`1 to 8`,
-    `0.5 to 2 step 0.5`), each checked against the field's bounds; the range button adds one in
-    a click (seeds 1 to 8; any other number two steps either side of the fill row's value);
-  - a text takes one at a time, commas and all (a prompt), numbered in its list;
-  - a choice takes the ones picked, and on/off takes both.
+  its output folder). The fields varied come first in the table, in gold, and name each row;
+  × stops varying one, which sets every row not sent back to the fill row's value for it.
+- **The rows:** write each row's values in its cells. ⧉ copies a row below it, × takes it out,
+  *+ Add a row* copies the last; *Clear* starts again from one row. A row written here stays
+  ticked when it can't run yet, saying why. 64 rows at most. Quicker ways to many rows:
+  - a range or a list typed in a number cell (`1 to 8`, `0.5 to 2 step 0.5`, `1, 2, 5`), then
+    Enter or Tab: a row for each value, the rest of the row copied, each checked against the
+    field's bounds;
+  - lines pasted into a cell (a column from a spreadsheet): the rows from there down take one
+    each, new rows copying the last;
+  - *1, 2, 3 ↓* in a varied whole number's fill cell numbers the rows down from the first
+    (seeds);
+  - *Every combination* makes a row for each mix of the values already in the gold columns, the
+    first field changing slowest; a row there already keeps its other cells and its job.
 
-  × takes a value out; *Stop varying* drops the field (its values come back if it's varied
-  again). A field varied with no values takes the fill row's.
-- **Make N rows:** a row for each combination, the first field picked changing slowest, 64 at
-  most. Making them again after a change keeps the rows whose values didn't change as they
-  were: their edits, a sent row's job.
-- **The table:** each row's variation, named after the input's shot and its values (a number
-  by its value, a text by its number in the list: `hm151_1290 · seed 3 · prompt 2`), then the
-  input (*same Version*), the workflow's fields with the varied ones in gold (their fill cell
-  says *varies*), where the row writes and its state. Fill, checks and *Submit* are as above.
-  Each job is named after its variation, so the queue tells them apart, and rows going into the
-  same folder take the next versions in the table's order.
-- **Another workflow** makes the rows again with its own fields.
+  A typed range or pasted lines vary that field from then on. Two rows that would run the same
+  job say so (*same values as row 1*).
+- **Names:** each row, and its job, is named after the input's shot and its variation, a number
+  by its value and a text by its place down the table (`hm151_1290 · seed 3 · prompt 2`), so the
+  queue tells the jobs apart. A publish's description is the row's variation unless one is
+  written. Rows going into the same folder take the next versions in the table's order.
+- **Another workflow** keeps the rows and the values they vary that it has too.
 
 Only the rows' checks, the Version's card and the jobs reach the farm. The panel is kept in
 your browser with the table.

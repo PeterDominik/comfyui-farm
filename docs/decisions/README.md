@@ -116,3 +116,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0212](0212-select-all-and-invert-among-picked-shots.md) | Select all and Invert among a sequence's picked shots | accepted |
 | [0213](0213-submits-workflow-cards-a-page-at-a-time.md) | Submit's workflow cards a page at a time, the artists' first | accepted |
 | [0214](0214-the-comfyfarm-node-says-why-it-has-no-input.md) | The ComfyFarm node says why it has no input | accepted |
+| [0215](0215-batch-variations-a-table-whose-every-row-is-one-job.md) | Batch's Variations: a table whose every row is one job, and When each job is done | accepted |
