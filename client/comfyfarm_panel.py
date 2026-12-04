@@ -50,7 +50,7 @@ RDO_ENV = {"show": "RDO_CURRENT_SHOW", "sequence": "RDO_CURRENT_SEQUENCE", "shot
 PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("dispatching…", "#ecc98a"),
                   "dispatched": ("sent to Tractor", "#93d6a6"), "dry_run": ("dry run passed", "#93d6a6"),
                   "failed": ("publish failed", "#f0a59c")}
-# The workflow picker's pictures (decision 0225): the grid's cards, the search's list, the picked card.
+# The workflow picker's pictures (decision 0226): the grid's cards, the search's list, the picked card.
 CARD_THUMB, HIT_THUMB, PICKED_THUMB = (192, 120), (64, 40), (120, 75)
 CARDS_PER_PAGE = 6          # three across, two rows
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
@@ -1073,7 +1073,7 @@ if QtWidgets is not None:
             # Submit: the workflow's form.
             submit = QtWidgets.QWidget()
             tl = QtWidgets.QVBoxLayout(submit)
-            # Find a workflow, as on the dashboard (decision 0225): a search with a list of
+            # Find a workflow, as on the dashboard (decision 0226): a search with a list of
             # pictures under it, over the panel.
             self.search_edit = QtWidgets.QLineEdit()
             self.search_edit.setPlaceholderText("Find a workflow: name, task or what it does")
