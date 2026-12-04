@@ -211,7 +211,19 @@ def dispatch_node(farm, spec: dict) -> dict:
         return {"graph": farm.cfg.shotgrid.automate.houdini_graph, "workflow": None, "options": "", "words": [],
                 "pairs": [], "params": {}, "publish_params": None, "problems": problems, "ok": False}
     given = {k: v for k, v in (spec.get("params") or {}).items() if k not in wf.ports}
+    # The panel's form has the output folder, which an Automate leaves to the farm (decision 0209):
+    # the node passes it on when it is given, checked for the shell. Empty, the farm picks it.
+    extra = {k: str(given.pop(k) or "").strip() for k in [k for k in given if k in wf.params
+                                                           and wf.params[k].type == "output_folder"]}
     params = AU._params(wf, given, problems)
+    for name, value in sorted(extra.items()):
+        if not value:
+            continue
+        why = AU.unsafe(value, wf.params[name].label or name)
+        if why:
+            problems.append({"field": f"params.{name}", "text": why})
+        else:
+            params[name] = value
     publishes = bool(spec.get("publish"))
     pp: dict = {}
     if publishes:

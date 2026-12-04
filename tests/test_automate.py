@@ -475,6 +475,17 @@ class Manager(ManagerSetup):
         self.assertEqual(sorted(p["field"] for p in bad["problems"]),
                          ["params.prompt", "publish.colour", "publish.step"])
         self.assertEqual(bad["pairs"], [])
+        # The panel's output folder goes through; empty, the farm picks it (decision 0209).
+        out = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {
+            "prompt": "people", "output_path": "/rdo/shows/bri3/_project_ref/_cg/comfyui/renders/test3"}})
+        self.assertEqual((out["ok"], out["params"]["output_path"]),
+                         (True, "/rdo/shows/bri3/_project_ref/_cg/comfyui/renders/test3"))
+        out = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people",
+                                                                               "output_path": ""}})
+        self.assertEqual((out["ok"], "output_path" in out["params"]), (True, False))
+        out = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people",
+                                                                               "output_path": "/r/$HOME"}})
+        self.assertEqual([p["field"] for p in out["problems"]], ["params.output_path"])
         # One image is fine from Houdini: the node's input names the frame (decision 0208).
         one = AUT.dispatch_node(self.farm, {"workflow": "flux2_klein_edit", "params": {"prompt": "dusk"}})
         self.assertEqual((one["ok"], one["problems"]), (True, []))
