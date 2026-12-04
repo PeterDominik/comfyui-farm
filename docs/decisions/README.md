@@ -114,6 +114,8 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0210](0210-comfyfarm-in-a-rops-right-click-menu.md) | ComfyFarm in a ROP's right-click menu | accepted |
 | [0211](0211-forms-centred-tables-full-width.md) | The forms centred, the tables full width; the queue's Provider before its Workflow | accepted |
 | [0212](0212-select-all-and-invert-among-picked-shots.md) | Select all and Invert among a sequence's picked shots | accepted |
+| [0213](0213-submits-workflow-cards-a-page-at-a-time.md) | Submit's workflow cards a page at a time, the artists' first | accepted |
 | [0214](0214-the-comfyfarm-node-says-why-it-has-no-input.md) | The ComfyFarm node says why it has no input | accepted |
+| [0215](0215-batch-variations-a-table-whose-every-row-is-one-job.md) | Batch's Variations: a table whose every row is one job, and When each job is done | accepted |
 | [0216](0216-griptape-models-by-their-artifacts.md) | More Griptape Cloud models, and every file read from the generation's artifacts | accepted |
 | [0217](0217-the-griptape-image-workflows.md) | The Griptape image workflows, as the farm's definitions | accepted |
