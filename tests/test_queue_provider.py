@@ -58,7 +58,7 @@ class TheQueuesColumn(unittest.TestCase):
         self.html = (STATIC / "index.html").read_text(encoding="utf-8")
         self.css = self.html[self.html.index("<style>"):self.html.index("</style>")]
 
-    def test_before_the_workflow(self):                       # Provider > Task > Workflow, as on Submit (0XXX)
+    def test_before_the_workflow(self):                       # Provider > Task > Workflow, as on Submit (0211)
         head = self.html[self.html.index("<th>Job</th><th>Shot / name</th>"):]
         head = head[:head.index("</thead>")]
         self.assertLess(head.index("<th>Shot / name</th>"), head.index("<th>Provider</th>"))
@@ -69,7 +69,8 @@ class TheQueuesColumn(unittest.TestCase):
         row = row[:row.index("\n}\n")]
         cells = re.findall(r"^    <td", row, re.M)
         self.assertEqual(len(cells), 12)
-        self.assertLess(row.index("<td class=\"wfcell\">${provCell(j.provider)}</td>"), row.index("wfLabel(j.workflow)"))
+        prov = row.index("<td class=\"wfcell\">${provCell(j.provider)}</td>")
+        self.assertLess(prov, row.index("wfLabel(j.workflow)"))
         self.assertLess(row.index("${esc(j.name)}"), row.index("${provCell(j.provider)}"))
         self.assertIn('<tr class="detail"><td colspan="12">', self.html)
         self.assertIn('`<tr><td colspan="12" class="empty">No ${state.filter', self.html)

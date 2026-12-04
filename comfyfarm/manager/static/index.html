@@ -357,7 +357,7 @@
   .seg.themes { border-color: var(--line2); }
   .seg.themes button { width: 40px; height: 40px; min-height: 0; padding: 0; justify-content: center; color: var(--label); }
   /* A page: its title, then its panels, the window's full width (decision 0199): Batch's table needs the room.
-     A form is easier to read centred (decision 0XXX): Submit and Automate keep to 1,440 px in the middle, as before;
+     A form is easier to read centred (decision 0211): Submit and Automate keep to 1,440 px in the middle, as before;
      Batch, the Queue and Admin, which are tables, take the whole width. */
   main { width: 100%; margin: 0; padding: 36px 40px 56px; gap: 32px; }
   main.centred { max-width: 1440px; margin: 0 auto; }
@@ -1269,7 +1269,7 @@ const about = s => s == null ? "" : s < 60 ? Math.max(5, Math.round(s / 5) * 5) 
 const TABS = ["submit", "batch", "automate", "queue", "machines", "runtimes", "usage", "alerts", "policy", "spend"];
 // Admin holds the farm's own pages (decision 0083); its tab opens the one last open there.
 const ADMIN = ["machines", "runtimes", "usage", "spend", "policy", "alerts"];
-// The pages that are a form, centred at 1,440 px; the others are tables, the window's full width (decision 0XXX).
+// The pages that are a form, centred at 1,440 px; the others are tables, the window's full width (decision 0211).
 const CENTRED = ["submit", "automate"];
 function showTab(tab) {
   if (tab === "admin") tab = store.get("comfyfarm.admin") || "machines";
@@ -1835,7 +1835,7 @@ function detail(j) {
 
 const wfLabel = name => state.workflows.find(w => w.name === name)?.label || name || "";
 // Where a job runs, as Submit's Provider menu names it, with the provider's colour (decision 0201), before its
-// workflow as on Submit, Provider > Task > Workflow (decision 0XXX)
+// workflow as on Submit, Provider > Task > Workflow (decision 0211)
 const provCell = p => p ? `<span class="prov"><span class="pdot p-${esc(p.name)}" aria-hidden="true"></span>`
   + `${esc(p.label)}</span>` : "";
 function render() {

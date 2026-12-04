@@ -831,7 +831,7 @@ Alerts (decision 0083). Admin opens the page last open there; the old links (`/#
 `/#usage`…) still open each page. The header has the logo on the left, the tabs in the middle and
 the user, alerts, live and theme on the right. Submit and Automate, which are forms, sit in the
 middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the window's full width
-(decisions 0199, 0XXX). Under about 1,400 px the tabs get a row of their own.
+(decisions 0199, 0211). Under about 1,400 px the tabs get a row of their own.
 
 - **Submit:** pick the provider, the task and the workflow (ComfyUI Local › Masking › SAM3; see
   *Menus: providers and tasks*), fill in the form, check the destination line, submit. The
@@ -850,13 +850,13 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   ShotGrid; *Published* lists the farm's on every show (see *Automates*).
 - **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
-- **Queue:** everyone's jobs, live, with how many machines are online, where each runs and what:
-  its provider (ComfyUI Local, Python Local, fal.ai…, as Submit's Provider menu names it; decision 0201),
-  then its workflow, as on Submit (decision 0XXX), and the machine it runs on (for a queued job, → the machine expected to take it). *Wait* shows its
-  place in the queue and when it should be done, or the time left once running. Click a row for
-  input/output paths (copy buttons), the preview movie (▶ in the row: it has one; see *Preview
-  movies*), warnings, errors with traceback, *Run again* and *API JSON*, and on a finished job
-  *Publish…* (see *Publishing*).
+- **Queue:** everyone's jobs, live, with how many machines are online, where each runs and what: its
+  provider (ComfyUI Local, Python Local, fal.ai…, as Submit's Provider menu names it; decision
+  0201), then its workflow, as on Submit (decision 0211), and the machine it runs on (for a queued
+  job, → the machine expected to take it). *Wait* shows its place in the queue and when it should be
+  done, or the time left once running. Click a row for input/output paths (copy buttons), the
+  preview movie (▶ in the row: it has one; see *Preview movies*), warnings, errors with traceback,
+  *Run again* and *API JSON*, and on a finished job *Publish…* (see *Publishing*).
 - **Admin › Machines:** each GPU machine, in the order they get jobs of a workflow without run times (#): whether it takes jobs, its GPU and
   free VRAM, its jobs, versions, and any workflow it can't run (a missing node pack or model)
   and why, folded under one line that opens on a click and stays open as the page updates. *Drain* / *Resume* per machine. Below them, *GPU history*: each GPU's use and memory

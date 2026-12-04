@@ -129,7 +129,7 @@ class FourthRound(unittest.TestCase):
 
 
 class FifthRound(unittest.TestCase):
-    """Round five (decision 0XXX): the forms centred again, the tables the window's full width."""
+    """Round five (decision 0211): the forms centred again, the tables the window's full width."""
 
     def setUp(self):
         self.html = (STATIC / "index.html").read_text(encoding="utf-8")
