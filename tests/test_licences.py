@@ -48,7 +48,19 @@ class TheRepo(unittest.TestCase):
         cleared = {x.lower() for r in self.rules.licences if r.allow is not None for x in r.allow}
         # rnd only: not cleared, and no rule refuses them on rnd.
         rnd_only = {"ubisoft-machine-learning-license-research-only-copyleft",
-                    "apache-2.0-noncommercial-training-data"}
+                    "apache-2.0-noncommercial-training-data",
+                    # The models of the workflows ported from ComfyUI's templates (decision 0093).
+                    "anima-license", "bernini-r-license", "boogu-license", "bsd-3-clause", "capybara-license",
+                    "causal-forcing-license", "cc-by-nc-4.0", "chronoedit-license", "cogvideox-license",
+                    "community-lora-unreviewed", "creativeml-openrail-m", "fibo-2-license",
+                    "firered-image-edit-license", "flux-1-dev-non-commercial", "flux-2-dev-non-commercial",
+                    "flux-3-klein-license", "flux-non-commercial", "gemma-terms", "hidream-o1-license",
+                    "ideogram-4-license", "joyai-image-license", "krea-2-community-license", "lens-license",
+                    "llama-3.1-community", "longcat-image-license", "lotus-license", "mage-flow-license",
+                    "marigold-v2-license", "ming-image-license", "minimax-h3-license", "moge-3-license",
+                    "netayume-license", "newbie-license", "openrail++", "pixeldit-license", "qwen-image-2.1-license",
+                    "relayvsr-license", "scail-2-license", "sdpose-license", "sensenova-u1-license",
+                    "tencent-hunyuan-community", "bria-rmbg-3-license", "void-model-license", "wevisone-vl-license"}
         self.assertLessEqual(carried, named | rnd_only)
         self.assertFalse(rnd_only & cleared)
 

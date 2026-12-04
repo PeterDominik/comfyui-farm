@@ -1,0 +1,120 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template video_kandinsky5_t2v
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2025-12-09), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: kandinsky5_t2v
+label: Kandinsky 5.0 Video Lite Text to Video
+description: >
+  A lightweight 2B model that generates videos from English and Russian prompts with high visual
+  quality. Outputs the video's frames as 8-bit PNGs, numbered from 1001.
+tag: kandinsky5t2v              # in the output file names: <source>.kandinsky5t2v_vNNN.<frame>.png
+task: video                     # in the menus: ComfyUI Local > Video > Kandinsky 5.0 Video Lite Text to Video
+hidden: true                    # until it has run on a farm GPU; then take this line out
+
+# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. MIT: cleared. Tencent Hunyuan
+# Community Licence: territory and user limits: rnd only until reviewed.
+models:
+  - {file: Qwen/qwen_2.5_vl_7b_fp8_scaled.safetensors, licence: apache-2.0}
+  - {file: clip_l.safetensors, licence: mit}
+  - {file: Hunyuan/hunyuan_video_vae_bf16.safetensors, licence: tencent-hunyuan-community}
+  - {file: Kandinsky/kandinsky5lite_t2v_sft_5s.safetensors, licence: mit}
+
+params:
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words, e.g. "Rim light, side light, soft light, medium close-up,
+      dusk, sunset, central composition, warm tones with low saturation, telephoto lens. A
+      woman with fluffy brown curly hair stands elegantly...".
+
+  aspect:
+    type: choice
+    label: Aspect ratio
+    default: 3:2 (Photo)
+    choices:
+      - 1:1 (Square)
+      - 2:3 (Portrait Photo)
+      - 3:2 (Photo)
+      - 3:4 (Portrait Standard)
+      - 4:3 (Standard)
+      - 9:16 (Portrait Widescreen)
+      - 16:9 (Widescreen)
+      - 21:9 (Ultrawide)
+    help: >
+      The shape of the output.
+
+  megapixels:
+    type: float
+    label: Megapixels
+    default: 0.39
+    min: 0.1
+    max: 2.0
+    help: >
+      The output's size in millions of pixels, keeping the aspect ratio: 1 is about 1024 x
+      1024. Larger is slower and needs more GPU memory.
+
+  length:
+    type: int
+    label: Frames
+    default: 121
+    min: 1
+    max: 242
+    help: >
+      How many frames the video has.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the result goes, on show storage: it also says the job's show (and shot, in a
+      shot's folder), which names it <shot or show>.kandinsky5t2v_vNNN.1001.png. Each run
+      takes the next free version. Never inside .published.
+
+writes:
+  frames: {ext: png}
+shotgrid: {menu: false}         # nothing to start from a Version (decision 0068)
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    prompt:
+      targets:
+        - {node: "7", input: text, class: CLIPTextEncode}             # CLIP Text Encode (Positive Prompt)
+    aspect:
+      targets:
+        - {node: "13", input: aspect_ratio, class: ResolutionSelector} # Resolution Selector
+    megapixels:
+      targets:
+        - {node: "14", input: value, class: PrimitiveFloat}           # INPUT Megapixels
+    length:
+      targets:
+        - {node: "12", input: value, class: PrimitiveInt}             # INPUT Frames
+    seed:
+      targets:
+        - {node: "11", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "10", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

@@ -1,0 +1,89 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template image_qwen_image_2_1_background_removal
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-09-20), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: qwen_image_2_1_background_removal
+label: Qwen-Image 2.1 background removal
+description: >
+  Remove image backgrounds with Qwen Image 2.1, which natively supports 2K output and RGBA
+  transparency for direct transparent results. It takes 1 input image and returns 1 background-
+  free image plus a comparison view showing the before and after. Ideal for e-commerce product
+  photos, profile pictures, and marketing graphics needing clean cutouts. Outputs an 8-bit PNG,
+  numbered like the input frame.
+tag: qwenimage21bac             # in the output file names: <source>.qwenimage21bac_vNNN.<frame>.png
+task: masking                   # in the menus: ComfyUI Local > Masking > Qwen-Image 2.1 background removal
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+work_resolution: 1920           # longer side over this is scaled down first (decision 0072)
+
+# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. Qwen-Image 2.1 licence:
+# research only, not Apache like earlier Qwen-Image: rnd only.
+models:
+  - {file: qwen_image_2.1_int8_convrot.safetensors, licence: qwen-image-2.1-license}
+  - {file: qwen3vl_8b_int8_convrot.safetensors, licence: apache-2.0}
+  - {file: qwen_image_2.1_vae_bf16.safetensors, licence: qwen-image-2.1-license}
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    help: >
+      The image: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's
+      OCIO look first.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words, e.g. "Remove the background, and output a PNG image".
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.qwenimage21bac_vNNN.<frame>.png. Each run takes the next free version. Its
+      parent folder must exist. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "8", class: ComfyFarmLoadImage}
+    prompt:
+      targets:
+        - {node: "7", input: prompt, class: TextEncodeQwenImage21}    # Text Encode Qwen Image 2.1
+    seed:
+      targets:
+        - {node: "10", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "9", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

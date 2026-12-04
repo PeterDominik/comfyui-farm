@@ -1,0 +1,98 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template flux1_dev_uso_reference_image_gen
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2025-09-02), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: flux1_dev_uso_reference_image_gen
+label: Flux.1 Dev USO Reference Image Generation
+description: >
+  Use reference images to control both style and subject - keep your character's face while
+  changing artistic style, or apply artistic styles to new scenes Outputs an 8-bit PNG, numbered
+  like the input frame.
+tag: flux1devusoref             # in the output file names: <source>.flux1devusoref_vNNN.<frame>.png
+task: image                     # in the menus: ComfyUI Local > Image > Flux.1 Dev USO Reference Image Generation
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+
+# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. FLUX.1 [dev] Non-Commercial Licence: rnd only.
+models:
+  - {file: Flux/flux1-dev-fp8.safetensors, licence: flux-1-dev-non-commercial}
+  - {file: FLUX/uso-flux1-dit-lora-v1.safetensors, licence: flux-1-dev-non-commercial}
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    help: >
+      The image: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's
+      OCIO look first.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words, e.g. "A European girl with a heartfelt smile. She is
+      immersed in a vast, endless field of blooming flowers under a perfect summer sky".
+
+  megapixels:
+    type: float
+    label: Megapixels
+    default: 1.05
+    min: 0.25
+    max: 4.0
+    help: >
+      The output's size in millions of pixels, keeping the input's shape: 1 is about 1024 x
+      1024. Larger is slower and needs more GPU memory.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.flux1devusoref_vNNN.<frame>.png. Each run takes the next free version. Its
+      parent folder must exist. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "1", class: ComfyFarmLoadImage}
+    prompt:
+      targets:
+        - {node: "2", input: text, class: CLIPTextEncode}             # CLIP Text Encode (Positive Prompt)
+    megapixels:
+      targets:
+        - {node: "16", input: value, class: PrimitiveFloat}           # INPUT Megapixels
+    seed:
+      targets:
+        - {node: "15", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "14", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

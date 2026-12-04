@@ -19,6 +19,7 @@ from test_dashboard_envs import HARNESS, NODE, STATIC   # noqa: E402
 
 from comfyfarm import catalog as C                     # noqa: E402
 from comfyfarm.definitions import DefinitionRegistry   # noqa: E402
+from tests.ported import PORTED                         # noqa: E402
 
 SCRIPT = STATIC / "catalog.js"
 REPO = Path(__file__).resolve().parent.parent
@@ -26,10 +27,11 @@ REPO = Path(__file__).resolve().parent.parent
 
 def farm_tree() -> list:
     """The farm's own catalogue, hidden ones too, as the dashboard asks for it with no outside
-    provider switched on (providers.enabled, decision 0055): the farm's GPUs only."""
+    provider switched on (providers.enabled, decision 0055): the farm's GPUs only. Without the ports
+    from ComfyUI's templates (decision 0093), which would bury these few in a hundred and fifty."""
     cat = C.load()
     own = [wf for wf in DefinitionRegistry(REPO / "workflows").workflows.values()
-           if cat.providers[wf.provider].target == "pool"]
+           if cat.providers[wf.provider].target == "pool" and wf.name not in PORTED]
     return json.loads(json.dumps(cat.tree(own, hidden=True)))
 
 

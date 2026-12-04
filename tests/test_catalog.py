@@ -19,6 +19,7 @@ import yaml
 from comfyfarm import catalog as C
 from comfyfarm import cli
 from comfyfarm.definitions import Definition, DefinitionRegistry
+from tests.ported import PORTED
 
 REPO = Path(__file__).resolve().parent.parent
 if str(REPO / "client") not in sys.path:
@@ -68,14 +69,19 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
         self.assertEqual([(p.label, p.runner, p.target, p.offsite) for p in cat.providers.values()],
                          [("ComfyUI Local", "comfyui", "pool", False), ("Python Local", "process", "pool", False),
                           ("fal.ai", "api", "gateway", True), ("Griptape Cloud", "api", "gateway", True)])
-        self.assertEqual(list(cat.tasks), ["masking", "video", "image", "textures", "utility", "tests"])
-        self.assertEqual([t.label for t in cat.tasks.values()], ["Masking", "Video", "Image", "Textures", "Utility",
-                                                                  "Tests"])
+        self.assertEqual(list(cat.tasks), ["masking", "video", "image", "textures", "upscale", "utility", "tests"])
+        self.assertEqual([t.label for t in cat.tasks.values()], ["Masking", "Video", "Image", "Textures",
+                                                                  "Upscale and retime", "Utility", "Tests"])
 
     def test_every_definition_has_a_task_and_its_runners_provider(self):
         reg = DefinitionRegistry(REPO / "workflows")
         self.assertEqual(reg.load_errors, {})
-        self.assertEqual({n: wf.task for n, wf in reg.workflows.items() if wf.runner_type != "api"}, TASKS_OF)
+        self.assertEqual({n: wf.task for n, wf in reg.workflows.items() if wf.runner_type != "api" and n not in PORTED},
+                         TASKS_OF)
+        # The ports from ComfyUI's templates (decision 0093): ComfyUI on the farm's GPUs, in the tasks a model makes.
+        self.assertEqual({(reg.workflows[n].runner_type, reg.workflows[n].task in ("masking", "video", "image",
+                                                                                    "upscale", "utility"))
+                          for n in PORTED}, {("comfyui", True)})
         self.assertIn("nano_banana2_edit_fal", reg.workflows)
         for name, wf in reg.workflows.items():
             with self.subTest(definition=name):
@@ -87,7 +93,8 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
                 self.assertEqual(wf.provider, "python-local" if wf.runner_type == "process" else "comfyui-local")
                 self.assertIsNone(wf.provider_named)
                 self.assertIsNone(wf.family)
-                self.assertEqual(wf.hidden, name in ("gpu_test", "batch_test"))      # the farm's own tests
+                # The farm's own tests, and the template ports until each has run on a GPU (decision 0093).
+                self.assertEqual(wf.hidden, name in ("gpu_test", "batch_test") or name in PORTED)
 
     def test_where_each_shows(self):
         cat = C.load()
@@ -158,7 +165,7 @@ class DefinitionPlaceTests(Tmp):
     def test_an_unknown_task_turns_it_off(self):
         wf = self.definition(task="relight")
         self.assertEqual(wf.problems, ["task: relight isn't in workflows/tasks.yaml (it has masking, video, image, "
-                                       "textures, utility, tests)"])
+                                       "textures, upscale, utility, tests)"])
         self.assertFalse(wf.enabled)
 
     def test_no_task_is_allowed(self):
@@ -296,6 +303,8 @@ class TreeTests(unittest.TestCase):
     def test_the_farms_menus(self):
         cat = C.load()
         reg = DefinitionRegistry(REPO / "workflows")
+        for name in PORTED:                     # hidden: in no artist's menu (decision 0093)
+            reg.workflows.pop(name)
         shown = flat(cat.tree(reg.workflows.values()))
         fal = [x for x in shown if x[0] == "fal.ai"]
         griptape = [x for x in shown if x[0] == "Griptape Cloud"]
@@ -420,8 +429,8 @@ class CheckTests(unittest.TestCase):
             bad = cli.check_catalog() + cli.check_workflows(DefinitionRegistry(REPO / "workflows"))
         self.assertEqual(bad, 0)
         text = out.getvalue()
-        self.assertIn("[ ok ] menus: 4 provider(s) (ComfyUI Local, Python Local, fal.ai, Griptape Cloud), 6 task(s) "
-                      "(Masking, Video, Image, Textures, Utility, Tests)", text)
+        self.assertIn("[ ok ] menus: 4 provider(s) (ComfyUI Local, Python Local, fal.ai, Griptape Cloud), 7 task(s) "
+                      "(Masking, Video, Image, Textures, Upscale and retime, Utility, Tests)", text)
         self.assertIn("workflow sam3_ltx_alpha (", text)
         self.assertIn("in the menus under ComfyUI Local > Masking", text)
         self.assertIn("in the menus under Python Local > Tests (hidden from artists)", text)

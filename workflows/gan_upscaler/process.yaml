@@ -1,0 +1,62 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template utility-gan_upscaler
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-01-26), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: gan_upscaler
+label: Real-ESRGAN 4x upscale (shot)
+description: >
+  Upload a video to upscale it using a fast GAN model. The output resolution is determined by your
+  chosen model (e.g., 2x or 4x). For best results, upscale first, then resize to your target
+  resolution. Outputs the video's frames as 8-bit PNGs, numbered from the input's first frame.
+tag: ganupscaler                # in the output file names: <source>.ganupscaler_vNNN.<frame>.png
+task: upscale                   # in the menus: ComfyUI Local > Upscale and retime > Real-ESRGAN 4x upscale (shot)
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+
+# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. BSD-3-Clause: open, not yet in the allow list.
+models:
+  - {file: RealESRGAN_x4plus.safetensors, licence: bsd-3-clause}
+
+params:
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    frames: {max: 200}
+    help: >
+      The plate: an image sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from its
+      timecode). EXRs are converted with the shot's OCIO look first. Up to 200 frames.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.ganupscaler_vNNN.<frame>.png. Each run takes the next free version. Its parent
+      folder must exist. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "4", class: ComfyFarmLoadImages}
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "3", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

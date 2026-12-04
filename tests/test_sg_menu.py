@@ -11,6 +11,7 @@ from pathlib import Path
 
 from comfyfarm.shotgrid import menu as M
 from comfyfarm.runners.comfyui_workflow import Workflow, WorkflowRegistry
+from tests.ported import PORTED
 
 REPO = Path(__file__).resolve().parent.parent
 REGISTRY = WorkflowRegistry(REPO / "workflows")
@@ -24,7 +25,10 @@ def publishes(wf):          # as the publisher says while publishing is on: not 
 class Fit(unittest.TestCase):
     def test_the_farms_workflows(self):
         got = {wf.name: M.fit(wf, publishes(wf) is not None) for wf in REGISTRY.workflows.values()}
-        self.assertEqual({n: (f["open"], f["submit"], f["publish"]) for n, f in got.items()},
+        # The ports from ComfyUI's templates stay out of the menu until each has run on a GPU (decision 0093).
+        self.assertEqual({(f["open"], f["submit"], f["publish"]) for n, f in got.items() if n in PORTED},
+                         {(False, False, False)})
+        self.assertEqual({n: (f["open"], f["submit"], f["publish"]) for n, f in got.items() if n not in PORTED},
                          {"ltx25_alpha_gen": (True, True, True),          # one input, frames, nothing else needed
                           "chord_pbr": (True, False, False),              # Open only: says its manifest
                           "ltx25_layout_render": (True, False, False),    # two inputs and a prompt
@@ -152,12 +156,13 @@ class Items(unittest.TestCase):
             ("ComfyFarm Open", "Wan 2.2 image to image", "Version", "raa"),
             ("ComfyFarm Open", "Wan 2.2 image to image", "Playlist", "raa")])
         self.assertEqual(m["items"][10]["url"], FARM + "/api/v1/shotgrid/ami?action=publish&workflow=ltx25_alpha_gen")
-        self.assertEqual([i["list_order"] for i in m["items"][:13]][::6], [100, 200, 300])    # Submit, + Publish, Open
+        # Submit, + Publish, Open: the folder in the hundreds, the workflow's place among all of them after it.
+        self.assertEqual([i["list_order"] // 100 for i in m["items"][:13]][::6], [1, 2, 3])
         self.assertEqual(m["folders"], ["ComfyFarm Submit", "ComfyFarm Submit + Publish", "ComfyFarm Open"])
         self.assertEqual(M.build(wfs, publishes, {}, FARM)["items"], [])                      # no shows: no menu
         only = M.build(wfs, publishes, {"raa": "all"}, FARM)                                 # the default: Open only
         self.assertEqual((only["folders"], len(only["items"])), (["ComfyFarm Open"], 26))
-        self.assertEqual([i["list_order"] for i in only["items"]][:2], [300, 300])          # as with the other folders on
+        self.assertEqual([i["list_order"] // 100 for i in only["items"]][:2], [3, 3])       # as with the other folders on
 
 
 if __name__ == "__main__":

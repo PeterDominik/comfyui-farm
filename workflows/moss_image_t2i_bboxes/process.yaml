@@ -1,0 +1,108 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template image_moss_image_t2i_bboxes
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-10-17), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: moss_image_t2i_bboxes
+label: MOSS-Image Layout-Guided Text to Image
+description: >
+  Generate an image from a text prompt plus a layout drawn in Create Bounding Boxes. Each box
+  carries its own caption, and text boxes also render their text, so MOSS-Image places every
+  element where you put it. Useful for posters, packaging shots, and any composition where
+  placement matters. Outputs an 8-bit PNG, numbered 1001.
+tag: mossimaget2ibb             # in the output file names: <source>.mossimaget2ibb_vNNN.<frame>.png
+task: image                     # in the menus: ComfyUI Local > Image > MOSS-Image Layout-Guided Text to Image
+hidden: true                    # until it has run on a farm GPU; then take this line out
+
+# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared.
+models:
+  - {file: moss_image_sft_int8_convrot.safetensors, licence: apache-2.0}
+  - {file: qwen3.5_9b_w4a8_gptq.safetensors, licence: apache-2.0}
+  - {file: flux2-vae_small.safetensors, licence: apache-2.0}
+
+params:
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words, e.g. "Dark fantasy editorial poster in a lush overgrown
+      ruin: a knight in moss-covered plate armour in a heroic kneeling pose, torso upright and
+      head lifted, one hand gripping...".
+
+  aspect:
+    type: choice
+    label: Aspect ratio
+    default: 1:1 (Square)
+    choices:
+      - 1:1 (Square)
+      - 2:3 (Portrait Photo)
+      - 3:2 (Photo)
+      - 3:4 (Portrait Standard)
+      - 4:3 (Standard)
+      - 9:16 (Portrait Widescreen)
+      - 16:9 (Widescreen)
+      - 21:9 (Ultrawide)
+    help: >
+      The shape of the output.
+
+  megapixels:
+    type: float
+    label: Megapixels
+    default: 1.0
+    min: 0.25
+    max: 4.0
+    help: >
+      The output's size in millions of pixels, keeping the aspect ratio: 1 is about 1024 x
+      1024. Larger is slower and needs more GPU memory.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the result goes, on show storage: it also says the job's show (and shot, in a
+      shot's folder), which names it <shot or show>.mossimaget2ibb_vNNN.1001.png. Each run
+      takes the next free version. Never inside .published.
+
+writes:
+  frames: {ext: png}
+shotgrid: {menu: false}         # nothing to start from a Version (decision 0068)
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    prompt:
+      targets:
+        - {node: "15", input: prompt, class: MOSSImageLayoutPrompt}   # MOSS-Image Layout Prompt
+    aspect:
+      targets:
+        - {node: "12", input: aspect_ratio, class: ResolutionSelector} # Resolution Selector
+    megapixels:
+      targets:
+        - {node: "18", input: value, class: PrimitiveFloat}           # INPUT Megapixels
+    seed:
+      targets:
+        - {node: "17", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "16", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

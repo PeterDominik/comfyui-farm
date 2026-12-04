@@ -1,0 +1,142 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template video_wan21_scail2_character_replacement
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-06-15), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: wan21_scail2_character_replacement
+label: SCAIL-2 Character Replacement
+description: >
+  Upload 1 reference character image and 1 driving video. Generate an animated video of the
+  character matching the driving video's motion. Ideal for character animation, in-video character
+  replacement, and motion transfer projects. Outputs the video's frames as 8-bit PNGs, numbered
+  from the input's first frame.
+tag: wan21scail2cha             # in the output file names: <source>.wan21scail2cha_vNNN.<frame>.png
+task: video                     # in the menus: ComfyUI Local > Video > SCAIL-2 Character Replacement
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+work_resolution: 1920           # longer side over this is scaled down first (decision 0072)
+
+# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. MIT: cleared. SAM License:
+# cleared. scail-2-license: not confirmed when ported, so rnd only until reviewed.
+models:
+  - {file: WAN/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors, licence: apache-2.0}
+  - {file: WAN/Wan2_1_VAE_bf16.safetensors, licence: apache-2.0}
+  - {file: umt5_xxl_fp8_e4m3fn_scaled.safetensors, licence: apache-2.0}
+  - {file: clip_vision_h.safetensors, licence: mit}
+  - {file: wan2.1_14B_SCAIL_2_fp16.safetensors, licence: scail-2-license}
+  - {file: sam3.1_multiplex_fp16.safetensors, licence: sam-license}
+  - {file: wan2.1_SCAIL_2_DPO_lora_bf16.safetensors, licence: scail-2-license}
+
+params:
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    primary: true
+    frames: {max: 121}
+    help: >
+      The plate: an image sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1158, or a .mov/.mp4 (numbered from its
+      timecode). EXRs are converted with the shot's OCIO look first. Up to 121 frames.
+
+  reference:
+    type: input
+    takes: image
+    label: Reference image
+    required: true
+    help: >
+      Another image the model works from (a style, an object, a face, a last frame): a file,
+      or a sequence or movie with its frame after it.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words, e.g. "A young woman with dark hair tied in a neat high
+      bun, with a few loose strands framing her face, is dancing outdoors on a sunny coastal
+      hillside...".
+
+  subject:
+    type: text
+    label: Subject
+    required: true
+    help: >
+      What to find on the frames: a word or a short phrase (person, car, red car).
+
+  megapixels:
+    type: float
+    label: Megapixels
+    default: 0.46
+    min: 0.1
+    max: 2.0
+    help: >
+      The output's size in millions of pixels, keeping the input's shape: 1 is about 1024 x
+      1024. Larger is slower and needs more GPU memory.
+
+  fast:
+    type: bool
+    label: Fast mode
+    default: true
+    help: >
+      Uses a speed-up LoRA with far fewer steps: much quicker, a little less detail. Off runs
+      the template's full steps.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.wan21scail2cha_vNNN.<frame>.png. Each run takes the next free version. Its
+      parent folder must exist. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "40", class: ComfyFarmLoadImages}
+    reference:
+      loader: {node: "1", class: ComfyFarmLoadImage}
+    prompt:
+      targets:
+        - {node: "2", input: text, class: CLIPTextEncode}             # CLIP Text Encode (Prompt)
+    subject:
+      targets:
+        - {node: "31", input: text, class: CLIPTextEncode}            # CLIP Text Encode (Prompt)
+        - {node: "37", input: text, class: CLIPTextEncode}            # CLIP Text Encode (Prompt)
+    megapixels:
+      targets:
+        - {node: "42", input: value, class: PrimitiveFloat}           # INPUT Megapixels
+    fast:
+      targets:
+        - {node: "25", input: value, class: PrimitiveBoolean}         # INPUT Fast mode
+    seed:
+      targets:
+        - {node: "41", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "39", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

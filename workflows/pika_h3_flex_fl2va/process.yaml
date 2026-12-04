@@ -1,0 +1,114 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template video_pika_h3_flex_fl2va
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-10-29), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: pika_h3_flex_fl2va
+label: Pika H3 Flex FL2VA
+description: >
+  Animate between two still frames with Pika H3 Flex: the first image opens the shot and the
+  second closes it, while the prompt describes the path between them. The two frames are locked to
+  the start and the end of the clip, the adapter runs at strength 1.0 on the int8 MiniMax H3 FL2VA
+  base with the lcm sampler and Pika's six-step sigma list, and the output size is taken from the
+  first frame and snapped to a multiple of 32 automatically, so portrait sources stay portrait.
+  Outputs the video's frames as 8-bit PNGs, numbered from the input's first frame.
+tag: pikah3flexfl2v             # in the output file names: <source>.pikah3flexfl2v_vNNN.<frame>.png
+task: video                     # in the menus: ComfyUI Local > Video > Pika H3 Flex FL2VA
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+
+# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. MiniMax H3 licence: excludes some territories (US,
+# EU): rnd only until reviewed.
+models:
+  - {file: minimax_h3_video_vae_int8_convrot.safetensors, licence: minimax-h3-license}
+  - {file: minimax_h3_fl2va_pruned_int8_convrot.safetensors, licence: minimax-h3-license}
+  - {file: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors, licence: minimax-h3-license}
+  - {file: pika_h3_flex_fl2va_v1_bf16.safetensors, licence: minimax-h3-license}
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    primary: true
+    help: >
+      The image: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's
+      OCIO look first.
+
+  reference:
+    type: input
+    takes: image
+    label: Reference image
+    required: true
+    help: >
+      Another image the model works from (a style, an object, a face, a last frame): a file,
+      or a sequence or movie with its frame after it.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words.
+
+  duration:
+    type: float
+    label: Duration
+    default: 5.0
+    min: 1
+    max: 10
+    help: >
+      How long the video is, in seconds.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.pikah3flexfl2v_vNNN.<frame>.png. Each run takes the next free version. Its
+      parent folder must exist. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "18", class: ComfyFarmLoadImage}
+    reference:
+      loader: {node: "19", class: ComfyFarmLoadImage}
+    prompt:
+      targets:
+        - {node: "9", input: prompt, class: MiniMaxH3ImageToVideo}    # MiniMax H3 Image to Video
+    duration:
+      targets:
+        - {node: "11", input: value, class: PrimitiveFloat}           # INPUT Duration
+    seed:
+      targets:
+        - {node: "22", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "21", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}

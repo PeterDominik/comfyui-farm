@@ -1,0 +1,89 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Ported from ComfyUI's template image_flux3_klein_image_edit
+# (Comfy-Org/workflow_templates at 5812f5078c29, 2026-10-15), exported with ComfyUI 0.46.4's own
+# frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
+# on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
+# farm GPU: hidden until then.
+
+id: flux3_klein_image_edit
+label: FLUX 3 Image Klein Image Edit
+description: >
+  Edit an existing image with FLUX 3 Image Klein by supplying one input image and two text
+  prompts, producing one refined output alongside a side-by-side comparison view. Ideal for
+  targeted retouching, style adjustments, and detail corrections that preserve the original
+  composition. Outputs an 8-bit PNG, numbered like the input frame.
+tag: flux3kleinimag             # in the output file names: <source>.flux3kleinimag_vNNN.<frame>.png
+task: image                     # in the menus: ComfyUI Local > Image > FLUX 3 Image Klein Image Edit
+hidden: true                    # until it has run on a farm GPU; then take this line out
+shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+
+# The weights it loads and their licence (decisions 0044, 0070, 0093). Licences policy.yaml doesn't
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. FLUX 3 Image Klein licence:
+# free commercial use for small businesses only: rnd only.
+models:
+  - {file: qwen3vl_4b_int8_convrot.safetensors, licence: apache-2.0}
+  - {file: Flux2/flux2-vae.safetensors, licence: apache-2.0}
+  - {file: qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors, licence: flux-3-klein-license}
+  - {file: flux3-image-klein-base-int8-convrot.safetensors, licence: flux-3-klein-license}
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    help: >
+      The image: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's
+      OCIO look first.
+
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      What you want, in plain words, e.g. "In <ref_image_0>, change the dress color <obj_1> to
+      red".
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and settings give the same result again. Leave empty for the
+      workflow's own seed; change it for another take.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after the shot inside this one, as
+      <source>.flux3kleinimag_vNNN.<frame>.png. Each run takes the next free version. Its
+      parent folder must exist. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  # Everything else is fixed as the template has it.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "14", class: ComfyFarmLoadImage}
+    prompt:
+      targets:
+        - {node: "11", input: prompt, class: Flux3LayoutPrompt}       # FLUX 3 Image Layout Prompt
+    seed:
+      targets:
+        - {node: "19", input: value, class: PrimitiveInt}             # INPUT Seed
+
+  outputs:
+    # The farm points it at the job's folder, then renames what it writes.
+    frames: {node: "18", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}
