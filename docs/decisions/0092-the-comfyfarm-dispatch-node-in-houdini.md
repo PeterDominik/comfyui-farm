@@ -48,11 +48,17 @@ Reading `tractorSubmit` (Peter's `python.zip`, 3 December):
   Version. `latest:<path>` means: take the newest `vN` folder beside the one in the path, at the
   time the graph job runs (after the slapcomp's job), and the same `vN` in the file name. With
   neither, it fails with a message. With `--publish` and an `input`, show and shot come from the
-  node's context (dispatchGraph adds project and entity) or `publishParams`. Until then the node
+  node's ROP context (dispatchGraph adds project and entity; Peter, 4 December), or
+  `publishParams` when given. Until then the node
   is created but its dispatch fails `dispatchGraph`'s dry run (`versionId` is required).
 - A slapcomp never rendered has no Previous Renders path: the node says so when it is submitted;
-  the artist renders it once or picks the render's frames. Whether the slapcomp's own output path
-  can be known before it renders is an open question for Peter.
+  the artist renders it once or picks the render's frames.
+- **No version is reserved** (Peter, 4 December): the slapcomp's path can only be assumed before it
+  renders, since each Daiquiri graph is independent. A slapcomp someone runs while the Houdini
+  renders are going makes its own vN, and the one submitted from Houdini lands on top of it. So
+  `latest:` is resolved when the graph job runs, after the slapcomp's job, rather than the path
+  being fixed at submit. What it can't tell apart: another slapcomp of the same shot finishing
+  between the slapcomp's job and the graph job (seconds to minutes) would be taken instead.
 - The input expression needs this client installed where the scene is submitted from; opened
   without it, the submit fails on that row.
 - Off where Automates are off (`shotgrid.automate.enabled`): the endpoint answers 404.
