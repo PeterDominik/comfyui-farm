@@ -543,8 +543,9 @@ class Keys(Tmp):
         r = ApiRunner(AgentConfig(name="gw", gateway={"enabled": True, "providers": {
             "fal": {"url": BASE, "keys": {**keys, "billingg": "x"}}, "comfyui-local": {}, "nope": {}}}))
         self.assertEqual(r.problems, [
-            "providers.comfyui-local in gateway.yaml: providers/ has no outside provider comfyui-local (it has fal)",
-            "providers.nope in gateway.yaml: providers/ has no outside provider nope (it has fal)"])
+            "providers.comfyui-local in gateway.yaml: providers/ has no outside provider comfyui-local (it has fal, "
+            "griptape)",
+            "providers.nope in gateway.yaml: providers/ has no outside provider nope (it has fal, griptape)"])
         self.assertEqual(r.provider_problems["fal"], ["keys.billingg for fal in gateway.yaml: fal.ai has keys "
                                                       "requests, billing (providers/fal.yaml)"])
         off = ApiRunner(AgentConfig(name="gw", gateway={"enabled": True, "providers": {"fal": {"keys": keys}}}))
@@ -1353,7 +1354,8 @@ class TheGatewaysCheck(Tmp):
             return cli.check_gateway(cfg)
         with mock.patch.object(F.Adapter, "ask", ask), contextlib.redirect_stdout(out):
             bad = asyncio.run(as_the_command_does())
-        every = sorted(wf.api["endpoint"] for wf in ApiRegistry(REPO / "workflows").workflows.values())
+        every = sorted(wf.api["endpoint"] for wf in ApiRegistry(REPO / "workflows").workflows.values()
+                       if wf.provider == "fal")
         self.assertIn(EDIT, every)
         self.assertEqual(asked, [(True, every)])                 # every reviewed fal.ai definition's
         self.assertEqual(bad, 1, out.getvalue())

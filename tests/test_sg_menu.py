@@ -53,13 +53,26 @@ class Fit(unittest.TestCase):
         m.write_bytes(m.read_bytes() + b"\n" + extra.encode() + b"\n")
         return Workflow(d / "wf")
 
+    def test_menu_false_keeps_it_out_of_the_menu_only(self):
+        """Decision 0090: out of ShotGrid's right-click menu, but not out of an Automate."""
+        from comfyfarm.shotgrid import automate as A
+        wf = self.manifest("shotgrid: {menu: false}")
+        self.assertEqual(wf.problems, [])
+        out = M.fit(wf, True)
+        self.assertEqual((out["open"], out["submit"], out["publish"], out["why"]),
+                         (False, False, False, "shotgrid: {menu: false} in its manifest"))
+        self.assertEqual(M.build([wf], publishes, {"raa": "all"}, FARM)["items"], [])
+        self.assertIsNone(A.runs_from_a_flip(wf))                               # an Automate may still run it
+        self.assertIn("shotgrid: false", A.runs_from_a_flip(self.manifest("shotgrid: false")))   # the old way: no
+
     def test_the_manifest_says(self):
         out = M.fit(self.manifest("shotgrid: false"), True)
         self.assertEqual((out["open"], out["submit"], out["why"]), (False, False, "shotgrid: false in its manifest"))
         wf = self.manifest("shotgrid: {submit: false, title: LTX alpha}")
         self.assertEqual((M.fit(wf, True)["open"], M.fit(wf, True)["submit"]), (True, False))
         self.assertEqual(M.build([wf], publishes, {"raa": "all"}, FARM)["items"][0]["title"], "LTX alpha")
-        for bad in ("shotgrid: yes please", "shotgrid: {submit: 'no'}", "shotgrid: {menu: false}"):
+        for bad in ("shotgrid: yes please", "shotgrid: {submit: 'no'}", "shotgrid: {menu: 'no'}",
+                    "shotgrid: {automate: true}"):
             self.assertIn("shotgrid: needs to be false", " ".join(self.manifest(bad).problems), bad)
         self.assertEqual(M.fit(self.manifest("shotgrid: {submit: false, title: x}\nrequires: 3"), True)["open"], False)
 

@@ -4,6 +4,7 @@ rules, the clip's length and frame rate, the MP4 itself, the estimate by its sec
 draft tool's video fields. The gateway end to end is in test_api_runner."""
 import asyncio
 import importlib.util
+import os
 import shutil
 import subprocess
 import tempfile
@@ -110,6 +111,39 @@ class TheMp4(Tmp):
         cmd = PV.clip_command(["ffmpeg"], "/s/plate.%04d.png", 1001, 10, "24/1", "/r/input.mp4")
         self.assertEqual(cmd[cmd.index("-crf") + 1], str(PV.CLIP_CRF))
         self.assertIn("-an", cmd)
+
+    def test_the_best_quality_that_fits_a_limit(self):
+        """Decision 0087: a provider that takes only so many bytes gets each setting in turn,
+        near-lossless first, and the first clip that fits is kept."""
+        from PIL import Image
+        numbers = list(range(1001, 1013))
+        for n in numbers:                                    # noise: each setting makes it clearly smaller
+            Image.frombytes("RGB", (160, 96), os.urandom(160 * 96 * 3)).save(self.tmp / f"noise.{n:04d}.png")
+        pattern = str(self.tmp / "noise.####.png")
+        sizes = {}
+        for crf in PV.CLIP_CRFS:
+            dst = str(self.tmp / f"at{crf}.mp4")
+            asyncio.run(PV.make_clip(pattern, numbers, "24/1", dst, ConvertConfig(), crf))
+            sizes[crf] = os.path.getsize(dst)
+        self.assertEqual(PV.CLIP_CRFS[0], PV.CLIP_CRF)
+        by_setting = list(sizes.values())
+        self.assertTrue(all(a > b for a, b in zip(by_setting, by_setting[1:])), sizes)
+
+        def within(limit):
+            dst = str(self.tmp / "input.mp4")
+            return asyncio.run(PV.make_clip_within(pattern, numbers, "24/1", dst, ConvertConfig(), limit)), dst
+        (path, crf), dst = within(sizes[12])                 # fits at once: the near-lossless one
+        self.assertEqual((crf, path), (12, dst))
+        (_, crf), _ = within((sizes[18] + sizes[23]) // 2)   # too big at 12 and 18: 23 is the first that fits
+        self.assertEqual(crf, 23)
+        self.assertLessEqual(os.path.getsize(dst), (sizes[18] + sizes[23]) // 2)
+        (_, crf), _ = within(1)                              # nothing fits: the smallest is kept, for the caller to say
+        self.assertEqual((crf, os.path.getsize(dst)), (PV.CLIP_CRFS[-1], sizes[PV.CLIP_CRFS[-1]]))
+        self.assertEqual([p.name for p in self.tmp.iterdir() if ".part." in p.name], [])
+
+    def test_the_command_takes_the_setting(self):
+        cmd = PV.clip_command(["ffmpeg"], "/s/plate.%04d.png", 1001, 10, "24/1", "/r/input.mp4", 28)
+        self.assertEqual(cmd[cmd.index("-crf") + 1], "28")
 
     def test_frames_that_dont_run_on_are_refused(self):
         with self.assertRaises(ConvertError) as e:

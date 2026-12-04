@@ -61,7 +61,7 @@ Every phase keeps Nuke to ComfyUI to publish working and ends at a gate.
 | 14 Lend GPUs to Tractor | Optional | A pool GPU serves Tractor overnight and returns warm |
 
 Clients, in parallel: A1 shared client core with Nuke as one host; A1b Houdini (the panel,
-decision 0086; then a ComfyFarm dispatch ROP); A2 Maya; A3 Mari; A4 launchers (xStudio, Daiquiri Automate).
+decision 0091; then a ComfyFarm dispatch ROP); A2 Maya; A3 Mari; A4 launchers (xStudio, Daiquiri Automate).
 Nuke farm node (0051): a workflow as a node in the script, from the panel or the Tab menu.
 
 ## Phase 11: new runners and providers
@@ -104,7 +104,12 @@ Griptape. It runs on the three pilot machines and the `rnd` project.
 8. **Griptape.** A spike first: one workflow run headless on a pool machine, to learn
    whether it needs Griptape Cloud or the internet. Offline, it is a process under Python
    Local; otherwise it is off-site and runs on the gateway under step 3's rules. Gate:
-   Griptape is added with no change to core code.
+   Griptape is added with no change to core code. The spike (3 December, LTX alpha
+   generation) found it is a Griptape Cloud call, so it is off-site: Griptape Cloud is a
+   gateway provider with an adapter that speaks its proxy directly, no engine on the farm
+   (decision 0086). Built in pull requests: 1, the provider, adapter and stand-in; 2, the
+   clip made as good as the provider takes (decision 0087); 3, the LTX alpha definition with its price,
+   licence line and policy rule, tried on a real clip (decision 0088; the first live run, 3 December, passed).
 9. **More fal.ai models (P6).** `comfyfarm fal draft <endpoint>` drafts a process.yaml from
    fal.ai's schema, and each one is reviewed. Gate: a new model is one reviewed process.yaml
    in one pull request.
@@ -156,7 +161,7 @@ After phase 13 (Rodeo login): paid jobs for other shows, and Rodeo's fal.ai acco
 place of Peter's (a key swap on the gateway). Until then a cap rests on a show name the
 client types. Decision records follow the steps from 0054.
 
-Still open: which Griptape workflow step 8 tries, and whether it calls outside services.
+Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Cloud (the definition carries a $0.20 a second placeholder), Griptape's limit on jobs at once (the gateway has 2 lanes), and whether the proxy itself holds the 15 MB inline limit or only Griptape's nodes do.
 
 ## Progress
 

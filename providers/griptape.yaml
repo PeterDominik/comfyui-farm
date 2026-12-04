@@ -1,0 +1,15 @@
+# An outside provider: Griptape Cloud's model proxy (decision 0086), the API Griptape's own
+# Nuke nodes use. Its jobs go to the gateway agent on the manager's machine, which sends them to
+# the proxy and brings the results back; nothing of Griptape's engine runs on the farm. Off until
+# the manager's config.yaml switches it on (providers.enabled), and the policy says which shows
+# may use it. The key is only in the gateway's gateway.yaml, never here.
+
+label: Griptape Cloud           # in the menus
+description: Models run by Griptape Cloud, outside Rodeo, on Rodeo's Griptape account.
+runner: api                     # its definitions' runner type
+target: gateway                 # its jobs go to the gateway agent
+offsite: true                   # the inputs are sent outside Rodeo's network
+order: 40                       # after fal.ai
+adapter: griptape               # the gateway's code that speaks to the proxy
+lanes: 2                        # its jobs at once on a gateway unless gateway.yaml says
+keys: [requests]                # gateway.yaml holds this one: the account's GT_CLOUD_API_KEY

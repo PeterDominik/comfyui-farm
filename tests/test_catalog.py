@@ -64,10 +64,10 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
     def test_it_loads_in_menu_order(self):
         cat = C.load()
         self.assertEqual(cat.errors, [])
-        self.assertEqual(list(cat.providers), ["comfyui-local", "python-local", "fal"])
+        self.assertEqual(list(cat.providers), ["comfyui-local", "python-local", "fal", "griptape"])
         self.assertEqual([(p.label, p.runner, p.target, p.offsite) for p in cat.providers.values()],
                          [("ComfyUI Local", "comfyui", "pool", False), ("Python Local", "process", "pool", False),
-                          ("fal.ai", "api", "gateway", True)])
+                          ("fal.ai", "api", "gateway", True), ("Griptape Cloud", "api", "gateway", True)])
         self.assertEqual(list(cat.tasks), ["masking", "video", "image", "textures", "utility", "tests"])
         self.assertEqual([t.label for t in cat.tasks.values()], ["Masking", "Video", "Image", "Textures", "Utility",
                                                                   "Tests"])
@@ -81,7 +81,8 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
             with self.subTest(definition=name):
                 self.assertEqual(wf.problems, [])
                 if wf.runner_type == "api":         # an API definition names its provider (decision 0055)
-                    self.assertEqual((wf.provider, wf.provider_named), ("fal", "fal"))
+                    provider = "griptape" if name == "ltx_alpha_griptape" else "fal"
+                    self.assertEqual((wf.provider, wf.provider_named), (provider, provider))
                     continue
                 self.assertEqual(wf.provider, "python-local" if wf.runner_type == "process" else "comfyui-local")
                 self.assertIsNone(wf.provider_named)
@@ -176,7 +177,7 @@ class DefinitionPlaceTests(Tmp):
     def test_its_provider(self):
         self.assertEqual(self.definition(provider="comfyui-local").problems, [])
         self.assertEqual(self.definition(provider="nope").problems,
-                         ["provider: nope isn't in providers/ (it has comfyui-local, python-local, fal)"])
+                         ["provider: nope isn't in providers/ (it has comfyui-local, python-local, fal, griptape)"])
         self.assertEqual(self.definition(provider="fal").problems,
                          ["provider: fal runs runner.type api definitions, and this one is runner.type comfyui"])
         self.assertEqual(self.definition("gpu_test", provider="comfyui-local").problems,
@@ -297,7 +298,8 @@ class TreeTests(unittest.TestCase):
         reg = DefinitionRegistry(REPO / "workflows")
         shown = flat(cat.tree(reg.workflows.values()))
         fal = [x for x in shown if x[0] == "fal.ai"]
-        self.assertEqual(shown[:len(shown) - len(fal)], [
+        griptape = [x for x in shown if x[0] == "Griptape Cloud"]
+        self.assertEqual(shown[:len(shown) - len(fal) - len(griptape)], [
             ("ComfyUI Local", "Masking", "birefnet_comfy"), ("ComfyUI Local", "Masking", "birefnet_ll"),
             ("ComfyUI Local", "Masking", "ltx25_alpha_gen"), ("ComfyUI Local", "Masking", "multimatte"),
             ("ComfyUI Local", "Masking", "sam31_mask"),
@@ -309,11 +311,15 @@ class TreeTests(unittest.TestCase):
             ("ComfyUI Local", "Utility", "depth_anything3_normalized"), ("ComfyUI Local", "Utility", "depth_anything3_raw")])
         # fal.ai's last (its order: 30), each under its task: as many as are reviewed in.
         self.assertEqual(sorted(fal), sorted(("fal.ai", cat.tasks[wf.task].label, n) for n, wf in reg.workflows.items()
-                                             if wf.runner_type == "api"))
+                                             if wf.runner_type == "api" and wf.provider == "fal"))
+        # Griptape Cloud's after it (order 40).
+        self.assertEqual(griptape, [("Griptape Cloud", "Masking", "ltx_alpha_griptape")])
+        self.assertEqual(shown[-1], griptape[-1])
         self.assertIn(("fal.ai", "Image", "nano_banana2_edit_fal"), fal)
         tree = cat.tree(reg.workflows.values(), hidden=True)
-        self.assertEqual(flat(tree)[-len(fal) - 2:], [("Python Local", "Tests", "batch_test"),
-                                                     ("Python Local", "Tests", "gpu_test"), *fal])
+        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 2:], [("Python Local", "Tests", "batch_test"),
+                                                                     ("Python Local", "Tests", "gpu_test"), *fal,
+                                                                     *griptape])
         self.assertEqual({k: tree[0][k] for k in ("name", "label", "runner", "target", "offsite")},
                          {"name": "comfyui-local", "label": "ComfyUI Local", "runner": "comfyui", "target": "pool",
                           "offsite": False})
@@ -414,8 +420,8 @@ class CheckTests(unittest.TestCase):
             bad = cli.check_catalog() + cli.check_workflows(DefinitionRegistry(REPO / "workflows"))
         self.assertEqual(bad, 0)
         text = out.getvalue()
-        self.assertIn("[ ok ] menus: 3 provider(s) (ComfyUI Local, Python Local, fal.ai), 6 task(s) (Masking, Video, "
-                      "Image, Textures, Utility, Tests)", text)
+        self.assertIn("[ ok ] menus: 4 provider(s) (ComfyUI Local, Python Local, fal.ai, Griptape Cloud), 6 task(s) "
+                      "(Masking, Video, Image, Textures, Utility, Tests)", text)
         self.assertIn("workflow sam3_ltx_alpha (", text)
         self.assertIn("in the menus under ComfyUI Local > Masking", text)
         self.assertIn("in the menus under Python Local > Tests (hidden from artists)", text)

@@ -86,7 +86,7 @@ evals:
 # tasks; decision 0055): their workflows show in the menus and can be submitted. Each is a
 # file in providers/. fal.ai's jobs go to the gateway agent (gateway.yaml) on this machine.
 providers:
-  enabled: []                  # e.g. [fal]
+  enabled: []                  # e.g. [fal, griptape]
 
 # Agents on other machines check in over HTTP (/api/v1/agent/...). They need no open
 # port themselves; the manager's port must be reachable from them.

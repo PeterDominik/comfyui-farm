@@ -39,7 +39,7 @@ cost:
     factors: {"480p": 0.45, "720p": 1, "1080p": 2.21, "4k": 5.06}     # 5 seconds at 720p: $1.55
   provider_price: false
 publish: false                  # not published through the pipeline during the pilot
-shotgrid: false                 # not offered on ShotGrid Versions during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
 work_resolution: 2048           # frames over this are scaled down first: a smaller upload is quicker
 
 params:
