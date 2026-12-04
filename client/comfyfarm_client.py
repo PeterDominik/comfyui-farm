@@ -20,6 +20,7 @@ From Python:
 From a shell:
     python comfyfarm_client.py workflows
     python comfyfarm_client.py catalog [show=bri3] [--hidden]   # the menus: Provider > Task > Workflow
+    (from Python: thumbnail(name), a workflow's picture as bytes, None when it has none)
     python comfyfarm_client.py submit ltx25_alpha_gen input="/rdo/shows/.../x.%04d.png 1001-1158" --wait
     python comfyfarm_client.py submit ltx25_alpha_gen input="https://<site>/detail/Version/4865327"
                                        # a ShotGrid Version's frames (its movie when it has none)
@@ -159,6 +160,26 @@ def workers() -> list:
 
 def workflows() -> list:
     return _request("GET", "/api/v1/workflows")["workflows"]
+
+
+def thumbnail(name: str, timeout: float = 10) -> bytes | None:
+    """A workflow's picture (its folder's thumbnail.webp, decision 0079), or None when it has
+    none. The panel's workflow picker shows them."""
+    headers = {"X-User": getpass.getuser()}
+    key = os.environ.get("COMFYFARM_API_KEY")
+    if key:
+        headers["X-API-Key"] = key
+    req = urllib.request.Request(f"{_base()}/api/v1/workflows/{urllib.parse.quote(name, safe='')}/thumbnail",
+                                 headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise FarmError(f"HTTP {e.code}: {e.reason}") from None
+    except urllib.error.URLError as e:
+        raise FarmError(f"Can't reach the farm at {_base()}: {e.reason}") from None
 
 
 def catalog(show: str | None = None, hidden: bool = False) -> dict:

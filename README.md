@@ -905,6 +905,16 @@ destination line. Nuke stays usable while jobs run, and a Read node for each fin
 created next to its source. Jobs are submitted from the form, or from a ComfyFarm node
 (*ComfyFarm node* below).
 
+**Finding a workflow** works as on the dashboard: type in *Find a workflow* (each word is
+looked for in the name, label, description, task and provider) and pick from the list under
+it, with ↑ ↓ and Enter or a click; or use *Provider*, *Task* and *Workflow*. The picked task's
+workflows are shown as pictures, six a page, artists' ones first; a click picks one. The
+picked workflow's card has its picture, where it is in the menus and what it does. Pictures
+are each workflow folder's `thumbnail.webp` (`GET /api/v1/workflows/<name>/thumbnail`, the
+client's `thumbnail(name)`), asked for in the background and kept for the session. A Qt
+without the WebP image plugin shows "no preview yet" instead. With a farm too old for the
+menus, the panel lists the workflows plainly, as before. Houdini's panel is the same.
+
 **Create placeholders** (next to *Create node*, also *ComfyFarm ▸ Create placeholders…*) adds
 the Read nodes a publish template is built on, named as publishing expects for the chosen
 workflow: `Placeholder_Input_<input>` for each image input (reading what the form has for it,
