@@ -1,0 +1,587 @@
+{
+  "1": {
+    "inputs": {
+      "clip_name": "T5/t5xxl_fp16.safetensors",
+      "type": "cogvideox",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "2": {
+    "inputs": {
+      "vae_name": "CogVideo/cogvideox_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "3": {
+    "inputs": {
+      "text": "Skateboard sliding down the snowy mountain view",
+      "clip": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Positive Prompt"
+    }
+  },
+  "4": {
+    "inputs": {
+      "text": "",
+      "clip": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Negative Prompt"
+    }
+  },
+  "5": {
+    "inputs": {
+      "width": [
+        "39",
+        0
+      ],
+      "height": [
+        "39",
+        1
+      ],
+      "length": [
+        "10",
+        2
+      ],
+      "batch_size": 1,
+      "positive": [
+        "3",
+        0
+      ],
+      "negative": [
+        "4",
+        0
+      ],
+      "vae": [
+        "2",
+        0
+      ],
+      "video": [
+        "23",
+        0
+      ],
+      "quadmask": [
+        "24",
+        0
+      ]
+    },
+    "class_type": "VOIDInpaintConditioning",
+    "_meta": {
+      "title": "VOIDInpaintConditioning"
+    }
+  },
+  "6": {
+    "inputs": {
+      "width": [
+        "39",
+        0
+      ],
+      "height": [
+        "39",
+        1
+      ],
+      "length": [
+        "10",
+        2
+      ],
+      "batch_size": 1,
+      "optical_flow": [
+        "20",
+        0
+      ],
+      "video": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "VOIDWarpedNoise",
+    "_meta": {
+      "title": "Warped Noise (from Pass 1 output)"
+    }
+  },
+  "7": {
+    "inputs": {
+      "warped_noise": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VOIDWarpedNoiseSource",
+    "_meta": {
+      "title": "Warped Noise → NOISE"
+    }
+  },
+  "8": {
+    "inputs": {
+      "noise": [
+        "7",
+        0
+      ],
+      "guider": [
+        "15",
+        0
+      ],
+      "sampler": [
+        "14",
+        0
+      ],
+      "sigmas": [
+        "16",
+        0
+      ],
+      "latent_image": [
+        "5",
+        2
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "Pass 2 Sample"
+    }
+  },
+  "9": {
+    "inputs": {
+      "samples": [
+        "8",
+        0
+      ],
+      "vae": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "Pass 2 VAE Decode"
+    }
+  },
+  "10": {
+    "inputs": {
+      "image": [
+        "23",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "Get Image Size"
+    }
+  },
+  "11": {
+    "inputs": {
+      "samples": [
+        "12",
+        0
+      ],
+      "vae": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "12": {
+    "inputs": {
+      "noise": [
+        "19",
+        0
+      ],
+      "guider": [
+        "18",
+        0
+      ],
+      "sampler": [
+        "13",
+        0
+      ],
+      "sigmas": [
+        "17",
+        0
+      ],
+      "latent_image": [
+        "5",
+        2
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "13": {
+    "inputs": {},
+    "class_type": "VOIDSampler",
+    "_meta": {
+      "title": "VOIDSampler"
+    }
+  },
+  "14": {
+    "inputs": {},
+    "class_type": "VOIDSampler",
+    "_meta": {
+      "title": "VOIDSampler"
+    }
+  },
+  "15": {
+    "inputs": {
+      "cfg": 6,
+      "model": [
+        "21",
+        0
+      ],
+      "positive": [
+        "5",
+        0
+      ],
+      "negative": [
+        "5",
+        1
+      ]
+    },
+    "class_type": "CFGGuider",
+    "_meta": {
+      "title": "CFGGuider (Pass 2 cfg=6)"
+    }
+  },
+  "16": {
+    "inputs": {
+      "scheduler": "simple",
+      "steps": 30,
+      "denoise": 1,
+      "model": [
+        "21",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "BasicScheduler"
+    }
+  },
+  "17": {
+    "inputs": {
+      "scheduler": "simple",
+      "steps": 30,
+      "denoise": 1,
+      "model": [
+        "22",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "BasicScheduler"
+    }
+  },
+  "18": {
+    "inputs": {
+      "cfg": 6,
+      "model": [
+        "22",
+        0
+      ],
+      "positive": [
+        "5",
+        0
+      ],
+      "negative": [
+        "5",
+        1
+      ]
+    },
+    "class_type": "CFGGuider",
+    "_meta": {
+      "title": "CFG Guider"
+    }
+  },
+  "19": {
+    "inputs": {
+      "noise_seed": [
+        "36",
+        0
+      ]
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "RandomNoise"
+    }
+  },
+  "20": {
+    "inputs": {
+      "model_name": "raft_large_C_T_SKHT_V2-ff5fadd5.safetensors"
+    },
+    "class_type": "OpticalFlowLoader",
+    "_meta": {
+      "title": "Load Optical Flow Model"
+    }
+  },
+  "21": {
+    "inputs": {
+      "unet_name": "void_pass2.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "22": {
+    "inputs": {
+      "unet_name": "void_pass1.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "23": {
+    "inputs": {
+      "batch_index": [
+        "32",
+        1
+      ],
+      "length": [
+        "30",
+        1
+      ],
+      "image": [
+        "34",
+        0
+      ]
+    },
+    "class_type": "ImageFromBatch",
+    "_meta": {
+      "title": "Get Image from Batch"
+    }
+  },
+  "24": {
+    "inputs": {
+      "threshold": 0.5,
+      "refine_iterations": 2,
+      "individual_masks": false,
+      "model": [
+        "25",
+        0
+      ],
+      "image": [
+        "23",
+        0
+      ],
+      "conditioning": [
+        "26",
+        0
+      ]
+    },
+    "class_type": "SAM3_Detect",
+    "_meta": {
+      "title": "SAM3 Detect"
+    }
+  },
+  "25": {
+    "inputs": {
+      "ckpt_name": "sam3.1_multiplex_fp16.safetensors"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": {
+      "title": "Load Checkpoint"
+    }
+  },
+  "26": {
+    "inputs": {
+      "text": "human",
+      "clip": [
+        "25",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Prompt)"
+    }
+  },
+  "27": {
+    "inputs": {
+      "switch": [
+        "28",
+        0
+      ],
+      "on_false": [
+        "9",
+        0
+      ],
+      "on_true": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "If/Else Switch"
+    }
+  },
+  "28": {
+    "inputs": {
+      "value": false
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "Boolean (Skip Pass 2?)"
+    }
+  },
+  "29": {
+    "inputs": {
+      "value": 5
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Duration"
+    }
+  },
+  "30": {
+    "inputs": {
+      "expression": "a * b",
+      "values.a": [
+        "29",
+        0
+      ],
+      "values.b": [
+        "35",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "31": {
+    "inputs": {
+      "value": 0
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int (Index)"
+    }
+  },
+  "32": {
+    "inputs": {
+      "expression": "a * b",
+      "values.a": [
+        "31",
+        0
+      ],
+      "values.b": [
+        "35",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Math Expression"
+    }
+  },
+  "33": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "8",
+      "images": [
+        "27",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  },
+  "34": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "ComfyFarm Load Images"
+    }
+  },
+  "35": {
+    "inputs": {
+      "value": 24.0
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "Clip FPS"
+    }
+  },
+  "36": {
+    "inputs": {
+      "value": 43
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Seed"
+    }
+  },
+  "37": {
+    "inputs": {
+      "value": 0.26
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "INPUT Megapixels"
+    }
+  },
+  "38": {
+    "inputs": {
+      "upscale_method": "lanczos",
+      "megapixels": [
+        "37",
+        0
+      ],
+      "resolution_steps": 16,
+      "image": [
+        "34",
+        0
+      ]
+    },
+    "class_type": "ImageScaleToTotalPixels",
+    "_meta": {
+      "title": "Scale Image to Total Pixels"
+    }
+  },
+  "39": {
+    "inputs": {
+      "image": [
+        "38",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "Get Image Size"
+    }
+  }
+}
