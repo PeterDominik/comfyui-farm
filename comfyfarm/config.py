@@ -405,7 +405,7 @@ class AutomateConfig(BaseModel):
     # What Daiquiri dispatches (sg_process): the farm's graph in the bank folder, by its path
     # without .json (README: Automates).
     graph: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger"
-    # What Houdini's ComfyFarm dispatch node runs (decision 0094): the farm's graph for a ROP
+    # What Houdini's ComfyFarm dispatch node runs (decision 0198): the farm's graph for a ROP
     # network's frames, graphs/comfyfarm_houdini in the repository, copied to the bank folder.
     houdini_graph: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/comfyfarm_houdini"
     # The publish types the form offers first (sg_publish_type: a path through the published

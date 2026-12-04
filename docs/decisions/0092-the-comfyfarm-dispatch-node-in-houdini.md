@@ -44,7 +44,7 @@ Reading `tractorSubmit` (Peter's `python.zip`, 3 December):
 ## Consequences
 
 - **The graph:** not `comfyfarm_trigger` but a graph of its own, `comfyfarm_houdini` (decision
-  0094, at Peter's request: `comfyfarm_trigger` is in production for Daiquiri and stays as it is).
+  0198, at Peter's request: `comfyfarm_trigger` is in production for Daiquiri and stays as it is).
   It takes `--input` instead of `--versionId`. `latest:<path>` means: take the newest `vN` folder
   beside the one in the path, at the time the graph job runs (after the slapcomp's job), and the
   same `vN` in the file name. With `--publish`, show and shot come from the node's ROP context
