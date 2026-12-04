@@ -490,6 +490,45 @@
   #batchFoot { border-top: 1px solid var(--line); padding: 20px 0 0; justify-content: space-between; }
   .qpick > summary { min-height: 44px; display: flex; align-items: center; background: var(--field); border-color: var(--line2);
                      font: 14px var(--font); letter-spacing: 0; text-transform: none; }
+  /* Batch's Variations (decision 0097): the input and its Version on the left, the fields varied on the right */
+  #srcVary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+  #srcVary[hidden] { display: none; }
+  .vinput { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .vinput label.field input { font: 13px var(--mono); letter-spacing: 0; text-transform: none; }
+  .vcard { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); padding: 10px 12px;
+           min-width: 0; }
+  .vcard[hidden] { display: none; }
+  .vcard b { font: 600 12px var(--mono); word-break: break-all; }
+  .vpanel { border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+  .vhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 20px;
+           flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  .vhead b { color: var(--text); font-size: 14px; }
+  .vhead b.err { color: var(--bad); }
+  .vrow { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 16px; align-items: start;
+          padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .vname { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
+  .vvals { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .vchips, .vadd { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-width: 0; }
+  .vadd input:not([type=checkbox]), .vadd select { flex: 1 1 260px; min-width: 0; min-height: 36px; padding: 7px 10px; }
+  .vadd select { flex: 0 1 260px; padding-right: 34px; }
+  .vrange { display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; }
+  .vval { display: inline-flex; align-items: center; gap: 6px; background: var(--selbg); color: var(--text);
+          border: 1px solid var(--accent); border-radius: 2px; font-size: 13px; min-height: 36px; padding: 0 4px 0 12px;
+          max-width: 100%; }
+  .vval .vtext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+  .vval .vnum { font: 600 10px var(--font-wide); color: var(--accent-text); }
+  .vval button { background: none; border: 0; color: var(--accent-text); width: 28px; min-height: 28px; padding: 0;
+                 font: 16px/1 var(--font); letter-spacing: 0; }
+  .vnone { margin: 0; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .vfoot { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding: 14px 20px; }
+  .vfoot select { min-height: 40px; }
+  .vfoot .help { flex: 1 1 240px; }
+  /* A varied column: gold, its fill cell says "varies" */
+  #batchTable th.b-vary { color: var(--accent-text); }
+  #batchTable td.b-vary input, #batchTable td.b-vary select { border-color: var(--accent); background: var(--selbg); }
+  #batchTable .b-vname { display: inline-block; max-width: 340px; overflow: hidden; text-overflow: ellipsis;
+                         vertical-align: bottom; }
+  .b-same { font-size: 12px; }
   /* Tables: small wide headers, roomy rows */
   th { font: 600 10px var(--font-wide); letter-spacing: .16em; color: var(--label); padding: 12px 14px; border-bottom-color: var(--line2);
        white-space: nowrap; }
@@ -646,6 +685,11 @@
     .pickers .or { display: none; }
     .autoside { position: static; padding: 16px; }
     .autostep { padding: 20px 16px 24px; }
+    #srcVary { grid-template-columns: minmax(0, 1fr); }
+    .vrow { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 16px; }
+    .vname { padding-top: 0; }
+    .vrow > [data-vstop] { justify-self: start; }
+    .vhead, .vfoot { padding-left: 16px; padding-right: 16px; }
     .tried .check { grid-template-columns: 22px minmax(0, 1fr); }
     .tried .check > :last-child { grid-column: 2; }
   }
@@ -713,11 +757,12 @@
 
   <section id="tab-batch" class="page" hidden>
     <div class="sechead pagehead">
-      <div class="ptitle"><span class="lbl">One workflow, many shots</span><h2>Batch</h2></div>
+      <div class="ptitle"><span class="lbl" id="batchKicker">One workflow, many shots</span><h2>Batch</h2></div>
       <div class="seg" id="batchSrc" role="group" aria-label="Where the rows come from">
         <button type="button" class="on" data-src="playlist" title="Rows from a ShotGrid Playlist, or Versions picked in ShotGrid">Playlist</button>
         <button type="button" data-src="query" title="Rows from a ShotGrid search: show, sequences, shots, name, status, step…">ShotGrid query</button>
-        <button type="button" disabled title="Coming soon: one input, a row per set of parameter values (wedges)">Variations</button>
+        <button type="button" data-src="variations"
+          title="One input, a row for each combination of values picked for some fields (wedges)">Variations</button>
       </div>
     </div>
     <div class="wfpanel">
@@ -753,6 +798,27 @@
       <button type="button" class="primary" id="qSearch">Search</button>
       <button type="button" id="qClear" title="Empty the table">Clear</button>
       <div class="qfacets" id="qFacets"></div>
+    </div>
+    <!-- Variations (batch.js, decision 0097): one input, a row for each combination of the values picked -->
+    <div class="bsrc" id="srcVary" hidden>
+      <div class="vinput">
+        <label class="field">Input, the same for every row<input id="vInput" class="mono" autocomplete="off"
+          placeholder="https://rodeofx.shotgrid.autodesk.com/detail/Version/… or a path"></label>
+        <div class="vcard" id="vCard" aria-live="polite" hidden></div>
+        <span class="help">A Version link, or a path as on Submit. Every other field takes the fill row's value, as in
+          the other sources.</span>
+      </div>
+      <div class="vpanel">
+        <div class="vhead"><span class="lbl">Vary</span><span class="help" id="vCount"></span></div>
+        <div id="vRows"></div>
+        <div class="vfoot">
+          <select id="vMore" aria-label="Vary another field"></select>
+          <span class="help">Each combination is one row and one job. Rows in the same folder take the next versions, in
+            the table's order.</span>
+          <button type="button" id="vClear" title="Empty the table">Clear</button>
+          <button type="button" class="primary" id="vMake">Make rows</button>
+        </div>
+      </div>
     </div>
     <div id="plInfo"></div>
     <div class="btwrap"><table id="batchTable"></table></div>
