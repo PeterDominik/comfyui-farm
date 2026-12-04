@@ -1,0 +1,77 @@
+# Topaz image matte, run by Griptape Cloud (decision 0216): the model Rodeo's artists run from Griptape's Nuke
+# gizmo (topaz_image_matte), with the farm's menu, show rules and ledger. Reviewed 4 December 2026 against
+# Griptape's node source and a live probe of the proxy.
+#
+# An API definition (decisions 0055, 0056, 0086): the job runs at Griptape Cloud, sent by the farm's
+# gateway, never on a farm GPU, and Rodeo's Griptape account pays. Full reference: "API definitions and
+# the gateway" and "Griptape Cloud" in README.md. The gateway sends it to Griptape Cloud itself only with
+# providers.griptape.live: true in gateway.yaml (decision 0086); otherwise to the stand-in
+# (tools/mock_griptape.py).
+
+id: topaz_matte_griptape
+label: Topaz matte
+description: >
+  Cuts the subject out of an image with Topaz Labs' matting model, run by Griptape Cloud: the
+  picture with its background made transparent (alpha), or a segmentation mask. The result is a
+  PNG numbered like the input frame, at the input's size. The image leaves Rodeo's network: it is
+  sent to Griptape Cloud, and on to Topaz Labs, outside Rodeo, on Rodeo's Griptape account.
+tag: gttopazmatte                # in the output file names: <source>.gttopazmatte_vNNN.<frame>.png
+task: masking
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: topaz-matting
+class: interactive
+limits: {max_minutes: 20}       # at Griptape Cloud, queue included; then it is cancelled
+# No model weights on the farm: the model is Topaz Labs's, run by Griptape Cloud. Rodeo's use of
+# Griptape Cloud is cleared for production (Peter, 3 December), with Griptape's own licence for it (decision 0070).
+models: [{file: topaz/matting, licence: griptape-cloud}]
+# What a job costs (decision 0059): a PLACEHOLDER until Rodeo's rates are known. Griptape Cloud has no price
+# list the gateway reads (decision 0086) and bills in credits; the credit's price in dollars isn't known, so
+# one image is held at a guess. Change this number, not the code.
+cost:
+  unit: image
+  price: 0.15                   # a job is billed in credits by its size; matting's rate isn't published
+  provider_price: false
+  quantity: 1
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+# Inputs larger than this many pixels on their longer side are scaled down first: a smaller input is quicker to send,
+# and the proxy takes a file of about 11 MB inline.
+work_resolution: 2048
+
+params:
+  input:
+    type: input
+    takes: image
+    label: Input image
+    required: true
+    primary: true
+    help: >
+      The image to cut out: a file, or a sequence or movie with the frame to use after it, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1050. EXRs are converted with the shot's OCIO look first, and
+      images over 2048 pixels are scaled down.
+
+  mode:
+    type: choice
+    label: Result
+    choices: [alpha, segmentation]
+    default: alpha
+    help: Alpha is the picture with a transparent background; segmentation is a mask of the subject.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The result goes into a folder named after the shot inside this one, as <source>.gttopazmatte_vNNN.<frame>.png.
+      Each run takes the next free version. Leave empty for the show's renders folder. Never inside .published.
+
+writes:
+  frames: {ext: png}
+
+runner:
+  type: api
+  endpoint: topaz/matting
+  upload: {input: image}
+  send: {mode: mode}
+  # Never the artist's: a PNG (writes.frames.ext), which is what carries the alpha.
+  fixed:
+    output_format: png

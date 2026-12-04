@@ -1,0 +1,115 @@
+# Drafted by `comfyfarm fal draft fal-ai/seedvr/upscale/video` (decision 0065), then reviewed on 4 December
+# 2026 against fal.ai's schema for the model and Griptape's SeedVR gizmo (upscale_video_seedvr), which calls
+# this same endpoint on fal.ai directly: its settings, its price, what the artist may set and its menu.
+#
+# An API definition (decisions 0055, 0056): the job runs at fal.ai, sent by the farm's gateway, never on a farm
+# GPU. Full reference: "API definitions and the gateway" in README.md. The gateway sends it to fal.ai itself,
+# which charges for it, only with providers.fal.live: true in gateway.yaml (decision 0062); otherwise to the
+# stand-in (tools/mock_fal.py).
+
+id: seedvr_upscale_video_fal
+label: SeedVR2 video upscale
+description: >
+  Upscales a clip with SeedVR2 at fal.ai, with the detail the model puts back and the frames kept consistent
+  from one to the next: each side 1.5, 2, 3 or 4 times as long. The result is a PNG sequence numbered like the
+  clip, with a preview movie, for Nuke. The clip leaves Rodeo's network: it is sent to fal.ai, which keeps it an
+  hour.
+tag: seedvrupscalevideo         # in the output file names: <source>.seedvrupscalevideo_vNNN.<frame>.png
+task: video                     # in the menus: fal.ai > Video > SeedVR2 video upscale
+provider: fal                   # providers/fal.yaml: off-site, through the gateway
+family: seedvr-upscale-video    # the same model at other providers, for comparing prices (later)
+class: interactive
+limits: {max_minutes: 30}       # at fal.ai, queue included; then it is cancelled there
+# No model weights on the farm: the model is ByteDance's, run by fal.ai. Listed with fal.ai's terms as its licence,
+# as the other fal.ai models are, so the policy's licence rules see what it uses.
+models: [{file: fal-ai/seedvr/upscale/video, licence: fal-commercial}]
+# What a job costs (decisions 0059, 0071): fal.ai bills it by the megapixel of the result, every frame of it, at
+# the price its pricing API gives. A second of 1920 x 1080 at 30 frames a second, doubled each side, is 249
+# megapixels, so $0.25 a second is held at a factor of 2, and by the square of the factor for the others (a
+# factor of 4 is four times that); fal.ai's bill settles each job. Held per second of the clip, so it needs no
+# guess of its size.
+cost:
+  unit: second
+  price: 0.25
+  provider_price: false
+  quantity: {input: seconds}
+  by:
+    param: upscale_factor
+    factors: {"1.5": 0.5625, "2": 1, "3": 2.25, "4": 4}
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+# Frames larger than this many pixels on their longer side are scaled down first: a smaller clip is quicker to
+# send and the result is that size times the factor.
+work_resolution: 1920
+
+params:
+  input:
+    type: input
+    takes: video
+    label: Clip
+    required: true
+    primary: true
+    seconds: {max: 30}          # fal.ai gives no limit; this keeps a job's price in bounds
+    help: >
+      The clip: a sequence with frame pattern and range, e.g. /rdo/shows/<show>/.../<shot>.plate.%04d.exr
+      1001-1100, or a .mov/.mp4 (numbered from its timecode). EXRs are converted with the shot's OCIO look first and
+      frames over 1920 pixels scaled down; it is sent as one MP4 at the movie's frame rate, else 24 frames a
+      second. Up to 30 seconds.
+
+  upscale_factor:
+    type: choice
+    label: Upscale factor
+    choices: ["1.5", "2", "3", "4"]
+    default: "2"
+    help: How many times as long each side of the result is. The price goes with the square of it.
+
+  noise_scale:
+    type: float
+    label: Noise scale
+    default: 0.1
+    min: 0
+    max: 1
+    help: "How much noise the model adds before it rebuilds the detail: more is more detail, and less like the input."
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: "Optional: the same seed and clip give much the same result again. Leave empty for a new one each run."
+
+  output_quality:
+    type: choice
+    label: Output quality
+    choices: [low, medium, high, maximum]
+    default: high
+    help: How well fal.ai encodes the video it makes, before the farm writes its frames.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The frames go into a folder named after the shot inside this one, as
+      <source>.seedvrupscalevideo_vNNN.<frame>.png, numbered on from the clip's first frame, with a preview movie
+      of them. Each run takes the next free version. Leave empty for the show's renders folder. Never inside
+      .published.
+
+writes:
+  # fal.ai's video, written by the gateway as its frames, for Nuke (decision 0074).
+  frames: {ext: png, video: true}
+
+runner:
+  type: api
+  endpoint: fal-ai/seedvr/upscale/video
+  upload: {input: video_url}
+  send: {upscale_factor: upscale_factor, noise_scale: noise_scale, seed: seed, output_quality: output_quality}
+  # What each choice sends: the factor as a number, not its text.
+  values:
+    upscale_factor: {"1.5": 1.5, "2": 2, "3": 3, "4": 4}
+  # Never the artist's: the factor, not a target size (decision 0222), an MP4 (what the farm writes the frames
+  # from), the write mode left balanced, and the result in fal.ai's answer itself (sync_mode, decision 0062).
+  # Left to fal.ai's default: enable_safety_checker.
+  fixed:
+    upscale_mode: factor
+    output_format: "X264 (.mp4)"
+    output_write_mode: balanced
+    sync_mode: true

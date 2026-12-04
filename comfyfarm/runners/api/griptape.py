@@ -13,16 +13,22 @@ GT_CLOUD_API_KEY). The status, result and cancel URLs are made here from the pro
 the generation's id, never taken from an answer, so the key goes to the proxy's own host only and
 a run is followed again after a restart from its id alone.
 
-Each job is sent with X-GTC-Proxy-Direct-Download, which asks the proxy not to host what the
-model makes: the result then names the model's own files (signed links on storage.googleapis.com,
-good for an hour), which are downloaded at once, without the key, as the API runner does for every
-provider. Hosted results would sit on Azure blob storage, which Rodeo's network doesn't reach.
+What a model made is read from the generation's artifacts (decision 0216): the proxy lists them
+for every model in one shape, with their kind, and streams each from its own host with the key
+(`GET generations/{id}/artifacts/{index}`). That is the one route that works for every model from
+Rodeo's network: the list's own links are on Azure blob storage, which it doesn't reach. LTX alpha
+generation (decision 0086) keeps its first route, `route: result`: it is sent with
+X-GTC-Proxy-Direct-Download, which asks the proxy not to host what the model makes, so the result
+names the model's own files (signed links on storage.googleapis.com, good for an hour), downloaded
+at once, without the key.
 
-An input goes inside the request, as a base64 data URI: Griptape's own nodes upload it to Azure
-first and fall back to this, and the fallback is all that works from here. The proxy's inline limit
-is 15 MB encoded (what Griptape's nodes enforce), so a clip over about 11 MB is refused with the
-way to make it smaller. The data URI never goes into a run folder or a message to the manager:
-`upload` returns a short placeholder, and `submit` puts the clip in as it sends.
+An input goes inside the request, as a base64 data URI (or base64 alone, as the model takes it):
+Griptape's own nodes upload it to Azure first and fall back to this, and the fallback is all that
+works from here. The proxy's inline limit is 15 MB encoded (what Griptape's nodes enforce), so a
+file over about 11 MB is refused with the way to make it smaller. Nothing of an input goes into a
+run folder or a message to the manager: `upload` returns a short placeholder, `body` puts
+placeholders where the model's body wants the input (griptape_models.py), and `submit` swaps in
+the real thing as it sends.
 
 The gateway sends jobs to Griptape Cloud itself only with `live: true` for griptape in
 gateway.yaml, which spends the account's money: otherwise every address must be a stand-in on
@@ -42,6 +48,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import ApiError
+from .griptape_models import MODELS, Info, image_size
 
 PROXY = "https://cloud.griptape.ai/api/proxy/v2"
 NEEDS = ("requests",)
@@ -50,13 +57,11 @@ DIRECT = "X-GTC-Proxy-Direct-Download"          # "true": the proxy hosts nothin
 INLINE_MAX = 15 * 1024 * 1024 * 3 // 4
 MAX_DOWNLOAD = 2 * 2**30
 GENERATION_ID = re.compile(r"[A-Za-z0-9-]{8,100}")
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")      # in a URL path: nothing else goes there
+RESULT_FILE = "matte_video_url"                 # route: result, LTX alpha: the matte in the model's own answer
 PLACEHOLDER = "farm-input://"                   # what a run's body holds for an input until it is sent
-# The models this adapter knows, reviewed one by one (like a fal definition): the farm's name for
-# each (a/b, as definitions spell an endpoint), Griptape's id for it, the one field an input goes
-# in, and what the result calls the file it makes.
-MODELS = {
-    "ltx/video-alpha-gen": {"id": "ltx:video-alpha-gen", "upload": "video_uri", "output": "matte_video_url"},
-}
+# The proxy's own route to a generation's artifact: the one place besides the proxy's API the key goes.
+STREAM = re.compile(r"/api/proxy/v2/generations/[A-Za-z0-9-]+/artifacts/\d+")
 # Where a result's files may be downloaded from, over https, without the key.
 DOWNLOAD_HOSTS = ("storage.googleapis.com",)
 OFF = ("the gateway sends jobs to Griptape Cloud itself only with providers.griptape.live: true in gateway.yaml, and "
@@ -85,30 +90,94 @@ def local(url: str) -> bool:
 def check(wf) -> list[str]:
     """What's wrong with an API definition for Griptape Cloud, whichever machine looks."""
     api = wf.api or {}
-    model = MODELS.get(api.get("endpoint"))
+    endpoint = api.get("endpoint")
+    model = MODELS.get(endpoint)
     if model is None:
-        return [f"runner.endpoint: Griptape Cloud has no reviewed model {api.get('endpoint')} on this farm "
+        return [f"runner.endpoint: Griptape Cloud has no reviewed model {endpoint} on this farm "
                 f"(it has {', '.join(MODELS)})"]
     problems = []
-    upload = api.get("upload") or {}
-    if len(upload) != 1 or set(upload.values()) != {model["upload"]}:
-        problems.append(f"runner.upload: {api['endpoint']} takes one input, a video, as {model['upload']}: "
-                        f"upload: {{input: {model['upload']}}}")
-    for param in upload:
-        if getattr(wf.ports.get(param), "takes", None) != "video":
-            problems.append(f"runner.upload.{param}: {api['endpoint']} takes a video: {param} needs takes: video")
-    if api.get("send") or api.get("fixed"):
-        problems.append(f"runner: {api['endpoint']} takes no other field than its input: leave out send and fixed")
-    movie = (wf.writes or {}).get("movie")
-    if movie is not None:
-        if str((movie or {}).get("ext") or "").lower() != "mp4":
-            problems.append("writes.movie.ext: the matte is an MP4: writes: {movie: {ext: mp4}}")
-    elif not getattr(wf, "frames_from_video", False):
-        problems.append("writes: the matte is a video: write it as a movie (writes: {movie: {ext: mp4}}) or as its "
-                        "frames (a video's frames, decision 0074)")
-    elif (wf.frames_ext or "").lower() != "png":
-        problems.append(f"writes.frames.ext: a video's frames are written as PNGs, not {wf.frames_ext}")
+    upload, send, fixed = api.get("upload") or {}, api.get("send") or {}, api.get("fixed") or {}
+    takes_by_kind = {"image": ("image",), "images": ("image", "images"), "video": ("video",)}
+    for param, name in upload.items():
+        kind = model.uploads.get(name)
+        if kind is None:
+            problems.append(f"runner.upload.{param}: {endpoint} has no input {name}: it has "
+                            f"{', '.join(model.uploads) or 'none'}")
+        elif getattr(wf.ports.get(param), "takes", None) not in takes_by_kind[kind]:
+            problems.append(f"runner.upload.{param}: {endpoint}'s {name} takes {kind}: {param} needs "
+                            f"takes: {' or '.join(takes_by_kind[kind])}")
+    for name, kind in model.uploads.items():
+        if kind != "images" and list(upload.values()).count(name) > 1:
+            problems.append(f"runner.upload: {endpoint}'s {name} takes one {kind}, and more than one param sends it")
+    for name in model.needs:
+        if name not in upload.values():
+            problems.append(f"runner.upload: {endpoint} needs its {name}: upload: {{input: {name}}}")
+    values = api.get("values") or {}
+    for param, name in send.items():
+        spec = model.fields.get(name, False)
+        if spec is False:
+            problems.append(f"runner.send.{param}: {endpoint} has no field {name}: it has {', '.join(model.fields)}")
+            continue
+        port = wf.params.get(param)
+        choices = getattr(port, "choices", None)
+        if spec is not None and choices:
+            sent = [values[param][str(c)] if param in values else c for c in choices]
+            wrong = [c for c in sent if c not in spec and str(c) not in map(str, spec)]
+            if wrong:
+                problems.append(f"runner.send.{param}: {endpoint}'s {name} doesn't take {wrong[0]!r}: "
+                                f"{', '.join(map(str, spec))}")
+    for name, value in fixed.items():
+        spec = model.fields.get(name, False)
+        if spec is False:
+            problems.append(f"runner.fixed.{name}: {endpoint} has no field {name}: it has {', '.join(model.fields)}")
+        elif spec is not None and value not in spec:
+            problems.append(f"runner.fixed.{name}: {endpoint}'s {name} doesn't take {value!r}: "
+                            f"{', '.join(map(str, spec))}")
+    for name in model.required:
+        if name not in send.values() and name not in fixed:
+            problems.append(f"runner: {endpoint} needs {name}: send it from a param (send:) or set it (fixed:)")
+    problems += _writes(wf, model)
     return problems
+
+
+def _writes(wf, model) -> list[str]:
+    """What a definition writes has to be what the model makes: one kind of artifact (decision 0216)."""
+    frames_ext = (wf.frames_ext or "").lower()
+    movie = (wf.writes or {}).get("movie")
+    from_video = bool(getattr(wf, "frames_from_video", False))
+    if model.takes == "image":
+        if movie is not None or from_video:
+            return [f"writes: {wf.api['endpoint']} makes images: write them as frames "
+                    f"(writes: {{frames: {{ext: png}}}})"]
+        if frames_ext not in ("png", "jpg", "jpeg", "webp"):
+            return [f"writes.frames.ext: images are written as png, jpg or webp, not {frames_ext or 'nothing'}"]
+        return []
+    if model.takes == "video":
+        if movie is not None:
+            if str((movie or {}).get("ext") or "").lower() != "mp4":
+                return ["writes.movie.ext: the video is an MP4: writes: {movie: {ext: mp4}}"]
+        elif not from_video:
+            return ["writes: the video is written as a movie (writes: {movie: {ext: mp4}}) or as its frames "
+                    "(a video's frames, decision 0074)"]
+        elif frames_ext != "png":
+            return [f"writes.frames.ext: a video's frames are written as PNGs, not {wf.frames_ext}"]
+        return []
+    if model.takes == "model_3d":
+        wrote = (wf.writes or {}).get("file")
+        if wrote is None or frames_ext or movie is not None:
+            return [f"writes: {wf.api['endpoint']} makes a 3D model: write it as a file "
+                    f"(writes: {{file: {{ext: glb}}}})"]
+        if str((wrote or {}).get("ext") or "").lower() != "glb":
+            return ["writes.file.ext: the 3D model is a GLB: writes: {file: {ext: glb}}"]
+        return []
+    if model.takes == "archive":
+        if movie is not None or from_video or not getattr(wf, "frames_from_archive", False):
+            return [f"writes: {wf.api['endpoint']} returns a ZIP of frames: write them as they are "
+                    f"(writes: {{frames: {{ext: exr, archive: zip}}}})"]
+        if frames_ext != "exr":
+            return [f"writes.frames.ext: the ZIP holds EXR frames, not {frames_ext or 'nothing'}"]
+        return []
+    return [f"writes: the farm can't write {model.takes} yet"]
 
 
 def _detail(r: httpx.Response) -> str:
@@ -170,7 +239,8 @@ class Adapter:
         self.proxy = base + "/api/proxy/v2" if base else PROXY
         self._client = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(timeout, connect=10.0),
                                          follow_redirects=False)
-        self._inputs: dict[str, str] = {}       # placeholder -> the data URI, until the job is sent
+        self._inputs: dict[str, dict] = {}      # placeholder -> {mime, b64}, until the job is sent
+        self._sizes: dict[str, tuple] = {}      # placeholder -> an image input's width and height
         self._stopped: set[str] = set()         # generations the gateway stopped waiting for: they run on, billed
 
     def __repr__(self) -> str:
@@ -259,23 +329,69 @@ class Adapter:
         name = os.path.basename(path)
         size = os.path.getsize(path)
         if size > INLINE_MAX:
-            raise ApiError(f"{name} is {size / 2**20:.1f} MB, and Griptape Cloud takes a clip of up to "
+            what = "a clip" if content_type.startswith("video/") else "an image"
+            raise ApiError(f"{name} is {size / 2**20:.1f} MB, and Griptape Cloud takes {what} of up to "
                            f"{INLINE_MAX / 2**20:.1f} MB from this gateway (it can't use Griptape's storage for more): "
                            f"give a shorter range or a smaller work_resolution", "refused")
         data = await asyncio.to_thread(Path(path).read_bytes)
-        uri = f"data:{content_type};base64," + base64.b64encode(data).decode("ascii")
-        token = PLACEHOLDER + uuid.uuid4().hex[:16]       # one per upload: two jobs may send the same clip
-        self._inputs[token] = uri
+        token = PLACEHOLDER + uuid.uuid4().hex[:16]       # one per upload: two jobs may send the same file
+        self._inputs[token] = {"mime": content_type, "b64": base64.b64encode(data).decode("ascii")}
+        if content_type.startswith("image/"):
+            found = await asyncio.to_thread(image_size, path)
+            if found:
+                self._sizes[token] = found
         return token
 
-    @staticmethod
-    def body(api: dict, values: dict, urls: dict) -> dict:
-        """What is sent: the input's placeholder in the model's one field."""
-        out = {}
-        for param, us in urls.items():
-            if us:
-                out[api["upload"][param]] = us[0]
-        return out
+    def body(self, api: dict, values: dict, urls: dict) -> dict:
+        """What is recorded and later sent: the proxy's model id, and the model's body with
+        placeholders where the inputs go (griptape_models.py puts the body together)."""
+        endpoint = api["endpoint"]
+        model = MODELS[endpoint]
+        mapped = api.get("values") or {}
+        fields = dict(api.get("fixed") or {})
+        for param, field in (api.get("send") or {}).items():
+            v = values.get(param)
+            if v is not None and v != "":
+                fields[field] = mapped[param].get(str(v), v) if param in mapped else v
+        inputs: dict[str, list[str]] = {}
+        for param, tokens in urls.items():
+            inputs.setdefault(api["upload"][param], []).extend(tokens)
+        inputs = {name: tokens for name, tokens in inputs.items() if tokens}
+        for name, tokens in inputs.items():
+            top = model.maximum.get(name, 1 if model.uploads.get(name) != "images" else None)
+            if top is not None and len(tokens) > top:
+                raise ApiError(f"{endpoint} takes {top} {name} input{'s' if top != 1 else ''}, not {len(tokens)}",
+                               "refused")
+        info = Info({t: self._sizes[t] for ts in inputs.values() for t in ts if t in self._sizes})
+        return {"model": model.proxy(fields), "payload": model.assemble(fields, inputs, info)}
+
+    def _fill(self, value):
+        """A body with its placeholders replaced by the inputs: a data URI, base64 alone (#raw) or the type (#mime)."""
+        if isinstance(value, dict):
+            return {k: self._fill(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._fill(v) for v in value]
+        if isinstance(value, str) and value.startswith(PLACEHOLDER):
+            token, _, how = value.partition("#")
+            got = self._inputs.get(token)
+            if got is None:
+                raise ApiError("the input is no longer on the gateway: the job is prepared and sent again", "refused")
+            if how == "raw":
+                return got["b64"]
+            if how == "mime":
+                return got["mime"]
+            return f"data:{got['mime']};base64,{got['b64']}"
+        return value
+
+    def _tokens(self, value) -> list[str]:
+        """The placeholders a body holds."""
+        if isinstance(value, dict):
+            return [t for v in value.values() for t in self._tokens(v)]
+        if isinstance(value, list):
+            return [t for v in value for t in self._tokens(v)]
+        if isinstance(value, str) and value.startswith(PLACEHOLDER):
+            return [value.partition("#")[0]]
+        return []
 
     # ---------------------------------------------------------------- the job
     async def submit(self, endpoint: str, body: dict) -> dict:
@@ -284,19 +400,16 @@ class Adapter:
         model = MODELS.get(endpoint)
         if model is None:
             raise ApiError(f"Griptape Cloud has no reviewed model {endpoint} on this farm", "refused")
-        sent = dict(body)
-        for field, value in sent.items():
-            if isinstance(value, str) and value.startswith(PLACEHOLDER):
-                if value not in self._inputs:
-                    raise ApiError("the input is no longer on the gateway: the job is prepared and sent again",
-                                   "refused")
-                sent[field] = self._inputs[value]
-        doing = "sending the job"
+        proxy_id, payload = body.get("model"), body.get("payload")
+        if not (isinstance(proxy_id, str) and MODEL_ID.fullmatch(proxy_id) and isinstance(payload, dict)):
+            raise ApiError("the job's body isn't one this gateway sends", "refused")
         try:
+            sent = self._fill(payload)
+            doing = "sending the job"
+            headers = {DIRECT: "true"} if model.route == "result" else {}
             for attempt in range(3):
                 try:
-                    r = await self._call("POST", f"{self.proxy}/models/{model['id']}", json=sent,
-                                         headers={DIRECT: "true"})
+                    r = await self._call("POST", f"{self.proxy}/models/{proxy_id}", json=sent, headers=dict(headers))
                 except ApiError as e:
                     if e.kind == "transient" and attempt < 2:
                         await asyncio.sleep(2 ** attempt)
@@ -307,9 +420,9 @@ class Adapter:
                     continue
                 break
         finally:
-            for value in body.values():
-                if isinstance(value, str):
-                    self._inputs.pop(value, None)
+            for token in self._tokens(payload):
+                self._inputs.pop(token, None)
+                self._sizes.pop(token, None)
         if not r.is_success:
             e = self._refusal(r, doing)
             e.kind = "refused"          # Griptape Cloud didn't take it
@@ -343,23 +456,41 @@ class Adapter:
         return {"state": "running"}     # RUNNING, or a state this gateway doesn't know yet
 
     async def result(self, request: dict) -> dict:
+        """What it made: the model's own answer (route: result), or the proxy's list of the
+        generation's artifacts, each with the address the gateway streams it from."""
         doing = "fetching what it made"
-        r = await self._call("GET", f"{self._url(request)}/result")
+        model = MODELS.get(request.get("endpoint"))
+        if model is None or model.route == "result":
+            r = await self._call("GET", f"{self._url(request)}/result")
+            if not r.is_success:
+                raise self._refusal(r, doing)
+            return self._json(r, doing)
+        r = await self._call("GET", f"{self._url(request)}/artifacts")
         if not r.is_success:
             raise self._refusal(r, doing)
-        return self._json(r, doing)
+        listed = self._json(r, doing).get("artifacts")
+        if not isinstance(listed, list):
+            raise ApiError("Griptape Cloud's list of what it made wasn't what the gateway reads", "transient")
+        made = [{"index": a["index"], "kind": a.get("kind"), "content_type": a.get("content_type"),
+                 "size_bytes": a.get("size_bytes"), "url": f"{self._url(request)}/artifacts/{a['index']}"}
+                for a in listed if isinstance(a, dict) and isinstance(a.get("index"), int)]
+        return {"takes": model.takes, "artifacts": sorted(made, key=lambda a: a["index"])}
 
     @staticmethod
     def outputs(result: dict) -> list[str]:
-        """The files it made: the matte, a link on the model's own storage (good for an hour: the
-        runner downloads it at once). The ProRes cutout beside it is not taken yet."""
+        """The files it made, in order: every image an image model made, else the one video, archive
+        or file. A route: result model's matte is a link on the model's own storage (good for an
+        hour: the runner downloads it at once); the ProRes cutout beside it is not taken yet."""
+        if "artifacts" in result:
+            kind = result.get("takes")
+            made = [a for a in result["artifacts"] if a.get("kind") == kind]
+            if kind == "model_3d":          # a model with several files (a GLB of each material): the largest, as
+                made.sort(key=lambda a: -(a.get("size_bytes") or 0))     # Griptape's own node takes it
+            urls = [a["url"] for a in made]
+            return urls if kind == "image" else urls[:1]
         files = result.get("result") if isinstance(result.get("result"), dict) else {}
-        out = []
-        for model in MODELS.values():
-            url = files.get(model["output"])
-            if isinstance(url, str) and url:
-                out.append(url)
-        return out[:1]
+        url = files.get(RESULT_FILE)
+        return [url] if isinstance(url, str) and url else []
 
     async def cancel(self, request: dict) -> str:
         try:
@@ -373,15 +504,20 @@ class Adapter:
         return {200: "removed", 202: "requested", 400: "completed"}.get(r.status_code, "unknown")
 
     async def download(self, url: str, dest: str) -> None:
-        if not self._may_send(url):
+        parts = urlsplit(url)
+        keyed = parts.netloc == urlsplit(self.proxy).netloc and bool(STREAM.search(parts.path))
+        if not self._may_send(url, "key" if keyed else None):
             why = (BOTH if self.live and self.stand_in else OFF if not self.live
-                   else "Griptape's results are on " + " or ".join(DOWNLOAD_HOSTS) + ", over https")
-            raise ApiError(f"the gateway won't download from {urlsplit(url).netloc or url}: {why}")
+                   else "what it made is on the proxy's own route, or on " + " or ".join(DOWNLOAD_HOSTS)
+                   + ", over https")
+            raise ApiError(f"the gateway won't download from {parts.netloc or url}: {why}")
         try:
-            async with self._client.stream("GET", url) as r:       # signed: no key goes with it
+            # The proxy's route takes the key; a model's signed link takes none (it refuses a second credential).
+            async with self._client.stream("GET", url, headers={"Authorization": f"Bearer {self._key}"} if keyed
+                                           else None) as r:
                 if not r.is_success:
                     await r.aread()
-                    if r.status_code in (400, 403):
+                    if r.status_code in (400, 403) and not keyed:
                         raise ApiError("the link to what it made has expired (they last an hour): submit the job "
                                        "again", "refused")
                     raise self._refusal(r, "downloading what it made")
@@ -398,5 +534,6 @@ class Adapter:
 
     async def close(self) -> None:
         self._inputs.clear()
+        self._sizes.clear()
         self._stopped.clear()
         await self._client.aclose()

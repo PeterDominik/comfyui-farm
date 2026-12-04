@@ -117,4 +117,10 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0213](0213-submits-workflow-cards-a-page-at-a-time.md) | Submit's workflow cards a page at a time, the artists' first | accepted |
 | [0214](0214-the-comfyfarm-node-says-why-it-has-no-input.md) | The ComfyFarm node says why it has no input | accepted |
 | [0215](0215-batch-variations-a-table-whose-every-row-is-one-job.md) | Batch's Variations: a table whose every row is one job, and When each job is done | accepted |
+| [0216](0216-griptape-models-by-their-artifacts.md) | More Griptape Cloud models, and every file read from the generation's artifacts | accepted |
+| [0217](0217-the-griptape-image-workflows.md) | The Griptape image workflows, as the farm's definitions | accepted |
+| [0219](0219-the-griptape-video-workflows.md) | The Griptape video workflows, as the farm's definitions | accepted |
+| [0220](0220-frames-from-a-zip-and-ltx-hdr.md) | Frames from a model's ZIP, and LTX HDR from Griptape Cloud | accepted |
+| [0221](0221-a-file-from-an-api-definition-and-rodin.md) | A file from an API definition, and Rodin from Griptape Cloud | accepted |
+| [0222](0222-seedvr2-upscaling-at-fal.md) | SeedVR2 upscaling, at fal.ai | accepted |
 | [0224](0224-placeholder-reads-for-a-slapcomp.md) | Placeholder Reads for a slapcomp, from the Nuke panel | accepted |

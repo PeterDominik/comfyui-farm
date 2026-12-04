@@ -118,7 +118,7 @@ class GriptapeAdapter(Tmp):
         async def go():
             a = self.adapter()
             token = await a.upload(self.clip(), "video/mp4")
-            body = a.body({"upload": {"input": "video_uri"}}, {}, {"input": [token]})
+            body = a.body({"endpoint": ENDPOINT, "upload": {"input": "video_uri"}}, {}, {"input": [token]})
             req = await a.submit(ENDPOINT, body)
             self.assertEqual(req["endpoint"], ENDPOINT)
             self.assertEqual(await a.status(req), {"state": "done", "metrics": {}})
@@ -149,8 +149,8 @@ class GriptapeAdapter(Tmp):
             first, second = await a.upload(self.clip(), "video/mp4"), await a.upload(self.clip(), "video/mp4")
             self.assertNotEqual(first, second)                           # two jobs may send the same clip
             self.assertTrue(first.startswith(G.PLACEHOLDER))
-            body = a.body({"upload": {"input": "video_uri"}}, {}, {"input": [first]})
-            self.assertEqual(body, {"video_uri": first})
+            body = a.body({"endpoint": ENDPOINT, "upload": {"input": "video_uri"}}, {}, {"input": [first]})
+            self.assertEqual(body, {"model": "ltx:video-alpha-gen", "payload": {"video_uri": first}})
             self.assertNotIn("base64", json.dumps(body))
             await a.submit(ENDPOINT, body)
             with self.assertRaises(ApiError) as e:                       # sent once: its input is gone
@@ -175,7 +175,7 @@ class GriptapeAdapter(Tmp):
         async def refuse(**kw):
             a = self.adapter(**kw)
             token = await a.upload(self.clip(), "video/mp4")
-            body = a.body({"upload": {"input": "video_uri"}}, {}, {"input": [token]})
+            body = a.body({"endpoint": ENDPOINT, "upload": {"input": "video_uri"}}, {}, {"input": [token]})
             with self.assertRaises(ApiError) as e:
                 await a.submit(ENDPOINT, body)
             return e.exception
@@ -214,7 +214,7 @@ class GriptapeAdapter(Tmp):
             self.mock.mode = mode
             a = self.adapter()
             token = await a.upload(self.clip(), "video/mp4")
-            req = await a.submit(ENDPOINT, a.body({"upload": {"input": "video_uri"}}, {}, {"input": [token]}))
+            req = await a.submit(ENDPOINT, a.body({"endpoint": ENDPOINT, "upload": {"input": "video_uri"}}, {}, {"input": [token]}))
             return await a.status(req)
         failed = asyncio.run(run("fail"))
         self.assertEqual((failed["state"], failed["error_type"]), ("failed", "failed"))
@@ -229,7 +229,7 @@ class GriptapeAdapter(Tmp):
         async def go():
             a = self.adapter()
             token = await a.upload(self.clip(), "video/mp4")
-            body = a.body({"upload": {"input": "video_uri"}}, {}, {"input": [token]})
+            body = a.body({"endpoint": ENDPOINT, "upload": {"input": "video_uri"}}, {}, {"input": [token]})
             self.mock.paused = True
             queued = await a.submit(ENDPOINT, body)
             self.assertEqual(await a.cancel(queued), "removed")
@@ -238,7 +238,7 @@ class GriptapeAdapter(Tmp):
             self.mock.paused = False
             self.mock.mode = "slow"
             token = await a.upload(self.clip(), "video/mp4")
-            running = await a.submit(ENDPOINT, a.body({"upload": {"input": "video_uri"}}, {}, {"input": [token]}))
+            running = await a.submit(ENDPOINT, a.body({"endpoint": ENDPOINT, "upload": {"input": "video_uri"}}, {}, {"input": [token]}))
             self.assertEqual(await a.cancel(running), "completed")       # it left the queue: it runs on, billed
             asked = len(self.mock.calls)
             status = await a.status(running)                             # the gateway stops waiting for it
@@ -251,7 +251,7 @@ class GriptapeAdapter(Tmp):
         async def go():
             a = self.adapter()
             token = await a.upload(self.clip(), "video/mp4")
-            req = await a.submit(ENDPOINT, a.body({"upload": {"input": "video_uri"}}, {}, {"input": [token]}))
+            req = await a.submit(ENDPOINT, a.body({"endpoint": ENDPOINT, "upload": {"input": "video_uri"}}, {}, {"input": [token]}))
             url = a.outputs(await a.result(req))[0]
             self.mock.expired = True                                     # they last an hour
             with self.assertRaises(ApiError) as e:
@@ -314,15 +314,15 @@ class GriptapeDefinitions(Tmp):
         other = DEFINITION.replace("endpoint: ltx/video-alpha-gen", "endpoint: ltx/video-other")
         self.assertIn("no reviewed model ltx/video-other", self.problems(other)[0])
         wrong_field = DEFINITION.replace("upload: {input: video_uri}", "upload: {input: video_url}")
-        self.assertIn("takes one input, a video, as video_uri", self.problems(wrong_field)[0])
+        self.assertIn("has no input video_url: it has video_uri", self.problems(wrong_field)[0])
         image = DEFINITION.replace("takes: video", "takes: image")
         self.assertIn("needs takes: video", " ".join(self.problems(image)))
         fixed = DEFINITION.replace("fixed: {}", "fixed: {output_format: png}")
-        self.assertIn("leave out send and fixed", " ".join(self.problems(fixed)))
+        self.assertIn("has no field output_format", " ".join(self.problems(fixed)))
         mov = DEFINITION.replace("frames: {ext: png, video: true}", "movie: {ext: mov}")
         self.assertIn("writes.movie.ext", " ".join(self.problems(mov)))
         images = DEFINITION.replace("frames: {ext: png, video: true}", "frames: {ext: png}")
-        self.assertIn("the matte is a video", " ".join(self.problems(images)))
+        self.assertIn("the video is written as a movie", " ".join(self.problems(images)))
 
     def test_the_provider_is_an_api_provider_with_one_key(self):
         from comfyfarm import catalog as C
@@ -363,18 +363,23 @@ class TheShippedDefinition(Tmp):
 
 
 @unittest.skipIf(Agent is None or Image is None, "the gateway needs httpx and Pillow")
-class TheGriptapeGateway(Tmp):
-    """The manager and the gateway agent in this process, against the stand-in."""
+class GatewayHarness(Tmp):
+    """The manager and the gateway agent in this process, against the stand-in; the definitions in
+    DEFINITIONS (folders of workflows/) are the ones the farm knows."""
+
+    DEFINITIONS = ("ltx_alpha_griptape",)
 
     def setUp(self):
         super().setUp()
         self.root = root = str(self.tmp).replace("\\", "/")
-        shutil.copytree(SHIPPED, self.tmp / "workflows" / "ltx_alpha_griptape")
+        for name in self.DEFINITIONS:
+            shutil.copytree(REPO / "workflows" / name, self.tmp / "workflows" / name)
         (self.tmp / "shows" / "out").mkdir(parents=True)
         # Griptape Cloud is outside Rodeo: the farm's policy must allow it for the show (decision 0058).
         (self.tmp / "policy.yaml").write_text(
-            "version: 1\nproviders:\n  - {name: pilot-on-rnd, shows: [rnd], allow: [griptape], reason: The pilot}\n"
-            "budgets:\n  rules:\n  - {name: pilot-rnd, shows: [rnd], cap: 50, reason: The pilot}\n", encoding="utf-8")
+            "version: 1\nproviders:\n  - {name: pilot-on-rnd, shows: [rnd, out], allow: [griptape], reason: The pilot}\n"
+            "budgets:\n  rules:\n  - {name: pilot-rnd, shows: [rnd, out], cap: 50, reason: The pilot}\n",
+            encoding="utf-8")
         self.cfg = Config.model_validate({
             "database": f"{root}/farm.db", "workers": [], "workflows_dir": f"{root}/workflows",
             "convert": {"scratch_dir": f"{root}/scratch"}, "preview": {"enabled": False},
@@ -462,6 +467,10 @@ class TheGriptapeGateway(Tmp):
         self.assertEqual(j["status"], status, j.get("error"))
         return j
 
+
+
+@unittest.skipIf(Agent is None or Image is None, "the gateway needs httpx and Pillow")
+class TheGriptapeGateway(GatewayHarness):
     def test_it_checks_in_with_its_lanes(self):
         self.gateway()
         a = self.desk.agents[GATEWAY]

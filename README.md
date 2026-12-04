@@ -2941,7 +2941,10 @@ runner:
   input), as many as the video has, and makes its preview movie. The video itself stays in
   the gateway's run folder. A definition can keep the video as it is instead, `writes: {movie:
   {ext: mp4}}`: one MP4 named after the job, played by the dashboard. An API definition writes
-  frames or a movie, one of them. `kling3_pro_i2v_fal` is Kling 3.0 Pro from a start frame, an
+  frames or a movie, one of them. A model that returns a ZIP of frames instead (Griptape's LTX HDR) says
+  `writes: {frames: {ext: exr, archive: zip}}` (decision 0220): the gateway unpacks the ZIP's EXRs, in the order
+  of their names and under names of its own, and the frames handler numbers them on from the first input frame
+  as it does a video's. `kling3_pro_i2v_fal` is Kling 3.0 Pro from a start frame, an
   optional end frame and a prompt, 3 to 15 seconds, no soundtrack (fal.ai > Video > Kling 3.0
   Pro (start frame to video)); `kling3_pro_t2v_fal` the same from a prompt alone, at 16:9, 9:16
   or 1:1. fal.ai's pricing API says $0.14 a second for both, its page $0.112 with no
@@ -2973,7 +2976,11 @@ runner:
   Kling O3 Pro's video edit, a clip of 3 to 15 seconds, a prompt and an optional reference image,
   $0.168 a second of the clip, its result as frames numbered on from the clip's first frame
   (fal.ai > Video > Kling O3 Pro (video edit)). `comfyfarm fal draft` drafts a `video_url` field
-  as such an input.
+  as such an input. `seedvr_upscale_image_fal` and `seedvr_upscale_video_fal` (decision 0222) are
+  SeedVR2's upscale of an image and of a clip, each side 1.5, 2, 3 or 4 times as long (fal.ai >
+  Image / Video): fal.ai bills them by the megapixel of the result, so the image one is held at 50
+  megapixels, the most a job can be, and the video one by the second of the clip, at a reviewed
+  price and the square of the factor (`provider_price: false`).
 - **What it costs** (decision 0059). An API definition has a `cost` block, from its
   provider's page for the model, reviewed like the rest of the definition:
   - `unit`: the provider's billing unit (image);
@@ -3133,12 +3140,35 @@ gateway:
         requests: ~/.comfyfarm/griptape_cloud.key
 ```
 
+The models it knows are listed in `comfyfarm/runners/api/griptape_models.py` (decision 0216), each
+reviewed by hand: the proxy's model id, the fields and the values it takes, its inputs, and how its
+body is put together. A definition's endpoint names one (`google/gemini-image`, `openai/gpt-image`,
+`bytedance/seedream`, `bytedance/seedance-2`, `bytedance/seedance-2-5`, `kling/omni`, `kling/kling-4`,
+`topaz/enhance`, `topaz/matting`, `ltx/video-alpha-gen`, `ltx/video-hdr`, `rodin/gen2`), and `upload:`,
+`send:` and `fixed:` say what goes into it, as for fal.ai; one that names a field, input or value the
+model doesn't have is refused when it loads. A value that is wrong only for the model a job picked is
+refused before anything is sent, so it costs nothing.
+
+Its workflows (decision 0217), under Griptape Cloud in the menus, are Griptape's gizmos' as the farm's
+definitions: Image > Nano Banana Pro, GPT Image and Seedream (each as a text one and an *edit* one that takes an
+input and up to three references) and Topaz enhance and upscale; Masking > Topaz matte and LTX alpha
+generation. Their prices are placeholders from the providers' public lists. Only what a model makes is written:
+Nano Banana and Seedream make JPEGs, the others PNGs. Video > Seedance 2.0, Seedance 2.5, Kling Omni and Kling 4.0
+(decision 0219), each as text to video, start frame (and end frame) to video, and reference images to video, written as
+the video's frames; their reference videos and audio need a public URL and are not offered. Video > LTX HDR
+(decision 0220) remakes a clip as scene-linear EXR frames, numbered like it. Utility > Rodin 3D (decision 0221), from
+a prompt or from one to five images, writes a GLB, as a file named after the job: an API definition may write a file
+(`writes: {file: {ext: glb}}`) as well as frames or a movie.
+
 What to know:
-- A clip goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't
-  reach), up to about 11 MB. The gateway makes it as good as fits (decision 0087): CRF 12, then 18, 23,
+- An input goes inside the request (Griptape's storage is on Azure, which Rodeo's network doesn't
+  reach), up to about 11 MB a file; a model's body holds the file as a data URI, or as base64 alone
+  where the model wants that, and nothing of it is kept in a run's folder. The gateway makes it as good as fits (decision 0087): CRF 12, then 18, 23,
   28 and 33 until it is under the limit, and the job's warnings say when it wasn't the first. One too big
   even then is refused before it is sent, saying to give a shorter range or a smaller `work_resolution`.
-  Results are the model's own files, downloaded at once: their links last an hour.
+  What a model made is read from the generation's artifacts, streamed from the proxy with the key
+  (the links Griptape lists are on Azure too); only LTX alpha generation still uses its own signed
+  links, which last an hour and are downloaded at once.
 - A job still in Griptape's queue can be cancelled. One that has started cannot: Griptape finishes it
   and bills it, and the farm's job shows as cancelled without waiting.
 - Griptape Cloud has no price list or bill the gateway reads, so a definition states its price and the

@@ -1,0 +1,89 @@
+# LTX HDR, run by Griptape Cloud (decisions 0216, 0220): the model Rodeo's artists run from Griptape's Nuke
+# gizmo (ltx_hdr), with the farm's menu, show rules and ledger. Reviewed 4 December 2026 against Griptape's
+# node source and a live probe of the proxy: a 48-frame 640x360 clip came back in 83 seconds as a ZIP of 48 EXRs.
+#
+# An API definition (decisions 0055, 0056, 0086): the job runs at Griptape Cloud, sent by the farm's gateway,
+# never on a farm GPU, and Rodeo's Griptape account pays. Full reference: "API definitions and the gateway" and
+# "Griptape Cloud" in README.md. The gateway sends it to Griptape Cloud itself only with providers.griptape.live:
+# true in gateway.yaml (decision 0086); otherwise to the stand-in (tools/mock_griptape.py).
+
+id: ltx_hdr_griptape
+label: LTX HDR (SDR clip to HDR)
+description: >
+  Remakes a clip as HDR with Lightricks' LTX, run by Griptape Cloud: the range the display-referred clip
+  couldn't hold, as scene-linear EXR frames (half float, no alpha), one per frame of the clip, numbered like it.
+  It is a model's guess at the highlights and the colour, not a recovery of what the camera saw. The clip leaves
+  Rodeo's network: it is sent to Griptape Cloud, outside Rodeo, on Rodeo's Griptape account. A long or detailed clip
+  is encoded a little coarser to fit what Griptape takes, and the job says when.
+tag: gtltxhdr                   # in the output file names: <source>.gtltxhdr_vNNN.<frame>.exr
+task: video                     # in the menus: Griptape Cloud > Video > LTX HDR (SDR clip to HDR)
+provider: griptape              # providers/griptape.yaml: off-site, through the gateway
+family: ltx-hdr
+class: interactive
+# Griptape Cloud and its queue. The old model took 4 to 7 minutes for a clip of a few seconds, and how time
+# grows with frames isn't known for this one, so this is generous; then it is cancelled (a started job still runs
+# on at Griptape and is billed).
+limits: {max_minutes: 30}
+# No model weights on the farm: the model is Lightricks', run by Griptape Cloud. Rodeo's use of Griptape Cloud is
+# cleared for production (Peter, 3 December), with Griptape's own licence for it (decision 0070).
+models: [{file: ltx/video-hdr, licence: griptape-cloud}]
+# What a job costs (decision 0059): a PLACEHOLDER until Rodeo's rate is known. Griptape Cloud has no price list
+# the gateway reads (decision 0086), and LTX bills by the second of the clip and its size (its alpha model from
+# $0.25 to $1.00 a second); HDR's rate isn't published, so the dearer middle of that, $0.50, is held, per second
+# of the clip. Change this number, not the code.
+cost:
+  unit: second
+  price: 0.50
+  provider_price: false
+  quantity: {input: seconds}
+publish: false                  # not published through the pipeline during the pilot
+shotgrid: {menu: false}        # not in ShotGrid's right-click menu during the pilot; an Automate may run it (0090)
+# Plates over this are scaled down first, which is the 1080p tier of LTX HDR: up to 273 frames. Bigger tiers take
+# fewer (193 frames at 1440p, 65 at 4K), and a smaller clip is quicker to send.
+work_resolution: 1920
+
+params:
+  # A clip (takes: video): a sequence or movie, made one MP4 by the gateway. LTX HDR takes at most 273 frames at
+  # 1080p; the 11 MB the gateway can send makes a clip of a few seconds (decision 0087).
+  input:
+    type: input
+    takes: video
+    label: Clip
+    required: true
+    primary: true
+    seconds: {max: 9}           # 273 frames at 30 frames a second is 9.1 seconds
+    help: >
+      The clip to make HDR: a sequence with frame pattern and range, e.g.
+      /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1120, or a .mov/.mp4 (numbered from its timecode). EXRs are
+      converted with the shot's OCIO look first and plates over 1920 pixels scaled down; it is sent as one MP4 at the
+      movie's frame rate, else 24 frames a second. At most 273 frames.
+
+  output_colorspace:
+    type: choice
+    label: Colourspace of the result
+    choices: [acescg, acescct, srgb_linear, aces2065-1]
+    default: acescg
+    help: >
+      What the EXR frames are in. The EXRs say it in their header (ACEScg is the usual); set the Read node's
+      colourspace to match: ACEScg, ACEScct, Linear Rec.709 (sRGB) or ACES2065-1.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The frames go into a folder named after the shot inside this one, as <source>.gtltxhdr_vNNN.<frame>.exr,
+      numbered like the clip's frames. Each run takes the next free version. Leave empty for the show's renders
+      folder. Never inside .published.
+
+writes:
+  # LTX HDR's ZIP of EXR frames, unpacked by the gateway and numbered on from the clip's first frame (decision 0220).
+  frames: {ext: exr, archive: zip}
+  # No preview movie: the frames are scene-linear, which a movie of them would show far too bright.
+  preview: false
+
+runner:
+  type: api
+  endpoint: ltx/video-hdr
+  upload: {input: video_uri}
+  send: {output_colorspace: output_colorspace}
+  fixed: {}
