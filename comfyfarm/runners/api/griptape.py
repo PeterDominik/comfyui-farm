@@ -13,7 +13,7 @@ GT_CLOUD_API_KEY). The status, result and cancel URLs are made here from the pro
 the generation's id, never taken from an answer, so the key goes to the proxy's own host only and
 a run is followed again after a restart from its id alone.
 
-What a model made is read from the generation's artifacts (decision 0211): the proxy lists them
+What a model made is read from the generation's artifacts (decision 0216): the proxy lists them
 for every model in one shape, with their kind, and streams each from its own host with the key
 (`GET generations/{id}/artifacts/{index}`). That is the one route that works for every model from
 Rodeo's network: the list's own links are on Azure blob storage, which it doesn't reach. LTX alpha
@@ -141,7 +141,7 @@ def check(wf) -> list[str]:
 
 
 def _writes(wf, model) -> list[str]:
-    """What a definition writes has to be what the model makes: one kind of artifact (decision 0211)."""
+    """What a definition writes has to be what the model makes: one kind of artifact (decision 0216)."""
     frames_ext = (wf.frames_ext or "").lower()
     movie = (wf.writes or {}).get("movie")
     from_video = bool(getattr(wf, "frames_from_video", False))

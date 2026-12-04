@@ -1,4 +1,4 @@
-"""The Griptape Cloud models beyond LTX alpha generation (decision 0211): each model's body as the
+"""The Griptape Cloud models beyond LTX alpha generation (decision 0216): each model's body as the
 stand-in (tools/mock_griptape.py, stricter than the proxy) accepts it, how an input travels (inside
 the request, never into what a run records), what is refused before anything is sent, the one route
 the files come back by (the generation's artifacts, streamed from the proxy with the key), and what a

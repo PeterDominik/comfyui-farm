@@ -17,6 +17,7 @@ import yaml
 from comfyfarm import definitions as D
 from comfyfarm.runners import comfyui_workflow as CW
 from comfyfarm.runners.comfyui_workflow import Workflow, WorkflowRegistry
+from tests.ported import PORTED
 
 REPO = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("manifest_to_process", REPO / "tools" / "manifest_to_process.py")
@@ -80,8 +81,10 @@ class ProcessYamlTests(unittest.TestCase):
         return folder
 
     def test_the_farms_workflows_are_the_same_written_either_way(self):
-        self.assertEqual(len(self.registry.workflows), 14)
-        for name, new in self.registry.workflows.items():
+        # The farm's own, which were manifests once; the ports from ComfyUI's templates (decision 0204) never were.
+        own = {n: wf for n, wf in self.registry.workflows.items() if n not in PORTED}
+        self.assertEqual((len(own), len(self.registry.workflows)), (14, 14 + len(PORTED)))
+        for name, new in own.items():
             if name in self.PROCESS_ONLY:
                 self.assertEqual((new.source, new.problems), ("process.yaml", []))
                 with self.assertRaises(ValueError):

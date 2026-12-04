@@ -1,0 +1,369 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "moss_image_base_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "2": {
+    "inputs": {
+      "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "3": {
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "4": {
+    "inputs": {
+      "text": [
+        "9",
+        0
+      ],
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Positive Prompt"
+    }
+  },
+  "5": {
+    "inputs": {
+      "text": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Negative Prompt (empty = reference default)"
+    }
+  },
+  "6": {
+    "inputs": {
+      "width": [
+        "12",
+        0
+      ],
+      "height": [
+        "12",
+        1
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Empty Flux 2 Latent"
+    }
+  },
+  "7": {
+    "inputs": {
+      "seed": [
+        "17",
+        0
+      ],
+      "steps": 25,
+      "cfg": 2.5,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "10",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "8": {
+    "inputs": {
+      "samples": [
+        "7",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "9": {
+    "inputs": {
+      "source": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "PreviewAny",
+    "_meta": {
+      "title": "Preview as Text"
+    }
+  },
+  "10": {
+    "inputs": {
+      "double_layers": "",
+      "single_layers": "22",
+      "start_percent": 0,
+      "end_percent": 0.5,
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "SkipLayerGuidanceDiTSimple",
+    "_meta": {
+      "title": "SkipLayerGuidanceDiTSimple"
+    }
+  },
+  "11": {
+    "inputs": {
+      "value": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "Text (Multiline)"
+    }
+  },
+  "12": {
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": [
+        "18",
+        0
+      ],
+      "multiple": 16
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Resolution Selector"
+    }
+  },
+  "13": {
+    "inputs": {
+      "width": [
+        "12",
+        0
+      ],
+      "height": [
+        "12",
+        1
+      ],
+      "editor_state": {
+        "__value__": [
+          {
+            "x": 154,
+            "y": 123,
+            "width": 748,
+            "height": 676,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "A floating weathered bark fragment covered in velvet moss, pale pink peonies and tiny white umbel flowers, clusters of translucent quartz crystals growing out of the wood, dark olive gradient background, cinematic soft light",
+              "palette": []
+            }
+          },
+          {
+            "x": 635,
+            "y": 799,
+            "width": 384,
+            "height": 164,
+            "metadata": {
+              "type": "text",
+              "text": "MOSS",
+              "desc": "The word MOSS in a lime-green geometric display face, two stacked rows, bottom right",
+              "palette": []
+            }
+          },
+          {
+            "x": 41,
+            "y": 41,
+            "width": 594,
+            "height": 215,
+            "metadata": {
+              "type": "text",
+              "text": "floating bark, velvet moss, pale peonies, quartz crystals, dark olive gradient",
+              "desc": "Small white monospaced text block in the top left, like a prompt readout",
+              "palette": []
+            }
+          },
+          {
+            "x": 41,
+            "y": 922,
+            "width": 51,
+            "height": 51,
+            "metadata": {
+              "type": "text",
+              "text": "+",
+              "desc": "A thin white plus mark, bottom left",
+              "palette": []
+            }
+          }
+        ]
+      },
+      "last_incoming": {
+        "__value__": [
+          {
+            "x": 154,
+            "y": 123,
+            "width": 748,
+            "height": 676,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "A floating weathered bark fragment covered in velvet moss, pale pink peonies and tiny white umbel flowers, clusters of translucent quartz crystals growing out of the wood, dark olive gradient background, cinematic soft light",
+              "palette": []
+            }
+          },
+          {
+            "x": 635,
+            "y": 799,
+            "width": 384,
+            "height": 164,
+            "metadata": {
+              "type": "text",
+              "text": "MOSS",
+              "desc": "The word MOSS in a lime-green geometric display face, two stacked rows, bottom right",
+              "palette": []
+            }
+          },
+          {
+            "x": 41,
+            "y": 41,
+            "width": 594,
+            "height": 215,
+            "metadata": {
+              "type": "text",
+              "text": "floating bark, velvet moss, pale peonies, quartz crystals, dark olive gradient",
+              "desc": "Small white monospaced text block in the top left, like a prompt readout",
+              "palette": []
+            }
+          },
+          {
+            "x": 41,
+            "y": 922,
+            "width": 51,
+            "height": 51,
+            "metadata": {
+              "type": "text",
+              "text": "+",
+              "desc": "A thin white plus mark, bottom left",
+              "palette": []
+            }
+          }
+        ]
+      }
+    },
+    "class_type": "CreateBoundingBoxes",
+    "_meta": {
+      "title": "Create Bounding Boxes"
+    }
+  },
+  "14": {
+    "inputs": {
+      "prompt": "Premium 3D render on a dark olive gradient background: a floating weathered bark fragment covered in velvet moss, pale pink peonies and tiny white umbel flowers, clusters of translucent quartz crystals growing out of the wood, cinematic rim light, soft shadow, ultra realistic product photography. Bottom right the word MOSS is set in a lime-green geometric display face stacked on two rows, a small block of white monospaced text sits in the top left, and a thin white plus mark in the bottom left corner. 4k, no watermark.",
+      "width": [
+        "12",
+        0
+      ],
+      "height": [
+        "12",
+        1
+      ],
+      "character_boxes": "1",
+      "element": [
+        "13",
+        2
+      ]
+    },
+    "class_type": "MOSSImageLayoutPrompt",
+    "_meta": {
+      "title": "MOSS-Image Layout Prompt"
+    }
+  },
+  "15": {
+    "inputs": {
+      "source": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "PreviewAny",
+    "_meta": {
+      "title": "Preview as Text"
+    }
+  },
+  "16": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "8",
+      "images": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  },
+  "17": {
+    "inputs": {
+      "value": 246188418917220
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Seed"
+    }
+  },
+  "18": {
+    "inputs": {
+      "value": 1.0
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "INPUT Megapixels"
+    }
+  }
+}
