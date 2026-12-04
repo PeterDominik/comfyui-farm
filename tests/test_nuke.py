@@ -696,6 +696,42 @@ class PanelMenus(unittest.TestCase):
         self.assertEqual(self.PM.provider_of(TREE, "nano_banana2_edit_fal"), "fal.ai")
         self.assertEqual((self.PM.provider_of(TREE, "gpu_test"), self.PM.provider_of(None, "odd")), ("", ""))
 
+    def test_the_search_finds_as_the_dashboard_does(self):
+        hits = self.PM.search(TREE, "alpha")
+        self.assertEqual([h["name"] for h in hits], ["ltx25_alpha_gen", "sam3_ltx_alpha"])
+        self.assertEqual(hits[0], {"name": "ltx25_alpha_gen", "label": "LTX 2.5 alpha generation",
+                                   "path": "ComfyUI Local › Masking", "thumbnail": False})
+        # A label that starts with what was typed first; then by how many words the label has.
+        self.assertEqual([h["name"] for h in self.PM.search(TREE, "sam3")], ["sam3_ltx_alpha"])
+        self.assertEqual([h["name"] for h in self.PM.search(TREE, "  IMAGE  edit ")], ["nano_banana2_edit_fal"])
+        self.assertEqual(self.PM.search(TREE, "masking ltx")[0]["name"], "ltx25_alpha_gen")   # by its task
+        self.assertEqual(self.PM.search(TREE, "fal.ai")[0]["path"], "fal.ai  (off-site) › Image")
+        self.assertEqual(self.PM.search(TREE, ""), [])
+        self.assertEqual(self.PM.search(None, "alpha"), [])
+        self.assertEqual(len(self.PM.search(TREE, "a", limit=2)), 2)
+
+    def test_the_picture_grid_pages(self):
+        flows = [{"name": f"w{i}", "hidden": i == 0} for i in range(8)]
+        tree = [{"name": "p", "label": "P", "tasks": [{"name": None, "label": "Other", "workflows": flows}]}]
+        got = self.PM.task_workflows(tree, "p", "")
+        self.assertEqual([w["name"] for w in got], [f"w{i}" for i in range(1, 8)] + ["w0"])   # artists' first
+        self.assertEqual(self.PM.task_workflows(tree, "nope", ""), [])
+        self.assertEqual(self.PM.paged(got, 1), (got[6:], 1, 2))
+        self.assertEqual(self.PM.paged(got, 9)[1:], (1, 2))          # past the end: the last page
+        self.assertEqual(self.PM.paged([], 0), ([], 0, 1))
+        self.assertEqual(self.PM.page_of(got, "w0"), 1)
+        self.assertEqual(self.PM.page_of(got, "gone"), 0)
+
+    def test_pictures_are_asked_once(self):
+        client = mock.Mock(FarmError=farm.FarmError)
+        client.thumbnail.side_effect = [b"webp", None, farm.FarmError("HTTP 500")]
+        m = self.PM(client=client, user="peter")
+        self.assertEqual((m.thumb("a"), m.thumb("a")), (b"webp", b"webp"))
+        self.assertIsNone(m.thumb("b"))                   # no picture
+        self.assertIsNone(m.thumb("c"))                   # the farm failed: shown without one
+        self.assertEqual(client.thumbnail.call_count, 3)
+        self.assertIsNone(self.PM(client=object(), user="peter").thumb("a"))   # an older client
+
     def test_the_card(self):
         sam3 = {"name": "sam3_ltx_alpha", "description": "Mattes one <subject>.", "problems": []}
         card = self.PM.card_html(sam3, TREE)
@@ -716,3 +752,34 @@ class PanelMenus(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClientThumbnail(unittest.TestCase):
+    """farm.thumbnail: a workflow's picture as bytes, None when it has none."""
+
+    def test_a_picture_none_and_an_error(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 (http.server naming)
+                code, body = {"/api/v1/workflows/a%20b/thumbnail": (200, b"RIFFwebp"),
+                              "/api/v1/workflows/none/thumbnail": (404, b'{"detail": "No picture"}')}.get(
+                    self.path, (500, b""))
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        farm.set_url(f"http://127.0.0.1:{server.server_address[1]}")
+        self.addCleanup(farm.set_url, None)
+        self.assertEqual(farm.thumbnail("a b"), b"RIFFwebp")     # the name quoted in the address
+        self.assertIsNone(farm.thumbnail("none"))
+        with self.assertRaises(farm.FarmError):
+            farm.thumbnail("broken")

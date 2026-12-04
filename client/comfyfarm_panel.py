@@ -50,6 +50,9 @@ RDO_ENV = {"show": "RDO_CURRENT_SHOW", "sequence": "RDO_CURRENT_SEQUENCE", "shot
 PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("dispatching…", "#ecc98a"),
                   "dispatched": ("sent to Tractor", "#93d6a6"), "dry_run": ("dry run passed", "#93d6a6"),
                   "failed": ("publish failed", "#f0a59c")}
+# The workflow picker's pictures (decision 0225): the grid's cards, the search's list, the picked card.
+CARD_THUMB, HIT_THUMB, PICKED_THUMB = (192, 120), (64, 40), (120, 75)
+CARDS_PER_PAGE = 6          # three across, two rows
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
 
 
@@ -124,6 +127,7 @@ class PanelModel:
         self.session_jobs: dict[str, str] = {}   # id -> last status, for jobs submitted here
         self.sources: dict[str, str] = {}        # id -> Nuke node the input came from
         self._pub_options: dict[str, dict] = {}  # workflow -> its publish options
+        self._thumbs: dict[str, bytes | None] = {}   # workflow -> its picture (thumb)
         self._sg_projects: tuple[float, dict] | None = None
         self._sg_shots: dict[str, tuple[float, dict]] = {}
 
@@ -189,6 +193,64 @@ class PanelModel:
                 "workflows": [(x["name"], PanelModel.workflow_text(x)) for x in flows],
                 "provider": p["name"] if p else None, "task": (t.get("name") or "") if t else None,
                 "workflow": w["name"] if w else None}
+
+    @staticmethod
+    def search(tree: list | None, query: str, limit: int = 12) -> list[dict]:
+        """The workflows a search finds, best first, as the dashboard's search does
+        (catalog.js catalogSearch): each word typed is in the workflow's name, label,
+        description, task or provider. A label that starts with what was typed comes first,
+        then the ones with more of the words in their label, each in menu order.
+        Each: {name, label, path ("ComfyUI Local › Masking"), thumbnail}."""
+        q = " ".join(str(query or "").lower().split())
+        if not q:
+            return []
+        words = q.split(" ")
+        found = []
+        for p in tree or []:
+            for t in p.get("tasks") or []:
+                for w in t.get("workflows") or []:
+                    label = PanelModel.workflow_text(w)
+                    text = " ".join(str(x or "") for x in (w["name"], label, w.get("description"), t.get("label"),
+                                                            p.get("label"))).lower()
+                    if not all(x in text for x in words):
+                        continue
+                    low = label.lower()
+                    rank = 0 if low.startswith(q) else 1 + sum(1 for x in words if x not in low)
+                    found.append((rank, len(found), {"name": w["name"], "label": label,
+                                                     "path": f"{PanelModel.provider_text(p)} › {t['label']}",
+                                                     "thumbnail": bool(w.get("thumbnail"))}))
+        return [f for _, _, f in sorted(found, key=lambda x: (x[0], x[1]))[:limit]]
+
+    @staticmethod
+    def task_workflows(tree: list | None, provider: str | None, task: str | None) -> list[dict]:
+        """The picked task's workflows (the picture grid), artists' first as on the dashboard."""
+        p = next((x for x in tree or [] if x["name"] == provider), None)
+        t = next((x for x in (p or {}).get("tasks") or [] if (x.get("name") or "") == (task or "")), None)
+        flows = list((t or {}).get("workflows") or [])
+        return [w for w in flows if not w.get("hidden")] + [w for w in flows if w.get("hidden")]
+
+    @staticmethod
+    def paged(items: list, page: int, per: int = 6) -> tuple[list, int, int]:
+        """(this page's items, the page, how many pages): a page out of range is the nearest."""
+        pages = max(1, -(-len(items) // per))
+        page = max(0, min(pages - 1, page))
+        return items[page * per:page * per + per], page, pages
+
+    @staticmethod
+    def page_of(items: list, name: str | None, per: int = 6) -> int:
+        """The page a workflow is on in the grid (0 when it isn't there)."""
+        i = next((k for k, w in enumerate(items) if w["name"] == name), 0)
+        return i // per
+
+    def thumb(self, name: str) -> bytes | None:
+        """A workflow's picture, kept for the session; None when it has none or the farm
+        can't give it (an older farm): the grid then shows "no preview yet"."""
+        if name not in self._thumbs:
+            try:
+                self._thumbs[name] = self.client.thumbnail(name)
+            except (farm.FarmError, AttributeError, OSError):
+                self._thumbs[name] = None
+        return self._thumbs[name]
 
     @staticmethod
     def provider_of(tree: list | None, name: str) -> str:
@@ -1011,6 +1073,22 @@ if QtWidgets is not None:
             # Submit: the workflow's form.
             submit = QtWidgets.QWidget()
             tl = QtWidgets.QVBoxLayout(submit)
+            # Find a workflow, as on the dashboard (decision 0225): a search with a list of
+            # pictures under it, over the panel.
+            self.search_edit = QtWidgets.QLineEdit()
+            self.search_edit.setPlaceholderText("Find a workflow: name, task or what it does")
+            self.search_edit.setClearButtonEnabled(True)
+            self.search_edit.textChanged.connect(self._search_changed)
+            self.search_edit.installEventFilter(self)
+            tl.addWidget(self.search_edit)
+            self.hits = QtWidgets.QListWidget(self)        # a child of the panel, so it floats over the form
+            self.hits.setIconSize(QtCore.QSize(*HIT_THUMB))
+            self.hits.setUniformItemSizes(True)
+            self.hits.setFocusPolicy(QtCore.Qt.NoFocus)    # typing stays in the search
+            self.hits.setStyleSheet("QListWidget { border: 1px solid #A68B4D; }")
+            self.hits.itemClicked.connect(lambda item: self._pick_hit(item))
+            self.hits.hide()
+            self._hit_rows: list[dict] = []
             # Provider > Task > Workflow, as every menu reads (decision 0054). Without the
             # farm's menus (an older farm), the workflow picker alone, listing them all.
             pickers = QtWidgets.QGridLayout()
@@ -1028,11 +1106,55 @@ if QtWidgets is not None:
                 pickers.addWidget(combo, i, 1)
             pickers.setColumnStretch(1, 1)
             tl.addLayout(pickers)
-            # The card: what it does, where it runs, off-site, not on this show, problems.
+            # The picked task's workflows as pictures, a page at a time; a click picks.
+            pager = QtWidgets.QHBoxLayout()
+            self.grid_label = QtWidgets.QLabel("")
+            self.grid_label.setStyleSheet("QLabel { color: #8a8a8a; }")
+            self.prev_btn, self.next_btn = QtWidgets.QPushButton("‹"), QtWidgets.QPushButton("›")
+            self.page_label = QtWidgets.QLabel("")
+            for b, step in ((self.prev_btn, -1), (self.next_btn, 1)):
+                b.setFixedWidth(28)
+                b.clicked.connect(lambda *_, d=step: self._turn_page(d))
+            pager.addWidget(self.grid_label, 1)
+            pager.addWidget(self.prev_btn)
+            pager.addWidget(self.page_label)
+            pager.addWidget(self.next_btn)
+            self.pager_host = QtWidgets.QWidget()
+            self.pager_host.setLayout(pager)
+            pager.setContentsMargins(0, 0, 0, 0)
+            tl.addWidget(self.pager_host)
+            self.grid = QtWidgets.QListWidget()
+            self.grid.setViewMode(QtWidgets.QListView.IconMode)
+            self.grid.setMovement(QtWidgets.QListView.Static)
+            self.grid.setResizeMode(QtWidgets.QListView.Adjust)
+            self.grid.setWrapping(True)
+            self.grid.setWordWrap(True)
+            self.grid.setUniformItemSizes(True)
+            self.grid.setIconSize(QtCore.QSize(*CARD_THUMB))
+            self.grid.setGridSize(QtCore.QSize(CARD_THUMB[0] + 12, CARD_THUMB[1] + 44))
+            self.grid.setFixedHeight(2 * (CARD_THUMB[1] + 44) + 8)   # two rows a page
+            self.grid.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            # The picked one framed in Rodeo's gold, its name still readable (no selection fill).
+            self.grid.setStyleSheet("QListWidget::item:selected { border: 2px solid #A68B4D; "
+                                    "background: rgba(166, 139, 77, 40); color: palette(text); }")
+            self.grid.itemClicked.connect(lambda item: self._pick(item.data(QtCore.Qt.UserRole)))
+            tl.addWidget(self.grid)
+            self._page = 0
+            self._pixmaps: dict[str, object] = {}       # workflow -> QPixmap, once loaded
+            self._asked: set[str] = set()                # pictures asked of the farm
+            # The card: its picture, where it is, what it does, where it runs, off-site, not on
+            # this show, problems.
+            card = QtWidgets.QHBoxLayout()
+            self.pic_label = QtWidgets.QLabel()
+            self.pic_label.setFixedSize(*PICKED_THUMB)
+            self.pic_label.setAlignment(QtCore.Qt.AlignTop)
             self.desc_label = QtWidgets.QLabel("")
             self.desc_label.setWordWrap(True)
             self.desc_label.setTextFormat(QtCore.Qt.RichText)
-            tl.addWidget(self.desc_label)
+            self.desc_label.setAlignment(QtCore.Qt.AlignTop)
+            card.addWidget(self.pic_label, 0, QtCore.Qt.AlignTop)
+            card.addWidget(self.desc_label, 1)
+            tl.addLayout(card)
             self.form_host = QtWidgets.QWidget()
             self.form = QtWidgets.QFormLayout(self.form_host)
             self.form.setContentsMargins(0, 0, 0, 0)
@@ -1160,7 +1282,8 @@ if QtWidgets is not None:
             """The three pickers for a choice (pick); without the farm's menus, the workflow
             picker alone, listing every workflow as before."""
             tree = self.model.catalog
-            for w in (self.prov_label, self.prov_combo, self.task_label, self.task_combo):
+            for w in (self.prov_label, self.prov_combo, self.task_label, self.task_combo, self.search_edit,
+                      self.pager_host, self.grid, self.pic_label):
                 w.setVisible(tree is not None)
             if tree is None:
                 items = [(wf["name"], wf["label"] + ("" if wf["enabled"] else "  (disabled)"))
@@ -1179,6 +1302,176 @@ if QtWidgets is not None:
         def _task_changed(self, *_):
             self._fill_pickers(provider=self.prov_combo.currentData(), task=self.task_combo.currentData())
             self._workflow_changed()
+
+        # -------------------------------------------------------- the picker: search, pictures
+        def _pick(self, name):
+            """A workflow picked in the search or the grid: the three menus follow it."""
+            if not name:
+                return
+            self._fill_pickers(workflow=name)
+            self._workflow_changed()
+
+        def _crumb_html(self, wf) -> str:
+            p, t, _ = PanelModel.entry(self.model.catalog, wf["name"])
+            if p is None:
+                return ""
+            where = html.escape(f"{p['label']} › {t['label']}".upper())
+            return (f"<span style='color:#D2B677; font-size:9px; letter-spacing:2px'>{where}</span><br>"
+                    f"<span style='font-size:14px; font-weight:600'>{html.escape(wf.get('label') or wf['name'])}</span>"
+                    "<br><br>")
+
+        def _placeholder(self, size):
+            """What a workflow without a picture (or not loaded yet) shows."""
+            pix = QtGui.QPixmap(*size)
+            pix.fill(QtGui.QColor("#262626"))
+            paint = QtGui.QPainter(pix)
+            paint.setPen(QtGui.QColor("#8a8a8a"))
+            font = paint.font()
+            font.setPointSize(7)
+            paint.setFont(font)
+            paint.drawText(pix.rect(), QtCore.Qt.AlignCenter, "no preview yet")
+            paint.end()
+            return pix
+
+        def _icon(self, name, size):
+            pix = self._pixmaps.get(name)
+            pix = self._placeholder(size) if pix is None else \
+                pix.scaled(QtCore.QSize(*size), QtCore.Qt.KeepAspectRatioByExpanding,
+                           QtCore.Qt.SmoothTransformation).copy(0, 0, *size)
+            icon = QtGui.QIcon(pix)
+            icon.addPixmap(pix, QtGui.QIcon.Selected)   # the picture as it is, not tinted, when picked
+            return icon
+
+        def _want_pictures(self, entries):
+            """Ask the farm for the pictures not asked yet, in the background, one request
+            after another; the grid, the list and the card are redrawn as they come."""
+            names = [w["name"] for w in entries if w.get("thumbnail") and w["name"] not in self._asked]
+            if not names:
+                return
+            self._asked.update(names)
+            self._async(lambda: {n: self.model.thumb(n) for n in names}, self._got_pictures)
+
+        def _got_pictures(self, result, error):
+            if error or not result:
+                return
+            for name, data in result.items():
+                image = QtGui.QImage.fromData(data) if data else QtGui.QImage()
+                if not image.isNull():      # a Qt without the WebP plugin can't read it: no picture
+                    self._pixmaps[name] = QtGui.QPixmap.fromImage(image)
+            self._draw_grid()
+            self._draw_hits()
+            wf = self._wf()
+            if wf:
+                self._draw_picture(wf)
+
+        def _draw_picture(self, wf):
+            self.pic_label.setPixmap(self._icon(wf["name"], PICKED_THUMB).pixmap(*PICKED_THUMB))
+
+        def _draw_grid(self, follow=False):
+            """The picked task's workflows, a page of them; `follow`: turn to the picked one's page."""
+            tree = self.model.catalog
+            if tree is None:
+                return
+            flows = PanelModel.task_workflows(tree, self.prov_combo.currentData(), self.task_combo.currentData())
+            picked = self.wf_combo.currentData()
+            if follow:
+                self._page = PanelModel.page_of(flows, picked, CARDS_PER_PAGE)
+            shown, self._page, pages = PanelModel.paged(flows, self._page, CARDS_PER_PAGE)
+            self.grid_label.setText(f"{self.task_combo.currentText().upper()} · {len(flows)} workflow"
+                                    f"{'' if len(flows) == 1 else 's'}")
+            self.page_label.setText(f"{self._page + 1} / {pages}")
+            self.prev_btn.setEnabled(self._page > 0)
+            self.next_btn.setEnabled(self._page < pages - 1)
+            self.grid.blockSignals(True)
+            self.grid.clear()
+            for w in shown:
+                item = QtWidgets.QListWidgetItem(self._icon(w["name"], CARD_THUMB), PanelModel.workflow_text(w))
+                item.setData(QtCore.Qt.UserRole, w["name"])
+                item.setToolTip(w.get("description") or "")
+                item.setTextAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignTop)
+                self.grid.addItem(item)
+                if w["name"] == picked:
+                    item.setSelected(True)
+            self.grid.blockSignals(False)
+            self._want_pictures(shown)
+
+        def resizeEvent(self, event):  # noqa: N802 (Qt naming)
+            """Three cards across whatever the panel's width; the search's list closes."""
+            super().resizeEvent(event)
+            if not hasattr(self, "grid"):
+                return
+            w = max(90, (self.grid.viewport().width() - 6) // 3)
+            icon = QtCore.QSize(w - 12, (w - 12) * CARD_THUMB[1] // CARD_THUMB[0])
+            self.grid.setIconSize(icon)
+            self.grid.setGridSize(QtCore.QSize(w, icon.height() + 44))
+            self.grid.setFixedHeight(2 * (icon.height() + 44) + 8)
+            self.hits.hide()
+
+        def _turn_page(self, step):
+            self._page += step
+            self._draw_grid()
+
+        def _search_changed(self, text):
+            self._hit_rows = PanelModel.search(self.model.catalog, text)
+            self._draw_hits()
+
+        def _draw_hits(self):
+            text = self.search_edit.text().strip()
+            if not text or self.model.catalog is None:
+                self.hits.hide()
+                return
+            self.hits.clear()
+            for h in self._hit_rows:
+                item = QtWidgets.QListWidgetItem(self._icon(h["name"], HIT_THUMB), f"{h['label']}\n{h['path']}")
+                item.setData(QtCore.Qt.UserRole, h["name"])
+                self.hits.addItem(item)
+            if not self._hit_rows:
+                none = QtWidgets.QListWidgetItem(f"No workflow matches “{text}”.")
+                none.setFlags(QtCore.Qt.NoItemFlags)
+                self.hits.addItem(none)
+            else:
+                self.hits.setCurrentRow(0)
+            self._want_pictures(self._hit_rows)
+            # Under the search, over whatever is below it, as wide as the search.
+            at = self.search_edit.mapTo(self, QtCore.QPoint(0, self.search_edit.height()))
+            rows = max(1, self.hits.count())
+            row_h = self.hits.sizeHintForRow(0) if self.hits.count() else HIT_THUMB[1] + 8
+            self.hits.setGeometry(at.x(), at.y() + 2, self.search_edit.width(), min(rows, 6) * row_h + 4)
+            self.hits.show()
+            self.hits.raise_()
+
+        def _pick_hit(self, item):
+            name = item.data(QtCore.Qt.UserRole) if item is not None else None
+            if not name:
+                return
+            self.search_edit.blockSignals(True)
+            self.search_edit.clear()
+            self.search_edit.blockSignals(False)
+            self.hits.hide()
+            self._pick(name)
+
+        def eventFilter(self, obj, event):  # noqa: N802 (Qt naming)
+            """The search's keys, as on the dashboard: ↑ ↓ move, Enter picks, Escape closes."""
+            if obj is getattr(self, "search_edit", None):
+                kind = event.type()
+                if kind == QtCore.QEvent.KeyPress and self.hits.isVisible():
+                    key, row = event.key(), self.hits.currentRow()
+                    if key in (QtCore.Qt.Key_Down, QtCore.Qt.Key_Up) and self._hit_rows:
+                        step = 1 if key == QtCore.Qt.Key_Down else -1
+                        self.hits.setCurrentRow(max(0, min(len(self._hit_rows) - 1, row + step)))
+                        return True
+                    if key in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
+                        if self._hit_rows:
+                            self._pick_hit(self.hits.currentItem())
+                        return True
+                    if key == QtCore.Qt.Key_Escape:
+                        self.hits.hide()
+                        return True
+                elif kind == QtCore.QEvent.FocusOut:
+                    QtCore.QTimer.singleShot(200, self.hits.hide)   # after a click in the list lands
+                elif kind == QtCore.QEvent.FocusIn and self.search_edit.text().strip():
+                    self._draw_hits()
+            return super().eventFilter(obj, event)
 
         def _show_status(self, health, workers):
             self._workers = workers
@@ -1239,7 +1532,9 @@ if QtWidgets is not None:
             if not wf:
                 return
             self.settings.setValue("workflow", wf["name"])
-            self.desc_label.setText(PanelModel.card_html(wf, self.model.catalog))
+            self.desc_label.setText(self._crumb_html(wf) + PanelModel.card_html(wf, self.model.catalog))
+            self._draw_grid(follow=True)
+            self._draw_picture(wf)
             for p in wf["params"]:
                 widget, row = self._field(wf, p)
                 label = p["label"] + (" *" if p.get("required") else "")
