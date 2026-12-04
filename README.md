@@ -2707,6 +2707,23 @@ stops a machine from running the workflow. The pictures that came from ComfyUI's
 (Comfy-Org/workflow_templates, MIT) are listed with their licence in
 `workflows/THUMBNAILS.md`.
 
+### Workflows ported from ComfyUI's templates
+
+155 definitions are ported from ComfyUI's own templates (Comfy-Org/workflow_templates, decision 0204):
+text to image, image edit, image and text to video, depth, normals and pose maps, upscalers (a new task,
+*Upscale and retime*) and more. Each `process.yaml` says which template and commit it came from.
+
+- They are `hidden: true`, and out of ShotGrid's right-click menu, until someone runs a first job of each on a
+  GPU: they were checked against ComfyUI 0.46.4's validation and `comfyfarm check`, not run. Take `hidden` and
+  `shotgrid: {menu: false}` off after a good job.
+- Each lists its models with their licences. Most licences aren't on production's allow list, so those
+  workflows run on rnd only until the licence is reviewed and added to `policy.yaml`.
+- Their knobs are few: the prompt, a seed, the size or the clip's length, and where it matters the one
+  setting that defines the workflow. Everything else is as the template sets it.
+- To port a newer template, follow the same steps (decision 0204): export it from ComfyUI's frontend at the
+  farm's pinned version, swap in the farm's load and save nodes, name the models with their network
+  sub-folder, expose the knobs as `INPUT <Name>` primitives, and run `python -m comfyfarm check`.
+
 ### process.yaml
 
 The farm's workflows are written as `process.yaml`; the older `manifest.yaml` still loads

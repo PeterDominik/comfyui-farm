@@ -1,0 +1,417 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "2": {
+    "inputs": {
+      "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "3": {
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "4": {
+    "inputs": {
+      "text": [
+        "9",
+        0
+      ],
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Positive Prompt"
+    }
+  },
+  "5": {
+    "inputs": {
+      "text": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Negative Prompt (empty = reference default)"
+    }
+  },
+  "6": {
+    "inputs": {
+      "width": [
+        "12",
+        0
+      ],
+      "height": [
+        "12",
+        1
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Empty Flux 2 Latent"
+    }
+  },
+  "7": {
+    "inputs": {
+      "seed": [
+        "17",
+        0
+      ],
+      "steps": 25,
+      "cfg": 2.5,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "10",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "8": {
+    "inputs": {
+      "samples": [
+        "7",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "9": {
+    "inputs": {
+      "source": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "PreviewAny",
+    "_meta": {
+      "title": "Preview as Text"
+    }
+  },
+  "10": {
+    "inputs": {
+      "double_layers": "",
+      "single_layers": "22",
+      "start_percent": 0,
+      "end_percent": 0.5,
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "SkipLayerGuidanceDiTSimple",
+    "_meta": {
+      "title": "SkipLayerGuidanceDiTSimple"
+    }
+  },
+  "11": {
+    "inputs": {
+      "value": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "Text (Multiline)"
+    }
+  },
+  "12": {
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": [
+        "18",
+        0
+      ],
+      "multiple": 16
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Resolution Selector"
+    }
+  },
+  "13": {
+    "inputs": {
+      "width": [
+        "12",
+        0
+      ],
+      "height": [
+        "12",
+        1
+      ],
+      "editor_state": {
+        "__value__": [
+          {
+            "x": 0,
+            "y": 56,
+            "width": 1024,
+            "height": 333,
+            "metadata": {
+              "type": "text",
+              "text": "MOSS",
+              "desc": "Across the top of the poster, enormous cream serif capitals spell , with oversized high-contrast letterforms cropped by both the left and right edges so the word extends beyond the composition. The typography is flat, bold, and sharply defined against a dark background",
+              "palette": []
+            }
+          },
+          {
+            "x": 143,
+            "y": 184,
+            "width": 778,
+            "height": 840,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "A knight in moss-covered steel plate armour strikes a heroic kneeling pose: one knee planted on the ground, the other leg bent forward with the foot braced, torso upright and chest pushed forward, shoulders back, head lifted and facing straight ahead, one gauntleted hand gripping the hilt of a massive greatsword planted point-down beside him, the other forearm resting on his raised knee, the broad blade weathered and rust-streaked, a dense bouquet of white daisies and pink roses bursting from the open helmet instead of a face, ivy, ferns and tumbled stonework behind him",
+              "palette": []
+            }
+          },
+          {
+            "x": 31,
+            "y": 26,
+            "width": 205,
+            "height": 67,
+            "metadata": {
+              "type": "text",
+              "text": "MOSS IMAGE\nPROJECT",
+              "desc": "In the top-left corner, two lines of tiny cream uppercase sans-serif type read , set in a compact left-aligned block with tight line spacing. The surrounding area remains dark and unobstructed",
+              "palette": []
+            }
+          },
+          {
+            "x": 61,
+            "y": 655,
+            "width": 276,
+            "height": 143,
+            "metadata": {
+              "type": "text",
+              "text": "\"ALL THAT FADES\nWAS NEVER MEANT\nTO REMAIN\"",
+              "desc": "A compact three-line text block in the upper-left portion of the specified region, reading in small cream-colored uppercase serif lettering. The words are enclosed by thin cream quotation marks at the beginning and end, with centered line alignment, tight line spacing, and a subtle dark shadow for legibility against the underlying background",
+              "palette": []
+            }
+          },
+          {
+            "x": 666,
+            "y": 440,
+            "width": 358,
+            "height": 174,
+            "metadata": {
+              "type": "text",
+              "text": "EVEN THE ARMOUR CANNOT CARRY EVERYTHING.\nWHAT HAS NO GROUND READS THE DEEPEST.",
+              "desc": "A compact paragraph of tiny cream uppercase serif lettering on the right, arranged across two tightly spaced lines and reading The text sits against a dark background with restrained line spacing and clean margins",
+              "palette": []
+            }
+          },
+          {
+            "x": 492,
+            "y": 768,
+            "width": 543,
+            "height": 225,
+            "metadata": {
+              "type": "text",
+              "text": "\"WITHIN THE HOLLOW,\nSOMETHING ALWAYS\nTAKES ROOT.\"",
+              "desc": "Large cream serif capitals reading are arranged as three centered lines at the bottom right, with generous line spacing and a thin dark quotation mark enclosing the text block",
+              "palette": []
+            }
+          }
+        ]
+      },
+      "last_incoming": {
+        "__value__": [
+          {
+            "x": 0,
+            "y": 56,
+            "width": 1024,
+            "height": 333,
+            "metadata": {
+              "type": "text",
+              "text": "MOSS",
+              "desc": "Across the top of the poster, enormous cream serif capitals spell , with oversized high-contrast letterforms cropped by both the left and right edges so the word extends beyond the composition. The typography is flat, bold, and sharply defined against a dark background",
+              "palette": []
+            }
+          },
+          {
+            "x": 143,
+            "y": 184,
+            "width": 778,
+            "height": 840,
+            "metadata": {
+              "type": "obj",
+              "text": "",
+              "desc": "A knight in moss-covered steel plate armour strikes a heroic kneeling pose: one knee planted on the ground, the other leg bent forward with the foot braced, torso upright and chest pushed forward, shoulders back, head lifted and facing straight ahead, one gauntleted hand gripping the hilt of a massive greatsword planted point-down beside him, the other forearm resting on his raised knee, the broad blade weathered and rust-streaked, a dense bouquet of white daisies and pink roses bursting from the open helmet instead of a face, ivy, ferns and tumbled stonework behind him",
+              "palette": []
+            }
+          },
+          {
+            "x": 31,
+            "y": 26,
+            "width": 205,
+            "height": 67,
+            "metadata": {
+              "type": "text",
+              "text": "MOSS IMAGE\nPROJECT",
+              "desc": "In the top-left corner, two lines of tiny cream uppercase sans-serif type read , set in a compact left-aligned block with tight line spacing. The surrounding area remains dark and unobstructed",
+              "palette": []
+            }
+          },
+          {
+            "x": 61,
+            "y": 655,
+            "width": 276,
+            "height": 143,
+            "metadata": {
+              "type": "text",
+              "text": "\"ALL THAT FADES\nWAS NEVER MEANT\nTO REMAIN\"",
+              "desc": "A compact three-line text block in the upper-left portion of the specified region, reading in small cream-colored uppercase serif lettering. The words are enclosed by thin cream quotation marks at the beginning and end, with centered line alignment, tight line spacing, and a subtle dark shadow for legibility against the underlying background",
+              "palette": []
+            }
+          },
+          {
+            "x": 666,
+            "y": 440,
+            "width": 358,
+            "height": 174,
+            "metadata": {
+              "type": "text",
+              "text": "EVEN THE ARMOUR CANNOT CARRY EVERYTHING.\nWHAT HAS NO GROUND READS THE DEEPEST.",
+              "desc": "A compact paragraph of tiny cream uppercase serif lettering on the right, arranged across two tightly spaced lines and reading The text sits against a dark background with restrained line spacing and clean margins",
+              "palette": []
+            }
+          },
+          {
+            "x": 492,
+            "y": 768,
+            "width": 543,
+            "height": 225,
+            "metadata": {
+              "type": "text",
+              "text": "\"WITHIN THE HOLLOW,\nSOMETHING ALWAYS\nTAKES ROOT.\"",
+              "desc": "Large cream serif capitals reading are arranged as three centered lines at the bottom right, with generous line spacing and a thin dark quotation mark enclosing the text block",
+              "palette": []
+            }
+          }
+        ]
+      }
+    },
+    "class_type": "CreateBoundingBoxes",
+    "_meta": {
+      "title": "Create Bounding Boxes"
+    }
+  },
+  "14": {
+    "inputs": {
+      "source": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "PreviewAny",
+    "_meta": {
+      "title": "Preview as Text"
+    }
+  },
+  "15": {
+    "inputs": {
+      "prompt": "Dark fantasy editorial poster in a lush overgrown ruin: a knight in moss-covered plate armour in a heroic kneeling pose, torso upright and head lifted, one hand gripping a massive greatsword planted point-down beside him, the other forearm on his raised knee, a dense bouquet of daisies and pink roses growing out of the open helmet instead of a face, ivy and crumbling columns behind, petals drifting in the air, soft volumetric light from above, deep green and moss palette with muted cream type.",
+      "width": [
+        "12",
+        0
+      ],
+      "height": [
+        "12",
+        1
+      ],
+      "character_boxes": "2",
+      "element": [
+        "13",
+        2
+      ]
+    },
+    "class_type": "MOSSImageLayoutPrompt",
+    "_meta": {
+      "title": "MOSS-Image Layout Prompt"
+    }
+  },
+  "16": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "8",
+      "images": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  },
+  "17": {
+    "inputs": {
+      "value": 571710880652220
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Seed"
+    }
+  },
+  "18": {
+    "inputs": {
+      "value": 1.0
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "INPUT Megapixels"
+    }
+  }
+}

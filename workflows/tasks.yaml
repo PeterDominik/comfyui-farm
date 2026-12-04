@@ -15,6 +15,9 @@ image:
 textures:
   label: Textures
   description: Texture maps from images.
+upscale:
+  label: Upscale and retime
+  description: Plates made sharper, larger or smoother (more frames).
 utility:
   label: Utility
   description: Passes worked out from a plate, such as depth, with nothing to set.
