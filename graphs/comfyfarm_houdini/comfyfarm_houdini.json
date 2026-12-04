@@ -1,0 +1,392 @@
+{
+ "_id": 1,
+ "_type": "rodeofx.com:rdo_graph_core/Graph",
+ "description": "Queue a comfy-farm job for frames a Houdini ROP network made, after its Tractor jobs (Houdini's ComfyFarm dispatch node). Options: --workflow <name> --input <frames or latest:<frames>> [--params \"{...}\"] [--publish [--publishParams \"{...}\"]] [--dryRun]. Show and shot for a publish come from the node's context.",
+ "name": "comfyfarm_houdini",
+ "parameters": {
+  "dryRun": [
+   {
+    "_id": 8,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 9,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "dryRun",
+      "name": "Data4",
+      "parameters": {
+       "name": "dryRun",
+       "value": false
+      }
+     },
+     "value"
+    ]
+   }
+  ],
+  "entity": [
+   {
+    "_id": 16,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 17,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "entity",
+      "name": "Data8",
+      "parameters": {
+       "name": "entity",
+       "value": ""
+      }
+     },
+     "value"
+    ]
+   }
+  ],
+  "input": [
+   {
+    "_id": 4,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 5,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "input",
+      "name": "Data2",
+      "parameters": {
+       "name": "input",
+       "value": "REQUIRED"
+      }
+     },
+     "value"
+    ]
+   }
+  ],
+  "params": [
+   {
+    "_id": 6,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 7,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "params",
+      "name": "Data3",
+      "parameters": {
+       "name": "params",
+       "value": {}
+      }
+     },
+     "value"
+    ]
+   }
+  ],
+  "project": [
+   {
+    "_id": 14,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 15,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "project",
+      "name": "Data7",
+      "parameters": {
+       "name": "project",
+       "value": ""
+      }
+     },
+     "value"
+    ]
+   }
+  ],
+  "publish": [
+   {
+    "_id": 10,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 11,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "publish",
+      "name": "Data5",
+      "parameters": {
+       "name": "publish",
+       "value": false
+      }
+     },
+     "value"
+    ]
+   }
+  ],
+  "publishParams": [
+   {
+    "_id": 12,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 13,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "publishParams",
+      "name": "Data6",
+      "parameters": {
+       "name": "publishParams",
+       "value": {}
+      }
+     },
+     "value"
+    ]
+   }
+  ],
+  "workflow": [
+   {
+    "_id": 2,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 3,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "workflow",
+      "name": "Data1",
+      "parameters": {
+       "name": "workflow",
+       "value": "REQUIRED"
+      }
+     },
+     "value"
+    ]
+   }
+  ]
+ },
+ "topLevelNodes": [
+  {
+   "_id": 3,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 5,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 7,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 9,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 11,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 13,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 15,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 17,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 18,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 5,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "workflow + input",
+   "name": "Merge1",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 19,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 18,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 7,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "+ params",
+   "name": "Merge2",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 20,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 19,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 9,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "+ dryRun",
+   "name": "Merge3",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 21,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 20,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 11,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "+ publish",
+   "name": "Merge4",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 22,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 21,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 13,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "+ publishParams",
+   "name": "Merge5",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 23,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 22,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 15,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "+ project",
+   "name": "Merge6",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 24,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 23,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 17,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "+ entity",
+   "name": "Merge7",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 25,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "ResourceFile",
+   "inputParameters": {},
+   "label": "Script",
+   "name": "ResourceFile1",
+   "parameters": {
+    "exists": true,
+    "filePath": "resources/comfyfarm_houdini.py"
+   }
+  },
+  {
+   "_id": 26,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 24,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 25,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Queue comfy-farm job",
+   "name": "PythonProcess1",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  }
+ ]
+}

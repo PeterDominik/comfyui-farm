@@ -922,8 +922,9 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 
 #### The ComfyFarm dispatch node
 
-A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's graph
-(`shotgrid.automate.graph`), its Graph Options written by the farm. Its ComfyFarm folder picks
+A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's Houdini graph,
+`comfyfarm_houdini` (`shotgrid.automate.houdini_graph`; Daiquiri's `comfyfarm_trigger` is left as
+it is, decision 0093), its Graph Options written by the farm. Its ComfyFarm folder picks
 the input, worked out when Tractor submits:
 
 | Input | What the farm gets |
@@ -939,8 +940,13 @@ renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 b
                 \-> comfyfarm_<wf> ---/
 ```
 
-Not yet usable on the farm: the graph still requires `--versionId`. Its new `input` parameter
-(and `latest:`) is a change made on Rodeo's network (decision 0092).
+**The graph** is in the repository, `graphs/comfyfarm_houdini/`: the graph file (written by its
+`build.py`) and the script it runs, `resources/comfyfarm_houdini.py` (standard library, Python 2.7
+and 3, like `comfyfarm_trigger`'s). It takes `--workflow`, `--input` (frames, or `latest:` and
+frames: the newest `vN` folder beside the one in the path, when it runs), `--params`,
+`--publish`, `--publishParams` and `--dryRun`; a publish's show and shot come from the node's
+ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` gives them. Installing
+it is a step on Rodeo's network: copy the folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
 Install: *Deploying → Artists (Houdini)*.
 
