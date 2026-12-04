@@ -3045,7 +3045,8 @@ gateway:
 The models it knows are listed in `comfyfarm/runners/api/griptape_models.py` (decision 0211), each
 reviewed by hand: the proxy's model id, the fields and the values it takes, its inputs, and how its
 body is put together. A definition's endpoint names one (`google/gemini-image`, `openai/gpt-image`,
-`bytedance/seedream`, `topaz/enhance`, `topaz/matting`, `ltx/video-alpha-gen`), and `upload:`,
+`bytedance/seedream`, `bytedance/seedance-2`, `bytedance/seedance-2-5`, `kling/omni`, `kling/kling-4`,
+`topaz/enhance`, `topaz/matting`, `ltx/video-alpha-gen`), and `upload:`,
 `send:` and `fixed:` say what goes into it, as for fal.ai; one that names a field, input or value the
 model doesn't have is refused when it loads. A value that is wrong only for the model a job picked is
 refused before anything is sent, so it costs nothing.

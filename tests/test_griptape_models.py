@@ -32,8 +32,8 @@ PROMPT = "a red cube on white"
 
 
 @unittest.skipIf(G is None, "the gateway needs httpx")
-class ModelBodies(Tmp):
-    """Every model through the adapter and the stand-in, end to end."""
+class ModelCase(Tmp):
+    """Every model through the adapter and the stand-in, end to end: the helpers."""
 
     def setUp(self):
         super().setUp()
@@ -68,6 +68,11 @@ class ModelBodies(Tmp):
 
     def sent(self, req: dict) -> dict:
         return self.mock.generations[req["id"]]["body"]
+
+
+@unittest.skipIf(G is None, "the gateway needs httpx")
+class ModelBodies(ModelCase):
+    """The image models."""
 
     @unittest.skipIf(Image is None, "needs PIL")
     def test_gemini_with_reference_images(self):
@@ -190,6 +195,125 @@ class ModelBodies(Tmp):
         with self.assertRaises(ApiError) as e:
             asyncio.run(go())
         self.assertIn("extra field not allowed", str(e.exception))
+
+
+@unittest.skipIf(G is None, "the gateway needs httpx")
+@unittest.skipIf(Image is None, "needs PIL")
+class VideoBodies(ModelCase):
+    """The video models: Seedance and Kling."""
+
+    def make(self, endpoint: str, fixed: dict, values: dict, files: dict | None = None):
+        """A job at `endpoint`: `files` is how many pictures go in each input field (a param of its name)."""
+        files = files or {}
+        api = {"endpoint": endpoint, "upload": {name: name for name in files}, "send": {"prompt": "prompt"},
+               "fixed": fixed}
+        paths = {name: [self.picture(f"{name}{i}.png") for i in range(count)] for name, count in files.items()}
+        return asyncio.run(self.run_job(api, values, paths))
+
+    def test_seedance_text_only_and_the_video_comes_back_as_one_mp4(self):
+        body, req, st, result, outs, dests = self.make(
+            "bytedance/seedance-2", {"model": "dreamina-seedance-2-0-mini-260615", "resolution": "480p",
+                                     "duration": 4}, {"prompt": PROMPT})
+        sent = self.sent(req)
+        self.assertEqual(body["model"], "dreamina-seedance-2-0-mini-260615")
+        self.assertEqual((sent["content"], sent["generate_audio"], sent["ratio"]),
+                         ([{"type": "text", "text": PROMPT}], False, "adaptive"))
+        self.assertEqual(result["takes"], "video")
+        self.assertEqual(len(outs), 1)
+        self.assertEqual(Path(dests[0]).read_bytes()[4:8], b"ftyp")
+
+    def test_seedance_frames_and_references_go_in_their_roles_in_order(self):
+        _, req, *_ = self.make("bytedance/seedance-2", {"model": "dreamina-seedance-2-0-260128", "duration": 5},
+                               {"prompt": PROMPT}, {"first_frame": 1, "last_frame": 1})
+        roles = [i.get("role") for i in self.sent(req)["content"]]
+        self.assertEqual(roles, [None, "first_frame", "last_frame"])
+        _, req, *_ = self.make("bytedance/seedance-2", {"model": "dreamina-seedance-2-0-260128", "duration": 5},
+                               {"prompt": PROMPT}, {"reference_image": 3})
+        self.assertEqual([i.get("role") for i in self.sent(req)["content"]], [None] + ["reference_image"] * 3)
+
+    def test_seedance_refuses_before_sending_what_a_model_doesnt_take(self):
+        base = {"duration": 5}
+        cases = [
+            ({"model": "dreamina-seedance-2-0-fast-260128", "resolution": "1080p", **base}, None, "resolution 1080p"),
+            ({"model": "dreamina-seedance-2-0-260128", "duration": 3}, None, "duration 3"),
+            ({"model": "dreamina-seedance-2-0-260128", **base}, {"first_frame": 1, "reference_image": 1},
+             "one or the other"),
+            ({"model": "dreamina-seedance-2-0-260128", **base}, {"reference_image": 10}, "takes 9 reference_image"),
+        ]
+        for fixed, files, why in cases:
+            with self.subTest(why=why):
+                with self.assertRaises(ApiError) as e:
+                    self.make("bytedance/seedance-2", fixed, {"prompt": PROMPT}, files)
+                self.assertIn(why, str(e.exception))
+        self.assertEqual(self.mock.calls, [])
+
+    def test_seedance_25_sends_its_fixed_fields_and_marks_references(self):
+        _, req, *_ = self.make("bytedance/seedance-2-5", {"duration": 4, "resolution": "480p"}, {"prompt": PROMPT})
+        sent = self.sent(req)
+        self.assertEqual((sent["output_format"], sent["watermark"], sent["return_last_frame"]), ("mp4", False, False))
+        self.assertNotIn("omni_reference_task_type", sent)
+        _, req, *_ = self.make("bytedance/seedance-2-5", {"duration": 4}, {"prompt": PROMPT},
+                               {"reference_image": 2})
+        self.assertEqual(self.sent(req)["omni_reference_task_type"], "reference")
+        self.assertEqual(self.sent(req)["model"], "dreamina-seedance-2-5-260628")
+        with self.assertRaises(ApiError) as e:                 # a frame is read at the frame's own shape
+            self.make("bytedance/seedance-2-5", {"duration": 4, "ratio": "16:9"}, {"prompt": PROMPT},
+                      {"first_frame": 1})
+        self.assertIn("ratio is adaptive", str(e.exception))
+
+    def test_kling_omni_puts_references_then_the_start_and_end_frames_as_base64_alone(self):
+        body, req, *_ = self.make("kling/omni", {"model_name": "kling-v3-omni", "mode": "std", "duration": 3},
+                                  {"prompt": PROMPT}, {"first_frame": 1, "end_frame": 1})
+        self.assertEqual(body["model"], "kling-v3-omni:omnivideo")
+        images = self.sent(req)["image_list"]
+        self.assertEqual([i.get("type") for i in images], ["first_frame", "end_frame"])
+        self.assertFalse(images[0]["image_url"].startswith("data:"))
+        _, req, *_ = self.make("kling/omni", {"model_name": "kling-v3-omni", "mode": "pro", "duration": 5},
+                               {"prompt": PROMPT}, {"reference_image": 2, "first_frame": 1})
+        self.assertEqual([i.get("type") for i in self.sent(req)["image_list"]], [None, None, "first_frame"])
+
+    def test_kling_omni_refuses_what_it_doesnt_take(self):
+        cases = [
+            ({"model_name": "kling-video-o1", "mode": "std", "duration": 7}, None, "duration 7"),
+            ({"model_name": "kling-v3-omni", "mode": "std", "duration": 20}, None, "3 to 15"),
+            ({"model_name": "kling-v3-omni", "mode": "std", "duration": 5}, {"end_frame": 1}, "needs a start frame"),
+            ({"model_name": "kling-v3-omni", "mode": "std", "duration": 5},
+             {"first_frame": 1, "end_frame": 1, "reference_image": 1}, "only the start and end frames"),
+        ]
+        for fixed, files, why in cases:
+            with self.subTest(why=why):
+                with self.assertRaises(ApiError) as e:
+                    self.make("kling/omni", fixed, {"prompt": PROMPT}, files)
+                self.assertIn(why, str(e.exception))
+        self.assertEqual(self.mock.calls, [])
+
+    def test_kling_4_has_its_own_shape_and_flash_has_no_end_frame(self):
+        body, req, *_ = self.make("kling/kling-4", {"model": "kling-4.0-flash", "resolution": "720p", "duration": 3},
+                                  {"prompt": PROMPT}, {"first_frame": 1, "reference_image": 2})
+        self.assertEqual(body["model"], "kling-4.0-flash:omnivideo")
+        sent = self.sent(req)
+        self.assertEqual([c["type"] for c in sent["contents"]], ["prompt", "first_frame", "refer_image", "refer_image"])
+        self.assertEqual([c.get("id") for c in sent["contents"][1:]], ["first_frame", "image_1", "image_2"])
+        self.assertEqual(sent["settings"], {"resolution": "720p", "duration": 3, "aspect_ratio": "16:9",
+                                            "audio": "native"})
+        with self.assertRaises(ApiError) as e:
+            self.make("kling/kling-4", {"model": "kling-4.0-flash", "resolution": "720p", "duration": 3},
+                      {"prompt": PROMPT}, {"last_frame": 1})
+        self.assertIn("no end frame", str(e.exception))
+        with self.assertRaises(ApiError) as e:
+            self.make("kling/kling-4", {"model": "kling-4.0-flash", "resolution": "1080p", "duration": 3},
+                      {"prompt": PROMPT})
+        self.assertIn("resolution 1080p", str(e.exception))
+
+    def test_a_video_definition_is_checked_for_what_it_writes(self):
+        text = TheChecks.TEXT.replace("google/gemini-image", "bytedance/seedance-2-5")
+        text = text.replace("upload: {input: image}", "upload: {}").replace(
+            "send: {prompt: prompt, size: image_size}", "send: {prompt: prompt}").replace(
+            "fixed: {model: gemini-3.1-flash-image}", "fixed: {}")
+        text = text.replace("writes:\n  frames: {ext: jpg}", "writes:\n  frames: {ext: png, video: true}")
+        self.assertEqual(G.check(definition(self.tmp / "ok", text)), [])
+        as_images = text.replace("frames: {ext: png, video: true}", "frames: {ext: png}")
+        self.assertIn("the video is written as a movie", " ".join(G.check(definition(self.tmp / "no", as_images))))
 
 
 @unittest.skipIf(G is None, "the gateway needs httpx")
