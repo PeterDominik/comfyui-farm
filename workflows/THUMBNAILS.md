@@ -31,6 +31,12 @@ frames). They illustrate the model a workflow runs, not this farm's output.
 | `wan3_i2v_fal` | `api_wan3_0_i2v-1.webp` |
 | `wan3_t2v_fal` | `api_wan3_0_t2v-1.webp` |
 
+One is made from a clip instead:
+
+| Definition | From |
+|---|---|
+| `ltx_alpha_griptape` | `ltx_alpha.mp4`, a 6 s reel of LTX alpha generation (a plate, keyed on green, on a checkerboard, on black, and its matte), given by Peter on 3 December 2026: a 1080 px square cut from its middle, 8 frames a second (48 frames, looping), 256 px, WebP at quality 60 |
+
 A definition without one shows a blank card. To add or replace one, put a square picture of
 about 256–350 px in its folder as `thumbnail.webp` (or `.png`, `.jpg`) and add it here if it
 comes from somewhere with a licence to keep.
