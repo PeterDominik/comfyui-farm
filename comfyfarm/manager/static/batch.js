@@ -4,13 +4,15 @@
 // Playlist, Versions picked in ShotGrid (its right-click on a selection, Version links
 // pasted or dropped), or a ShotGrid query (a show's Versions by sequence, shot, name,
 // status, step…: the manager builds ShotGrid's filters from the values it offered); or
-// Variations (decision 0203): one input, the same for every row, and a row for each
-// combination of the values picked for some of the workflow's fields (wedges), each job
-// named after its variation ("hm151_1290 · seed 1 · prompt 2"). The columns are the workflow's own form
-// fields, then (for a workflow that publishes) the publish ones, each with a fill cell
-// under its header (sets the column for the ticked rows); any cell is editable per row
-// (changed ones are outlined). The manager checks every row as the Submit form's "Will
-// write" line does, its publish included (POST /api/v1/plan), a few at a time.
+// Variations (decisions 0203, 0215): one input, the same for every row, and the rows written
+// as a table, each one job with the values it shows (wedges), each job named after its
+// variation ("hm151_1290 · seed 1 · prompt 2"). The columns are the workflow's own form
+// fields, then (for a workflow that publishes) Publish and its Description, each with a fill
+// cell under its header (sets the column for the ticked rows); any cell is editable per row
+// (changed ones are outlined). "When each job is done", under the workflow, sets Publish for
+// the ticked rows and the step, template and dry run for all of them. The manager checks every
+// row as the Submit form's "Will write" line does, its publish included (POST /api/v1/plan), a
+// few at a time.
 //
 // Submit sends the ticked ready rows as ordinary jobs, one request each, in the table's
 // order (so rows going into the same folder take the next versions in that order), asking
@@ -24,9 +26,9 @@
 // state, showTab, upsert, render, pubOptions, pubMark, tplLabel). Its entry points:
 // batchInit() once the workflows are loaded, batchShown() when the tab opens,
 // batchDeepLink() for /#batch?playlist=…&workflow=… or ?versions=<id>,<id>…, batchJobs()
-// when jobs change. The Variations' arithmetic (bVaryable, bVarParse, bVarRange, bVarCombos,
-// bVarCount, bVarFormula, bVarName) touches no page, so a test runs it alone
-// (tests/test_batch_variations.py).
+// when jobs change. The Variations' arithmetic (bVaryable, bVarParse, bVarSpread, bVarLines,
+// bVarLabels, bVarEvery, bVarSame, bVarCountUp, bVarName) touches no page, so a test runs it
+// alone (tests/test_batch_variations.py).
 "use strict";
 
 const BATCH_KEY = "comfyfarm.batch";
@@ -50,11 +52,11 @@ const batch = {
   src: "playlist",                         // the source shown: playlist | query | variations
   q: null,                                 // the query being made: {show, sequences, shots, name, filters, since, latest}
   qopts: null, shows: null, showsWhy: "",  // what the manager offers for q.show; the shows
-  v: null,                                 // Variations: {input, vary: [fields, in the order picked], values: {field: [...]}}
-  vcard: null, vdraft: {}, vwhy: {},       // the input's Version {link, loading, version, why}; typed to add; why not
+  v: null,                                 // Variations: {input, vary: [the fields varied, in the order picked]}
+  vcard: null,                             // the input's Version {link, loading, version, why}
 };
 const Q_EMPTY = () => ({ show: "", sequences: [], shots: [], name: "", filters: {}, since: "", latest: true });
-const V_EMPTY = () => ({ input: "", vary: [], values: {} });
+const V_EMPTY = () => ({ input: "", vary: [] });
 batch.q = Q_EMPTY();
 batch.v = V_EMPTY();
 const bAll = (s, el = document) => [...el.querySelectorAll(s)];
@@ -67,35 +69,43 @@ const bRow = key => batch.rows.find(r => r.key === key);
 const bVer = n => n ? "v" + String(n).padStart(3, "0") : "";
 const bTail = dir => (dir || "").split("/").filter(Boolean).pop() || dir || "";
 
-// The publish columns, for a workflow that publishes: each row to its own Version's shot.
-function bPubCols(wf) {
+// The publish settings, for a workflow that publishes: each row to its own Version's shot. Publish
+// and its Description are the table's columns, a row's own (`table`); the step, the template and
+// the dry run are set under the workflow, "When each job is done", for every row (decision 0215).
+function bPubAll(wf) {
   const o = batch.pub[wf.name];
   if (!wf.publish || !o || o.why) return [];
   return [
-    { name: "$publish", type: "bool", label: "Publish", default: false,
+    { name: "$publish", type: "bool", label: "Publish", default: false, table: true,
       help: "Publish it when it's done: a Nuke template rendered with the frames on Tractor (Daiquiri), to the row's own show and shot" },
     { name: "$step", type: "choice", label: "Step", choices: o.steps, default: o.step },
     { name: "$template", type: "choice", label: "Nuke template", choices: o.templates, default: o.template,
       labels: Object.fromEntries(o.templates.map(k => [k, (o.labels || {})[k] || tplLabel(k, wf.name)])) },
-    { name: "$description", type: "string", label: "Description", default: "", placeholder: o.description },
+    { name: "$description", type: "text", label: "Description", default: "", placeholder: o.description, table: true },
     { name: "$dry", type: "bool", label: "Dry run", default: !!o.dry_run, locked: !!o.dry_run,
       help: o.dry_run ? "publish.dry_run is on in the manager's config" : "Daiquiri checks it, nothing goes to Tractor" },
   ];
 }
-const bCols = wf => [...wf.params, ...bPubCols(wf)];
-function bPublish(row) {                        // the row's publish request, or null
-  const v = row.values;
+const bPubCols = wf => bPubAll(wf).filter(c => c.table);
+const bCols = wf => [...wf.params, ...bPubCols(wf)];           // the table's columns
+const bAllCols = wf => [...wf.params, ...bPubAll(wf)];         // what the fill holds
+// The row's publish request, or null. A variation's is described by its variation unless it has
+// a description of its own (or the fill's).
+function bPublish(row) {
+  const v = row.values, f = batch.fill;
   if (!v.$publish) return null;
-  return { step: v.$step || null, template: v.$template || null, description: String(v.$description || "").trim() || null,
-           dry_run: !!v.$dry };
+  const own = String(v.$description || "").trim();
+  return { step: f.$step || null, template: f.$template || null, description: own || (row.vals && row.label) || null,
+           dry_run: !!f.$dry };
 }
+// Whether the workflow can publish, asked of every workflow: "When each job is done" says why not.
 function bLoadPub(wf) {
-  if (!wf?.publish || batch.pub[wf.name] !== undefined) return;
+  if (!wf || batch.pub[wf.name] !== undefined) return;
   batch.pub[wf.name] = null;                    // asking
   pubOptions(wf.name).then(o => { batch.pub[wf.name] = o; }).catch(err => { batch.pub[wf.name] = { why: err.message }; })
     .finally(() => {
       if (bWf() !== wf) return;
-      const moved = bFreshFill(bPubCols(wf));   // the step, template… the manager gives now
+      const moved = bFreshFill(bPubAll(wf));    // the step, template… the manager gives now
       batchSave(); batchRender();
       moved.forEach(bCheck);
       bApplyWanted();
@@ -149,6 +159,7 @@ function batchRestore() {
   batch.src = BATCH_SRCS.includes(saved.src) ? saved.src : "playlist";
   batch.q = { ...Q_EMPTY(), ...(saved.q || {}) };
   batch.v = { ...V_EMPTY(), ...(saved.v || {}) };
+  delete batch.v.values;                        // the value lists Variations had before its table (decision 0215)
   batch.rows = (saved.rows || []).map(r => ({ ...r, firstCheck: false, plan: null, error: null, checking: false, gen: 0 }));
 }
 
@@ -182,6 +193,7 @@ function batchInit() {
   bindVary();
   bSetSrc(batch.src, false);
   if (bWf()) bFreshFill(bWf().params);          // a manifest's defaults as they are now (rows are checked when shown)
+  bVarRelabel();                                // a table kept from before: its variations named as they are now
   bLoadPub(bWf());
   batchRender();
   bRenderLog();
@@ -267,14 +279,18 @@ function batchSetWorkflow(name, recheck = true) {
   const oldP = old && bPrimary(old), newP = bPrimary(wf);
   batch.workflow = name;
   if (batch.picker) batch.picker.show(name); else $("#batchWf").value = name;
-  batch.fill = Object.fromEntries(bCols(wf).map(p => [p.name, bDefault(p)]));
+  batch.fill = Object.fromEntries(bAllCols(wf).map(p => [p.name, bDefault(p)]));
   batch.fillSet = {};
-  for (const r of batch.rows) {                 // another workflow: its defaults, the same inputs
+  // Another workflow: its defaults, the same inputs; a variation keeps the values it varies that
+  // this workflow has too.
+  const keep = bVaried(batch.link) ? bVarFields(wf, batch.v).map(p => p.name) : [];
+  for (const r of batch.rows) {
     const input = oldP ? r.values[oldP.name] : r.version?.url;
-    r.values = { ...batch.fill, [newP.name]: input ?? "" };
+    const varied = Object.fromEntries(keep.map(n => [n, r.values[n] ?? batch.fill[n]]));
+    r.values = { ...batch.fill, [newP.name]: input ?? "", ...varied };
     r.plan = null; r.error = null;
   }
-  if (bVaried(batch.link)) batch.rows = bVarRows(wf, new Map());   // made again with this workflow's fields
+  bVarRelabel(wf);
   bRenderVary();
   bLoadPub(wf);
   batchSave(); batchRender();
@@ -293,7 +309,7 @@ async function batchLoadPlaylist(link) {
       : await api("/api/v1/shotgrid/playlist?link=" + encodeURIComponent(link));
     const keep = new Map(batch.link === link ? batch.rows.map(x => [x.key, x]) : []);   // reloaded: keep the edits
     const p = bPrimary(wf);
-    if (!Object.keys(batch.fill).length) batch.fill = Object.fromEntries(bCols(wf).map(x => [x.name, bDefault(x)]));
+    if (!Object.keys(batch.fill).length) batch.fill = Object.fromEntries(bAllCols(wf).map(x => [x.name, bDefault(x)]));
     batch.link = link; batch.playlist = r.playlist || { ...r.source, url: null };
     batch.rows = r.rows.map(row => {
       const key = String(row.version.id), was = keep.get(key);
@@ -513,13 +529,15 @@ function bindQuery() {
 }
 
 // ------------------------------------------------------------- Variations
-// One input, the same for every row (a Version link or a path, as on Submit), and some of the
-// workflow's fields varied: a row, and a job, for each combination of their values, in the order
-// the fields were picked (the first changes slowest), BATCH_VARY_MAX at most. A field varied with
-// no values yet takes the fill row's. Each row is named after its variation, a number by its
-// value and a text by its place in the list ("seed 3 · prompt 2"), and its job after the shot and
-// that ("hm151_1290 · seed 3 · prompt 2"). Nothing here reaches the farm but the rows' checks and
-// the input's Version card (GET /api/v1/shotgrid/versions).
+// One input, the same for every row (a Version link or a path, as on Submit), and a table whose
+// every row is one job with exactly the values it shows (decision 0215): rows are added, copied and
+// taken out one by one, so which values run together is written down, not worked out. The fields
+// varied come first, in gold, and name each row, a number by its value and a text by its place
+// down the table ("seed 3 · prompt 2"); its job is named after the shot and that ("hm151_1290 ·
+// seed 3 · prompt 2"). A range typed in a number cell (1 to 8) or lines pasted into a cell make a
+// row for each; Every combination makes a row for each mix of the varied columns' values;
+// BATCH_VARY_MAX rows at most. Nothing here reaches the farm but the rows' checks and the input's
+// Version card (GET /api/v1/shotgrid/versions).
 const bVaried = link => /^variations:/.test(link || "");
 const V_TYPES = ["int", "float", "string", "text", "choice", "bool"];
 function bVaryable(wf) {                        // the fields that can be varied: not the inputs, not the output folder
@@ -538,7 +556,7 @@ function bVarSpan(p) {
   return p.min != null && p.max != null ? `${p.min} to ${p.max}` : p.min != null ? `${p.min} or more`
     : p.max != null ? `${p.max} or less` : "";
 }
-function bVarKind(p) {                          // under the field's name
+function bVarKind(p) {                          // on a varied field's chip
   const span = bVarSpan(p) ? ", " + bVarSpan(p) : "";
   return p.type === "int" ? "whole number" + span : p.type === "float" ? "number" + span
     : p.type === "choice" ? `one of ${(p.choices || []).length}` : p.type === "bool" ? "on or off" : "text";
@@ -549,6 +567,7 @@ function bVarShow(p, x) {                       // a value in words
 }
 const bVarChoices = p => p.type === "bool" ? [true, false] : p.choices || [];
 const bVarRound = x => Number(x.toFixed(10));   // 0.1 + 0.2 is 0.3 here
+const bVarNumber = p => p.type === "int" || p.type === "float";
 function bVarNumWhy(p, x) {
   const name = p.label || p.name;
   if (!Number.isFinite(x)) return `${name} takes numbers: one, several (1, 2, 5) or a range (1 to 8, 1 to 8 step 2).`;
@@ -557,14 +576,13 @@ function bVarNumWhy(p, x) {
   if (p.multiple_of && bVarRound(x / p.multiple_of) % 1) return `${name} takes multiples of ${p.multiple_of}: not ${x}.`;
   return "";
 }
-// What was typed (or picked) to add to a field's values: {values: the new ones, why}. Numbers take a
-// value, several with commas, or a range ("1 to 8", "0.5 to 2 step 0.5"); a text is one value, commas
-// and all; a choice or on/off is the one picked.
+// Values as typed: {values, why}. Numbers take a value, several with commas, or a range ("1 to 8",
+// "0.5 to 2 step 0.5"); a text is one value, commas and all; a choice or on/off is the one named.
 function bVarParse(p, text, have = []) {
   const t = String(text ?? "").trim();
-  if (!t) return { values: [], why: "Type a value first, then Add." };
+  if (!t) return { values: [], why: "Type a value first." };
   let vals = [];
-  if (p.type === "int" || p.type === "float") {
+  if (bVarNumber(p)) {
     for (const part of t.split(",").map(x => x.trim()).filter(Boolean)) {
       const m = part.match(/^(-?\d*\.?\d+)\s*(?:to|\.\.)\s*(-?\d*\.?\d+)(?:\s*(?:step|by)\s*(\d*\.?\d+))?$/i);
       if (!m) { vals.push(Number(part)); continue; }
@@ -588,98 +606,200 @@ function bVarParse(p, text, have = []) {
   const fresh = vals.filter((x, i) => !have.some(h => bSame(h, x)) && vals.findIndex(y => bSame(y, x)) === i);
   return { values: fresh, why: fresh.length ? "" : "Already there." };
 }
-function bNiceStep(x) {                         // 1, 2, 2.5 or 5 times a power of ten, at most x
-  if (!(x > 0)) return 0.1;
-  const mag = 10 ** Math.floor(Math.log10(x));
-  return [5, 2.5, 2, 1].map(k => k * mag).find(s => s <= x * (1 + 1e-9)) || mag;
+// What a number cell's text makes when it's more than one value, a range (1 to 8) or a list
+// (1, 2, 5): {values: a row's each, why}; null for anything else, which the cell keeps as it is.
+function bVarSpread(p, text) {
+  if (!bVarNumber(p) || !/,|\.\.|\bto\b|\bstep\b|\bby\b/i.test(String(text ?? ""))) return null;
+  return bVarParse(p, text);
 }
-// A number's range, offered with one click: seeds 1 to 8 (eight takes); any other number two steps
-// either side of the fill row's value (or the default), within the field's bounds. {values, label}
-// or null for a field that isn't a number, or with no room for two values.
-function bVarRange(p, fill) {
-  if (p.type !== "int" && p.type !== "float") return null;
-  const lo = p.min ?? -Infinity, hi = p.max ?? Infinity, f = fill === "" || fill == null ? NaN : Number(fill);
-  let step, vals;
-  if (p.type === "int" && /seed/i.test(`${p.name} ${p.label || ""}`)) {
-    step = p.multiple_of || 1;
-    const from = Math.max(lo, step);
-    vals = Array.from({ length: 8 }, (_, i) => from + i * step);
-  } else {
-    const d = Number(p.default ?? NaN), c = Number.isFinite(f) ? f : Number.isFinite(d) ? d : Number.isFinite(lo) ? lo : 0;
-    step = p.multiple_of || (p.type === "int" ? Math.max(1, Math.round(Math.abs(c) / 10)) : bNiceStep(Math.abs(c) / 2));
-    vals = [-2, -1, 0, 1, 2].map(k => bVarRound(c + k * step));
-  }
-  vals = vals.filter(x => x >= lo && x <= hi);
-  if (vals.length < 2) return null;
-  return { values: vals.map(String), label: `${vals[0]} to ${vals[vals.length - 1]}, step ${bVarRound(step)}` };
+// Lines pasted into a cell, a column from a spreadsheet: the first cell of each line, or null for
+// one line, which the cell takes as it is.
+function bVarLines(text) {
+  const lines = String(text ?? "").replace(/\r/g, "").split("\n").map(x => x.split("\t")[0])
+    .filter(x => x.trim() !== "");
+  return lines.length > 1 ? lines : null;
 }
-const bVarList = (p, v, fill) => v.values[p.name]?.length ? v.values[p.name] : [fill?.[p.name] ?? bDefault(p)];
-function bVarCount(wf, v) {                     // how many rows the fields varied make: 0 when none is
-  const fields = bVarFields(wf, v);
-  return fields.length ? fields.reduce((n, p) => n * ((v.values[p.name] || []).length || 1), 1) : 0;
-}
-function bVarFormula(wf, v) {                   // "4 seeds × 2 prompts"
-  const fields = bVarFields(wf, v);
-  if (!fields.length) return "pick a field to vary";
-  return fields.map(p => bVarNoun(p, (v.values[p.name] || []).length || 1)).join(" × ");
+function bVarDistinct(p, rows) {                // a field's values down the table, each once, in the order they come
+  const out = [];
+  for (const r of rows) { const x = r.values?.[p.name]; if (!out.some(y => bSame(y, x))) out.push(x); }
+  return out;
 }
 function bVarLabel(p, x, list) {                // "seed 3", "prompt 2", "flip on"
+  if (bVarNumber(p) && (x === "" || x == null)) return `${bVarWord(p)} –`;
   const text = p.type === "text" || p.type === "string";
   return `${bVarWord(p)} ${text ? list.findIndex(y => bSame(y, x)) + 1 : bVarShow(p, x)}`;
 }
-function bHash(s) {                             // a short key for a combination of values (a prompt can be long)
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
-  return h.toString(36);
+function bVarLabels(wf, v, rows) {              // each row's variation; "row 4" when no field is varied
+  const fields = bVarFields(wf, v), lists = fields.map(p => bVarDistinct(p, rows));
+  return rows.map((r, i) => fields.length ? fields.map((p, j) => bVarLabel(p, r.values?.[p.name], lists[j])).join(" · ")
+                                          : `row ${i + 1}`);
 }
-// Every combination: [{key, vals: {field: value}, label}], none when there are more than BATCH_VARY_MAX.
-function bVarCombos(wf, v, fill = {}) {
-  const fields = bVarFields(wf, v), n = bVarCount(wf, v);
-  if (!fields.length || n > BATCH_VARY_MAX) return [];
+// Every combination of the values down the varied columns, the first field changing slowest:
+// {n, formula: "2 seeds × 2 prompts", done: the rows are those already, combos: [{vals, from}]},
+// `from` the first row with those values (kept as it is, its other cells and its job), else null;
+// no combos when there are more than BATCH_VARY_MAX.
+function bVarEvery(wf, v, rows) {
+  const fields = bVarFields(wf, v), lists = fields.map(p => bVarDistinct(p, rows));
+  const n = fields.length && rows.length ? lists.reduce((k, l) => k * l.length, 1) : 0;
+  const formula = fields.map((p, j) => bVarNoun(p, lists[j].length)).join(" × ");
+  if (!n || n > BATCH_VARY_MAX) return { n, formula, done: false, combos: [] };
   let combos = [[]];
-  for (const p of fields) {
-    const list = bVarList(p, v, fill);
-    combos = combos.flatMap(c => list.map(x => [...c, [p, x, list]]));
-  }
-  return combos.map(c => ({
-    key: "v" + bHash(JSON.stringify(c.map(([p, x]) => [p.name, x]))),
-    vals: Object.fromEntries(c.map(([p, x]) => [p.name, x])),
-    label: c.map(([p, x, list]) => bVarLabel(p, x, list)).join(" · "),
-  }));
+  for (const l of lists) combos = combos.flatMap(c => l.map(x => [...c, x]));
+  const key = vals => JSON.stringify(vals.map(x => String(x ?? "")));
+  const have = rows.map(r => key(fields.map(p => r.values?.[p.name])));
+  const out = combos.map(c => {
+    const at = have.indexOf(key(c));
+    return { vals: Object.fromEntries(fields.map((p, j) => [p.name, c[j]])), from: at < 0 ? null : at };
+  });
+  return { n, formula, done: n === rows.length && new Set(have).size === n, combos: out };
+}
+// Each row: the earlier row that would run the same job (every field the same), or -1.
+function bVarSame(wf, rows) {
+  const seen = new Map();
+  return rows.map((r, i) => {
+    const k = JSON.stringify(bParams(wf, r));
+    if (seen.has(k)) return seen.get(k);
+    seen.set(k, i);
+    return -1;
+  });
+}
+// A whole-number column numbered down the table: from the first row's value (or the field's least,
+// or 1), a step (its multiple, or 1) a row.
+function bVarCountUp(p, rows) {
+  const first = rows[0]?.values?.[p.name], step = p.multiple_of || 1;
+  const given = first !== "" && first != null && Number.isFinite(Number(first));
+  const from = given ? Number(first) : Math.max(p.min ?? 1, 1);
+  return rows.map((_, i) => String(bVarRound(from + i * step)));
 }
 function bVarName(row) {                        // a variation's row and job: "hm151_1290 · seed 3 · prompt 2"
   return [row.version?.shot || row.plan?.shot, row.label].filter(Boolean).join(" · ");
 }
-function bVarWhyNot(wf) {                       // why Make can't, or ""
-  const n = bVarCount(wf, batch.v);
-  return !wf ? "Pick a workflow first." : !batch.v.input.trim() ? "Give the input first: a Version link or a path."
-    : !n ? "Pick a field to vary first."
-    : n > BATCH_VARY_MAX ? `That's ${n} variations: ${BATCH_VARY_MAX} at most. Take some values out.` : "";
-}
 const bVarVersion = () => (batch.vcard?.link === batch.v.input.trim() && batch.vcard.version) || null;
-// The rows, one per combination; a row made before with the same values keeps its edits and its job.
-function bVarRows(wf, had) {
-  const p = bPrimary(wf), input = batch.v.input.trim(), version = bVarVersion();
-  return bVarCombos(wf, batch.v, batch.fill).map(c => {
-    const was = had.get(c.key);
-    if (was?.job) return was;
-    if (was) return { ...was, label: c.label, version, values: { ...was.values, [p.name]: input } };
-    return { key: c.key, version, label: c.label, vals: c.vals, values: { ...batch.fill, [p.name]: input, ...c.vals }, ticked: true,
-             touched: false, firstCheck: true, plan: null, error: null, checking: false, gen: 0, job: null };
+
+// The rows themselves.
+let bVarSeq = 0;
+function bVarKey() {                            // a new row's key, unlike any other's
+  let k;
+  do k = "v" + Date.now().toString(36) + (bVarSeq++).toString(36); while (bRow(k));
+  return k;
+}
+// A row written here stays ticked when it can't run yet (a prompt still to write): it says why.
+function bVarNewRow(values) {
+  return { key: bVarKey(), version: bVarVersion(), label: "", vals: {}, values: { ...values }, ticked: true,
+           touched: false, firstCheck: false, plan: null, error: null, checking: false, gen: 0, job: null };
+}
+function bVarFirstRow(wf) {                     // the fill row's values, and the input
+  if (!Object.keys(batch.fill).length) batch.fill = Object.fromEntries(bAllCols(wf).map(x => [x.name, bDefault(x)]));
+  return bVarNewRow({ ...batch.fill, [bPrimary(wf).name]: batch.v.input.trim() });
+}
+function bVarRelabel(wf = bWf()) {              // each row's variation and the values it varies, after any change
+  if (!wf || !bVaried(batch.link)) return;
+  const fields = bVarFields(wf, batch.v), labels = bVarLabels(wf, batch.v, batch.rows);
+  batch.rows.forEach((r, i) => {
+    r.label = labels[i];
+    r.vals = Object.fromEntries(fields.map(p => [p.name, r.values[p.name]]));
   });
 }
-function bVarMake() {
-  const wf = bWf();
-  if (!wf || bVarWhyNot(wf)) return;
-  if (!Object.keys(batch.fill).length) batch.fill = Object.fromEntries(bCols(wf).map(x => [x.name, bDefault(x)]));
-  batch.rows = bVarRows(wf, bVaried(batch.link) ? new Map(batch.rows.map(r => [r.key, r])) : new Map());
+// The rows changed: BATCH_VARY_MAX at most, named again, kept and drawn; `check` checked again.
+function bVarSetRows(rows, check = []) {
+  const over = rows.length - BATCH_VARY_MAX;
+  batch.rows = rows.slice(0, BATCH_VARY_MAX);
   batch.link = "variations:"; batch.playlist = null; batch.why = ""; batch.checkedOnce = true;
-  batchSave(); batchRender();
-  batch.rows.forEach(bCheck);
+  batch.footMsg = over > 0 ? `${BATCH_VARY_MAX} rows at most: the last ${over} were left out.` : "";
+  bVarRelabel();
+  batchSave(); bRenderVary(); batchRender();
+  check.filter(r => batch.rows.includes(r)).forEach(bCheck);
+}
+function bVarStart() {                          // the table as Variations' own: one row, from the fill
+  const wf = bWf();
+  if (!wf || bVaried(batch.link)) return;
+  const row = bVarFirstRow(wf);
+  bVarSetRows([row], [row]);
+}
+function bVarVary(name) {                       // a field varied (its column moves to the front), the rows as they are
+  if (batch.v.vary.includes(name) || !bVaryable(bWf()).some(p => p.name === name)) return;
+  batch.v.vary = [...batch.v.vary, name];
+}
+function bVarStop(name) {                       // no longer varied: every row not sent back to the fill row's value
+  batch.v.vary = batch.v.vary.filter(x => x !== name);
+  const moved = batch.rows.filter(r => !r.job && !bSame(r.values[name], batch.fill[name]));
+  moved.forEach(r => { r.values[name] = batch.fill[name]; });
+  bVarSetRows(batch.rows, moved);
+}
+function bVarCopyRow(row) {                     // a copy, below it, not sent
+  const copy = bVarNewRow(row.values), rows = [...batch.rows];
+  rows.splice(rows.indexOf(row) + 1, 0, copy);
+  bVarSetRows(rows, [copy]);
+}
+function bVarAddRow() {                         // a copy of the last row, or the first from the fill
+  const wf = bWf();
+  if (!wf) return;
+  if (!bVaried(batch.link)) return bVarStart();
+  const last = batch.rows[batch.rows.length - 1], row = last ? bVarNewRow(last.values) : bVarFirstRow(wf);
+  bVarSetRows([...batch.rows, row], [row]);
+}
+function bVarAll() {                            // Every combination
+  const wf = bWf(), e = wf && bVarEvery(wf, batch.v, batch.rows);
+  if (!e?.combos.length || e.done) return;
+  const made = [];
+  const rows = e.combos.map(c => {
+    if (c.from !== null) return batch.rows[c.from];
+    const r = bVarNewRow({ ...batch.rows[0].values, ...c.vals });
+    made.push(r);
+    return r;
+  });
+  bVarSetRows(rows, made);
+}
+function bVarCountDown(name) {                  // 1, 2, 3 ↓
+  const p = bVaryable(bWf()).find(x => x.name === name);
+  if (!p) return;
+  const vals = bVarCountUp(p, batch.rows), moved = batch.rows.filter((r, i) => !bSame(r.values[name], vals[i]));
+  batch.rows.forEach((r, i) => { r.values[name] = vals[i]; });
+  bVarSetRows(batch.rows, moved);
+}
+// A cell given several values, typed (a range) or pasted (lines): varied from now on, and a row
+// for each. A range takes the row's place, each copy of it; pasted lines go down the table from it,
+// with new rows copying the last.
+function bVarSpreadAt(row, name, values) {
+  bVarVary(name);
+  const made = values.map((x, j) => { const r = j ? bVarNewRow(row.values) : row; r.values[name] = x; return r; });
+  const rows = [...batch.rows];
+  rows.splice(rows.indexOf(row), 1, ...made);
+  bVarSetRows(rows, made);
+}
+function bVarPasteAt(row, name, lines) {
+  bVarVary(name);
+  const rows = [...batch.rows], at = rows.indexOf(row), moved = [];
+  lines.forEach((x, j) => {
+    let r = rows[at + j];
+    if (!r) { r = bVarNewRow(rows[rows.length - 1].values); rows.push(r); }
+    r.values[name] = x;
+    moved.push(r);
+  });
+  bVarSetRows(rows, moved);
+}
+// A number cell done with (Enter, or leaving it): a range or a list becomes a row each. Drawing the
+// rows takes the cell away, which can fire its change while this runs: that one is let go, as is a
+// cell that no longer holds what its row does.
+let bVarBusy = false;
+function bVarCommit(el) {
+  const row = bRow(el.dataset.row), p = bVaryable(bWf()).find(x => x.name === el.dataset.p);
+  const s = row && p && bSame(row.values[p.name], el.value) && bVarSpread(p, el.value);
+  if (!s || bVarBusy) return !!s;
+  bVarBusy = true;
+  try {
+    if (s.why) { batch.footMsg = s.why; bRenderFoot(); }
+    else if (s.values.length === 1) { row.values[p.name] = s.values[0]; bVarSetRows(batch.rows, [row]); }
+    else bVarSpreadAt(row, p.name, s.values);
+  } finally {
+    bVarBusy = false;
+  }
+  return true;
 }
 function bVarInput() {                          // the input changed: the rows not sent yet take it
   const wf = bWf(), p = wf && bPrimary(wf), input = batch.v.input.trim();
-  if (!p || !bVaried(batch.link)) return;
+  if (!p || !input) return;
+  if (!bVaried(batch.link)) return bVarStart();
   const moved = batch.rows.filter(r => !r.job && !bSame(r.values[p.name], input));
   moved.forEach(r => { r.values[p.name] = input; r.version = bVarVersion(); });
   if (!moved.length) return;
@@ -720,75 +840,45 @@ function bRenderVCard() {
 function bVarFrames(v) {
   return v.frames ? (v.first != null ? `frames ${v.first}-${v.last}` : "frames") : v.movie ? "movie" : "";
 }
-function bVarHint(p) {
-  const seed = p.type === "int" && /seed/i.test(`${p.name} ${p.label || ""}`);
-  if (seed) return "Another seed, e.g. 42, or 1, 2, 5, or 1 to 8";
-  if (p.type === "int" || p.type === "float") return "A value, e.g. 1, 2, 5, or 1 to 8 step 2";
-  return `Another ${bVarWord(p)}, then Add`;
-}
-function bVaryRow(p, vals, fill) {
-  const n = esc(p.name), label = esc(p.label || p.name), text = p.type === "text" || p.type === "string";
-  const pick = p.type === "choice" || p.type === "bool", range = bVarRange(p, fill);
-  const chips = vals.map((x, i) => {
-    const said = esc(bVarShow(p, x));
-    return `<span class="vval" title="${said}">${text ? `<span class="vnum">${i + 1}</span>` : ""}<span class="vtext">${said}</span>`
-      + `<button type="button" data-vdrop="${n}" data-i="${i}" aria-label="Take out ${said}">×</button></span>`;
-  }).join("");
-  const left = pick ? bVarChoices(p).filter(c => !vals.some(x => bSame(x, c))) : [];
-  const options = left.map(c => `<option value="${esc(String(c))}">${esc(bVarShow(p, c))}</option>`).join("");
-  const addButton = `<button type="button" class="small" data-vadd="${n}">Add</button>`;
-  const add = pick
-    ? (left.length ? `<select data-vdraft="${n}" aria-label="A value for ${label}">${options}</select>${addButton}`
-                   : '<span class="help">Every value is in.</span>')
-    : `<input data-vdraft="${n}" value="${esc(batch.vdraft[p.name] || "")}"
-         placeholder="${esc(bVarHint(p))}" aria-label="Add a value for ${label}" autocomplete="off">${addButton}`
-      + (range ? `<span class="vrange"><span class="help">or a range:</span><button type="button" class="small" data-vrange="${n}"
-                    title="Add ${esc(range.values.join(", "))}">${esc(range.label)}</button></span>` : "");
-  const why = batch.vwhy[p.name], none = '<span class="help">No values yet: every row takes the fill row\'s.</span>';
-  return `<div class="vrow" data-vfield="${n}">
-    <div class="vname"><b>${label}</b><span class="help">${esc(bVarKind(p))}</span></div>
-    <div class="vvals"><div class="vchips">${chips || none}</div>
-      <div class="vadd">${add}</div>${why ? `<span class="err">${esc(why)}</span>` : ""}</div>
-    <button type="button" class="small" data-vstop="${n}" aria-label="Stop varying ${label}">Stop varying</button>
-  </div>`;
-}
-function bRenderVary(focus = "") {
-  const el = $("#vRows"), wf = bWf(), v = batch.v;
+function bRenderVary() {                        // the fields varied, each with its ×, and the ones that could be
+  const el = $("#vChips"), wf = bWf();
   if (!el) return;
-  if (document.activeElement !== $("#vInput")) $("#vInput").value = v.input;
-  const fields = bVarFields(wf, v), others = bVaryable(wf).filter(p => !fields.includes(p));
-  el.innerHTML = fields.map(p => bVaryRow(p, v.values[p.name] || [], batch.fill[p.name])).join("")
-    || `<p class="help vnone">${wf ? "Pick a field to vary below: seed and prompt are the usual ones."
-                                    : "Pick a workflow first."}</p>`;
-  $("#vMore").innerHTML = `<option value="">+ Vary another field</option>`
-    + others.map(p => `<option value="${esc(p.name)}">${esc(p.label || p.name)}</option>`).join("");
-  $("#vMore").disabled = !others.length;
-  bRenderVaryCount();
-  if (focus) el.querySelector(`[data-vdraft="${CSS.escape(focus)}"]`)?.focus();
+  if (document.activeElement !== $("#vInput")) $("#vInput").value = batch.v.input;
+  const fields = bVarFields(wf, batch.v), others = bVaryable(wf).filter(p => !fields.includes(p));
+  el.innerHTML = fields.map(p => {
+    const label = esc(p.label || p.name);
+    return `<span class="vval" title="${esc(bVarKind(p))}"><span class="vtext">${label}</span>`
+      + `<button type="button" data-vstop="${esc(p.name)}" aria-label="Stop varying ${label}"`
+      + ` title="Stop varying ${label}">×</button></span>`;
+  }).join("") + `<select id="vMore" aria-label="Vary another field" ${others.length ? "" : "disabled"}>
+      <option value="">${wf ? "+ Vary another field" : "Pick a workflow first"}</option>`
+    + others.map(p => `<option value="${esc(p.name)}">${esc(p.label || p.name)}</option>`).join("") + "</select>";
 }
-function bRenderVaryCount() {
-  const wf = bWf(), n = bVarCount(wf, batch.v), why = bVarWhyNot(wf);
-  $("#vCount").innerHTML = n ? `<b class="${n > BATCH_VARY_MAX ? "err" : ""}">${n} variation${n === 1 ? "" : "s"}</b>`
-    + ` · ${esc(bVarFormula(wf, batch.v))} · up to ${BATCH_VARY_MAX}` : esc(bVarFormula(wf, batch.v));
-  const b = $("#vMake");
-  b.textContent = n && n <= BATCH_VARY_MAX ? `Make ${n} row${n === 1 ? "" : "s"}` : "Make rows";
-  b.disabled = !!why;
-  b.title = why || "A row for each combination, checked as Submit checks a job "
-    + "(rows made before with the same values keep their edits)";
-}
-function bVarSet(change, focus = "") {          // the Vary panel changed: kept, drawn again
-  change(batch.v);
-  batchSave(); bRenderVary(focus);
-}
-function bVarAdd(name, values) {
-  const p = bVaryable(bWf()).find(x => x.name === name);
-  if (!p) return;
-  const have = batch.v.values[name] || [], box = $(`#vRows [data-vdraft="${CSS.escape(name)}"]`);
-  const r = values ? { values: values.filter(x => !have.some(h => bSame(h, x))), why: "" }
-    : bVarParse(p, box?.value, have);
-  if (r.why) batch.vwhy[name] = r.why; else delete batch.vwhy[name];
-  if (r.values.length && box?.tagName === "INPUT" && !values) batch.vdraft[name] = "";
-  bVarSet(v => { v.values[name] = [...have, ...r.values]; }, box?.tagName === "INPUT" ? name : "");
+function bRenderVTools() {                      // under the table: add a row, every combination, clear
+  const el = $("#vTools"), wf = bWf();
+  if (!el) return;
+  el.hidden = batch.src !== "variations" || !wf;
+  if (el.hidden) return;
+  const own = bVaried(batch.link), e = own ? bVarEvery(wf, batch.v, batch.rows) : { n: 0, formula: "", combos: [] };
+  const full = own && batch.rows.length >= BATCH_VARY_MAX, noInput = !own && !batch.v.input.trim();
+  const every = !batch.v.vary.length || !e.formula ? "vary a field first"
+    : `${e.formula} = ${e.n} row${e.n === 1 ? "" : "s"}`;
+  const everyWhy = !own ? "Give the input first"
+    : e.n > BATCH_VARY_MAX ? `That would be ${e.n} rows: ${BATCH_VARY_MAX} at most`
+    : e.done ? "The rows are every combination already"
+    : "A row for each mix of the values in the gold columns; the rows there already keep their other cells";
+  const addWhy = full ? `${BATCH_VARY_MAX} rows at most` : noInput ? "Give the input first"
+    : own ? "A copy of the last row" : "One row: the input above, the fill row's values (the table there now goes)";
+  el.innerHTML = `<button type="button" class="small" id="vAdd" ${full || noInput ? "disabled" : ""}
+      title="${esc(addWhy)}">+ Add a row</button>
+    <button type="button" class="small" id="vEvery" ${own && e.combos.length && !e.done ? "" : "disabled"}
+      title="${esc(everyWhy)}">Every combination · ${esc(every)}</button>
+    <span class="help">Type a range in a number cell (<span class="mono">1 to 8</span> or
+      <span class="mono">0.5 to 2 step 0.5</span>) or paste a column of lines from a spreadsheet into a cell: a row for
+      each, the rest of the row copied. Every combination makes a row for each mix of the values already in the gold
+      columns. Up to ${BATCH_VARY_MAX} rows.</span>
+    <button type="button" class="small" id="vClear"
+      title="Start again from one row: the input above, the fill row's values">Clear</button>`;
 }
 function bindVary() {
   const panel = $("#srcVary");
@@ -796,38 +886,36 @@ function bindVary() {
   panel.dataset.bound = "1";
   let timer = 0;
   $("#vInput").addEventListener("input", e => {
-    batch.v.input = e.target.value; batchSave(); bRenderVaryCount();
+    batch.v.input = e.target.value; batchSave();
     clearTimeout(timer);
     timer = setTimeout(() => { bVarCard(); bVarInput(); }, 500);
   });
-  $("#vMore").onchange = e => {
-    const name = e.target.value, p = bVaryable(bWf()).find(x => x.name === name);
-    if (!p) return;
-    bVarSet(v => {
-      v.vary = [...v.vary.filter(x => x !== name), name];
-      if (p.type === "bool" && !(v.values[name] || []).length) v.values[name] = [true, false];   // on and off, both
-    }, name);
-  };
-  $("#vMake").onclick = bVarMake;
-  $("#vClear").onclick = () => $("#plClear").click();
-  panel.addEventListener("input", e => {
-    const name = e.target.dataset?.vdraft;
-    if (name && e.target.tagName === "INPUT") batch.vdraft[name] = e.target.value;
-  });
-  panel.addEventListener("keydown", e => {
-    const name = e.target.dataset?.vdraft;
-    if (name && e.key === "Enter") { e.preventDefault(); bVarAdd(name); }
+  panel.addEventListener("change", e => {
+    if (e.target.id !== "vMore" || !e.target.value) return;
+    const name = e.target.value;
+    bVarVary(name);
+    if (!bVaried(batch.link) && batch.v.input.trim()) bVarStart();
+    batchSave(); bRenderVary(); bVarRelabel(); batchRender();
   });
   panel.addEventListener("click", e => {
-    const b = e.target.closest("[data-vdrop], [data-vadd], [data-vrange], [data-vstop]");
+    const b = e.target.closest("[data-vstop]");
     if (!b) return;
-    const d = b.dataset, p = bVaryable(bWf()).find(x => x.name === (d.vdrop || d.vadd || d.vrange || d.vstop));
-    if (!p) return;
-    if (d.vadd) return bVarAdd(p.name);
-    if (d.vrange) return bVarAdd(p.name, bVarRange(p, batch.fill[p.name])?.values || []);
-    delete batch.vwhy[p.name];
-    if (d.vdrop) bVarSet(v => { v.values[p.name] = (v.values[p.name] || []).filter((_, i) => i !== Number(d.i)); });
-    else bVarSet(v => { v.vary = v.vary.filter(x => x !== p.name); });   // its values stay, for when it's varied again
+    if (bVaried(batch.link)) bVarStop(b.dataset.vstop);
+    else batch.v.vary = batch.v.vary.filter(x => x !== b.dataset.vstop);
+    batchSave(); bRenderVary(); batchRender();
+  });
+  $("#vTools").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b || b.disabled) return;
+    if (b.id === "vAdd") bVarAddRow();
+    else if (b.id === "vEvery") bVarAll();
+    else if (b.id === "vClear") {               // one row from the fill again, or none until there's an input
+      const wf = bWf();
+      if (!wf) return;
+      if (!batch.v.input.trim()) { batch.rows = []; batch.link = ""; batchSave(); batchRender(); return; }
+      const row = bVarFirstRow(wf);
+      bVarSetRows([row], [row]);
+    }
   });
 }
 
@@ -837,7 +925,8 @@ function bParams(wf, row) {                     // as the Submit form sends them
   for (const p of wf.params) {
     let v = row.values[p.name];
     if (p.type === "bool") v = !!v;
-    else if ((p.type === "int" || p.type === "float") && v !== "" && v != null) v = Number(v);
+    // A number as text (Variations' cells take ranges) stays text when it isn't one: the farm says why.
+    else if (bVarNumber(p) && v !== "" && v != null && Number.isFinite(Number(v))) v = Number(v);
     if (v !== "" && v != null) params[p.name] = v;
   }
   return params;
@@ -955,7 +1044,7 @@ function bJob(row) {                            // a sent row: its job, live
     ${status === "failed" && j?.error ? `<span class="err">${esc(j.error)}</span>` : ""}</div>`;
 }
 function bState(row) {
-  const problem = bProblem(row);
+  const problem = bProblem(row), same = batch.same?.[batch.rows.indexOf(row)] ?? -1;
   let s = "";
   if (row.checking && !row.plan && !row.error) s = '<span class="muted">checking…</span>';
   else if (problem) s = `<span class="err">${esc(problem)}</span>`;
@@ -965,25 +1054,43 @@ function bState(row) {
       + (pr ? ` <span class="muted" title="Publishes when done">→ ${esc([pr.show, pr.shot, pr.step].join(" · "))}${pr.dry_run ? " (dry run)" : ""}</span>` : "")
       + (notes.length ? ` <span class="warn" title="${esc(notes.join("\n"))}">⚠ ${esc(notes[0])}</span>` : "");
   }
+  if (same >= 0) s += ` <span class="warn" title="Both would run the same job">· same values as row ${same + 1}</span>`;
   if (bReady(row) && !batch.sending)
     s += ` <button class="small" type="button" data-send="${esc(row.key)}" title="Submit this row now">${row.job ? "Submit again" : "Submit"}</button>`;
   return s + bJob(row);
 }
+// The table's columns in the order shown: Variations' varied ones first.
+function bShownCols(wf, varied) {
+  const cols = bCols(wf);
+  if (!varied) return cols;
+  const first = bVarFields(wf, batch.v);
+  return [...first, ...cols.filter(p => !first.includes(p))];
+}
 function bRowHtml(wf, row, i, groups, varied = null) {
   const v = row.version || {}, primary = bPrimary(wf);
   const frames = v.frames ? (v.first != null ? `${v.first}-${v.last}` : "all") : v.movie ? "movie" : "—";
-  const cells = bCols(wf).map(p => {
+  const cells = bShownCols(wf, varied).map(p => {
     const val = row.values[p.name] ?? "";
     if (varied && p.name === primary.name)            // Variations: the input above, the same for every row
       return `<td><span class="muted mono b-same" title="${esc(val)}">${row.version ? "same Version" : "same input"}</span></td>`;
     const changed = p.name !== primary.name && !bSame(val, bBase(row, p.name));
     const cls = [changed && "b-changed", p.name.startsWith("$") && "b-pub", varied?.has(p.name) && "b-vary"].filter(Boolean).join(" ");
-    return `<td class="${cls}">${bCell(p, val, `data-row="${esc(row.key)}" data-p="${esc(p.name)}"`)}</td>`;
+    // Variations: a number cell takes a range or a list as text; a publish is described by its variation.
+    const shown = !varied ? p : bVarNumber(p) ? { ...p, type: "string" }
+      : p.name === "$description" ? { ...p, placeholder: row.label || p.placeholder } : p;
+    const more = varied && bVarNumber(p) ? ' inputmode="decimal" autocomplete="off"' : "";
+    return `<td class="${cls}">${bCell(shown, val, `data-row="${esc(row.key)}" data-p="${esc(p.name)}"${more}`)}</td>`;
   }).join("");
   const name = varied ? bVarName(row) : v.shot || v.entity || "";
-  return `<tr data-key="${esc(row.key)}" class="${row.ticked || row.job ? "" : "b-off"}">
-    <td class="b-stick"><label class="b-shot"><input type="checkbox" data-tick="${esc(row.key)}" ${row.ticked ? "checked" : ""}>
-      <span class="muted b-num">${i + 1}</span><b ${varied ? `class="b-vname" title="${esc(name)}"` : ""}>${esc(name)}</b></label></td>
+  const k = esc(row.key);
+  const acts = !varied ? "" : `<button class="b-rowact" type="button" data-vcopy="${k}" title="Copy this row below it"
+      aria-label="Copy row ${i + 1}">⧉</button><button class="b-rowact" type="button" data-vdrop="${k}"
+      title="Take this row out" aria-label="Take out row ${i + 1}">×</button>`;
+  const named = varied ? `class="b-vname" title="${esc(name)}"` : "";
+  return `<tr data-key="${k}" class="${row.ticked || row.job ? "" : "b-off"}">
+    <td class="b-stick"><div class="b-shotcell"><label class="b-shot">
+      <input type="checkbox" data-tick="${k}" ${row.ticked ? "checked" : ""}>
+      <span class="muted b-num">${i + 1}</span><b ${named}>${esc(name)}</b></label>${acts}</div></td>
     ${varied ? "" : `<td class="b-ver">${v.url ? `<a href="${esc(v.url)}" target="_blank" rel="noopener" title="${esc((v.status ? "status " + v.status + "\n" : "") + (v.frames || v.movie || ""))}">${esc(v.code || "")}</a>` : ""}</td>
     <td class="mono">${esc(frames)}</td>`}
     ${cells}
@@ -998,10 +1105,54 @@ function bGroups() {                            // ticked rows going into the sa
   }
   return g;
 }
+// "When each job is done", under the workflow on every source: Publish for the ticked rows, as the
+// fill row sets it, and the step, template and dry run of every row's publish; or why the
+// workflow can't publish (decision 0215).
+function bRenderPub() {
+  const el = $("#bPub"), wf = bWf();
+  if (!el || el.contains(document.activeElement)) return;
+  const o = wf && batch.pub[wf.name], f = batch.fill;
+  const head = '<span class="lbl">When each job is done</span>';
+  el.hidden = !wf;
+  if (!wf) { el.innerHTML = ""; return; }
+  if (!o) {
+    el.innerHTML = `${head}<span class="help">Asking the farm whether ${esc(wf.label)} can be published…</span>`;
+    return;
+  }
+  if (o.why || !wf.publish) {
+    const why = o.why || `${wf.label} isn't published by the farm.`;
+    el.innerHTML = `${head}<span class="help">Not published: ${esc(why)}</span>`;
+    return;
+  }
+  const on = !!f.$publish, varied = bVaried(batch.link) && batch.src === "variations";
+  const opt = (list, cur, label = x => x) => list.map(x =>
+    `<option value="${esc(x)}" ${x === cur ? "selected" : ""}>${esc(label(x))}</option>`).join("");
+  const tpl = k => (o.labels || {})[k] || tplLabel(k, wf.name);
+  const desc = varied ? `Empty = the row's variation, e.g. ${batch.rows[0]?.label || "seed 2 · prompt 1"}`
+    : o.description || "";
+  const dry = o.dry_run ? "publish.dry_run is on in the manager's config"
+    : "Daiquiri checks it, nothing goes to Tractor";
+  el.innerHTML = `<div class="bpubon">${head}<label class="check flat">
+      <input type="checkbox" data-pub="$publish" ${on ? "checked" : ""}> Publish it to its shot</label></div>`
+    + (!on ? "" : `<label class="field">Step<select data-pub="$step">${opt(o.steps, f.$step)}</select></label>
+      <label class="field">Nuke template<select data-pub="$template">${opt(o.templates, f.$template, tpl)}</select>
+      </label>
+      <label class="field bpubdesc">Description<input data-pub="$description" value="${esc(f.$description || "")}"
+        placeholder="${esc(desc)}" maxlength="500" autocomplete="off"></label>
+      <label class="check flat" title="${esc(dry)}">
+        <input type="checkbox" data-pub="$dry" ${f.$dry ? "checked" : ""} ${o.dry_run ? "disabled" : ""}>
+        Dry run</label>`)
+    + `<span class="help">${on ? "A Nuke template rendered with the frames on Tractor (Daiquiri), to each row's own"
+                                 + " show and shot. " : "Publishing can also be ticked row by row in the table. "}
+      Publish and Description are set here for the ticked rows, as the fill row sets them; a row can still differ in
+      the table.</span>`;
+}
 function batchRender() {
   const wf = bWf(), pl = batch.playlist, sg = batch.sg;
   const sgWhy = sg && sg.set_up === false ? sg.why : "";
   const picked = bPicked(batch.link), queried = bQueried(batch.link), missing = pl?.missing || [];
+  bRenderPub();
+  bRenderVTools();
   $("#plInfo").innerHTML = batch.loading ? `<span class="muted">${queried ? "Searching ShotGrid…" : `Loading ${picked ? "the Versions" : "the playlist"} from ShotGrid…`}</span>`
     : batch.why ? `<span class="err">${esc(batch.why)}</span>`
     : sgWhy ? `<span class="warn">${esc(sgWhy)}</span>`
@@ -1017,8 +1168,9 @@ function batchRender() {
   if (!wf || !batch.rows.length) {
     const what = wf ? `<b>${esc(wf.label)}</b>` : "the workflow";
     t.innerHTML = `<tbody><tr><td class="empty">${batch.src === "variations"
-      ? `Give the input, pick the fields to vary and their values, then Make rows: each combination becomes a row of ${what},
-         named after its variation and checked as the Submit form checks one job.`
+      ? `Give the input above: a table of ${what} starts with one row, the fill row's values. Pick the fields to vary,
+         then write each row's values, or let a range, pasted lines or Every combination make the rows: one row is one
+         job, checked as the Submit form checks one.`
       : batch.src === "query"
       ? `Pick a show, narrow it down (sequences, shots, name, status, step…), then Search: each Version found becomes a row of ${what},
          its link the input, checked as the Submit form checks one job.`
@@ -1029,14 +1181,23 @@ function batchRender() {
     bRenderFoot();
     return;
   }
-  const primary = bPrimary(wf), all = batch.rows.every(r => r.ticked), cols = bCols(wf);
-  const varied = bVaried(batch.link) ? new Set(batch.rows.flatMap(r => Object.keys(r.vals || {}))) : null;
+  const primary = bPrimary(wf), all = batch.rows.every(r => r.ticked);
+  const varied = bVaried(batch.link) ? new Set(bVarFields(wf, batch.v).map(p => p.name)) : null;
+  const cols = bShownCols(wf, varied);
+  batch.same = varied ? bVarSame(wf, batch.rows) : null;
   const cls = p => [p.name.startsWith("$") && "b-pub", varied?.has(p.name) && "b-vary"].filter(Boolean).join(" ");
   const head = cols.map(p => `<th class="${cls(p)}" title="${esc(p.help || "")}">${esc(p.label || p.name)}${p.required ? " *" : ""}</th>`).join("");
   const fills = cols.map(p => p.name === primary.name
     ? `<td class="muted b-fillnote">${varied ? "the input above" : "each row's Version"}</td>`
-    : varied?.has(p.name) ? '<td class="muted b-fillnote b-vary">varies</td>'
-    : `<td class="${cls(p)}">${bCell(p, batch.fill[p.name] ?? "", `data-fill="${esc(p.name)}"`, "Fill: sets this for every ticked row")}</td>`).join("");
+    : varied?.has(p.name) ? (p.type === "int"
+      ? `<td class="b-vary"><button class="small" type="button" data-vcount="${esc(p.name)}"
+           title="${esc(`Number the rows down from the first: ${bVarWord(p)} ${batch.rows[0]?.values[p.name] || 1}`)},
+           then the next…">1, 2, 3 ↓</button></td>`
+      : '<td class="muted b-fillnote b-vary">each row its own</td>')
+    : `<td class="${cls(p)}">${bCell(varied && p.name === "$description"
+        ? { ...p, placeholder: "each row's variation" } : p,
+        batch.fill[p.name] ?? "", `data-fill="${esc(p.name)}"`, "Fill: sets this for every ticked row")}</td>`)
+    .join("");
   const groups = bGroups();
   t.innerHTML = `<thead><tr><th class="b-stick"><label class="b-shot"><input type="checkbox" id="bAll" ${all ? "checked" : ""} title="Tick or untick every row"> ${varied ? "Variation" : "Shot"}</label></th>
       ${varied ? "" : "<th>Version</th><th>Frames</th>"}${head}<th>Writes</th><th class="b-end">State</th></tr>
@@ -1050,6 +1211,7 @@ function bRenderRows() {                        // the rows' state only (checks,
   const wf = bWf(), body = $("#batchTable tbody");
   if (!wf || !body || !batch.rows.length || !body.querySelector("tr[data-key]")) return batchRender();
   const groups = bGroups(), active = document.activeElement;
+  batch.same = bVaried(batch.link) ? bVarSame(wf, batch.rows) : null;
   batch.rows.forEach(r => {
     const tr = body.querySelector(`tr[data-key="${CSS.escape(r.key)}"]`);
     if (!tr) return;
@@ -1057,19 +1219,26 @@ function bRenderRows() {                        // the rows' state only (checks,
     tr.children[tr.children.length - 2].innerHTML = bWrites(r, groups);
     if (!tr.lastElementChild.contains(active)) tr.lastElementChild.innerHTML = bState(r);
     if (!tr.contains(active)) tr.querySelector("[data-tick]").checked = r.ticked;
-    const name = tr.querySelector(".b-vname");          // a variation's name takes its shot once the check knows it
+    // A variation's name: its shot once the check knows it, its values as they're typed.
+    const name = tr.querySelector(".b-vname");
     if (name && name.textContent !== bVarName(r)) { name.textContent = bVarName(r); name.title = bVarName(r); }
+    const desc = tr.querySelector('input[data-p="$description"]');
+    if (desc && r.vals && r.label) desc.placeholder = r.label;
   });
   const all = $("#bAll");
   if (all) all.checked = batch.rows.every(r => r.ticked);
+  bRenderVTools();
   bRenderFoot();
 }
 function bRenderFoot() {
   const rows = batch.rows, ticked = rows.filter(r => r.ticked), wf = bWf();
   const ready = ticked.filter(bReady), bad = ticked.filter(r => bProblem(r)).length;
   const checking = rows.filter(r => r.checking).length, sent = rows.filter(r => r.job).length;
-  const o = wf && batch.pub[wf.name], s = batch.sending;
-  if (!rows.length) { $("#batchFoot").innerHTML = ""; return; }
+  const o = wf && batch.pub[wf.name], s = batch.sending, pub = ready.filter(r => bPublish(r)).length;
+  if (!rows.length) {
+    $("#batchFoot").innerHTML = batch.footMsg ? `<span class="err">${esc(batch.footMsg)}</span>` : "";
+    return;
+  }
   $("#batchFoot").innerHTML = s
     ? `<span>Sending ${s.done + 1 > s.of ? s.of : s.done + 1} of ${s.of}…</span><span class="spacer"></span>
        <button type="button" id="bStop" title="Send no more rows (the ones sent stay queued)">Stop</button>`
@@ -1077,6 +1246,8 @@ function bRenderFoot() {
       + (bad ? ` · <span class="err">${bad} can't run</span>` : "") + (checking ? ` · <span class="muted">checking ${checking}…</span>` : "")
       + (sent ? ` · <span class="muted">${sent} sent</span>` : "")
       + (ready.length && bVaried(batch.link) ? ` · <span class="muted">each a job named after its variation, e.g. “${esc(bVarName(ready[0]))}”</span>` : "")
+      + (pub ? ` · <span class="muted">${pub === ready.length ? "all" : pub} publish when done`
+               + `${batch.fill.$dry ? " (dry run)" : ""}</span>` : "")
       + `</span>`
       + (o?.why && wf.publish ? ` <span class="muted" title="${esc(o.why)}">· no publishing: ${esc(o.why)}</span>` : "")
       + `<span class="spacer"></span>${batch.footMsg ? `<span class="err">${esc(batch.footMsg)}</span>` : ""}`
@@ -1096,24 +1267,58 @@ function bRenderLog() {
   if ($("#bLogClear")) $("#bLogClear").onclick = () => { batch.log = []; batchSave(); bRenderLog(); };
 }
 
+// A fill value set, by the fill row or "When each job is done": the column for every ticked row
+// (not a field a variation varies); the step, template and dry run, read from the fill by every
+// row's publish, check every row that publishes again.
+function bFillSet(name, v) {
+  batch.fill[name] = v; batch.fillSet[name] = true;
+  const own = bPubCols(bWf()).some(c => c.name === name) || !name.startsWith("$");
+  const hit = own ? batch.rows.filter(r => r.ticked && !(r.vals && name in r.vals))
+    : batch.rows.filter(r => r.values.$publish);
+  if (own) hit.forEach(r => { r.values[name] = v; });
+  batchSave(); batchRender(); hit.forEach(bCheck);
+}
+function bindPub() {
+  const el = $("#bPub");
+  if (!el || el.dataset.bound) return;
+  el.dataset.bound = "1";
+  el.addEventListener("change", e => {
+    const name = e.target.dataset?.pub;
+    if (!name || !bWf()) return;
+    bFillSet(name, e.target.type === "checkbox" ? e.target.checked : e.target.value);
+    if (e.target.type === "checkbox") { e.target.blur(); bRenderPub(); }
+  });
+}
 function bindTable() {
   const t = $("#batchTable");
   if (t.dataset.bound) return;
   t.dataset.bound = "1";
+  bindPub();
   const val = el => el.type === "checkbox" ? el.checked : el.value;
   const changed = (el, row) => el.closest("td").classList.toggle("b-changed", !bSame(row.values[el.dataset.p], bBase(row, el.dataset.p)));
+  const typed = el => bVaried(batch.link) && el.dataset.row && el.tagName === "INPUT" && el.type !== "checkbox";
   t.addEventListener("input", e => {
     const el = e.target;
     if (el.dataset.row && el.type !== "checkbox") {        // a cell: this row only
       const row = bRow(el.dataset.row);
       row.values[el.dataset.p] = val(el);
       el.title = el.value;
+      if (row.vals) { bVarRelabel(); bRenderRows(); }      // its variation's name as it's typed
       changed(el, row);
       batchSave(); bCheckSoon(row);
     }
   });
+  t.addEventListener("keydown", e => {                      // Variations: a range typed, Enter makes its rows
+    if (e.key === "Enter" && typed(e.target) && bVarCommit(e.target)) e.preventDefault();
+  });
+  t.addEventListener("paste", e => {                        // Variations: lines pasted, a row each
+    const el = e.target, lines = typed(el) && bVarLines(e.clipboardData?.getData("text"));
+    if (!lines) return;
+    e.preventDefault();
+    bVarPasteAt(bRow(el.dataset.row), el.dataset.p, lines);
+  });
   t.addEventListener("change", e => {
-    const el = e.target, wf = bWf();
+    const el = e.target;
     if (el.id === "bAll") {
       batch.rows.forEach(r => { r.ticked = el.checked; r.touched = true; });
       batchSave(); batchRender(); return;
@@ -1123,25 +1328,24 @@ function bindTable() {
       row.ticked = el.checked; row.touched = true;
       batchSave(); bRenderRows(); return;
     }
+    if (typed(el) && bVarCommit(el)) return;
     if (el.dataset.row && (el.type === "checkbox" || el.tagName === "SELECT")) {
       const row = bRow(el.dataset.row);
       row.values[el.dataset.p] = val(el);
+      if (row.vals) bVarRelabel();
       changed(el, row);
-      batchSave(); bCheck(row); return;
+      batchSave(); bCheck(row); bRenderRows(); return;
     }
-    if (el.dataset.fill && wf) {                            // the column, for every ticked row
-      const name = el.dataset.fill, v = val(el);
-      batch.fill[name] = v; batch.fillSet[name] = true;
-      const hit = batch.rows.filter(r => r.ticked && !(r.vals && name in r.vals));
-      hit.forEach(r => { r.values[name] = v; });
-      batchSave(); batchRender(); hit.forEach(bCheck);
-    }
+    if (el.dataset.fill && bWf()) bFillSet(el.dataset.fill, val(el));   // the column, for every ticked row
   });
   const clicks = e => {
-    const a = e.target.closest("[data-showjob], [data-send]");
+    const a = e.target.closest("[data-showjob], [data-send], [data-vcopy], [data-vdrop], [data-vcount]");
     if (!a) return;
     e.preventDefault();
     if (a.dataset.send) { const row = bRow(a.dataset.send); if (row) bSend([row]); return; }
+    if (a.dataset.vcopy) { const row = bRow(a.dataset.vcopy); if (row) bVarCopyRow(row); return; }
+    if (a.dataset.vdrop) { bVarSetRows(batch.rows.filter(r => r.key !== a.dataset.vdrop)); return; }
+    if (a.dataset.vcount) { bVarCountDown(a.dataset.vcount); return; }
     state.open.add(a.dataset.showjob); showTab("queue"); render();
   };
   t.addEventListener("click", clicks);
