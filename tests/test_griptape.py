@@ -734,6 +734,8 @@ class ThePublishing(Tmp):
         for name in ("nano_banana2_edit_fal", "kling_o3_pro_edit_fal"):
             self.assertIn("isn't published", self.pub.options(name)["why"])
 
+    # As in test_publish: publishing runs on the Linux manager, through a POSIX shell (publish.shell).
+    @unittest.skipIf(os.name == "nt", "publishing runs on the Linux manager (a POSIX shell)")
     def test_a_finished_job_is_dispatched_to_daiquiri(self):
         jid = str(uuid.uuid4())
         job = self.store.insert({
