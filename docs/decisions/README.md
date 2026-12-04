@@ -113,3 +113,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0209](0209-houdinis-node-takes-the-output-folder.md) | Houdini's ComfyFarm node takes the panel's output folder | accepted |
 | [0210](0210-comfyfarm-in-a-rops-right-click-menu.md) | ComfyFarm in a ROP's right-click menu | accepted |
 | [0211](0211-forms-centred-tables-full-width.md) | The forms centred, the tables full width; the queue's Provider before its Workflow | accepted |
+| [0212](0212-select-all-and-invert-among-picked-shots.md) | Select all and Invert among a sequence's picked shots | accepted |
