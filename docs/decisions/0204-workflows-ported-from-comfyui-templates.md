@@ -1,4 +1,4 @@
-# 0095. Workflows ported from ComfyUI's templates: hidden until run on a GPU, each model under its own licence
+# 0204. Workflows ported from ComfyUI's templates: hidden until run on a GPU, each model under its own licence
 
 Date: 2026-12-04. Status: accepted.
 

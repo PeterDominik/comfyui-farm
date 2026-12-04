@@ -49,7 +49,7 @@ class TheRepo(unittest.TestCase):
         # rnd only: not cleared, and no rule refuses them on rnd.
         rnd_only = {"ubisoft-machine-learning-license-research-only-copyleft",
                     "apache-2.0-noncommercial-training-data",
-                    # The models of the workflows ported from ComfyUI's templates (decision 0095).
+                    # The models of the workflows ported from ComfyUI's templates (decision 0204).
                     "anima-license", "bernini-r-license", "boogu-license", "bsd-3-clause", "capybara-license",
                     "causal-forcing-license", "cc-by-nc-4.0", "chronoedit-license", "cogvideox-license",
                     "community-lora-unreviewed", "creativeml-openrail-m", "fibo-2-license",

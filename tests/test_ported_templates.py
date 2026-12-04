@@ -1,4 +1,4 @@
-"""The workflows ported from ComfyUI's own templates (decision 0095), as a set: each says where it came
+"""The workflows ported from ComfyUI's own templates (decision 0204), as a set: each says where it came
 from, stays hidden and out of ShotGrid's menu until it has run on a GPU, lists its models with their
 licence, and its graph uses the farm's loaders and saver, not ComfyUI's.
 

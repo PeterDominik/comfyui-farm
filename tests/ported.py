@@ -1,4 +1,4 @@
-"""The definitions ported from ComfyUI's own templates (decision 0095), told by the line their
+"""The definitions ported from ComfyUI's own templates (decision 0204), told by the line their
 process.yaml starts its story with. They are hidden, out of ShotGrid's menu and mostly on rnd until
 each has run on a GPU, so the tests that pin the farm's own menus name them as a set, not one by one."""
 

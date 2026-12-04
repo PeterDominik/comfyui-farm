@@ -19,7 +19,7 @@ hidden: true                    # until it has run on a farm GPU; then take this
 shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
 work_resolution: 1920           # longer side over this is scaled down first (decision 0072)
 
-# The weights it loads and their licence (decisions 0044, 0070, 0095). Licences policy.yaml doesn't
+# The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. marigold-v2-license: not
 # confirmed when ported, so rnd only until reviewed.
 models:

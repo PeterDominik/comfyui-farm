@@ -31,7 +31,7 @@ frames). They illustrate the model a workflow runs, not this farm's output.
 | `wan3_i2v_fal` | `api_wan3_0_i2v-1.webp` |
 | `wan3_t2v_fal` | `api_wan3_0_t2v-1.webp` |
 
-The workflows ported from those templates (decision 0095) take the picture of the template they
+The workflows ported from those templates (decision 0204) take the picture of the template they
 were ported from, at commit `5812f5078c292689fd7bc20b485f2e57e0135e20` of the same repository, made the
 same way:
 

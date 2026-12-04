@@ -18,7 +18,7 @@ tag: flux3kleindist             # in the output file names: <source>.flux3kleind
 task: image                     # in the menus: ComfyUI Local > Image > FLUX 3 Image Klein Distilled Text to Image
 hidden: true                    # until it has run on a farm GPU; then take this line out
 
-# The weights it loads and their licence (decisions 0044, 0070, 0095). Licences policy.yaml doesn't
+# The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. FLUX 3 Image Klein licence:
 # free commercial use for small businesses only: rnd only.
 models:

@@ -99,4 +99,4 @@ record that names the one it replaces. `tests/test_docs.py` checks this index.
 | [0091](0091-the-panel-in-houdini.md) | The panel in Houdini, through a host adapter | accepted |
 | [0092](0092-the-comfyfarm-dispatch-node-in-houdini.md) | Houdini's ComfyFarm node is a dispatch_graph_rdo running the farm's graph | accepted |
 | [0093](0093-the-dashboard-loads-less-and-draws-less.md) | The dashboard loads less and draws less | accepted |
-| [0095](0095-workflows-ported-from-comfyui-templates.md) | Workflows ported from ComfyUI's templates: hidden until run on a GPU, each model under its own licence | accepted |
+| [0204](0204-workflows-ported-from-comfyui-templates.md) | Workflows ported from ComfyUI's templates: hidden until run on a GPU, each model under its own licence | accepted |
