@@ -2607,8 +2607,9 @@ its title (decision 0202).
    `render.comp`, or type one), Daiquiri's context type and publish-flow tokens, and the whole
    show or some sequences (listed from the show's shots in ShotGrid, with how many). Each
    picked sequence takes all its shots, new ones too, or *Pick shots*: only the shots clicked
-   (search them), and none added later. The context is written for you: `hm152_` for a whole
-   sequence, `hm151_1290$` for a picked shot.
+   (search them), and none added later. *Select all* picks every shot, or every one the search
+   finds, to click the few to leave out; *Invert* swaps the picked and the rest (decision 0212).
+   The context is written for you: `hm152_` for a whole sequence, `hm151_1290$` for a picked shot.
 2. **Workflow:** picked as on Submit, among those a status flip can run: one input, named
    `input`, that takes frames or a clip, nothing else required. That includes the outside
    providers' (fal.ai, Griptape Cloud) when their definition takes a clip (decision 0090): the
