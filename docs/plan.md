@@ -638,3 +638,8 @@ Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Clou
   background tab, the text gzipped. Then the header (logo left, tabs centred, the rest right)
   with pages the window's full width and the Batch table fixed; a Provider column in the queue;
   Automates on chosen shots, with their steps set apart; and Batch's Variations.
+
+  Round 5 of Peter's feedback (4 December), drawn on the canvas first: Submit and Automate centred
+  again, Batch, the Queue and Admin the window's full width, and the queue's Provider before its
+  Workflow; Select all and Invert among an Automate's picked shots; Submit's workflow cards two rows
+  a page; and Batch's Variations as a table whose every row is one job, with Publish when done.
