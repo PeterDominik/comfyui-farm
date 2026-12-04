@@ -77,7 +77,9 @@ decision record first.
    agent protocol) get contract tests.
 4. New behaviour is off by default and switched on in config after review.
 5. A design choice that is not already in `docs/decisions/` gets a new record in the same
-   pull request.
+   pull request. The record takes that pull request's number (`0207-...md` in PR 207), so
+   open the pull request first (a draft will do). Never take the next free number, and never
+   add a suffix such as `.1`: other sessions work in parallel and would take it too.
 
 Done means: the full suite passes in CI, the layering tests pass, the README and example
 configs match the behaviour, and the pull request says how it was tested and what was not.

@@ -1,4 +1,4 @@
-"""Writes comfyfarm_houdini.json, the graph (decision 0093), in the shape rdo_graph_core reads
+"""Writes comfyfarm_houdini.json, the graph (decision 0198), in the shape rdo_graph_core reads
 (comfyfarm_trigger's, as Peter's copy of it shows): one Data node per graph parameter, merged
 into one input for the PythonProcess that runs resources/comfyfarm_houdini.py.
 

@@ -1,4 +1,4 @@
-"""The farm's Houdini graph, comfyfarm_houdini (graphs/comfyfarm_houdini, decision 0093): the graph
+"""The farm's Houdini graph, comfyfarm_houdini (graphs/comfyfarm_houdini, decision 0198): the graph
 file is what build.py writes, with the parameters dispatchGraph needs; its script resolves
 `latest:` frames, takes a publish's show and shot from the ROP's context, and asks the farm to
 plan or queue the job. The farm is a stand-in: nothing is queued.
