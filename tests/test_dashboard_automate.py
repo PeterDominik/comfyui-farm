@@ -212,7 +212,7 @@ class PickedShots(unittest.TestCase):
         self.assertEqual((b["open"], b["says"]), (False, "All 2 shots, and new ones as they are added"))
         self.assertEqual([x["open"] for x in picking], [False, False])
 
-    def test_select_all_and_invert(self):                     # decision 0XXX
+    def test_select_all_and_invert(self):                     # decision 0212
         shots = ["301011_0010", "301011_0070", "301011_0080"]
         every, flipped, none, found, flipped_found, kept = self.run_js(
             ["automatePickShots", [shots, [], "", "all"]],

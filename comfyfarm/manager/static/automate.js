@@ -152,7 +152,7 @@ function automateSeqBoxes(spec, opts, picking) {
   });
 }
 
-// Select all and Invert in a sequence's box (decision 0XXX): on the shots its search finds, every shot without a
+// Select all and Invert in a sequence's box (decision 0212): on the shots its search finds, every shot without a
 // search; a picked shot the search leaves out stays picked. The picked list, in the sequence's order.
 function automatePickShots(all, picked, find, how) {
   const t = String(find || "").trim().toLowerCase();

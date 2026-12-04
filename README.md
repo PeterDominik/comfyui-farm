@@ -2602,7 +2602,7 @@ its title (decision 0202).
    show or some sequences (listed from the show's shots in ShotGrid, with how many). Each
    picked sequence takes all its shots, new ones too, or *Pick shots*: only the shots clicked
    (search them), and none added later. *Select all* picks every shot, or every one the search
-   finds, to click the few to leave out; *Invert* swaps the picked and the rest (decision 0XXX).
+   finds, to click the few to leave out; *Invert* swaps the picked and the rest (decision 0212).
    The context is written for you: `hm152_` for a whole sequence, `hm151_1290$` for a picked shot.
 2. **Workflow:** picked as on Submit, among those a status flip can run: one input, named
    `input`, that takes frames or a clip, nothing else required. That includes the outside
