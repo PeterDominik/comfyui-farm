@@ -1102,6 +1102,7 @@
 
 <script src="/catalog.js"></script>
 <script src="/gateway.js"></script>
+<script src="/queue.js"></script>
 <script src="/spend.js"></script>
 <script>
 const $ = (s, el = document) => el.querySelector(s);
@@ -1115,7 +1116,7 @@ const state = { jobs: new Map(), workers: new Map(), workflows: [], auth: false,
 
 $("#user").value = store.get("comfyfarm.user");
 $("#key").value = store.get("comfyfarm.key");
-$("#user").onchange = e => { store.set("comfyfarm.user", e.target.value.trim()); render(); };
+$("#user").onchange = e => { store.set("comfyfarm.user", e.target.value.trim()); queueForget(); render(); };
 $("#key").onchange = e => { store.set("comfyfarm.key", e.target.value.trim()); boot(); };
 
 function headers(json) {
@@ -1164,6 +1165,8 @@ function showTab(tab) {
   if (admin) store.set("comfyfarm.admin", tab);
   tabsMoved = false; tabInView();
   store.set("comfyfarm.tab", tab);
+  if (tab === "queue") render();                // drawn only while open (queue.js)
+  if (tab === "machines") renderWorkers();
   if (tab === "batch") window.batchShown?.();   // batch.js
   if (tab === "automate") window.automateShown?.();   // automate.js: Daiquiri Automates
   if (tab === "machines") { window.envsShown?.(); window.gpuShown?.(); }   // environments.js, gpu_history.js
@@ -1301,6 +1304,7 @@ function renderWorkers() {
   const up = ws.filter(w => w.online && w.connected && w.checked !== false && !w.farm_nodes && !w.drained).length;   // taking jobs
   $("#machineCount").textContent = ws.length ? ` · ${up}/${ws.length} online` : "";   // on Queue: why a job waits
   $("#machinesKicker").textContent = ws.length ? `${up} of ${ws.length} taking jobs` : "No machine has checked in";
+  if ($("#tab-machines").hidden) return;         // drawn while the Machines page is open; opening it draws it
   $("#machines").innerHTML = ws.length ? ws.map(w => {
     const [st, cls] = machineState(w);
     const running = [...state.jobs.values(), ...[...state.batches.values()].flatMap(m => [...m.values()])]
@@ -1710,37 +1714,16 @@ function detail(j) {
 const wfLabel = name => state.workflows.find(w => w.name === name)?.label || name || "";
 function render() {
   window.batchJobs?.();                         // batch.js: its sent rows' state
-  const rows = visible();
-  $("#jobs").innerHTML = rows.length ? rows.map(j => {
-    const took = j.finished_at && (j.started_at || j.dispatched_at) ? dur(j.finished_at - (j.started_at || j.dispatched_at))
-               : j.started_at ? dur(Date.now() / 1000 - j.started_at) : "";
-    const left = j.eta_at != null && ACTIVE.includes(j.status) ? Math.max(0, j.eta_at - Date.now() / 1000) : null;
-    const eta = left == null ? "" : left < 5 ? "soon" : "~" + about(left);
-    const wait = j.status === "queued" ? [j.queue_position ? "#" + j.queue_position : "", eta && eta !== "soon" ? "done in " + eta : eta].filter(Boolean).join(" · ")
-               : eta && eta !== "soon" ? eta + " left" : eta;
-    const pct = Math.round((j.progress || 0) * 100);
-    return `<tr class="row" data-id="${j.id}">
-      <td class="mono">${esc(j.short_id)}</td>
-      <td>${esc(j.name)}${j.info?.version ? ` <span class="muted">v${String(j.info.version).padStart(3, "0")}</span>` : ""}${j.kind === "set" ? ` <span class="muted">· ${j.info?.set?.batches} batches</span>` : ""}</td>
-      <td class="wfcell" title="${esc(j.workflow)}">${esc(wfLabel(j.workflow))}${j.info?.cost ? ` <span class="muted" title="${esc(spendLine(j))}">· ${esc(spendShort(j))}</span>` : ""}</td>
-      <td class="wfcell">${j.kind === "set" ? "per batch" : j.worker ? esc(j.worker)
-        : j.next_worker ? `<span class="muted" title="Expected to take it, from the queue and past run times">→ ${esc(j.next_worker)}</span>` : ""}</td>
-      <td>${esc(j.user)}</td>
-      <td><span class="badge s-${esc(j.status)}">${esc(j.status)}</span></td>
-      <td>${["running", "postprocessing", "dispatched"].includes(j.status) || j.status === "done"
-             ? `<div class="bar${j.status === "done" ? " done" : ""}"><i style="width:${pct}%"></i></div><div class="stage">${esc(j.stage || "")} ${pct}%</div>`
-             : `<div class="stage ${j.status === "failed" ? "err" : ""}">${esc(j.status === "failed" ? j.error : (j.stage || ""))}</div>`}</td>
-      <td class="muted" style="white-space:nowrap" title="${left != null ? "When it should be done, from past runs of this workflow on that machine's GPU type" : ""}">${esc(wait)}</td>
-      <td class="muted" title="${new Date(j.created_at * 1000).toLocaleString()}">${ago(j.created_at)}</td>
-      <td class="muted">${took}</td>
-      <td style="white-space:nowrap">${(j.warnings || []).length ? '<span class="warn" title="has warnings">!</span>' : ""}${j.outputs?.preview ? ' <span class="muted" title="Has a preview movie: open the job to play it">▶</span>' : ""}${pubMark(j)}</td>
-    </tr>${state.open.has(j.id) ? detail(j) : ""}`;
-  }).join("") : `<tr><td colspan="11" class="empty">No ${state.filter === "all" ? "" : state.filter} jobs.</td></tr>`;
   const active = [...state.jobs.values()].filter(j => !["done", "failed", "cancelled"].includes(j.status)).length;
   $("#queueCount").textContent = active ? ` ${active} active` : "";
   const running = [...state.jobs.values()].filter(j => ON_MACHINE.includes(j.status)).length;
   $("#queueKicker").textContent = active ? `${running} running · ${active - running} waiting` : "Nothing running";
   renderWorkers();   // the Machines tab lists what each machine runs
+  // The table is drawn while the Queue tab is open, and then only the jobs that changed (queue.js, decision 0091);
+  // opening the tab draws it.
+  if ($("#tab-queue").hidden) return;
+  queueDraw($("#jobs"), visible().map(j => [j.id, queueRow(j)]),
+            `<tr><td colspan="11" class="empty">No ${state.filter === "all" ? "" : state.filter} jobs.</td></tr>`);
   // Re-attach the same <video> elements so playback survives live updates.
   document.querySelectorAll(".vslot").forEach(slot => {
     let v = videos.get(slot.dataset.vid);
@@ -1748,8 +1731,33 @@ function render() {
       v = Object.assign(document.createElement("video"), { controls: true, loop: true, muted: true, preload: "metadata", src: slot.dataset.src });
       videos.set(slot.dataset.vid, v);
     }
-    slot.appendChild(v);
+    if (v.parentNode !== slot) slot.appendChild(v);
   });
+}
+function queueRow(j) {                          // a job's rows in the table: its row, and its details while open
+  const took = j.finished_at && (j.started_at || j.dispatched_at) ? dur(j.finished_at - (j.started_at || j.dispatched_at))
+             : j.started_at ? dur(Date.now() / 1000 - j.started_at) : "";
+  const left = j.eta_at != null && ACTIVE.includes(j.status) ? Math.max(0, j.eta_at - Date.now() / 1000) : null;
+  const eta = left == null ? "" : left < 5 ? "soon" : "~" + about(left);
+  const wait = j.status === "queued" ? [j.queue_position ? "#" + j.queue_position : "", eta && eta !== "soon" ? "done in " + eta : eta].filter(Boolean).join(" · ")
+             : eta && eta !== "soon" ? eta + " left" : eta;
+  const pct = Math.round((j.progress || 0) * 100);
+  return `<tr class="row" data-id="${j.id}">
+    <td class="mono">${esc(j.short_id)}</td>
+    <td>${esc(j.name)}${j.info?.version ? ` <span class="muted">v${String(j.info.version).padStart(3, "0")}</span>` : ""}${j.kind === "set" ? ` <span class="muted">· ${j.info?.set?.batches} batches</span>` : ""}</td>
+    <td class="wfcell" title="${esc(j.workflow)}">${esc(wfLabel(j.workflow))}${j.info?.cost ? ` <span class="muted" title="${esc(spendLine(j))}">· ${esc(spendShort(j))}</span>` : ""}</td>
+    <td class="wfcell">${j.kind === "set" ? "per batch" : j.worker ? esc(j.worker)
+      : j.next_worker ? `<span class="muted" title="Expected to take it, from the queue and past run times">→ ${esc(j.next_worker)}</span>` : ""}</td>
+    <td>${esc(j.user)}</td>
+    <td><span class="badge s-${esc(j.status)}">${esc(j.status)}</span></td>
+    <td>${["running", "postprocessing", "dispatched"].includes(j.status) || j.status === "done"
+           ? `<div class="bar${j.status === "done" ? " done" : ""}"><i style="width:${pct}%"></i></div><div class="stage">${esc(j.stage || "")} ${pct}%</div>`
+           : `<div class="stage ${j.status === "failed" ? "err" : ""}">${esc(j.status === "failed" ? j.error : (j.stage || ""))}</div>`}</td>
+    <td class="muted" style="white-space:nowrap" title="${left != null ? "When it should be done, from past runs of this workflow on that machine's GPU type" : ""}">${esc(wait)}</td>
+    <td class="muted" title="${new Date(j.created_at * 1000).toLocaleString()}">${ago(j.created_at)}</td>
+    <td class="muted">${took}</td>
+    <td style="white-space:nowrap">${(j.warnings || []).length ? '<span class="warn" title="has warnings">!</span>' : ""}${j.outputs?.preview ? ' <span class="muted" title="Has a preview movie: open the job to play it">▶</span>' : ""}${pubMark(j)}</td>
+  </tr>${state.open.has(j.id) ? detail(j) : ""}`;
 }
 const videos = new Map();
 
@@ -1795,7 +1803,7 @@ for (const [id, key] of [["#scope", "scope"], ["#filter", "filter"]]) {
     state[key] = e.target.dataset.v;
     $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b === e.target));
     if (key === "filter" && state.filter !== "active") refreshJobs();
-    render();
+    queueForget(); render();
   });
 }
 
@@ -2108,22 +2116,28 @@ function connect() {
 let pending = false;
 function scheduleRender() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; render(); }); } }
 
-async function refreshJobs() {
+// Every 15 s, and when the browser tab comes back: queue positions and ETAs (live updates don't
+// carry them). Not while the tab is in the background: the live updates keep the jobs meanwhile.
+async function refreshJobs(always) {
+  if (document.hidden && !always) return;
   try {
     const q = state.filter === "active" ? "?active=true&limit=500" : "?limit=500";
-    (await api("/api/v1/jobs" + q)).jobs.forEach(upsert);
-    for (const id of state.batches.keys()) await loadBatches(id);   // open sets' batches
-    (await api("/api/v1/workers")).workers.forEach(w => state.workers.set(w.name, w));
-    state.runTimes = (await api("/api/v1/run-times")).run_times;
+    const [jobs, workers, times] = await Promise.all([api("/api/v1/jobs" + q), api("/api/v1/workers"), api("/api/v1/run-times")]);
+    jobs.jobs.forEach(upsert);
+    workers.workers.forEach(w => state.workers.set(w.name, w));
+    state.runTimes = times.run_times;
+    await Promise.all([...state.batches.keys()].map(id => loadBatches(id)));   // open sets' batches
     renderWorkers(); renderRunTimes(); render();
   } catch (err) { /* shown via the live indicator */ }
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshJobs(); });
 
 async function boot() {
   try {
     const h = await fetch("/api/v1/health").then(r => r.json());
     state.auth = h.auth;
     $("#keyBox").hidden = !h.auth; $("#userBox").hidden = h.auth;
+    const jobs = refreshJobs(true);           // the jobs come while the workflows and the menus load
     const wfs = await api("/api/v1/workflows");
     state.workflows = wfs.workflows;
     $("#wfSelect").innerHTML = state.workflows.map(w => `<option value="${esc(w.name)}">${esc(w.label)}</option>`).join("");
@@ -2134,7 +2148,8 @@ async function boot() {
     window.batchInit?.();                     // batch.js: its workflow list, the table kept from before
     window.automateInit?.();                  // automate.js: shown while Automates are on
     window.sgInit?.();                        // shotgrid.js: the From ShotGrid dialog (/#shotgrid), the drop zone
-    await refreshJobs();
+    await jobs;
+    queueForget(); render();                  // now with the workflows' names
     if (ws) { ws.onclose = null; ws.close(); }
     connect();
   } catch (err) {
@@ -2143,7 +2158,9 @@ async function boot() {
 }
 if (!deepLink(location.hash)) showTab(location.hash.slice(1) || store.get("comfyfarm.tab") || "submit");
 setInterval(refreshJobs, 15000);   // keeps queue positions / ETAs fresh
-setInterval(() => { if (visible().some(j => j.status === "running")) render(); }, 1000);
+setInterval(() => {   // a running job's time: only while the Queue tab is open and seen
+  if (!document.hidden && !$("#tab-queue").hidden && visible().some(j => j.status === "running")) render();
+}, 1000);
 boot();
 </script>
 <div id="dropHint" hidden></div>

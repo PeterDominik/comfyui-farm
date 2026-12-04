@@ -631,3 +631,10 @@ Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Clou
   pipeline's client as the menu's sync does; *Published* lists the farm's Automates on every
   show, to edit, copy to another show, hold or delete. Next: Peter tries it on raa with a dry
   run Automate, and checks Hold's status code on Rodeo's site.
+
+  Round 4 of Peter's feedback (4 December): first the page made faster without changing how it
+  looks (0091): the queue drawn only where a job changed and only while its tab is open, the
+  Automate tab's ShotGrid reads when it opens, the jobs refreshed in parallel and not in a
+  background tab, the text gzipped. Then the header (logo left, tabs centred, the rest right)
+  with pages the window's full width and the Batch table fixed; a Provider column in the queue;
+  Automates on chosen shots, with their steps set apart; and Batch's Variations.

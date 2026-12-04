@@ -3240,6 +3240,11 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   object each, for a log collector. Fields: `ts` (UTC), `level`, `logger`, `role` (`manager` or
   `agent`), `host`, `agent` (its name, on an agent), `msg`, and, when the line is about one, `job`
   (the 8-character id) and `worker`; `error` holds a traceback. Off by default.
+- **Dashboard speed:** the manager gzips the dashboard's page, its scripts and the API's answers
+  for a browser that takes them (previews, pictures and fonts as they are). The Queue table is
+  drawn while the tab is open, and then only the jobs that changed; the Automate tab reads
+  ShotGrid when it is opened; a browser tab in the background gets the live updates but asks for
+  nothing else (decision 0091).
 - **State:** `data/comfyfarm.db` (SQLite). Back it up or delete it; nothing else depends on it.
 - **Restarts:**
   - Manager restarts mid-job: agents carry on, and report what finished meanwhile when it's back.

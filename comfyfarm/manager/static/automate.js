@@ -25,7 +25,7 @@ const AUTO_BLANK = {
   tokens: "", workflow: "", params: {}, publish: false, publish_step: "", template: "", publish_description: "",
   dry_run: false, name: "", description: "", id: null };
 const auto = { opts: null, spec: null, built: null, tried: null, picker: null, timer: 0, asked: 0, stepFind: "",
-               wired: false, page: "new", list: null, listShow: "", publishing: false };
+               wired: false, page: "new", list: null, listShow: "", publishing: false, drawn: false };
 
 // ------------------------------------------------------------- what the page says
 // A check's mark: ✓ it passes, ✕ it doesn't, – the farm can't tell.
@@ -197,12 +197,14 @@ async function automateInit() {
   auto.spec = automateRestore();
   if (!auto.spec.show) auto.spec.show = (auto.opts.shows || [])[0] || "";
   automateWire();
-  await automateLoad(auto.spec.show);
-  if (store.get(AUTO_PAGE_KEY) === "published") automatePage("published");
+  // The show's options (from ShotGrid) and the list are read when the tab opens, not with the page
+  // (decision 0091): most visits to the dashboard never open it.
+  automatePage(store.get(AUTO_PAGE_KEY) === "published" ? "published" : "new", false);
+  if (!$("#tab-automate").hidden) automateShown();
 }
 
 // New (the form) or Published (the farm's Automates on every show).
-function automatePage(page) {
+function automatePage(page, load = true) {
   auto.page = page === "published" ? "published" : "new";
   store.set(AUTO_PAGE_KEY, auto.page);
   $("#autoPages").querySelectorAll("button").forEach(b => {
@@ -217,7 +219,8 @@ function automatePage(page) {
       + "farm, which runs the workflow on its frames and can publish the result as a daily."
     : "Every Daiquiri Automate that runs the farm's graph, on every show. Edit one, copy it to another show, hold "
       + "it (Daiquiri skips it) or delete it. Others stay as they are, in ShotGrid.";
-  if (auto.page === "published") automateList();
+  if (load && auto.page === "published") automateList();
+  else if (load && !auto.drawn && auto.opts?.enabled && auto.spec) automateLoad(auto.spec.show);   // New, first time
 }
 
 function automateOff(why) {
@@ -235,6 +238,7 @@ async function automateLoad(show, refresh) {
     return;
   }
   const o = auto.opts, s = auto.spec;
+  auto.drawn = true;
   if (s.statuses == null) {
     s.statuses = (o.default_statuses || []).filter(v => !o.statuses || o.statuses.some(x => x.value === v));
   }
@@ -517,7 +521,7 @@ function automateOpen(spec) {
   $("#aTried").innerHTML = "";
   $("#aMsg").textContent = "";
   automateKeep();
-  automatePage("new");
+  automatePage("new", false);
   automateLoad(spec.show);
 }
 
