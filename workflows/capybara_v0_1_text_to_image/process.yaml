@@ -16,7 +16,7 @@ tag: capybarav01tex             # in the output file names: <source>.capybarav01
 task: image                     # in the menus: ComfyUI Local > Image > Capybara Text to Image
 hidden: true                    # until it has run on a farm GPU; then take this line out
 
-# The weights it loads and their licence (decisions 0044, 0070, 0094). Licences policy.yaml doesn't
+# The weights it loads and their licence (decisions 0044, 0070, 0095). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. Tencent Hunyuan Community
 # Licence: territory and user limits: rnd only until reviewed. capybara-license: not confirmed when
 # ported, so rnd only until reviewed.

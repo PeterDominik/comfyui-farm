@@ -25,7 +25,7 @@ def publishes(wf):          # as the publisher says while publishing is on: not 
 class Fit(unittest.TestCase):
     def test_the_farms_workflows(self):
         got = {wf.name: M.fit(wf, publishes(wf) is not None) for wf in REGISTRY.workflows.values()}
-        # The ports from ComfyUI's templates stay out of the menu until each has run on a GPU (decision 0094).
+        # The ports from ComfyUI's templates stay out of the menu until each has run on a GPU (decision 0095).
         self.assertEqual({(f["open"], f["submit"], f["publish"]) for n, f in got.items() if n in PORTED},
                          {(False, False, False)})
         self.assertEqual({n: (f["open"], f["submit"], f["publish"]) for n, f in got.items() if n not in PORTED},

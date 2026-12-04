@@ -17,7 +17,7 @@ tag: chroma1radianc             # in the output file names: <source>.chroma1radi
 task: image                     # in the menus: ComfyUI Local > Image > Chroma1 Radiance Text to Image
 hidden: true                    # until it has run on a farm GPU; then take this line out
 
-# The weights it loads and their licence (decisions 0044, 0070, 0094). Licences policy.yaml doesn't
+# The weights it loads and their licence (decisions 0044, 0070, 0095). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared.
 models:
   - {file: T5/t5xxl_fp8_e4m3fn_scaled.safetensors, licence: apache-2.0}
