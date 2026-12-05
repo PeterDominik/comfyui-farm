@@ -165,8 +165,9 @@ def input_row(node) -> str:
 
 
 def _eval(node, name: str) -> str:
+    # evalAsString: a menu's eval() is the picked item's index, its token is what is compared.
     parm = node.parm(name)
-    return str(parm.eval()).strip() if parm is not None else ""
+    return str(parm.evalAsString()).strip() if parm is not None else ""
 
 
 def node_name(workflow: str) -> str:
