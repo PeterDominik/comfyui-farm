@@ -230,8 +230,9 @@ class Number:
 
 
 class Published:
-    def __init__(self, number, status, paths):
+    def __init__(self, number, status, paths, metadata=None, user=""):
         self.versionNumber, self.status, self.path = Number(number), status, tuple(paths)
+        self.metadata, self.user = dict(metadata or {}), user
 
 
 class Publish:
@@ -352,6 +353,110 @@ class Resolve(unittest.TestCase):
                       str(e.exception))
 
 
+# What a Houdini submit hands the slapcomp's job, as the pipeline writes each into the precomp's metadata.
+STREAM_ITEM = ("<PublishedFile context='<Asset project='bri3' name='envSchool' step='env'>', publishName='%s', "
+               "publishType='%s', version='v%d' published>")
+WORKFILE = "env.houdini.untitled"
+
+
+def made_by(workfile, user="peterd", escaped=False):
+    """A precomp's metadata and artist: the render it read, and the submit's Houdini workfile (asset review
+    leaves the workfile out: None)."""
+    items = [STREAM_ITEM % ("env.beauty", "render", 4)]
+    if workfile is not None:
+        items.append(STREAM_ITEM % (WORKFILE, "workfile", workfile))
+    if escaped:
+        items = [item.replace("'", "\\'") for item in items]
+    return {"metadata": {"user/publishedFilesToApprove": items, "user/frameRange": [1001, 1007]}, "user": user}
+
+
+def submits():
+    """Four submits of the slapcomp: v7 (workfile v3), v8 (v4), v9 by another artist (v5), v10 still rendering."""
+    return {SCHOOL: [
+        Publish(NAME, "precomp", [Published(7, "apr", ["/s/v7/x.1001-1007#.exr"], **made_by(3)),
+                                  Published(8, "new", ["/s/v8/x.1001-1007#.exr"], **made_by(4)),
+                                  Published(9, "new", ["/s/v9/x.1001-1007#.exr"], **made_by(5, user="annab")),
+                                  Published(10, "ip", ["/s/v10/x.1001.exr"], **made_by(6))]),
+        Publish("env.review", "precomp", [Published(1, "new", ["/s/r1/x.mov"], **made_by(None)),
+                                          Published(2, "new", ["/s/r2/x.mov"], **made_by(None, user="annab")),
+                                          Published(3, "new", ["/s/r3/x.mov"], **made_by(None)),
+                                          Published(4, "new", ["/s/r4/x.mov"], **made_by(None, user="annab"))]),
+        Publish("env.escaped", "precomp", [Published(1, "new", ["/s/e1/x.mov"], **made_by(4, escaped=True))])]}
+
+
+class FromTheJobAbove(unittest.TestCase):
+    """version=job: the version the jobs above made in this submit (decision 0234)."""
+
+    def setUp(self):
+        contexts, package, self.manager = stand_in(submits())
+        patch = mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                              "rdo_publish_pipeline.manager": self.manager})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def resolve(self, more, name=NAME):
+        ref = G.reference("publish: project=bri3 asset=envSchool type=precomp name=%s version=job %s" % (name, more))
+        return G.resolve(ref, G.Pipeline())
+
+    def test_the_words(self):
+        ref = G.reference("publish: project=p asset=a type=precomp name=n version=job job=%s:v4 after=7 by=peterd"
+                          % WORKFILE)
+        self.assertEqual((ref["version"], ref["job"], ref["after"], ref["by"]), ("job", (WORKFILE, 4), 7, "peterd"))
+        for words, why in (("version=job", "doesn't say which submit (job= or after=)"),
+                           ("version=job job=untitled", "it is the submit's workfile, <name>:v<number>"),
+                           ("version=job after=v7", "after=v7: it is a version number")):
+            with self.subTest(words=words), self.assertRaises(G.PublishError) as e:
+                G.reference("publish: project=p asset=a type=precomp name=n " + words)
+            self.assertIn(why, str(e.exception))
+
+    def test_the_version_whose_stream_names_the_submits_workfile(self):
+        got = self.resolve("job=%s:v4 after=7 by=peterd" % WORKFILE)
+        self.assertEqual((got["version"], got["frames"]), (8, "/s/v8/x.%04d.exr 1001-1007"))     # not the newer v9
+        self.assertEqual(got["how"], "its stream names this submit's workfile, env.houdini.untitled v4")
+        self.assertEqual(self.resolve("job=%s:v5 after=7 by=peterd" % WORKFILE)["version"], 9)   # whoever made it
+        self.assertEqual(self.resolve("job=%s:v3" % WORKFILE)["version"], 7)                     # without after=
+        self.assertEqual(self.resolve("job=%s:v4" % WORKFILE, name="env.escaped")["version"], 1)  # quotes escaped
+
+    def test_only_the_workfiles_own_name_and_version_count(self):
+        # The render in v9's stream is at v4 too, and the name is no prefix match: v4 of the workfile is v8's.
+        self.assertEqual(self.resolve("job=%s:v4" % WORKFILE)["version"], 8)
+        for words in ("job=env.houdini.untitle:v4", "job=env.beauty:v4", "job=%s:v40" % WORKFILE):
+            with self.subTest(words=words), self.assertRaises(G.PublishError) as e:
+                self.resolve(words)
+            self.assertIn("has no version from this submit (v7 apr, v8 new, v9 new, v10 ip; v7, v8, v9, v10 made "
+                          "by another submit)", str(e.exception))
+
+    def test_a_version_of_another_submit_is_never_taken(self):
+        # The submit's own slapcomp made nothing (workfile v7): v8 and v9 are newer, finished, and other submits'.
+        with self.assertRaises(G.PublishError) as e:
+            self.resolve("job=%s:v7 after=7 by=peterd" % WORKFILE)
+        self.assertIn("has no version from this submit (v7 apr, v8 new, v9 new, v10 ip; it had v7 when submitted; "
+                      "v8, v9, v10 made by another submit). Did the job above fail", str(e.exception))
+
+    def test_the_submits_version_still_in_progress(self):
+        with self.assertRaises(G.PublishError) as e:
+            self.resolve("job=%s:v6 after=9" % WORKFILE)
+        self.assertIn("precomp %s v10 in bri3 envSchool is still in progress" % NAME, str(e.exception))
+
+    def test_no_workfile_in_the_stream_the_newest_finished_since_the_submit(self):
+        got = self.resolve("job=%s:v9 after=1 by=peterd" % WORKFILE, name="env.review")       # asset review
+        self.assertEqual(got["version"], 3)                                  # this artist's, not annab's v4
+        self.assertEqual(got["how"], "the newest finished since the submit (it had v1 then), published by peterd")
+        got = self.resolve("after=1 by=nobody", name="env.review")
+        self.assertEqual((got["version"], got["how"]), (4, "the newest finished since the submit (it had v1 then)"))
+        self.assertEqual(self.resolve("after=3 by=peterd", name="env.review")["version"], 4)   # the only one since
+
+    def test_nothing_made_since_the_submit(self):
+        for more, name, why in (
+                ("after=4 by=peterd", "env.review", "precomp env.review in bri3 envSchool has no version from "
+                 "this submit (v1 new, v2 new, v3 new, v4 new; it had v4 when submitted)"),
+                ("after=9 by=peterd", NAME, "(v7 apr, v8 new, v9 new, v10 ip; it had v9 when submitted)"),
+                ("job=%s:v9" % WORKFILE, "env.review", "Did the job above fail, or does it publish under another")):
+            with self.subTest(more=more), self.assertRaises(G.PublishError) as e:
+                self.resolve(more, name=name)
+            self.assertIn(why, str(e.exception))
+
+
 class ExecuteAPublish(Execute):
     """--input names a publish: the job is queued on the files of the version the rule takes."""
 
@@ -390,6 +495,17 @@ class ExecuteAPublish(Execute):
         with self.assertRaises(G.PublishError):
             self.run_graph(workflow="w", input=self.given + " version=approved file=nothing")
         self.assertEqual(self.calls, [])
+
+    def test_from_the_job_above_says_how_it_told(self):
+        contexts, package, manager = stand_in(submits())
+        with mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                           "rdo_publish_pipeline.manager": manager}):
+            result, log = self.run_graph(workflow="w", input=self.given + " version=job job=%s:v4 after=7 by=peterd"
+                                         % WORKFILE)
+        self.assertEqual(self.calls[-1][1]["params"]["input"], "/s/v8/x.%04d.exr 1001-1007")
+        self.assertEqual(result["sources"]["input"]["how"], "its stream names this submit's workfile, %s v4" % WORKFILE)
+        self.assertIn("input: precomp %s in bri3 envSchool, From the job above is v8 (new)" % NAME, log)
+        self.assertIn("input: v8 because its stream names this submit's workfile, %s v4" % WORKFILE, log)
 
     def test_a_path_needs_no_pipeline(self):
         with mock.patch.dict(sys.modules, {"rdo_context": None, "rdo_publish_pipeline": None}):

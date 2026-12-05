@@ -1001,7 +1001,7 @@ a wire only says which jobs run first. The rows:
 |---|---|
 | Type | the publish's type as ShotGrid has it (`precomp` for a slapcomp's result). Its menu lists the types the node's Context has |
 | Publish | the publish's name. Its menu lists the ones of that type in the node's Context; one that doesn't exist yet can be typed |
-| Version | **Latest** (versions still in progress, omitted or deleted are left out), **Latest Approved** (approved, pushed or final), or **Manual** and a number |
+| Version | **Latest** (versions still in progress, omitted or deleted are left out), **Latest Approved** (approved, pushed or final), **Manual** and a number, or **From the job above** (the version the job the node is wired after makes in this submit, below) |
 | Frame | for a workflow of one image: the first, middle or last frame, or a frame number |
 | Only files named | for a publish with several file sequences: part of the name of the one to read |
 | Reads | what the rule takes now, written by the node: `precomp env.primary.main.defPart in bri3 envBriarcliffSchool: Latest is v12 (apr) now.` |
@@ -1017,6 +1017,22 @@ then what those jobs made. Nothing is versioned or looked up for it at submit be
 - ShotGrid away at submit stops nothing: the job looks when it starts, and says what it found.
 
 The node needs no wire at all: with none, the AI job starts at once and reads what is published.
+
+**From the job above** (decision 0234). Wired after the slapcomp, Latest is usually the version
+that slapcomp made, but not always: another artist's submit, or your own next one, can publish a
+newer version before the AI job starts, and a slapcomp that made nothing leaves Latest on an
+older one. From the job above takes the version this submit made and no other. The node tells
+the graph job two things about the submit, and the job tells the version apart by them:
+
+| What the node says | How the job uses it |
+|---|---|
+| the submit's Houdini workfile (`job=env.houdini.untitled:v4`) | the pipeline publishes the workfile anew for every submit and hands it to the slapcomp's job, which keeps it in the precomp's metadata: the version whose metadata names this workfile is this submit's. Exact |
+| the newest finished version there was when the submit was checked (`after=12`), and the artist (`by=`) | when no version names a workfile at all (asset review leaves it out; a render has none): the newest finished version since, the artist's own if several are |
+
+A version that names another submit's workfile is never taken. When the submit made no version
+(the job above failed, or it publishes under another name), the AI job fails and says which
+versions there are. The rule needs a job above the node: with none, the check refuses it. Reads
+says which job that is and what the publish has now.
 
 **A render wired in twice is refused.** A render wired into the ComfyFarm node and into a
 dispatch node above it (the slapcomp) would get a version for each in one submit. The check says
@@ -1058,7 +1074,8 @@ does in Nuke:
 |---|---|
 | `project=`, then `asset=`, or `sequence=` and `shot=` | whose publish it is (a sequence alone, or the show alone, work too) |
 | `type=`, `name=` | the publish, as ShotGrid names it |
-| `version=` | `latest` (when left out), `approved`, or a number |
+| `version=` | `latest` (when left out), `approved`, a number, or `job`: the version the jobs above made in this submit |
+| `job=`, `after=`, `by=` | with `version=job`, which submit: its Houdini workfile (`job=env.houdini.untitled:v4`), the newest finished version there was at the submit (`after=12`), and the artist. One of the first two is needed |
 | `frame=` | `first`, `middle`, `last` or a number: one frame, for a workflow of one image |
 | `file=` | part of a file's name, when the publish holds several file sequences |
 
