@@ -1,12 +1,13 @@
 # 0232. ComfyFarm in the ROP network's right-click menu, as Nuke's node graph has it
 
-Date: 2026-12-05. Status: accepted. Changes part of 0210.
+Date: 2026-12-05. Status: accepted.
 
 ## Context
 
 Decision 0210 gave a ROP's own right-click menu one entry, which shows the farm's
 Provider > Task > Workflow tree in a dialog. It turned the Tab menu down: its entries are shelf
 tools, which it took to need a start-up script in a folder named after Houdini's Python version.
+This record changes that part of 0210; the entry 0210 added stays.
 
 Peter, 5 December: that entry was not what he asked for. He wants a right-click menu in the ROP
 network like the one in Nuke's node graph, where ComfyFarm > Provider > Task > Workflow are
