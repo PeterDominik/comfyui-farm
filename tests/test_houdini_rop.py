@@ -642,7 +642,7 @@ class FakePipeline:
     """The pipeline as the node reads it (R.Pipeline): a context's words, its types, its publishes."""
 
     def __init__(self, where, have):
-        self.where, self.have, self.asked = where, have, []
+        self.where, self.have, self.asked, self.published = where, have, [], None
 
     def context(self, node):
         return "the node's context"
@@ -656,6 +656,9 @@ class FakePipeline:
     def versions(self, context, kind, fresh=False):
         self.asked.append((kind, fresh))
         return {name: list(versions) for name, versions in self.have.get(kind, {}).items()}
+
+    def workfile(self):
+        return self.published
 
 
 ASSET = {"project": "bri3", "asset": "envBriarcliffSchool"}
@@ -673,9 +676,8 @@ def graph_script():
     return module
 
 
-class APublish(FormBase):
-    """The input as a publish placeholder (decision 0233): which publish and which version, in the
-    node's own context, written for the graph's lookup (decision 0230)."""
+class PublishBase(FormBase):
+    """A node whose pipeline is the stand-in, and a publish picked on it."""
 
     def setUp(self):
         super().setUp()
@@ -689,6 +691,11 @@ class APublish(FormBase):
         for key, value in dict({"cf_input": "publish", "cf_in_type": "precomp", "cf_in_name": name}, **parms).items():
             node.parm(key).set(value)
         return node
+
+
+class APublish(PublishBase):
+    """The input as a publish placeholder (decision 0233): which publish and which version, in the
+    node's own context, written for the graph's lookup (decision 0230)."""
 
     def test_the_reference(self):
         node = self.publish()
@@ -843,6 +850,7 @@ class APublish(FormBase):
 
     def test_the_pipelines_calls(self):
         """R.Pipeline against stand-ins of Rodeo's modules, written from their sources."""
+        self.assertIsNone(R.Pipeline.workfile(None))                         # no pipeline: no workfile
         contexts = types.ModuleType("rdo_context")
 
         class Project:
@@ -889,6 +897,110 @@ class APublish(FormBase):
                          {"env.primary.main.defPart": [(10, "apr"), (12, "new")]})
         self.assertEqual(calls, [("types", ("precomp", "render")), ("fresh", True, (asset, "precomp")),
                                  ("publishes", "precomp")])
+        # The submit's workfile, read from the text the pipeline hands the slapcomp's job.
+        core = types.ModuleType("rdo_houdini.autoPublish.core")
+        core.Publisher = types.SimpleNamespace(_publishedWorkfile=None)
+        modules = {"rdo_houdini": types.ModuleType("rdo_houdini"),
+                   "rdo_houdini.autoPublish": types.ModuleType("rdo_houdini.autoPublish"),
+                   "rdo_houdini.autoPublish.core": core}
+        with mock.patch.dict(sys.modules, modules):
+            self.assertIsNone(pipe.workfile())                               # outside a submit
+            core.Publisher._publishedWorkfile = (
+                "<PublishedFile context='<Asset project='bri3' name='envBriarcliffSchool' step='env'>', "
+                "publishName='env.houdini.untitled', publishType='workfile', version='v4' published>")
+            self.assertEqual(pipe.workfile(), ("env.houdini.untitled", 4))
+
+
+class FromTheJobAbove(PublishBase):
+    """Version: From the job above (decision 0000). The version the jobs above make in this submit,
+    told apart by the submit's Houdini workfile and by the newest version there was at the submit."""
+
+    NAMED = "publish: project=bri3 asset=envBriarcliffSchool type=precomp name=env.primary.main.defPart version=job"
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(R.getpass, "getuser", return_value="peterd")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_submit_notes_where_it_starts(self):
+        node = self.publish(cf_in_version="job")                             # after the slapcomp
+        with self.assertRaises(R.InputError) as e:                           # not checked yet, no submit running
+            R.input_value(node)
+        self.assertIn("can't tell this submit from the others", str(e.exception))
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(self.pipe.asked[-2], ("precomp", True))               # ShotGrid, not the session's list
+        self.assertEqual(R._state(node)["before"], {
+            "of": "precomp env.primary.main.defPart bri3 envBriarcliffSchool", "n": 12})     # v13 is in progress
+        self.assertEqual(R.input_value(node), self.NAMED + " after=12 by=peterd")
+        self.assertEqual(node.parm("cf_in_reads").eval(),
+                         "precomp env.primary.main.defPart in bri3 envBriarcliffSchool: the version the job above "
+                         "(slapcomp) makes in this submit. It has v12 (new) now.")
+
+    def test_the_submits_workfile_is_its_mark(self):
+        node = self.publish(cf_in_version="job")
+        R.on_submit(node, [])
+        self.pipe.published = ("env.houdini.untitled", 4)                    # a job above published it
+        self.assertEqual(R.input_row(node), self.NAMED + " job=env.houdini.untitled:v4 after=12 by=peterd")
+        ref = graph_script().reference(R.input_row(node))
+        self.assertEqual((ref["version"], ref["job"], ref["after"], ref["by"]),
+                         ("job", ("env.houdini.untitled", 4), 12, "peterd"))
+        self.pipe.published = ("a workfile", 4)                              # no word for the row: left out
+        self.assertEqual(R.input_value(node), self.NAMED + " after=12 by=peterd")
+
+    def test_a_publish_the_job_has_yet_to_make(self):
+        node = self.publish(name="env.primary.new.defPart", cf_in_version="job")
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(R._state(node)["before"]["n"], 0)
+        self.assertTrue(R.input_value(node).endswith("name=env.primary.new.defPart version=job after=0 by=peterd"))
+        self.assertIn("It has no finished version yet.", node.parm("cf_in_reads").eval())
+        self.assertEqual((R.newest_done(None), R.newest_done([(1, "ip")]), R.newest_done([(3, "omt"), (4, "ip")])),
+                         (0, 0, 3))
+
+    def test_no_job_above(self):
+        alone, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", parent=self.h.node("/out"))
+        self.publish(alone, cf_in_version="job")
+        self.pipe.versions = mock.Mock(side_effect=OSError("ShotGrid timed out"))     # said without ShotGrid
+        errors = []
+        R.on_submit(alone, errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Version is From the job above, and no job is above this node to make precomp "
+                      "env.primary.main.defPart. Wire the node after the job that publishes it (the slapcomp), or "
+                      "set Version to Latest.", errors[0].shortMessage)
+        self.assertEqual(alone.parm("cf_in_reads").eval(), "No job is above this node.")
+
+    def test_the_note_is_of_one_publish_and_one_submit(self):
+        node = self.publish(cf_in_version="job")
+        R.on_submit(node, [])
+        self.publish(node, name="env.primary.fog.defPart")                   # another publish since the check
+        with self.assertRaises(R.InputError):
+            R.input_value(node)
+        self.pipe.published = ("env.houdini.untitled", 5)
+        self.assertTrue(R.input_value(node).endswith("version=job job=env.houdini.untitled:v5 by=peterd"))
+        # ShotGrid away at the next submit: the older submit's number is dropped, not sent again.
+        self.publish(node, name="env.primary.main.defPart")
+        R.on_submit(node, [])
+        self.assertEqual(R._state(node)["before"]["n"], 12)
+        self.pipe.versions = mock.Mock(side_effect=OSError("ShotGrid timed out"))
+        self.assertEqual(R.on_submit(node, []), [])                           # the workfile still tells it
+        self.assertIsNone(R._state(node)["before"])
+        self.assertEqual(R.input_value(node), self.NAMED + " job=env.houdini.untitled:v5 by=peterd")
+        self.pipe.published = None
+        errors = []
+        R.on_submit(node, errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("ShotGrid didn't say which versions there are, and no job above has published the Houdini "
+                      "workfile", errors[0].shortMessage)
+
+    def test_the_other_rules_note_nothing(self):
+        node = self.publish()
+        R.on_submit(node, [])
+        self.assertNotIn("before", R._state(node))
+        self.assertEqual(node.parm("cf_in_version").items, ["latest", "approved", "manual", "job"])
+        with mock.patch.object(R.getpass, "getuser", return_value="Peter D"):
+            self.publish(node, cf_in_version="job")
+            R.on_submit(node, [])
+            self.assertTrue(R.input_value(node).endswith("version=job after=12"))     # a name of two words: no by=
 
 
 TREE = [{"label": "ComfyUI Local", "tasks": [

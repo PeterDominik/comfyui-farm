@@ -24,6 +24,9 @@ A publish as the input (decision 0233) is a placeholder, as a PlaceholderRdo is 
 type and name in the node's own context, and a version rule (Latest, Latest Approved, Manual).
 The node writes the graph a reference in words, and the graph job looks the version up when it
 starts (graphs/comfyfarm_houdini, decision 0230). A wire then only says which jobs run first.
+A fourth rule, From the job above (decision 0000), is the version those jobs make in this very
+submit: the node tells the graph the submit's Houdini workfile, which the pipeline publishes anew
+for each submit and hands to the slapcomp's job, and the newest version there was at the submit.
 
 The ROP network's right-click menu (the Tab menu) has ComfyFarm > Provider > Task > Workflow, as
 Nuke's node graph has it (decision 0232): shelf tools the client writes from the farm's menus
@@ -40,6 +43,7 @@ Layout of this file:
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import re
@@ -57,8 +61,10 @@ INPUT_MODES = ("auto", "slapcomp", "render", "publish", "path")
 INPUT_LABELS = ("Auto (the slapcomp above, else the render)", "The slapcomp's newest render",
                 "The render ROP's frames", "A publish", "A path")
 # A publish as the input (decision 0233): which one, and which of its versions the job reads when it starts.
-RULES = ("latest", "approved", "manual")
-RULE_LABELS = ("Latest", "Latest Approved", "Manual")
+# From the job above (decision 0000) is the version the jobs this node is wired after make in this submit.
+RULES = ("latest", "approved", "manual", "job")
+RULE_LABELS = ("Latest", "Latest Approved", "Manual", "From the job above")
+PLAIN = re.compile(r"^[A-Za-z0-9_.-]+$")       # a word the graph's reference can carry
 FRAMES = ("first", "middle", "last", "number")
 FRAME_LABELS = ("The first frame", "The middle frame", "The last frame", "A frame number")
 UNFINISHED, GONE, APPROVED = ("ip",), ("omt", "del", "void"), ("apr", "psh", "fin")    # ShotGrid's statuses
@@ -275,6 +281,19 @@ class Pipeline:
         return {str(p.name): sorted((int(number), str(status)) for number, status in p.statuses())
                 for p in self.store.getAllPublishes(context, kind)}
 
+    def workfile(self) -> tuple | None:
+        """The Houdini workfile this submit published, as (its publish's name, its version): the
+        pipeline publishes it once for a submit, when the first job above needs it, and forgets it
+        when the submit ends. Read from its text, which is what the slapcomp's job is handed.
+        None outside a submit, and when nothing above publishes one."""
+        try:
+            from rdo_houdini.autoPublish.core import Publisher
+            text = str(Publisher._publishedWorkfile or "")
+        except Exception:  # noqa: BLE001  a pipeline that keeps it elsewhere: the graph has its other way
+            return None
+        name, number = re.search(r"publishName='([^']+)'", text), re.search(r"version='v?(\d+)'", text)
+        return (name.group(1), int(number.group(1))) if name and number else None
+
 
 _pipeline: dict = {}
 
@@ -333,7 +352,41 @@ def publish_reference(node, pipe=None) -> str:
                          f"Set it in the node's Context rows.")
     parts = [f"{k}={where[k]}" for k in ("project", "sequence", "shot", "asset") if where.get(k)]
     parts += [f"{k}={words[k]}" for k in ("type", "name", "version", "frame", "file") if k in words]
+    if words["version"] == "job":
+        parts += submit_words(node, words, where, pipe)
     return "publish: " + " ".join(parts)
+
+
+def _of(words: dict, where: dict) -> str:
+    """Which publish a note in the node's state is about."""
+    return " ".join([words["type"], words["name"]] + [where[k] for k in ("project", "sequence", "shot", "asset")
+                                                      if where.get(k)])
+
+
+def newest_done(versions: list | None) -> int:
+    """The newest version that isn't in progress, 0 when there is none: what a submit starts from.
+    A version in progress may be this submit's own (a render above gets its version before the
+    node is checked), so it is not counted."""
+    return max([n for n, status in versions or [] if status not in UNFINISHED], default=0)
+
+
+def submit_words(node, words: dict, where: dict, pipe) -> list[str]:
+    """How the graph job tells this submit's version from any other (From the job above):
+    `job=` the submit's Houdini workfile, the exact mark when the slapcomp's job was handed it;
+    `after=` the newest version there was when the submit was checked; `by=` the artist."""
+    out = []
+    mark = pipe.workfile()
+    if mark and PLAIN.match(mark[0]):
+        out.append(f"job={mark[0]}:v{mark[1]}")
+    before = _state(node).get("before") or {}
+    if before.get("of") == _of(words, where):
+        out.append(f"after={int(before['n'])}")
+    if not out:
+        raise InputError(f"{node.path()}: Version is From the job above, and the node can't tell this submit "
+                         f"from the others: ShotGrid didn't say which versions there are, and no job above has "
+                         f"published the Houdini workfile. Press Check, or submit again once ShotGrid answers.")
+    artist = getpass.getuser()
+    return out + ([f"by={artist}"] if PLAIN.match(artist) else [])
 
 
 def pick_version(versions: list, rule):
@@ -409,10 +462,18 @@ def publish_state(node, fresh: bool = False, pipe=None) -> tuple[str, list[str]]
     context = pipe.context(node)
     where = " ".join(pipe.words(context).values())
     label, rule = f"{words['type']} {words['name']}", words["version"]
-    versions = pipe.versions(context, words["type"], fresh=fresh).get(words["name"])
-    said = f"v{rule}" if isinstance(rule, int) else RULE_LABELS[RULES.index(rule)]
     above = submitters_above(node)
     after = f"the job above ({above[0].name()})" if above else ""
+    if rule == "job" and not above:               # said without ShotGrid: the wiring alone decides it
+        return "No job is above this node.", [
+            f"{node.path()}: Version is From the job above, and no job is above this node to make {label}. "
+            f"Wire the node after the job that publishes it (the slapcomp), or set Version to Latest."]
+    versions = pipe.versions(context, words["type"], fresh=fresh).get(words["name"])
+    said = f"v{rule}" if isinstance(rule, int) else RULE_LABELS[RULES.index(rule)]
+    if rule == "job":
+        now = pick_version(versions or [], "latest")
+        return (f"{label} in {where}: the version {after} makes in this submit. "
+                + (f"It has v{now[0]} ({now[1]}) now." if now else "It has no finished version yet.")), []
     if versions is None:
         if above:
             return f"{label} is not in {where} yet: {after} has to publish it before this job starts.", []
@@ -465,7 +526,29 @@ def show_reads(node, fresh: bool = False) -> list[str]:
             reads.set(line)
         except Exception:  # noqa: BLE001  a locked parm: the line is a nicety
             pass
+    if fresh:
+        try:
+            before = submit_start(node)
+        except Exception:  # noqa: BLE001  not looked up: no number, rather than an older submit's
+            before = None
+        state = _state(node)
+        if state.get("before") != before:
+            state["before"] = before
+            _save(node, state)
     return problems
+
+
+def submit_start(node, pipe=None) -> dict | None:
+    """For From the job above: the newest version the publish has now, noted as the submit is
+    checked (ShotGrid was just asked), for the graph job to take a newer one. None for the other
+    rules."""
+    words = publish_words(node)
+    if words["version"] != "job":
+        return None
+    pipe = pipe or pipeline()
+    context = pipe.context(node)
+    versions = pipe.versions(context, words["type"]).get(words["name"])
+    return {"of": _of(words, pipe.words(context)), "n": newest_done(versions)}
 
 
 def _menu(items, current: str) -> list[str]:
@@ -640,13 +723,13 @@ def submit_problems(node) -> list[str]:
     if "form" not in _state(node):
         return []
     problems = refresh(node)
+    publish = show_reads(node, fresh=True)            # a publish: what ShotGrid has of it now
     try:
         input_value(node)
     except InputError as e:
-        problems.append(str(e))
-    else:
-        problems += show_reads(node, fresh=True)      # a publish: what ShotGrid has of it now
-    return problems + wired_twice(node)
+        if not publish:                               # else the publish's own problem says it already
+            problems.append(str(e))
+    return problems + publish + wired_twice(node)
 
 
 _errors: dict = {}
@@ -766,7 +849,9 @@ def _publish_rows(hou, one_image: bool) -> list:
         hou.MenuParmTemplate("cf_in_version", "Version", RULES, RULE_LABELS, default_value=0,
                              script_callback=READS_CALL, script_callback_language=python,
                              help="Which version the job reads, looked up when the job starts. Latest leaves out "
-                                  "versions still in progress."),
+                                  "versions still in progress. From the job above is the version the job this "
+                                  "node is wired after makes in this submit, whatever else is published "
+                                  "meanwhile."),
         number]
     manual, numbered = ' { cf_in_version != "manual" }', ' { cf_in_frame != "number" }'
     also = ["", "", "", manual]                         # when each row is hidden, beyond another Input
