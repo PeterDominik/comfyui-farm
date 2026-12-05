@@ -674,7 +674,7 @@ def graph_script():
 
 
 class APublish(FormBase):
-    """The input as a publish placeholder (decision 0000): which publish and which version, in the
+    """The input as a publish placeholder (decision 0233): which publish and which version, in the
     node's own context, written for the graph's lookup (decision 0230)."""
 
     def setUp(self):

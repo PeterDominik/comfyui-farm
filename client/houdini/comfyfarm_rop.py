@@ -20,7 +20,7 @@ One row, `input`, stays a Python expression evaluated as Tractor submits: the sl
 render (`latest:` and the path its Previous Renders shows; the graph takes the newest vN when it
 runs), the render ROP's frames, a typed path, or a publish.
 
-A publish as the input (decision 0000) is a placeholder, as a PlaceholderRdo is in Nuke: its
+A publish as the input (decision 0233) is a placeholder, as a PlaceholderRdo is in Nuke: its
 type and name in the node's own context, and a version rule (Latest, Latest Approved, Manual).
 The node writes the graph a reference in words, and the graph job looks the version up when it
 starts (graphs/comfyfarm_houdini, decision 0230). A wire then only says which jobs run first.
@@ -56,7 +56,7 @@ LATEST = "latest:"
 INPUT_MODES = ("auto", "slapcomp", "render", "publish", "path")
 INPUT_LABELS = ("Auto (the slapcomp above, else the render)", "The slapcomp's newest render",
                 "The render ROP's frames", "A publish", "A path")
-# A publish as the input (decision 0000): which one, and which of its versions the job reads when it starts.
+# A publish as the input (decision 0233): which one, and which of its versions the job reads when it starts.
 RULES = ("latest", "approved", "manual")
 RULE_LABELS = ("Latest", "Latest Approved", "Manual")
 FRAMES = ("first", "middle", "last", "number")
@@ -232,7 +232,7 @@ def mode_for(raw: dict, source: dict | None, input_param: str | None,
     return ("path", "", typed) if typed else ("auto", "", "")
 
 
-# ============================================================== a publish as the input (decision 0000)
+# ============================================================== a publish as the input (decision 0233)
 class Pipeline:
     """Rodeo's pipeline as the node reads it: the node's context, and the publishes ShotGrid has in
     it, through the calls Houdini's own publish menus make (rdo_houdini.nodeParmFactory._store).

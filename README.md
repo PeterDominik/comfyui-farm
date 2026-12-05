@@ -994,7 +994,7 @@ The input is worked out when Tractor submits:
 | A publish | a published file by name, as a PlaceholderRdo names one in Nuke (below) |
 | A path | as typed: `/path/x.%04d.exr 1001-1100` |
 
-**A publish as the input** (decision 0000). The input is a placeholder for a published file, and
+**A publish as the input** (decision 0233). The input is a placeholder for a published file, and
 a wire only says which jobs run first. The rows:
 
 | Row | What it is |
