@@ -989,11 +989,11 @@ The input is worked out when Tractor submits:
 
 | Input | What the farm gets |
 |---|---|
-| A publish | a published file, as a PlaceholderRdo names one in Nuke (below): by name, or whatever the slapcomp above publishes in this submit |
+| A placeholder | a published file, as a PlaceholderRdo names one in Nuke (below): by name, or whatever the slapcomp above publishes in this submit. The version is found when the job runs |
 | The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
 | A path | as typed: `/path/x.%04d.exr 1001-1100` |
 
-**What a new node starts as** (decision 0237). After a slapcomp it is A publish, Type `precomp`,
+**What a new node starts as** (decision 0237). After a slapcomp it is A placeholder, Type `precomp`,
 the Publish left empty, Version From the job above: the job takes whatever precomp that slapcomp
 publishes in this submit, and nothing is set by hand. No publish is named on the node, so nothing
 has to follow the slapcomp's template: a template that writes another precomp than the last one
@@ -1008,7 +1008,7 @@ last looked at, not what the template writes: with the template switched, the jo
 precomp of the other template and said nothing. A node made before that still says one of them is
 refused by the check, which says what to set.
 
-**A publish as the input** (decision 0233). The input is a placeholder for a published file, and
+**A placeholder as the input** (decisions 0233 and 0237). The input stands for a published file, and
 a wire only says which jobs run first. The rows:
 
 | Row | What it is |

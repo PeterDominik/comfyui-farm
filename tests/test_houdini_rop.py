@@ -391,6 +391,7 @@ class Input(Base):
     def test_the_inputs_that_read_previous_renders_are_gone(self):
         """Auto and The slapcomp's newest render (decision 0237): a node made before still says one."""
         self.assertEqual(R.INPUT_MODES, ("publish", "render", "path"))
+        self.assertEqual(R.INPUT_LABELS[0], "A placeholder")                  # as Nuke's: found when the job runs
         node, _ = self.create(self.slap)
         node.parm("cf_input").items = ["auto", "slapcomp", "render", "publish", "path"]     # as that node has it
         for old, label in (("auto", "Auto"), ("slapcomp", "The slapcomp's newest render")):
@@ -398,7 +399,7 @@ class Input(Base):
             with self.subTest(old=old), self.assertRaises(R.InputError) as e:
                 R.input_value(node)
             self.assertIn(f"its Input is {label}, which the farm no longer has", str(e.exception))
-            self.assertIn("Set Input to A publish with Version From the job above and leave the Publish empty",
+            self.assertIn("Set Input to A placeholder with Version From the job above and leave the Publish empty",
                           str(e.exception))
         self.slap.parm("image_filename").set("")                               # what its Previous Renders shows
         node.parm("cf_input").set("publish")                                   # is nothing to the node any more
@@ -803,9 +804,9 @@ class APublish(PublishBase):
         node = self.publish(name="")
         with self.assertRaises(R.InputError) as e:
             R.input_value(node)
-        self.assertIn("Input is A publish, and its Publish is empty", str(e.exception))
+        self.assertIn("Input is A placeholder, and its Publish is empty", str(e.exception))
         self.assertIn("Only Version From the job above can leave it empty", str(e.exception))
-        self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: Input is A publish"))
+        self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: Input is A placeholder"))
         node.parm("cf_in_type").set("")
         with self.assertRaises(R.InputError) as e:
             R.input_value(node)

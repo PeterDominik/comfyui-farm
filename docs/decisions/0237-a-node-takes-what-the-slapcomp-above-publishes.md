@@ -34,7 +34,9 @@ It tells the publish too.
   submit's workfile (`type=precomp version=job job=<workfile>:v<N>`). The graph job asks ShotGrid
   once for the entity's publishes of that type and takes the one whose newest versions name that
   workfile. It looks at the two newest versions of each publish that are not omitted or deleted.
-- **A node made after a slapcomp starts that way**: A publish, Type `precomp`, the Publish empty,
+- **The input is called A placeholder**, not A publish (Peter, 5 December): as a PlaceholderRdo in
+  Nuke, it stands for a publish and finds the version when the job runs. Only the label changes.
+- **A node made after a slapcomp starts that way**: A placeholder, Type `precomp`, the Publish empty,
   Version From the job above. Nothing is read from the slapcomp's Previous Renders. A node not
   wired yet starts the same, and its Check says it waits for a slapcomp.
 - **With only renders above it, a new node starts on The render ROP's frames.** That path is the

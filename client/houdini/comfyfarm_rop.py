@@ -20,7 +20,7 @@ Plan only gives the graph its --dryRun: the job looks up its input, asks the far
 One row, `input`, stays a Python expression evaluated as Tractor submits: a publish, the render
 ROP's frames, or a typed path.
 
-A publish as the input (decision 0233) is a placeholder, as a PlaceholderRdo is in Nuke: its
+The Input "A placeholder" (decision 0233) stands for a publish, as a PlaceholderRdo does in Nuke: its
 type and name in the node's own context, and a version rule (Latest, Latest Approved, Manual).
 The node writes the graph a reference in words, and the graph job looks the version up when it
 starts (graphs/comfyfarm_houdini, decision 0230). A wire then only says which jobs run first.
@@ -66,7 +66,9 @@ ANY_LABEL = "(whatever the slapcomp above publishes)"          # the Publish fie
 SUBMITTERS = ("tractor_rdo", "dispatch_graph_rdo", "dispatch_nuke_rdo", "dispatch_houdini_rdo", "dispatch_daily_rdo")
 PASS_THROUGH = ("merge", "null", "switch", "subnet", "output")     # tractorSubmit's connection nodes, but Fetch
 INPUT_MODES = ("publish", "render", "path")
-INPUT_LABELS = ("A publish", "The render ROP's frames", "A path")
+# "A placeholder", as a PlaceholderRdo is in Nuke: it stands for a publish, and the version is found when the
+# job runs. Its token stays `publish`, which nodes already made and the graph's reference say.
+INPUT_LABELS = ("A placeholder", "The render ROP's frames", "A path")
 # Two inputs nodes made before decision 0237 can still say. Both read the precomp named in the slapcomp's
 # Previous Renders, the newest version folder of it: a slapcomp whose template writes another name was read
 # as an older precomp of another template, without a word.
@@ -185,7 +187,7 @@ def input_value(node) -> str:
     if mode in REMOVED:
         raise InputError(f"{node.path()}: its Input is {REMOVED[mode]}, which the farm no longer has: it read the "
                          f"precomp named in the slapcomp's Previous Renders, which can be another template's. Set "
-                         f"Input to A publish with Version From the job above and leave the Publish empty (the job "
+                         f"Input to A placeholder with Version From the job above and leave the Publish empty (the job "
                          f"then takes whatever the slapcomp above publishes), or to The render ROP's frames.")
     if mode == "publish":
         return check(publish_reference(node), node.path())
@@ -311,7 +313,7 @@ def pipeline():
         try:
             _pipeline["it"] = Pipeline()
         except Exception as e:  # noqa: BLE001  whatever the packages raise as they load
-            raise InputError(f"Input is A publish, and this Houdini can't load the pipeline's lookup "
+            raise InputError(f"Input is A placeholder, and this Houdini can't load the pipeline's lookup "
                              f"({type(e).__name__}: {e}). Start Houdini from the pipeline, or pick another "
                              f"Input.") from None
     return _pipeline["it"]
@@ -327,7 +329,7 @@ def publish_words(node) -> dict:
         if not value and label == "Publish" and rule == "job":
             continue                  # whatever the slapcomp above publishes of that type (decision 0237)
         if not value:
-            raise InputError(f"{node.path()}: Input is A publish, and its {label} is empty. Pick one from its "
+            raise InputError(f"{node.path()}: Input is A placeholder, and its {label} is empty. Pick one from its "
                              f"menu, or type it as ShotGrid has it."
                              + (" Only Version From the job above can leave it empty: the job then takes whatever "
                                 "the slapcomp above publishes." if label == "Publish" else ""))
@@ -363,7 +365,7 @@ def publish_reference(node, pipe=None) -> str:
     pipe = pipe or pipeline()
     where = pipe.words(pipe.context(node))
     if not where.get("project") or not (where.get("asset") or where.get("sequence")):
-        raise InputError(f"{node.path()}: Input is A publish, and the node's Context names no asset or shot. "
+        raise InputError(f"{node.path()}: Input is A placeholder, and the node's Context names no asset or shot. "
                          f"Set it in the node's Context rows.")
     parts = [f"{k}={where[k]}" for k in ("project", "sequence", "shot", "asset") if where.get(k)]
     parts += [f"{k}={words[k]}" for k in ("type", "name", "version", "frame", "file") if k in words]
@@ -596,7 +598,7 @@ def start(node, one_frame: str = "") -> str:
     """What a new node reads when the form gave it no input (decision 0237), and the Input it is
     set to. With only renders above: the render's frames, or `one_frame` of them for a workflow
     of one image. Else it is the placeholder for what the slapcomp above publishes in this submit:
-    A publish, Type precomp, the Publish left empty, Version From the job above. That holds after
+    A placeholder, Type precomp, the Publish left empty, Version From the job above. That holds after
     a slapcomp with nothing to set, and a node not wired yet says what it waits for in its Check.
     A workflow of one image takes the frame at the playbar."""
     if upstream(node, (SLAPCOMP,)) is None:
@@ -917,7 +919,7 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool) -> lis
 
 
 def _publish_rows(hou, one_image: bool) -> list:
-    """The Input's rows for A publish, as a PlaceholderRdo has them: which publish (its type and
+    """The Input's rows for A placeholder, as a PlaceholderRdo has them: which publish (its type and
     name, with the pipeline's menus, or typed), which version, and what that reads now. The entity
     is the node's own Context. A workflow of one image also picks its frame."""
     python = hou.scriptLanguage.Python
