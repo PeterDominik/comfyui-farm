@@ -2407,7 +2407,7 @@ in `config.yaml`.
   output transform set to `default (color_picking)`, as WriteNukleus writes the PNG
   preprocess.
   - RGB only, cropped to the display window (`--ch R,G,B --croptofull`).
-  - An EXR with no plain R, G, B is read by its layer (decision NNNN). A Houdini render names its
+  - An EXR with no plain R, G, B is read by its layer (decision 0238). A Houdini render names its
     image `rgba.R`, `rgba.G`, `rgba.B`: the layer called `rgba` is the image, as Nuke reads it.
     Without one, the only layer that has R, G and B is. With several such layers and none called
     `rgba`, the job fails and names them. A single grey channel is copied into R, G and B.
