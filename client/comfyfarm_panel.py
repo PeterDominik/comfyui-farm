@@ -1270,6 +1270,8 @@ if QtWidgets is not None:
                 self.status_label.setText(f"<span style='color:#e0675b'>{html.escape(str(error))}</span>")
                 return
             health, workers, workflows, _ = result
+            if getattr(host, "catalog_loaded", None) is not None:       # Houdini: its right-click menu
+                host.catalog_loaded(self.model.catalog, workflows)
             self._show_status(health, workers)
             self._fill_pickers(workflow=self.wf_combo.currentData() or self.settings.value("workflow"))
             self._workflow_changed()

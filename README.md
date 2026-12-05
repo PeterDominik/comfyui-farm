@@ -945,11 +945,20 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
   Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below).
-- **Right-click a ROP ▸ ComfyFarm: add an AI node after this…** does the same without the
-  panel, as Nuke's Tab menu does (decision 0210): pick the workflow in the farm's
-  Provider ▸ Task ▸ Workflow tree, type what it needs that has no default (a prompt), and the
-  node is wired after that ROP. A workflow that takes one image gets the render's frame at the
-  playbar's. Its other settings are the farm's defaults.
+- **Right-click in a ROP network ▸ ComfyFarm ▸ Provider ▸ Task ▸ Workflow** does the same
+  without the panel, as Nuke's node graph does (decision 0232). It is Houdini's Tab menu, so
+  typing a workflow's name finds it too. Opened on a node's output, the node is wired after that
+  node; opened on empty space, after the selected ROP, else left where the menu was opened.
+  Nothing is asked: the node is the form, and says what it still needs. A workflow that takes one
+  image gets the render's frame at the playbar's.
+  The menu's entries are shelf tools the client writes from the farm's menus (for the session's
+  show) into your Houdini preferences, `toolbar/comfyfarm_workflows.shelf`, so they are there when
+  Houdini starts. They are written again when the panel connects, from **ComfyFarm ▸ Refresh the
+  workflows menu**, and from the menu's own **Refresh this menu from the farm**, which is all a
+  new install has until it is picked once. A workflow the farm dropped stays listed until Houdini
+  restarts, and says so when picked.
+- **Right-click a ROP ▸ ComfyFarm: add an AI node after this…** shows the same tree in a dialog
+  (decision 0210): a node's own right-click menu can't nest entries that change with the farm.
 
 #### The ComfyFarm dispatch node
 

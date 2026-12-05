@@ -286,6 +286,12 @@ def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_o
     return f"{node.name()} ({how})"
 
 
+def catalog_loaded(tree, workflows) -> None:
+    """The panel has loaded the farm's menus: the ROP network's right-click menu follows them."""
+    import comfyfarm_rop
+    comfyfarm_rop.catalog_loaded(tree, workflows)
+
+
 # ---------------------------------------------------------------- menu commands
 PANEL_INTERFACE = "comfyfarm"   # python_panels/comfyfarm.pypanel
 

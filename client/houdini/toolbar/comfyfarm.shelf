@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ComfyFarm in a ROP network's right-click (Tab) menu (this folder is on HOUDINI_PATH, and Houdini
+     loads every .shelf in a toolbar folder). The farm's workflows themselves are in a file the client
+     writes into each artist's Houdini preferences, toolbar/comfyfarm_workflows.shelf: this entry
+     writes it, and is all the menu has until it has been written once. -->
+<shelfDocument>
+  <tool name="comfyfarm_refresh_menu" label="Refresh this menu from the farm">
+    <toolMenuContext name="network">
+      <contextNetType>ROP</contextNetType>
+    </toolMenuContext>
+    <toolSubmenu>ComfyFarm</toolSubmenu>
+    <script scriptType="python"><![CDATA[import comfyfarm_rop
+comfyfarm_rop.refresh_menu(kwargs)]]></script>
+  </tool>
+</shelfDocument>
