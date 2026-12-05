@@ -989,7 +989,7 @@ frames: the newest `vN` folder beside the one in the path, when it runs), `--par
 ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` gives them. Installing
 it is a step on Rodeo's network: copy the folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
-**An input can name a publish** instead of a path (decision 0000), the way a PlaceholderRdo
+**An input can name a publish** instead of a path (decision 0230), the way a PlaceholderRdo
 does in Nuke:
 
 ```

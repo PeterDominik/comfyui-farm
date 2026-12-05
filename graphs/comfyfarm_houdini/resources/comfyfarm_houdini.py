@@ -15,7 +15,7 @@ twin for frames instead of a ShotGrid Version; comfyfarm_trigger, which Daiquiri
                                   the one in the path, now (the slapcomp's render: nothing reserves its
                                   version, so the newest when its job is done is the one it made).
                                   'publish: <key>=<value> ...' is a published file by name, looked up once,
-                                  now, with the studio pipeline's own lookup (decision 0000):
+                                  now, with the studio pipeline's own lookup (decision 0230):
                                       project=bri3 asset=envSchool        or  sequence=301011 shot=301011_0070
                                       type=precomp name=env.primary.main.defPart
                                       version=latest | approved | <number>          (latest when left out)
@@ -456,7 +456,7 @@ def execute(processInput, processArguments=None):
     frames = latest(given[len(LATEST):].strip()) if given.startswith(LATEST) else given
     if frames != given:
         _say("%s -> %s" % (given, frames))
-    # Every input that names a publish is looked up here, once, as the job starts (decision 0000).
+    # Every input that names a publish is looked up here, once, as the job starts (decision 0230).
     sources, pipeline = {}, None
     # A param is one only when it reads as the node writes it, 'publish: project=...': a prompt may say more.
     named = [("input", given)] + sorted((key, value.strip()) for key, value in extra.items()

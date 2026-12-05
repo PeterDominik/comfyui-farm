@@ -3,7 +3,7 @@ file is what build.py writes, with the parameters dispatchGraph needs; its scrip
 `latest:` frames, takes a publish's show and shot from the ROP's context, and asks the farm to
 plan or queue the job. The farm is a stand-in: nothing is queued.
 
-An input can name a publish (`publish: project=.. type=.. name=..`, decision 0000): the script
+An input can name a publish (`publish: project=.. type=.. name=..`, decision 0230): the script
 looks it up with the studio pipeline when the job starts. The pipeline here is a stand-in with
 the signatures of rdo_context and rdo_publish_pipeline.manager as their sources have them.
 
