@@ -458,6 +458,97 @@ class FromTheJobAbove(unittest.TestCase):
             self.assertIn(why, str(e.exception))
 
 
+CLOSEUP = "env.primary.shotsCloseup.defPart"
+
+
+def templates():
+    """Peter's scene of 5 December: the slapcomp's template was switched, so this submit (workfile v4) wrote
+    shotsCloseup, while main is what the other template wrote before. And a precomp of asset review."""
+    return {SCHOOL: [
+        Publish(NAME, "precomp", [Published(6, "apr", ["/s/v6/x.1001-1007#.exr"], **made_by(2)),
+                                  Published(7, "apr", ["/s/v7/x.1001-1007#.exr"], **made_by(3))]),
+        Publish(CLOSEUP, "precomp", [Published(1, "new", ["/s/c1/c.1001-1017#.exr"], **made_by(4)),
+                                     Published(2, "omt", ["/s/c2/c.mov"], **made_by(9))]),
+        Publish("env.review", "precomp", [Published(1, "new", ["/s/r1/x.mov"], **made_by(None))]),
+        Publish("env.beauty", "render", [Published(4, "new", ["/s/b4/b.1001-1017#.exr"], **made_by(4))])]}
+
+
+class OfTheSubmit(unittest.TestCase):
+    """version=job with no name=: whatever publish of the type this submit's jobs made (decision 0237)."""
+
+    def use(self, publishes):
+        contexts, package, self.manager = stand_in(publishes)
+        patch = mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                              "rdo_publish_pipeline.manager": self.manager})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def setUp(self):
+        self.use(templates())
+
+    def resolve(self, version, kind="precomp"):
+        ref = G.reference("publish: project=bri3 asset=envSchool type=%s version=job job=%s:v%d"
+                          % (kind, WORKFILE, version))
+        return G.resolve(ref, G.Pipeline())
+
+    def test_the_words(self):
+        ref = G.reference("publish: project=p asset=a type=precomp version=job job=%s:v4" % WORKFILE)
+        self.assertEqual((ref["version"], ref["job"]), ("job", (WORKFILE, 4)))
+        self.assertNotIn("name", ref)
+        # Only the submit's workfile can find a publish that isn't named.
+        for words in ("version=job after=7", "version=latest", "version=job", ""):
+            with self.subTest(words=words), self.assertRaises(G.PublishError) as e:
+                G.reference("publish: project=p asset=a type=precomp " + words)
+            self.assertIn("doesn't say which publish: name= missing", str(e.exception))
+
+    def test_the_publish_the_template_wrote(self):
+        got = self.resolve(4)
+        self.assertEqual((got["name"], got["version"], got["frames"]), (CLOSEUP, 1, "/s/c1/c.%04d.exr 1001-1017"))
+        self.assertEqual(got["how"], "it is the precomp whose stream names this submit's workfile, %s v4" % WORKFILE)
+        self.assertEqual(self.manager.calls, [(SCHOOL, None, "precomp")])               # one question of ShotGrid
+        self.assertEqual((self.resolve(3)["name"], self.resolve(3)["version"]), (NAME, 7))   # another submit's own
+        self.assertEqual(self.resolve(4, kind="render")["name"], "env.beauty")          # the type is the node's
+
+    def test_only_the_newest_versions_are_looked_at(self):
+        self.assertEqual(self.resolve(2)["version"], 6)                                 # main's last two
+        self.use({SCHOOL: [Publish(NAME, "precomp", [Published(n, "new", ["/s/x.mov"], **made_by(n))
+                                                     for n in (1, 2, 3)])]})
+        with self.assertRaises(G.PublishError):
+            self.resolve(1)                                                             # two newer since
+        self.assertEqual(self.resolve(2)["version"], 2)
+
+    def test_nothing_made_by_this_submit(self):
+        with self.assertRaises(G.PublishError) as e:
+            self.resolve(8)
+        self.assertIn("No precomp in bri3 envSchool was published by this submit (workfile %s v8; 3 looked at). "
+                      "Did the job above fail? Look at its job. env.review v1 names no workfile at all, as a "
+                      "slapcomp in asset review leaves it: if that is this submit's, pick it as the Publish"
+                      % WORKFILE, str(e.exception))
+        with self.assertRaises(G.PublishError) as e:
+            self.resolve(9)                                                             # closeup v2 was omitted
+        self.assertIn("No precomp in bri3 envSchool was published by this submit", str(e.exception))
+        with self.assertRaises(G.PublishError) as e:
+            self.resolve(4, kind="matte")
+        self.assertIn("bri3 envSchool has no matte publish at all, so the jobs above published none in this submit "
+                      "(workfile %s v4). Did the job above fail, or does it publish another type?" % WORKFILE,
+                      str(e.exception))
+
+    def test_a_template_that_writes_two(self):
+        self.use({SCHOOL: [Publish(NAME, "precomp", [Published(8, "new", ["/s/v8/x.mov"], **made_by(4))]),
+                           Publish(CLOSEUP, "precomp", [Published(1, "new", ["/s/c1/c.mov"], **made_by(4))])]})
+        with self.assertRaises(G.PublishError) as e:
+            self.resolve(4)
+        self.assertIn("The jobs above published 2 precomps in bri3 envSchool in this submit (workfile %s v4): "
+                      "%s v8, %s v1. Pick the one to read as the Publish on the ComfyFarm node, and submit again."
+                      % (WORKFILE, NAME, CLOSEUP), str(e.exception))
+
+    def test_its_version_still_in_progress(self):
+        self.use({SCHOOL: [Publish(CLOSEUP, "precomp", [Published(1, "ip", ["/s/c1/c.1001.exr"], **made_by(4))])]})
+        with self.assertRaises(G.PublishError) as e:
+            self.resolve(4)
+        self.assertIn("precomp %s v1 in bri3 envSchool is still in progress" % CLOSEUP, str(e.exception))
+
+
 class ExecuteAPublish(Execute):
     """--input names a publish: the job is queued on the files of the version the rule takes."""
 
@@ -512,6 +603,19 @@ class ExecuteAPublish(Execute):
         self.assertEqual(self.calls[-1][1]["published_inputs"]["input"]["how"], result["sources"]["input"]["how"])
         self.assertIn("input: precomp %s in bri3 envSchool, From the job above is v8 (new)" % NAME, log)
         self.assertIn("input: v8 because its stream names this submit's workfile, %s v4" % WORKFILE, log)
+
+    def test_whatever_the_job_above_published_is_named_in_the_log(self):
+        contexts, package, manager = stand_in(templates())
+        with mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                           "rdo_publish_pipeline.manager": manager}):
+            result, log = self.run_graph(workflow="w", input="publish: project=bri3 asset=envSchool type=precomp "
+                                                             "version=job job=%s:v4" % WORKFILE)
+        self.assertEqual(self.calls[-1][1]["params"]["input"], "/s/c1/c.%04d.exr 1001-1017")
+        # The farm is told which publish it turned out to be, as for a named one (decision 0235).
+        self.assertEqual(self.calls[-1][1]["published_inputs"]["input"]["name"], CLOSEUP)
+        self.assertIn("input: precomp %s in bri3 envSchool, From the job above is v1 (new)" % CLOSEUP, log)
+        self.assertIn("input: v1 because it is the precomp whose stream names this submit's workfile, %s v4"
+                      % WORKFILE, log)
 
     def test_a_path_needs_no_pipeline(self):
         with mock.patch.dict(sys.modules, {"rdo_context": None, "rdo_publish_pipeline": None}):

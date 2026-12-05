@@ -989,23 +989,24 @@ The input is worked out when Tractor submits:
 
 | Input | What the farm gets |
 |---|---|
-| Auto | the slapcomp above it if there is one, else the render's frames |
-| The slapcomp's newest render | `latest:` and its Previous Renders path, with no frame range: the graph takes the newest `vN` when it runs, and the farm reads the frames that version has |
+| A publish | a published file, as a PlaceholderRdo names one in Nuke (below): by name, or whatever the slapcomp above publishes in this submit |
 | The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
-| A publish | a published file by name, as a PlaceholderRdo names one in Nuke (below) |
 | A path | as typed: `/path/x.%04d.exr 1001-1100` |
 
-**Made after a slapcomp** (decision 0237), the node starts on A publish with Version From the job
-above: it takes the precomp this submit's slapcomp makes, and nothing is set by hand. The publish
-is the one the slapcomp's Previous Renders names (its Publish Flow, Step, Variant, Name and Part).
-While that names none, it is the Context's only precomp, and with several the Publish is left to
-pick, which Check says. A workflow of one image takes the frame at the playbar. Everything else
-starts as before: a node beside the slapcomp reads the render, an input the panel's form gave (a
-path, From selected) is kept, and a Houdini without the pipeline stays on Auto. Auto reads the
-newest version folder there is when the job starts, which can be another submit's, and it needs
-the slapcomp to have rendered once. It sends no frame range for a slapcomp: the farm reads the
-frames the newest version has. The slapcomp's range is in its own Frame Range fields, and the
-scene's timeline, which the node sent before, asked for frames a shorter slapcomp never wrote.
+**What a new node starts as** (decision 0237). After a slapcomp it is A publish, Type `precomp`,
+the Publish left empty, Version From the job above: the job takes whatever precomp that slapcomp
+publishes in this submit, and nothing is set by hand. No publish is named on the node, so nothing
+has to follow the slapcomp's template: a template that writes another precomp than the last one
+is read all the same. With only renders above it (beside the slapcomp), the node starts on The
+render ROP's frames. An input the panel's form gave (a path, From selected) is kept. A node not
+wired yet starts as after a slapcomp, and its Check says it waits for one. A workflow of one
+image takes the frame at the playbar.
+
+There is no Auto input and no slapcomp's newest render any more. Both read the precomp named in
+the slapcomp's Previous Renders, the newest version folder of it. That field names what the artist
+last looked at, not what the template writes: with the template switched, the job read an older
+precomp of the other template and said nothing. A node made before that still says one of them is
+refused by the check, which says what to set.
 
 **A publish as the input** (decision 0233). The input is a placeholder for a published file, and
 a wire only says which jobs run first. The rows:
@@ -1013,7 +1014,7 @@ a wire only says which jobs run first. The rows:
 | Row | What it is |
 |---|---|
 | Type | the publish's type as ShotGrid has it (`precomp` for a slapcomp's result). Its menu lists the types the node's Context has |
-| Publish | the publish's name. Its menu lists the ones of that type in the node's Context; one that doesn't exist yet can be typed |
+| Publish | the publish's name. Its menu lists the ones of that type in the node's Context; one that doesn't exist yet can be typed. Left empty with Version From the job above: whatever the slapcomp above publishes of that type in this submit (below) |
 | Version | **Latest** (versions still in progress, omitted or deleted are left out), **Latest Approved** (approved, pushed or final), **Manual** and a number, or **From the job above** (the version the job the node is wired after makes in this submit, below) |
 | Frame | for a workflow of one image: the first, middle or last frame, or a frame number |
 | Only files named | for a publish with several file sequences: part of the name of the one to read |
@@ -1046,6 +1047,21 @@ A version that names another submit's workfile is never taken. When the submit m
 (the job above failed, or it publishes under another name), the AI job fails and says which
 versions there are. The rule needs a job above the node: with none, the check refuses it. Reads
 says which job that is and what the publish has now.
+
+**With the Publish left empty** (decision 0237), From the job above takes whatever publish of the
+Type the slapcomp above made in this submit. The node says only the submit's workfile
+(`type=precomp version=job job=env.houdini.untitled:v4`), and the graph job asks ShotGrid once for
+the entity's publishes of that type and takes the one whose newest versions name that workfile.
+It is how a new node after a slapcomp starts. What stops it, and where:
+
+| What | Where it is said |
+|---|---|
+| no slapcomp above the node | the check, at Check and at submit |
+| the slapcomp is in Asset Review Mode: its job is not handed the workfile, so nothing marks its precomp | the check: pick the Publish, and the named rule's other marks apply |
+| the slapcomp published two publishes of the type | the AI job fails and names both: pick one as the Publish and submit again |
+| nothing of the type names the workfile (the job above failed, or publishes another type) | the AI job fails and says so, with the publishes that name no workfile at all |
+
+The job's log and the job itself (`info.published_inputs`) name the publish it turned out to be.
 
 **The job keeps which publish it read** (decision 0235). The graph job sends the farm frames,
 and with them what it read them from: the publish's type and name, the version, its status,
@@ -1093,7 +1109,7 @@ does in Nuke:
 | Word | What it says |
 |---|---|
 | `project=`, then `asset=`, or `sequence=` and `shot=` | whose publish it is (a sequence alone, or the show alone, work too) |
-| `type=`, `name=` | the publish, as ShotGrid names it |
+| `type=`, `name=` | the publish, as ShotGrid names it. `name=` can be left out with `version=job` and `job=`: whatever publish of the type that submit made (decision 0237) |
 | `version=` | `latest` (when left out), `approved`, a number, or `job`: the version the jobs above made in this submit |
 | `job=`, `after=`, `by=` | with `version=job`, which submit: its Houdini workfile (`job=env.houdini.untitled:v4`), the newest finished version there was at the submit (`after=12`), and the artist. One of the first two is needed |
 | `frame=` | `first`, `middle`, `last` or a number: one frame, for a workflow of one image |
