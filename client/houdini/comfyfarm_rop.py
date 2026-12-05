@@ -20,19 +20,22 @@ One row, `input`, stays a Python expression evaluated as Tractor submits: the sl
 render (`latest:` and the path its Previous Renders shows; the graph takes the newest vN when it
 runs), the render ROP's frames, or a typed path.
 
-A ROP's right-click menu has ComfyFarm too (OPmenu.xml beside this file, decision 0210): the
-farm's Provider > Task > Workflow tree, as Nuke's Tab menu has it, then a node after that ROP.
+The ROP network's right-click menu (the Tab menu) has ComfyFarm > Provider > Task > Workflow, as
+Nuke's node graph has it (decision 0000): shelf tools the client writes from the farm's menus
+into the artist's Houdini preferences. A ROP's own right-click menu has one entry (OPmenu.xml
+beside this file, decision 0210), which shows the same tree in a dialog.
 
 Layout of this file:
   the core     the input and the rows, and which nodes are which (unit-tested with a fake hou)
   the form     the workflow's settings as fields, the rows the farm writes from them, the submit check
   the node     creating it, its ComfyFarm folder, and wiring it into the network
-  the menu     the right-click menu: pick a workflow, give what it needs, make the node
+  the menu     the right-click menus: pick a workflow, and its node is made
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 
 import comfyfarm_client as farm
@@ -593,7 +596,7 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
             options = {"why": str(e)}
         if not pub:
             pub = PanelModel.publish_prefill(None, PanelModel.rdo_context(), options)
-    if anchor is None:
+    if anchor is None and parent is None:       # the panel's Create node: after the selected node
         picked = [n for n in hou.selectedNodes() if n.parent() is not None]
         anchor = picked[0] if picked else None
     parent = parent or (anchor.parent() if anchor is not None else hou.node("/out"))
@@ -655,6 +658,181 @@ def asks(wf: dict) -> list[dict]:
 
 def takes_one_image(wf: dict, name: str = "input") -> bool:
     return any(p.get("name") == name and p.get("takes") == "image" for p in wf.get("params") or [])
+
+
+# ---- the ROP network's own right-click menu (the Tab menu), as Nuke's node graph has it (decision 0000)
+TOOLS_FILE = "comfyfarm_workflows.shelf"
+TOOL_PREFIX = "comfyfarm_wf_"
+MENU = "ComfyFarm"
+_WORKFLOW = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")       # a workflow's name, as the farm writes them
+_menu_written: dict = {}
+
+
+def menu_tools(tree: list | None, workflows: list[dict]) -> list[dict]:
+    """One Tab-menu tool for each workflow the farm offers, in the menus' order: {name, label,
+    submenu, workflow}, the submenu ComfyFarm/Provider/Task as Nuke's. One the show may not use
+    is listed and says why when picked. Without the farm's menus (an older farm): by name."""
+    def part(text) -> str:
+        return " ".join(str(text).replace("/", "-").split())           # a / would open another level
+    found = []
+    if tree is None:
+        found = [(w["name"], part(w.get("label") or w["name"]), MENU) for w in workflows if w.get("enabled", True)]
+    for p in tree or []:
+        for t in p.get("tasks") or []:
+            for w in t.get("workflows") or []:
+                if w.get("enabled", True):
+                    found.append((w["name"], part(PanelModel.workflow_text(w)),
+                                  "/".join((MENU, part(PanelModel.provider_text(p)), part(t["label"])))))
+    out, used = [], set()
+    for workflow, label, submenu in found:
+        if not _WORKFLOW.match(str(workflow)):
+            continue                            # it goes into the tool's script as it is
+        name = TOOL_PREFIX + re.sub(r"[^A-Za-z0-9_]", "_", workflow)
+        while name in used:                     # a workflow under two tasks: a tool for each
+            name += "_"
+        used.add(name)
+        out.append({"name": name, "label": label, "submenu": submenu, "workflow": workflow})
+    return out
+
+
+def tools_xml(tools: list[dict]) -> str:
+    """The tools as a .shelf file: each in the Tab menu of ROP networks, under its submenu."""
+    from xml.sax.saxutils import escape, quoteattr
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             "<!-- Written by ComfyFarm from the farm's menus, and written again when they change: "
+             "edits here are lost. -->",
+             "<shelfDocument>"]
+    for t in tools:
+        lines += [f'  <tool name={quoteattr(t["name"])} label={quoteattr(t["label"])}>',
+                  '    <toolMenuContext name="network">',
+                  "      <contextNetType>ROP</contextNetType>",
+                  "    </toolMenuContext>",
+                  f"    <toolSubmenu>{escape(t['submenu'])}</toolSubmenu>",
+                  '    <script scriptType="python"><![CDATA[import comfyfarm_rop',
+                  f"comfyfarm_rop.add_from_tab({json.dumps(t['workflow'])}, kwargs)]]></script>",
+                  "  </tool>"]
+    return "\n".join(lines + ["</shelfDocument>", ""])
+
+
+def write_menu(tree: list | None, workflows: list[dict], folder: str | None = None) -> tuple[str, int]:
+    """Write the farm's workflows as Tab-menu tools into the artist's Houdini preferences and load
+    them into this session: (the file, how many). Houdini loads every .shelf in a toolbar folder
+    on its path as it starts, so the menu is there next time too, as it was last written. A
+    workflow the farm dropped stays in the menu until Houdini restarts, and says so when picked."""
+    hou = H._hou()
+    tools = menu_tools(tree, workflows)
+    text = tools_xml(tools)
+    folder = folder or os.path.join(hou.homeHoudiniDirectory(), "toolbar")
+    path = os.path.join(folder, TOOLS_FILE)
+    if _menu_written.get(path) == text:
+        return path, len(tools)                 # this session has it already
+    os.makedirs(folder, exist_ok=True)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            same = fh.read() == text
+    except OSError:
+        same = False
+    if not same:
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(path + ".tmp", path)
+    hou.shelves.loadFile(path)
+    _menu_written[path] = text
+    return path, len(tools)
+
+
+def _warn(text: str):
+    hou = H._hou()
+    hou.ui.displayMessage(text, title="ComfyFarm", severity=hou.severityType.Warning)
+
+
+def refresh_menu(kwargs: dict | None = None):
+    """ComfyFarm > Refresh the workflows menu, and the menu's own first entry: ask the farm for
+    its menus for the session's show, and write them as the ROP network's right-click menu."""
+    hou = H._hou()
+    try:
+        workflows = farm.workflows()
+        tree = PanelModel(client=farm).load_catalog(PanelModel.rdo_context().get("show"))
+        _path, count = write_menu(tree, workflows)
+    except farm.FarmError as e:
+        return _warn(f"The farm can't be reached: {e}")
+    except OSError as e:
+        return _warn(f"The menu couldn't be written into your Houdini preferences: {e}")
+    hou.ui.setStatusMessage(f"ComfyFarm: {count} workflows in the ROP network's right-click menu, under {MENU}.")
+    return count
+
+
+def catalog_loaded(tree: list | None, workflows: list[dict]) -> None:
+    """The panel has the farm's menus: the right-click menu follows them. Never the panel's problem."""
+    try:
+        write_menu(tree, workflows)
+    except Exception:  # noqa: BLE001  a read-only preferences folder, a Houdini without shelves
+        pass
+
+
+def _tab_anchor(kwargs: dict, parent):
+    """The node the new one goes after: the one whose output the menu was opened on, else the
+    ROP selected in that network, as Nuke connects a new node to the selected one."""
+    for node, _index in kwargs.get("inputs") or []:
+        if node is not None:
+            return node
+    name = kwargs.get("inputnodename")
+    if name and parent is not None and parent.node(name) is not None:
+        return parent.node(name)
+    hou = H._hou()
+    for node in hou.selectedNodes():
+        if parent is not None and node.parent() is not None and node.parent().path() == parent.path() \
+                and kind(node) != TRACTOR:
+            return node
+    return None
+
+
+def add_from_tab(name: str, kwargs: dict | None = None):
+    """A workflow picked in the ROP network's right-click menu (ComfyFarm > Provider > Task >
+    Workflow): its node, wired after the node the menu was opened from (or the selected ROP), else
+    left where the menu was opened. Nothing is asked: the node is the form (decision 0231), and
+    says what it still needs."""
+    hou = H._hou()
+    kwargs = kwargs or {}
+    pane = kwargs.get("pane")
+    try:
+        parent = pane.pwd() if pane is not None else None
+    except Exception:  # noqa: BLE001  a pane that isn't a network editor
+        parent = None
+    parent = parent or hou.node("/out")
+    anchor = _tab_anchor(kwargs, parent)
+    if anchor is not None and kind(anchor) == TRACTOR:
+        return _warn("The AI node goes between the renders (or the slapcomp) and the Tractor node: open the "
+                     "menu on the slapcomp's or the merge's output.")
+    try:
+        workflows = farm.workflows()
+        tree = PanelModel(client=farm).load_catalog(PanelModel.rdo_context().get("show"))
+    except farm.FarmError as e:
+        return _warn(f"The farm can't be reached: {e}")
+    entry = PanelModel.entry(tree, name)[2]
+    if entry is not None and not entry.get("allowed", True):
+        return _warn(entry.get("reason") or "The farm's policy refuses it.")
+    wf = next((w for w in workflows if w["name"] == name), None)
+    if wf is None:
+        return _warn(f"The farm has no workflow {name} any more. It leaves this menu when Houdini restarts.")
+    raw = {}
+    if anchor is not None and takes_one_image(wf):         # one image: the render's frame at the playbar's
+        rop = anchor if kind(anchor) not in PASS_THROUGH + SUBMITTERS else render_rop(anchor)
+        frames = H.node_sequence(rop, int(hou.frame())) if rop is not None else None
+        if frames:
+            raw["input"] = frames
+    try:
+        made, how = create(wf, raw=raw, input_param="input", anchor=anchor, parent=parent)
+    except ValueError as e:
+        return _warn(f"Couldn't create the node: {e}")
+    try:
+        if anchor is None and pane is not None:
+            made.setPosition(pane.cursorPosition())
+        made.setSelected(True, clear_all_selected=True)   # its form shows in the parameters
+    except Exception:  # noqa: BLE001  where it stands is a nicety
+        pass
+    hou.ui.setStatusMessage(f"ComfyFarm: {made.name()} ({how})")
+    return made
 
 
 def add_from_menu(node):

@@ -9,6 +9,7 @@ wired in Peter's ROP networks: after the slapcomp, or beside it below the render
 import importlib
 import posixpath
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -159,8 +160,14 @@ class Node:
     def node(self, rel):
         return self.hou.node(rel if rel.startswith("/") else posixpath.normpath(f"{self._path}/{rel}"))
 
-    def setSelected(self, v):  # noqa: N802
+    def setSelected(self, v, clear_all_selected=False):  # noqa: N802
+        if clear_all_selected:
+            for n in self.hou.nodes.values():
+                n.selected = False
         self.selected = v
+
+    def setPosition(self, pos):  # noqa: N802
+        self.position = pos
 
     def inputs(self):
         return list(self._inputs)
@@ -710,6 +717,124 @@ class Menu(Base):
         item = ET.parse(REPO / "client" / "houdini" / "OPmenu.xml").getroot().find("menu/scriptItem")
         self.assertIn('== "Driver"', item.find("context/expression").text)
         self.assertIn("comfyfarm_rop.add_from_menu(kwargs[\"node\"])", item.find("scriptCode").text)
+
+
+class TabMenu(Menu):
+    """The ROP network's own right-click menu: ComfyFarm > Provider > Task > Workflow, as Nuke's node
+    graph has it (decision 0000), from shelf tools the client writes out of the farm's menus."""
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home, self.loaded = folder.name, []
+        self.h.homeHoudiniDirectory = lambda: self.home
+        self.h.shelves = types.SimpleNamespace(loadFile=self.loaded.append)
+        self.pane = types.SimpleNamespace(pwd=lambda: self.h.node("/out"), cursorPosition=lambda: (3.0, -2.0))
+        patch = mock.patch.dict(R._menu_written, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        refused = {"ok": False, "graph": GRAPH, "workflow": {"name": "sam3_mask", "label": "SAM3 mask"}, "pairs": [],
+                   "problems": [{"field": "params.prompt", "text": "Prompt is required: SAM3 mask needs it."}]}
+        patch = mock.patch.object(farm, "dispatch_options", side_effect=lambda name, params=None, **kw: (
+            self.asked.append(((name, params), kw)), OPTIONS if (params or {}).get("prompt") else refused)[1])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_tool_for_each_workflow(self):
+        tools = R.menu_tools(TREE, FORMS)
+        self.assertEqual([(t["name"], t["label"], t["submenu"]) for t in tools], [
+            ("comfyfarm_wf_sam3_mask", "SAM3 mask", "ComfyFarm/ComfyUI Local/Masking"),
+            ("comfyfarm_wf_flux2_klein_edit", "Flux 2 Klein 4B edit", "ComfyFarm/ComfyUI Local/Image"),   # not Old
+            ("comfyfarm_wf_kling", "Kling O3 - edit (not on this show)", "ComfyFarm/fal.ai (off-site)/Video")])
+        twice = [{"label": "A/B", "tasks": [{"label": "One", "workflows": [{"name": "x.1", "label": "X"}]},
+                                            {"label": "Two", "workflows": [{"name": "x.1", "label": "X"},
+                                                                           {"name": "it's; rm", "label": "Bad"}]}]}]
+        self.assertEqual([(t["name"], t["submenu"]) for t in R.menu_tools(twice, [])],
+                         [("comfyfarm_wf_x_1", "ComfyFarm/A-B/One"), ("comfyfarm_wf_x_1_", "ComfyFarm/A-B/Two")])
+        self.assertEqual([t["submenu"] for t in R.menu_tools(None, FORMS)], ["ComfyFarm", "ComfyFarm"])   # older farm
+
+    def test_the_tools_file(self):
+        import xml.etree.ElementTree as ET
+        tools = R.menu_tools(TREE, FORMS) + [{"name": "comfyfarm_wf_q", "label": 'Cut & "paste" <1>', "workflow": "q",
+                                              "submenu": "ComfyFarm/R&D"}]
+        root = ET.fromstring(R.tools_xml(tools))
+        self.assertEqual(root.tag, "shelfDocument")
+        first, last = root.findall("tool")[0], root.findall("tool")[-1]
+        self.assertEqual((first.get("name"), first.get("label")), ("comfyfarm_wf_sam3_mask", "SAM3 mask"))
+        self.assertEqual(first.find("toolMenuContext").get("name"), "network")
+        self.assertEqual(first.find("toolMenuContext/contextNetType").text, "ROP")
+        self.assertEqual(first.find("toolSubmenu").text, "ComfyFarm/ComfyUI Local/Masking")
+        self.assertEqual((first.find("script").get("scriptType"), first.find("script").text),
+                         ("python", 'import comfyfarm_rop\ncomfyfarm_rop.add_from_tab("sam3_mask", kwargs)'))
+        self.assertEqual((last.get("label"), last.find("toolSubmenu").text), ('Cut & "paste" <1>', "ComfyFarm/R&D"))
+
+    def test_written_into_the_artists_preferences(self):
+        path, count = R.write_menu(TREE, FORMS)
+        self.assertEqual((path, count), (str(Path(self.home) / "toolbar" / R.TOOLS_FILE), 3))
+        self.assertEqual(Path(path).read_text(), R.tools_xml(R.menu_tools(TREE, FORMS)))
+        self.assertEqual(self.loaded, [path])
+        R.write_menu(TREE, FORMS)                                 # the same menus: nothing to do
+        self.assertEqual(self.loaded, [path])
+        R.write_menu(TREE[:1], FORMS)                             # the farm's menus changed
+        self.assertEqual((len(self.loaded), Path(path).read_text().count("<tool ")), (2, 2))
+
+    def test_refresh(self):
+        self.assertEqual(R.refresh_menu({}), 3)
+        self.assertIn("3 workflows in the ROP network's right-click menu", self.said[-1])
+        with mock.patch.object(farm, "workflows", side_effect=farm.FarmError("no route")):
+            self.assertIsNone(R.refresh_menu())
+        self.assertEqual(self.said[-1], "The farm can't be reached: no route")
+
+    def test_the_panel_keeps_it_current(self):
+        H.catalog_loaded(TREE, FORMS)
+        self.assertEqual(len(self.loaded), 1)
+        self.h.shelves.loadFile = mock.Mock(side_effect=RuntimeError("no shelves here"))
+        H.catalog_loaded(TREE[:1], FORMS)                         # never the panel's problem
+
+    def test_on_a_nodes_output(self):
+        node = R.add_from_tab("sam3_mask", {"pane": self.pane, "inputs": [(self.slap, 0)]})
+        self.assertIs(node.inputs()[0], self.slap)
+        self.assertIs(self.tractor.inputs()[0], node)
+        self.assertEqual(self.labels, [])                                     # nothing is asked: the node is the form
+        self.assertIn("after the slapcomp. Its form still needs: Prompt is required", self.said[-1])
+        self.assertTrue(node.selected)
+        named = R.add_from_tab("sam3_mask", {"pane": self.pane, "inputnodename": "merge1"})
+        self.assertIs(named.inputs()[0], self.merge)
+
+    def test_on_empty_space(self):
+        node = R.add_from_tab("sam3_mask", {"pane": self.pane})
+        self.assertEqual((node.inputs(), node.parent().path(), node.position), ([], "/out", (3.0, -2.0)))
+        self.assertIn("not wired", self.said[-1])
+        self.merge.setSelected(True)                                          # as Nuke: after the selected node
+        beside = R.add_from_tab("sam3_mask", {"pane": self.pane})
+        self.assertIs(beside.inputs()[0], self.merge)
+        self.tractor.setSelected(True, clear_all_selected=True)               # nothing goes after Tractor
+        self.assertEqual(R.add_from_tab("sam3_mask", {"pane": self.pane}).inputs(), [])
+        self.assertEqual(R.add_from_tab("sam3_mask").parent().path(), "/out")  # from a shelf: no pane
+
+    def test_one_image_takes_the_frame_at_the_playbar(self):
+        node = R.add_from_tab("flux2_klein_edit", {"pane": self.pane, "inputs": [(self.merge, 0)]})
+        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)),
+                         ("path", "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"))
+
+    def test_what_makes_no_node(self):
+        self.assertIsNone(R.add_from_tab("kling", {"pane": self.pane}))
+        self.assertEqual(self.said[-1], "fal.ai isn't allowed on bri3.")
+        self.assertIsNone(R.add_from_tab("gone", {"pane": self.pane}))
+        self.assertIn("The farm has no workflow gone any more", self.said[-1])
+        self.assertIsNone(R.add_from_tab("sam3_mask", {"pane": self.pane, "inputs": [(self.tractor, 0)]}))
+        self.assertIn("between the renders (or the slapcomp) and the Tractor node", self.said[-1])
+        self.assertEqual(self.h.created, [])
+
+    def test_the_menus_files(self):
+        import xml.etree.ElementTree as ET
+        tool = ET.parse(REPO / "client" / "houdini" / "toolbar" / "comfyfarm.shelf").getroot().find("tool")
+        self.assertEqual((tool.find("toolMenuContext").get("name"), tool.find("toolMenuContext/contextNetType").text,
+                          tool.find("toolSubmenu").text), ("network", "ROP", R.MENU))
+        self.assertIn("comfyfarm_rop.refresh_menu(kwargs)", tool.find("script").text)
+        items = ET.parse(REPO / "client" / "houdini" / "MainMenuCommon.xml").getroot().iter("scriptItem")
+        self.assertIn("comfyfarm_rop.refresh_menu()", [i.find("scriptCode").text.split("; ")[-1] for i in items])
 
 
 class Core(unittest.TestCase):

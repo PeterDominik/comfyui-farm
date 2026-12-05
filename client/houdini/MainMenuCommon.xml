@@ -8,6 +8,10 @@
         <label>Open panel</label>
         <scriptCode><![CDATA[import comfyfarm_houdini; comfyfarm_houdini.show_panel()]]></scriptCode>
       </scriptItem>
+      <scriptItem id="comfyfarm_refresh_menu">
+        <label>Refresh the workflows menu</label>
+        <scriptCode><![CDATA[import comfyfarm_rop; comfyfarm_rop.refresh_menu()]]></scriptCode>
+      </scriptItem>
       <scriptItem id="comfyfarm_load_job">
         <label>Load finished job...</label>
         <scriptCode><![CDATA[import comfyfarm_houdini; comfyfarm_houdini.load_job()]]></scriptCode>
