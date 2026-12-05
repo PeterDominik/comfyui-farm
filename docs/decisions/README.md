@@ -130,4 +130,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0231](0231-the-comfyfarm-node-is-a-form.md) | Houdini's ComfyFarm node is a form, and its graph fields are hidden | accepted |
 | [0232](0232-comfyfarm-in-the-rop-networks-right-click-menu.md) | ComfyFarm in the ROP network's right-click menu, as Nuke's node graph has it | accepted |
 | [0233](0233-the-nodes-input-as-a-publish-placeholder.md) | The ComfyFarm node's input as a publish placeholder | accepted |
-| [0234](0234-from-the-job-above.md) | From the job above: the version this submit's slapcomp makes | accepted |
+| [0234](0234-from-the-job-above.md) | From the job above: the version this submit makes | accepted |
