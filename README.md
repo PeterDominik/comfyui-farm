@@ -974,6 +974,7 @@ option rows) is hidden, because the farm writes those from the form.
 | Input | where the frames come from (the table below) |
 | Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs |
 | Publish | **Publish when done** and its Show, Shot, Step, Nuke template, Description and Dry run, as in the panel: the result is published through Daiquiri once the AI job is done. A workflow the farm can't publish says so there |
+| Plan only | the graph's `--dryRun` (decision 0236): the graph job looks up its input, asks the farm whether it would take the job and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still run. For the first submit of a new set-up |
 | Check | what Tractor's submit would refuse in this node, said now |
 
 The fields can be changed on the node at any time. When Tractor submits, the pipeline runs the
