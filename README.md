@@ -955,8 +955,27 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 
 A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's Houdini graph,
 `comfyfarm_houdini` (`shotgrid.automate.houdini_graph`; Daiquiri's `comfyfarm_trigger` is left as
-it is, decision 0198), its Graph Options written by the farm. Its ComfyFarm folder picks
-the input, worked out when Tractor submits:
+it is, decision 0198). The node is a form (decision 0000): its ComfyFarm folder comes first and
+reads like the panel's submission form, and the pipeline's Graph folder (the graph's path and its
+option rows) is hidden, because the farm writes those from the form.
+
+| In the ComfyFarm folder | What it is |
+|---|---|
+| Workflow | the workflow's name |
+| Input | where the frames come from (the table below) |
+| Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs |
+| Publish | **Publish when done** and its Show, Shot, Step, Nuke template, Description and Dry run, as in the panel: the result is published through Daiquiri once the AI job is done. A workflow the farm can't publish says so there |
+| Check | what Tractor's submit would refuse in this node, said now |
+
+The fields can be changed on the node at any time. When Tractor submits, the pipeline runs the
+node's check first: the farm reads the form and writes the node's options, and anything it
+refuses (a required setting left empty, a character the graph can't take, an input the node
+can't work out) stops the submit and shows in the Tractor node's Errors, with a link to this
+node. With the farm away, a form that hasn't changed since the farm last wrote its options is
+submitted as it is; a changed one is refused until the farm answers. Nodes made before this
+keep their rows in sight and are left alone: make them again to get the form.
+
+The input is worked out when Tractor submits:
 
 | Input | What the farm gets |
 |---|---|
@@ -970,10 +989,10 @@ input, which names the frame (`/path/x.%04d.exr 1050`). Given a range instead, t
 the job when it plans it and says which frame to name (decision 0208). The panel's Output
 folder goes to the node too; left empty, the farm picks it as for any job (decision 0209).
 
-When the node can't work out its input as Tractor submits it (no render above it, an empty
-path, the client not loaded in that Houdini), its `input` row says `error:` and why, and the
-graph's job fails with that sentence in its Tractor log (decision 0214). Nodes made before this
-keep their old expression: make them again to get it.
+A node submitted without its check (a Houdini without the pipeline's submit hook) still says
+why it can't run: its `input` row says `error:` and the reason (no render above it, an empty
+path, a form the farm refused, the client not loaded in that Houdini), and the graph's job fails
+with that sentence in its Tractor log (decision 0214).
 
 ```
 renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp

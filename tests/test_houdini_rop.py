@@ -75,19 +75,55 @@ class NodeType:
 
 
 class Template:
+    """A parm template: its name, what it was made with, and its kind (the class's name in hou)."""
+    kind = ""
+
     def __init__(self, name, *a, **kw):
-        self.name, self.kw = name, kw
+        self.name, self.args, self.kw, self.hidden, self.conditional = name, a, kw, False, None
 
     def setConditional(self, *a):  # noqa: N802
-        pass
+        self.conditional = a
+
+    def label(self):
+        return self.args[0]
+
+
+def template(kind):
+    return type(kind, (Template,), {"kind": kind})
+
+
+def walk(templates):
+    for t in templates:
+        yield t
+        yield from walk(t.kw.get("parm_templates", ()))
 
 
 class Group:
-    def __init__(self):
-        self.entries = []
+    """A node's parm layout: the pipeline's Context and Graph folders, as dispatch_graph_rdo has them."""
+
+    def __init__(self, entries=()):
+        self.entries = list(entries)
 
     def append(self, t):
         self.entries.append(t)
+
+    def findIndicesForFolder(self, label):  # noqa: N802
+        return tuple(i for i, t in enumerate(self.entries) if t.kind == "FolderParmTemplate" and t.label() == label)
+
+    def insertBefore(self, indices, t):  # noqa: N802
+        if not indices:
+            raise RuntimeError("no such folder")
+        self.entries.insert(indices[0], t)
+
+    def hideFolder(self, label, on):  # noqa: N802
+        for i in self.findIndicesForFolder(label) or self._missing(label):
+            self.entries[i].hidden = on
+
+    def _missing(self, label):
+        raise RuntimeError(f"no folder {label}")
+
+    def names(self):
+        return [t.name for t in self.entries]
 
 
 class Node:
@@ -145,20 +181,27 @@ class Node:
         return n
 
     def parmTemplateGroup(self):  # noqa: N802
-        return Group()
+        if self._type.name() != R.GRAPH_TYPE:
+            return Group()
+        folder = self.hou.FolderParmTemplate
+        return Group([folder("folder0", "Context"), folder("folder2", "Graph")])
 
     def setParmTemplateGroup(self, g):  # noqa: N802
         self.group = g
-        for t in g.entries:
-            for p in t.kw.get("parm_templates", ()):
-                default = p.kw.get("default_value")
-                if p.name == "cf_input":
-                    self._parms[p.name] = MenuParm(R.INPUT_MODES, default)
-                elif p.name != "cf_workflow":
-                    self._parms[p.name] = Parm(default[0])
+        for p in walk(g.entries):
+            default = p.kw.get("default_value")
+            if p.kind == "MenuParmTemplate":
+                self._parms[p.name] = MenuParm(list(p.args[1]), default)
+            elif p.kind == "ToggleParmTemplate":
+                self._parms[p.name] = Parm(default)
+            elif p.kind in ("StringParmTemplate", "IntParmTemplate", "FloatParmTemplate"):
+                self._parms[p.name] = Parm(default[0])
 
     def setUserData(self, k, v):  # noqa: N802
         self.data[k] = v
+
+    def userData(self, k):  # noqa: N802
+        return self.data.get(k)
 
     def setComment(self, text):  # noqa: N802
         self.comment = text
@@ -174,9 +217,15 @@ def fake_hou():
     h.frame = lambda: 1001
     h.selectedNodes = lambda: [n for n in h.nodes.values() if n.selected]
     h.playbar = types.SimpleNamespace(frameRange=lambda: (1001, 1100))
-    for name in ("MenuParmTemplate", "StringParmTemplate", "LabelParmTemplate", "FolderParmTemplate"):
-        setattr(h, name, Template)
+    for name in ("MenuParmTemplate", "StringParmTemplate", "LabelParmTemplate", "FolderParmTemplate",
+                 "ToggleParmTemplate", "IntParmTemplate", "FloatParmTemplate", "ButtonParmTemplate"):
+        setattr(h, name, template(name))
     h.stringParmType = types.SimpleNamespace(NodeReference=1, FileReference=2)
+    h.fileType = types.SimpleNamespace(Directory=1)
+    h.menuType = types.SimpleNamespace(StringReplace=1)
+    h.folderType = types.SimpleNamespace(Simple="simple")
+    h.scriptLanguage = types.SimpleNamespace(Python="python")
+    h.severityType = types.SimpleNamespace(Warning=1)
     h.parmCondType = types.SimpleNamespace(HideWhen=1)
     h.exprLanguage = types.SimpleNamespace(Python="python")
     Node(h, "/", "root")
@@ -242,9 +291,9 @@ class Wiring(Base):
         self.assertIs(node.inputs()[0], self.slap)
         self.assertIs(self.tractor.inputs()[0], node)                         # renders -> slapcomp -> AI -> Tractor
         self.assertEqual(node.parm("graphName").eval(), GRAPH)
-        self.assertEqual(self.rows(node), [["workflow", "sam3_mask"], ["params", "{'prompt': 'people'}"],
-                                           ["input", ""]])
-        self.assertEqual(node.parm("graphOptionValue_2").expression, (R.INPUT_EXPR, "python"))
+        self.assertEqual(self.rows(node), [["input", ""], ["workflow", "sam3_mask"],
+                                           ["params", "{'prompt': 'people'}"]])
+        self.assertEqual(node.parm("graphOptionValue_0").expression, (R.INPUT_EXPR, "python"))
         self.assertEqual(R.input_value(node),
                          "latest:/rdo/shows/bri3/.published/precomp/lay.primary.main/v4/x.%04d.exr 1001-1010")
         self.assertEqual(self.asked[0][0][:2], ("sam3_mask", {"prompt": "people"}))   # the input isn't the farm's
@@ -355,6 +404,227 @@ class Input(Base):
             with self.subTest(bad=bad), self.assertRaises(R.InputError):
                 R.check(bad, "/out/n")
         self.assertEqual(R.check(" /r/a b.%04d.exr 1-2 ", "/out/n"), "/r/a b.%04d.exr 1-2")
+
+
+PUBLISHES = {"templates": ["comp/ai_slap", "comp/ai_matte"], "labels": {"comp/ai_slap": "AI slapcomp"},
+             "steps": ["comp", "paint"], "step": "comp", "template": "comp/ai_slap", "description": "Auto Publish"}
+SAM3 = {"name": "sam3_mask", "label": "SAM3 mask", "publish": {"step": "comp"}, "params": [
+    {"name": "input", "type": "sequence", "required": True},
+    {"name": "prompt", "type": "text", "label": "Prompt", "required": True, "default": None},
+    {"name": "threshold", "type": "float", "default": 0.5, "min": 0, "max": 1},
+    {"name": "seed", "type": "int", "default": None},
+    {"name": "mode", "type": "choice", "choices": ["fast", "best"], "default": "best"},
+    {"name": "invert", "type": "bool", "default": False},
+    {"name": "output_path", "type": "output_folder", "label": "Output folder"}]}
+
+
+class Form(Base):
+    """The node is a form (decision 0000): the workflow's settings as fields, the pipeline's Graph
+    folder hidden, the rows written by the farm from the form when Tractor submits."""
+
+    def setUp(self):
+        super().setUp()
+        self.away = False
+
+        def answer(workflow, params=None, publish=False, publish_params=None, dry_run=False, show=None):
+            if self.away:
+                raise farm.FarmError("Can't reach the farm at http://farm:8080")
+            self.asked.append(((workflow, params), {"publish": publish, "publish_params": publish_params}))
+            given = {k: v for k, v in (params or {}).items() if v not in ("", None) and k != "output_path"}
+            problems = [] if given.get("prompt") else [{"field": "params.prompt",
+                                                        "text": "Prompt is required: SAM3 mask needs it."}]
+            pairs = [["workflow", workflow], ["params", repr(given)]]
+            if publish:
+                pairs += [["publish", ""]] + ([["publishParams", repr(publish_params)]] if publish_params else [])
+            return {"ok": not problems, "graph": GRAPH, "workflow": {"name": workflow, "label": "SAM3 mask"},
+                    "options": "", "pairs": [] if problems else pairs, "problems": problems}
+        for name, value in (("dispatch_options", answer), ("publish_options", lambda name: PUBLISHES)):
+            patch = mock.patch.object(farm, name, side_effect=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.said = []
+        self.h.ui = types.SimpleNamespace(displayMessage=lambda text, **kw: self.said.append(text))
+
+    def make(self, raw=None, **kw):
+        raw = {"input": "", "prompt": "people", "threshold": "0.25"} if raw is None else raw
+        return R.create(SAM3, raw=raw, input_param="input", anchor=self.slap, **kw)
+
+    def test_the_fields(self):
+        specs = {s["param"]: s for s in R.form_specs(SAM3)}
+        self.assertEqual(list(specs), ["prompt", "threshold", "seed", "mode", "invert", "output_path"])   # no input
+        self.assertEqual([(s["parm"], s["kind"], s["label"]) for s in specs.values()], [
+            ("cf_p_prompt", "string", "Prompt *"), ("cf_p_threshold", "float", "threshold"),
+            ("cf_p_seed", "string", "seed"),                       # no default: empty stays the workflow's own
+            ("cf_p_mode", "choice", "mode"), ("cf_p_invert", "bool", "invert"),
+            ("cf_p_output_path", "folder", "Output folder")])
+        self.assertIn("the farm picks it", specs["output_path"]["help"])
+        twice = R.form_specs({"params": [{"name": "a.b"}, {"name": "a-b"}]})
+        self.assertEqual([s["parm"] for s in twice], ["cf_p_a_b", "cf_p_a_b_"])
+
+    def test_values_that_wont_do(self):
+        spec = {"kind": "float", "default": 0.5}
+        self.assertEqual([R.field_value(spec, v) for v in ("0.25", "x", None)], [0.25, 0.5, 0.5])
+        self.assertEqual(R.field_value({"kind": "choice", "choices": ["a", "b"], "default": "b"}, "z"), "b")
+        self.assertEqual(R.field_value({"kind": "string"}, "two\nlines "), "two lines")
+        self.assertIs(R.field_value({"kind": "bool"}, "yes"), True)
+
+    def test_the_node_is_the_form(self):
+        node, how = self.make()
+        self.assertEqual(how, "after the slapcomp")
+        self.assertEqual(node.group.names(), ["comfyfarm", "folder0", "folder2"])        # the form comes first
+        self.assertEqual([t.hidden for t in node.group.entries], [False, False, True])   # Graph is out of sight
+        form = node.group.entries[0]
+        self.assertEqual([t.name for t in form.kw["parm_templates"]],
+                         ["cf_workflow", "cf_f_input", "cf_f_settings", "cf_f_publish", "cf_check"])
+        self.assertEqual(form.kw["folder_type"], "simple")
+        self.assertEqual((node.parm("cf_p_prompt").eval(), node.parm("cf_p_threshold").eval()), ("people", 0.25))
+        self.assertEqual((node.parm("cf_p_mode").evalAsString(), node.parm("cf_p_invert").eval()), ("best", False))
+        self.assertEqual(node.userData(R.HOOK_DATA), R.HOOK)
+        rows = self.rows(node)
+        self.assertEqual(rows[:2], [["input", ""], ["workflow", "sam3_mask"]])
+        self.assertEqual(rows[2], ["params", repr({"prompt": "people", "threshold": 0.25, "mode": "best",
+                                                   "invert": False})])
+        self.assertEqual(node.parm("graphOptionValue_0").expression, (R.INPUT_EXPR, "python"))
+        button = next(t for t in walk([form]) if t.name == "cf_check")
+        self.assertEqual(button.kw["script_callback"], R.CHECK_CALL)
+
+    def test_tractors_submit_writes_the_rows_from_the_form(self):
+        node, _ = self.make()
+        node.parm("cf_p_prompt").set("the sky")
+        node.parm("cf_p_mode").set("fast")
+        errors = []
+        self.assertEqual(R.on_submit(node, errors), [])
+        self.assertEqual(errors, [])
+        self.assertEqual(self.asked[-1][0][1]["prompt"], "the sky")
+        self.assertIn("'mode': 'fast'", self.rows(node)[2][1])
+
+    def test_what_the_farm_refuses_stops_the_submit(self):
+        node, how = self.make(raw={"input": ""})                      # the menu's node: nothing typed yet
+        self.assertIn("Its form still needs: Prompt is required", how)
+        errors = []
+        R.on_submit(node, errors)
+        self.assertEqual([(e.node, e.shortMessage) for e in errors],
+                         [(node, "Prompt is required: SAM3 mask needs it.")])
+        self.assertEqual(self.rows(node), [["input", ""], ["workflow", "sam3_mask"]])
+        self.assertEqual(R.input_row(node), "error:/out/comfyfarm_sam3_mask: Prompt is required: SAM3 mask needs it.")
+        node.parm("cf_p_prompt").set("people")
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(len(self.rows(node)), 3)
+        self.assertTrue(R.input_row(node).startswith("latest:"))
+
+    def test_an_input_it_cant_work_out_stops_the_submit(self):
+        node, _ = self.make()
+        node.parm("cf_input").set("path")
+        errors = []
+        R.on_submit(node, errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Input is A path, and the path is empty", errors[0].shortMessage)
+
+    def test_publish_when_done(self):
+        node, _ = self.make(publish_on=True, pub_values={"show": "bri3", "shot": "", "step": "paint",
+                                                         "template": "comp/ai_matte", "dry_run": True})
+        self.assertEqual(R.form_values(node)[1:], (True, {"show": "bri3", "step": "paint", "template": "comp/ai_matte",
+                                                          "dry_run": True}))
+        self.assertEqual([r[0] for r in self.rows(node)], ["input", "workflow", "params", "publish", "publishParams"])
+        node.parm("cf_publish").set(False)
+        R.on_submit(node, [])
+        self.assertEqual([r[0] for r in self.rows(node)], ["input", "workflow", "params"])   # the input's row stays
+        self.assertEqual(self.asked[-1][1], {"publish": False, "publish_params": {}})
+        hidden = [t.name for t in walk(node.group.entries) if t.conditional == (1, "{ cf_publish == 0 }")]
+        self.assertEqual(hidden, list(R.PUB_PARMS.values()))
+
+    def test_publish_starts_from_the_session(self):
+        with mock.patch.dict("os.environ", {"RDO_CURRENT_SHOW": "bri3", "RDO_CURRENT_SHOT": "301_0010"}):
+            node, _ = self.make()
+        self.assertEqual((node.parm("cf_publish").eval(), node.parm("cf_pub_show").eval(),
+                          node.parm("cf_pub_shot").eval(), node.parm("cf_pub_step").eval()),
+                         (False, "bri3", "301_0010", "comp"))
+        self.assertEqual(node.parm("cf_pub_template").evalAsString(), "comp/ai_slap")
+
+    def test_a_workflow_the_farm_cant_publish_says_so(self):
+        node, _ = R.create(dict(SAM3, publish=None), raw={"prompt": "people"}, input_param="input", anchor=self.slap)
+        self.assertIsNone(node.parm("cf_publish"))
+        why = next(t for t in walk(node.group.entries) if t.name == "cf_pub_why")
+        self.assertIn("Not available", why.kw["column_labels"][0])
+        with mock.patch.object(farm, "publish_options", side_effect=farm.FarmError("ShotGrid is off")):
+            node, _ = self.make()
+        why = next(t for t in walk(node.group.entries) if t.name == "cf_pub_why")
+        self.assertEqual(why.kw["column_labels"], ("Not available: ShotGrid is off",))
+
+    def test_the_farm_away(self):
+        node, _ = self.make()
+        rows = self.rows(node)
+        self.away = True
+        self.assertEqual(R.on_submit(node, []), [])                   # the rows still say what the form says
+        self.assertEqual(self.rows(node), rows)
+        node.parm("cf_p_prompt").set("the sky")
+        errors = []
+        R.on_submit(node, errors)
+        self.assertIn("the farm can't be reached", errors[0].shortMessage)
+        self.assertIn("Submit again once the farm answers", errors[0].shortMessage)
+
+    def test_nothing_is_raised_into_the_submit(self):
+        node, _ = self.make()
+        errors = []
+        with mock.patch.object(R, "refresh", side_effect=KeyError("gone")):
+            R.on_submit(node, errors)
+        self.assertIn("ComfyFarm couldn't check this node (KeyError", errors[0].shortMessage)
+
+    def test_a_node_made_before_the_form_is_left_alone(self):
+        old = self.slap.parent().createNode(R.GRAPH_TYPE, "comfyfarm_old")
+        old.setUserData(R.USER_DATA, '{"workflow": "sam3_mask", "params": {"prompt": "people"}}')
+        asked = len(self.asked)
+        self.assertEqual(R.on_submit(old, []), [])
+        self.assertEqual((len(self.asked), old.parm("graphOptions").eval()), (asked, 0))
+
+    def test_the_hook(self):
+        """tractorSubmit execs the user data with `node` and `errors` in its locals."""
+        node, _ = self.make(raw={"input": ""})
+        errors = []
+        exec(R.HOOK, {}, {"node": node, "errors": errors})                    # noqa: S102  our own text
+        self.assertEqual([e.shortMessage for e in errors], ["Prompt is required: SAM3 mask needs it."])
+        pipeline = types.ModuleType("rdo_houdini.errors")
+
+        class NodeError(Exception):
+            def __init__(self, node, *args):
+                self.node, self.shortMessage = node, self.__doc__.format(*args)
+        pipeline.NodeError = NodeError
+        errors = []
+        with mock.patch.dict(sys.modules, {"comfyfarm_rop": None, "rdo_houdini": types.ModuleType("rdo_houdini"),
+                                           "rdo_houdini.errors": pipeline}):
+            exec(R.HOOK, {}, {"node": node, "errors": errors})                # noqa: S102
+        self.assertEqual([(e.node, e.shortMessage) for e in errors], [(node, R.NOT_CHECKED)])
+        self.assertIsInstance(errors[0], NodeError)
+
+    def test_rodeos_node_error(self):
+        pipeline = types.ModuleType("rdo_houdini.errors")
+
+        class NodeError(Exception):
+            def __init__(self, node, *args):
+                self.node, self.shortMessage = node, self.__doc__.format(*args)
+        pipeline.NodeError = NodeError
+        with mock.patch.dict(sys.modules, {"rdo_houdini": types.ModuleType("rdo_houdini"),
+                                           "rdo_houdini.errors": pipeline}), mock.patch.dict(R._errors, clear=True):
+            error = R.node_error(self.slap, "Prompt has {braces}, which ...")
+            self.assertIsInstance(error, NodeError)
+        self.assertEqual((error.node, error.shortMessage), (self.slap, "Prompt has {braces}, which ..."))
+
+    def test_the_check_button(self):
+        node, _ = self.make(raw={"input": ""})
+        self.assertEqual(R.check_node(node), ["Prompt is required: SAM3 mask needs it."])
+        self.assertEqual(self.said, ["Prompt is required: SAM3 mask needs it."])
+        node.parm("cf_p_prompt").set("people")
+        node.parm("cf_publish").set(True)
+        self.assertEqual(R.check_node(node), [])
+        self.assertIn("SAM3 mask is ready", self.said[-1])
+        self.assertIn("Input: latest:/rdo/shows/bri3/.published/precomp/lay.primary.main/v4/x.%04d.exr 1001-1010",
+                      self.said[-1])
+        self.assertIn("Publish when done: yes, step comp", self.said[-1])
+
+    def test_a_houdini_that_wont_arrange_it(self):
+        group = Group()                                                      # no Context, no Graph
+        R._arrange(group, self.h.FolderParmTemplate("comfyfarm", "ComfyFarm"))
+        self.assertEqual(group.names(), ["comfyfarm"])
 
 
 TREE = [{"label": "ComfyUI Local", "tasks": [

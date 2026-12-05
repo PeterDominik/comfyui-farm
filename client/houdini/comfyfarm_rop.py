@@ -10,17 +10,22 @@ above it. So where the node is wired decides when the AI job runs:
   renders -> merge -> dispatch_nuke_rdo -\\
                   \\-> ComfyFarm ---------+-> merge -> tractor_rdo       beside it, after the renders
 
-Its Graph Options are written by the farm (POST /api/v1/automates/dispatch), from the panel's
-form, with the same rules and writer as a Daiquiri Automate's. One more row, `input`, is a
-Python expression evaluated when Tractor submits: the slapcomp's newest render (`latest:` and
-the path its Previous Renders shows; the graph takes the newest vN when it runs), the render
-ROP's frames, or a typed path. Its ComfyFarm folder picks which.
+The node is a form (decision 0000): its ComfyFarm folder has the input, the workflow's settings
+as fields, and Publish when done, as the panel's submission form has them. The pipeline's Graph
+folder (the graph's path and its option rows) is hidden: the farm writes those rows from the form
+(POST /api/v1/automates/dispatch, the same rules and writer as a Daiquiri Automate's) when the
+node is made, when its Check button is pressed, and when Tractor submits (tractorSubmit runs the
+node's `tractorSubmitValidate` user data first, and shows what it refuses in the node's Errors).
+One row, `input`, stays a Python expression evaluated as Tractor submits: the slapcomp's newest
+render (`latest:` and the path its Previous Renders shows; the graph takes the newest vN when it
+runs), the render ROP's frames, or a typed path.
 
 A ROP's right-click menu has ComfyFarm too (OPmenu.xml beside this file, decision 0210): the
 farm's Provider > Task > Workflow tree, as Nuke's Tab menu has it, then a node after that ROP.
 
 Layout of this file:
   the core     the input and the rows, and which nodes are which (unit-tested with a fake hou)
+  the form     the workflow's settings as fields, the rows the farm writes from them, the submit check
   the node     creating it, its ComfyFarm folder, and wiring it into the network
   the menu     the right-click menu: pick a workflow, give what it needs, make the node
 """
@@ -50,6 +55,21 @@ INPUT_EXPR = ("try:\n    import comfyfarm_rop\nexcept Exception:\n    return 'er
 ERROR = "error:"
 FORBIDDEN = "\"'$`\\;|&<>{}"     # as the farm's Daiquiri options (comfyfarm.shotgrid.automate)
 USER_DATA = "comfyfarm"
+PARM_PREFIX = "cf_p_"             # parm names of the workflow's settings
+KINDS = {"string": "string", "text": "string", "int": "int", "float": "float", "bool": "bool", "choice": "choice",
+         "output_folder": "folder"}
+PUB_PARMS = {"show": "cf_pub_show", "shot": "cf_pub_shot", "step": "cf_pub_step", "template": "cf_pub_template",
+             "description": "cf_pub_desc", "dry_run": "cf_pub_dry"}      # the farm's publish keys, as parms
+# tractorSubmit runs this user data's Python on each node before it submits (its locals: node, errors), and
+# shows a NodeError in the submitting node's Errors. Anything else raised there would stop the submit with a
+# traceback, so the hook raises nothing, and a Houdini without the client gets a sentence too.
+HOOK_DATA = "tractorSubmitValidate"
+NOT_CHECKED = "This node was not checked: " + NOT_LOADED + "."
+HOOK = ("try:\n    import comfyfarm_rop\nexcept ImportError:\n    comfyfarm_rop = None\n"
+        "if comfyfarm_rop is None:\n    from rdo_houdini.errors import NodeError\n\n"
+        "    class ComfyFarmNotLoaded(NodeError):\n        '''" + NOT_CHECKED + "'''\n"
+        "    errors.append(ComfyFarmNotLoaded(node))\nelse:\n    comfyfarm_rop.on_submit(node, errors)\n")
+CHECK_CALL = "import comfyfarm_rop; comfyfarm_rop.check_node(kwargs['node'])"
 
 
 class InputError(ValueError):
@@ -153,15 +173,22 @@ def input_value(node) -> str:
     return check(value, node.path())
 
 
+def _row_error(why: str) -> str:
+    text = "".join(c if " " <= c <= "~" and c not in FORBIDDEN else " " for c in why)
+    return ERROR + (" ".join(text.split()) or "no input")
+
+
 def input_row(node) -> str:
     """The `input` row's value: the input, or `error:` and why there is none, for the graph to say
-    in Tractor's log (decision 0214). Never empty, never a character the graph refuses."""
+    in Tractor's log (decision 0214). Never empty, never a character the graph refuses. A form the
+    farm refused says so here too, should the node be submitted without its check."""
     try:
+        problems = _state(node).get("problems")
+        if problems:
+            return _row_error(f"{node.path()}: " + " ".join(problems))
         return input_value(node)
     except Exception as e:  # noqa: BLE001  any failure must reach the log, not an empty value
-        why = str(e) if isinstance(e, InputError) else f"{node.path()}: {type(e).__name__}: {e}"
-        text = "".join(c if " " <= c <= "~" and c not in FORBIDDEN else " " for c in why)
-        return ERROR + (" ".join(text.split()) or "no input")
+        return _row_error(str(e) if isinstance(e, InputError) else f"{node.path()}: {type(e).__name__}: {e}")
 
 
 def _eval(node, name: str) -> str:
@@ -185,8 +212,259 @@ def mode_for(raw: dict, source: dict | None, input_param: str | None,
     return ("path", "", typed) if typed else ("auto", "", "")
 
 
+# ============================================================== the form (decision 0000)
+def form_specs(wf: dict) -> list[dict]:
+    """The workflow's settings as the node's fields, in the workflow's order: {param, parm, kind,
+    label, default, help, choices, min, max}. All but its inputs: the node's Input gives those.
+    A number with no default is a text field, so that empty still means the workflow's own."""
+    out, used = [], set()
+    for p in wf.get("params") or []:
+        if p.get("type") in INPUT_TYPES or p.get("takes"):
+            continue
+        kind = KINDS.get(p.get("type") or "string", "string")
+        choices = [str(c) for c in p.get("choices") or []]
+        if (kind == "choice" and not choices) or (kind in ("int", "float") and p.get("default") in (None, "")):
+            kind = "string"
+        parm = PARM_PREFIX + re.sub(r"[^A-Za-z0-9_]", "_", p["name"])
+        while parm in used:
+            parm += "_"
+        used.add(parm)
+        needed = p.get("required") and p.get("default") in (None, "")
+        tip = p.get("help") or ""
+        if kind == "folder" and not p.get("required"):
+            tip = (tip + " " if tip else "") + "Empty: the farm picks it, as for any job."
+        spec = {"param": p["name"], "parm": parm, "kind": kind, "default": p.get("default"), "help": tip,
+                "label": (p.get("label") or p["name"]) + (" *" if needed else "")}
+        if kind == "choice":
+            spec["choices"] = choices
+        for k in ("min", "max"):
+            if p.get(k) is not None:
+                spec[k] = p[k]
+        out.append(spec)
+    return out
+
+
+def field_value(spec: dict, value):
+    """A form value (the panel's text, or the workflow's default) as the node's field takes it.
+    One that won't do falls back to the default, then to empty. Text is on one line: the graph's
+    options are."""
+    kind = spec["kind"]
+    for v in (value, spec.get("default")):
+        if v is None:
+            continue
+        try:
+            if kind == "bool":
+                return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes", "on")
+            if kind == "int":
+                return int(float(str(v).strip()))
+            if kind == "float":
+                return float(str(v).strip())
+            if kind == "choice":
+                if str(v) in spec["choices"]:
+                    return str(v)
+                continue
+            return " ".join(str(v).split("\n")).strip()
+        except ValueError:
+            continue
+    if kind == "choice":
+        return spec["choices"][0]
+    return {"bool": False, "int": 0, "float": 0.0}.get(kind, "")
+
+
+def _state(node) -> dict:
+    """What the node keeps about itself (user data): its workflow, its fields, what the farm was
+    last asked and what it refused. {} for a node that isn't ours, or was made before the form."""
+    try:
+        got = json.loads(node.userData(USER_DATA) or "{}")
+    except (AttributeError, TypeError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _save(node, state: dict) -> None:
+    node.setUserData(USER_DATA, json.dumps(state))
+
+
+def form_values(node, state: dict | None = None) -> tuple[dict, bool, dict]:
+    """(settings, Publish when done, the publish's fields), read from the node's form."""
+    state = _state(node) if state is None else state
+    params = {}
+    for spec in state.get("form") or []:
+        parm = node.parm(spec["parm"])
+        if parm is None:
+            continue
+        if spec["kind"] == "bool":
+            params[spec["param"]] = bool(parm.eval())
+        elif spec["kind"] in ("int", "float"):
+            params[spec["param"]] = parm.eval()
+        else:
+            params[spec["param"]] = _eval(node, spec["parm"])
+    on = node.parm("cf_publish")
+    if on is None or not on.eval():
+        return params, False, {}
+    pub = {}
+    for key, name in PUB_PARMS.items():
+        parm = node.parm(name)
+        if parm is None:
+            continue
+        value = bool(parm.eval()) if key == "dry_run" else _eval(node, name)
+        if value:
+            pub[key] = value
+    return params, True, pub
+
+
+def write_rows(node, pairs: list) -> None:
+    """The node's Graph Options rows: `input` first (its value is the expression, set once when
+    the node is made), then the farm's. First, so the expression's row never moves when Publish
+    when done adds or drops rows."""
+    rows = [["input", None]] + [list(p) for p in pairs]
+    node.parm("graphOptions").set(len(rows))
+    for i, (name, value) in enumerate(rows):
+        node.parm(f"graphOptionName_{i}").set(name)
+        if value is not None:
+            node.parm(f"graphOptionValue_{i}").set(value)
+
+
+def refresh(node) -> list[str]:
+    """Write the node's rows from its form, as the farm writes them, and return what the farm
+    refuses in it, in sentences. With the farm away, rows that still match the form stand."""
+    state = _state(node)
+    params, publish_on, pub = form_values(node, state)
+    asked = {"params": params, "publish": publish_on, "publish_params": pub}
+    try:
+        got = farm.dispatch_options(state["workflow"], params, publish=publish_on, publish_params=pub,
+                                    show=pub.get("show"))
+    except farm.FarmError as e:
+        if state.get("asked") == asked and not state.get("problems"):
+            return []
+        return [f"{node.path()}: the farm can't be reached ({e}), and this node's form changed since the farm "
+                f"last wrote its options. Submit again once the farm answers."]
+    problems = [p["text"] for p in got.get("problems") or []]
+    if not got.get("ok") and not problems:
+        problems = ["The farm refused this node's options."]
+    # Refused: only the workflow's row stays, and the input row says why (input_row), so a job that got
+    # submitted anyway fails with that sentence and not with half its settings.
+    write_rows(node, (got.get("pairs") or []) if not problems else [["workflow", state["workflow"]]])
+    state.update(asked=asked, problems=problems, options=got.get("options") or "")
+    _save(node, state)
+    return problems
+
+
+def submit_problems(node) -> list[str]:
+    """What stops this node from being submitted, in sentences: what the farm refuses in its form,
+    and an input it can't work out. [] for a node made before the form (it has no fields to read)."""
+    if "form" not in _state(node):
+        return []
+    problems = refresh(node)
+    try:
+        input_value(node)
+    except InputError as e:
+        problems.append(str(e))
+    return problems
+
+
+_errors: dict = {}
+
+
+def node_error(node, text: str):
+    """The sentence as Rodeo's NodeError (its docstring is the message's template), which
+    tractorSubmit shows in the submitting node's Errors with a link to this node."""
+    if "class" not in _errors:
+        try:
+            from rdo_houdini.errors import NodeError
+        except ImportError:                      # no pipeline here: what tractorSubmit reads of one
+            class NodeError(Exception):
+                def __init__(self, node, *args):
+                    self.node, self.shortMessage = node, (self.__doc__ or "{}").format(*args)
+                    super().__init__(self.shortMessage)
+
+        class ComfyFarmError(NodeError):
+            """{}"""
+        _errors["class"] = ComfyFarmError
+    return _errors["class"](node, text)
+
+
+def on_submit(node, errors: list | None = None) -> list[str]:
+    """tractorSubmit's check of the node (its `tractorSubmitValidate` user data calls this), and
+    the Check button's: the rows are written from the form, and each problem goes to `errors` as
+    a NodeError. Nothing is raised: the submit would stop with a traceback."""
+    try:
+        problems = submit_problems(node)
+    except Exception as e:  # noqa: BLE001
+        problems = [f"{node.path()}: ComfyFarm couldn't check this node ({type(e).__name__}: {e}). "
+                    f"Tell the farm's admins."]
+    if errors is not None:
+        errors.extend(node_error(node, text) for text in problems)
+    return problems
+
+
 # ============================================================== the node (needs Houdini)
-def _folder(hou, workflow_label: str, mode: str, rop: str, path: str):
+def _field(hou, spec: dict, value):
+    kind, name, label, tip = spec["kind"], spec["parm"], spec["label"], spec.get("help") or None
+    v = field_value(spec, value)
+    if kind == "bool":
+        return hou.ToggleParmTemplate(name, label, default_value=v, help=tip)
+    if kind in ("int", "float"):
+        make, cast = (hou.IntParmTemplate, int) if kind == "int" else (hou.FloatParmTemplate, float)
+        limits = {}
+        if spec.get("min") is not None:
+            limits.update(min=cast(spec["min"]), min_is_strict=True)
+        if spec.get("max") is not None:
+            limits.update(max=cast(spec["max"]), max_is_strict=True)
+        return make(name, label, 1, default_value=(v,), help=tip, **limits)
+    if kind == "choice":
+        return hou.MenuParmTemplate(name, label, spec["choices"], spec["choices"],
+                                    default_value=spec["choices"].index(v), help=tip)
+    if kind == "folder":
+        return hou.StringParmTemplate(name, label, 1, default_value=(v,), help=tip,
+                                      string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Directory)
+    return hou.StringParmTemplate(name, label, 1, default_value=(v,), help=tip)
+
+
+def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool) -> list:
+    """Publish when done and its fields, as the panel's form has them (the farm's publish keys).
+    A workflow the farm can't publish says so in their place."""
+    why = options.get("why") if wf.get("publish") else "the farm has no publish for this workflow's result"
+    if why:
+        return [hou.LabelParmTemplate("cf_pub_why", "Publish when done", column_labels=(f"Not available: {why}",))]
+    toggle = hou.ToggleParmTemplate("cf_publish", "Publish when done", default_value=bool(on),
+                                    help="A Nuke template rendered with the frames on Tractor (Daiquiri), with a "
+                                         "daily in Artist Review, once the AI job is done.")
+    steps = [str(s) for s in options.get("steps") or []]
+    keys = [str(k) for k in options.get("templates") or []]
+    labels = [(options.get("labels") or {}).get(k) or PanelModel.template_label(k) for k in keys]
+    want = values.get("template") if values.get("template") in keys else options.get("template")
+    fields = [
+        hou.StringParmTemplate("cf_pub_show", "Show", 1, default_value=(str(values.get("show") or ""),),
+                               help="Empty: the show of the input's path."),
+        hou.StringParmTemplate("cf_pub_shot", "Shot", 1, default_value=(str(values.get("shot") or ""),),
+                               help="Empty: the shot of the input's path."),
+        hou.StringParmTemplate("cf_pub_step", "Step", 1, default_value=(str(values.get("step") or ""),),
+                               menu_items=steps, menu_labels=steps, menu_type=hou.menuType.StringReplace,
+                               help="Empty: the workflow's own step."),
+        (hou.MenuParmTemplate("cf_pub_template", "Nuke template", keys, labels,
+                              default_value=keys.index(want) if want in keys else 0) if keys else
+         hou.StringParmTemplate("cf_pub_template", "Nuke template", 1, default_value=("",),
+                                help="Empty: the workflow's first template.")),
+        hou.StringParmTemplate("cf_pub_desc", "Description", 1, default_value=(str(values.get("description") or ""),),
+                               help="Empty: " + (options.get("description") or "Auto Publish")),
+        hou.ToggleParmTemplate("cf_pub_dry", "Dry run",
+                               default_value=bool(options.get("dry_run") or values.get("dry_run")),
+                               help="Daiquiri checks it, nothing goes to Tractor."),
+    ]
+    for t in fields:
+        t.setConditional(hou.parmCondType.HideWhen, "{ cf_publish == 0 }")
+    return [toggle] + fields
+
+
+def _folder(hou, workflow_label: str, mode: str, rop: str, path: str, settings: tuple = (), publish: tuple = ()):
+    """The ComfyFarm folder, top to bottom as the panel's form: the workflow, its input, its
+    settings, Publish when done, and Check."""
+    simple = getattr(getattr(hou, "folderType", None), "Simple", None)
+
+    def section(name: str, label: str, items):
+        kw = {"folder_type": simple} if simple is not None else {}
+        return hou.FolderParmTemplate(name, label, parm_templates=tuple(items), **kw)
     menu = hou.MenuParmTemplate("cf_input", "Input", INPUT_MODES, INPUT_LABELS, default_value=INPUT_MODES.index(mode))
     rop_t = hou.StringParmTemplate("cf_rop", "Render ROP", 1, default_value=(rop,),
                                    string_type=hou.stringParmType.NodeReference,
@@ -197,7 +475,58 @@ def _folder(hou, workflow_label: str, mode: str, rop: str, path: str):
     wf_t = hou.LabelParmTemplate("cf_workflow", "Workflow", column_labels=(workflow_label,))
     rop_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "render" }')
     path_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "path" }')
-    return hou.FolderParmTemplate("comfyfarm", "ComfyFarm", parm_templates=(wf_t, menu, rop_t, path_t))
+    parts = [wf_t, section("cf_f_input", "Input", (menu, rop_t, path_t))]
+    if settings:
+        parts.append(section("cf_f_settings", "Settings", settings))
+    if publish:
+        parts.append(section("cf_f_publish", "Publish", publish))
+    parts.append(hou.ButtonParmTemplate(
+        "cf_check", "Check", script_callback=CHECK_CALL, script_callback_language=hou.scriptLanguage.Python,
+        help="What Tractor's submit would refuse in this node, said now: its settings, its input, its publish."))
+    return section("comfyfarm", "ComfyFarm", parts)
+
+
+def _arrange(group, form) -> None:
+    """The node as the artist sees it: the form first, and the pipeline's Graph folder (the graph's
+    path and its option rows, which the farm writes) hidden. A Houdini that won't do one of them
+    still gets the form, below the rest."""
+    try:
+        group.insertBefore(group.findIndicesForFolder("Context"), form)
+    except Exception:  # noqa: BLE001  hou.OperationFailed, or a node with no Context folder
+        group.append(form)
+    try:
+        group.hideFolder("Graph", True)
+    except Exception:  # noqa: BLE001
+        for name in ("graphName", "graphOptions"):
+            try:
+                group.hide(name, True)
+            except Exception:  # noqa: BLE001  the rows stay in sight: the node works as before
+                pass
+
+
+def summary(node) -> str:
+    """What the Check button says when nothing stops the node."""
+    state = _state(node)
+    _params, publish_on, pub = form_values(node, state)
+    lines = [f"{state.get('label') or state.get('workflow')} is ready: Tractor submits it with the renders.",
+             f"Input: {input_value(node)}"]
+    if publish_on:
+        dry = " (dry run: nothing goes to Tractor)" if pub.get("dry_run") else ""
+        lines.append("Publish when done: yes" + (f", step {pub['step']}" if pub.get("step") else "") + dry)
+    elif node.parm("cf_publish") is not None:
+        lines.append("Publish when done: no")
+    return "\n".join(lines)
+
+
+def check_node(node) -> list[str]:
+    """The node's Check button: what Tractor's submit would refuse, said now."""
+    hou = H._hou()
+    problems = on_submit(node)
+    if problems:
+        hou.ui.displayMessage("\n\n".join(problems), title="ComfyFarm", severity=hou.severityType.Warning)
+    else:
+        hou.ui.displayMessage(summary(node), title="ComfyFarm")
+    return problems
 
 
 def _unique(parent, name: str) -> str:
@@ -243,36 +572,51 @@ def wire(node, anchor) -> str:
 
 def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_values: dict | None = None,
            source: dict | None = None, input_param: str | None = None, anchor=None, parent=None):
-    """A ComfyFarm dispatch node for the workflow, with the farm's options, wired from `anchor`
-    (or the selected node). Returns (node, how it is wired)."""
+    """A ComfyFarm dispatch node for the workflow: its form filled from `raw` (the panel's form),
+    its rows written by the farm, wired from `anchor` (or the selected node). Returns (node, how
+    it is wired, and what its form still needs). ValueError when the workflow can't run from the
+    farm's graph at all: no node then."""
     hou = H._hou()
     raw = dict(raw or {})
-    pub = dict(pub_values or {}) if publish_on else {}
+    pub = dict(pub_values or {})
     params = {k: v for k, v in raw.items() if k != input_param}
-    got = farm.dispatch_options(wf["name"], params, publish=publish_on, publish_params=pub, show=pub.get("show"))
-    if not got.get("ok"):
+    got = farm.dispatch_options(wf["name"], params, publish=publish_on, publish_params=pub if publish_on else {},
+                                show=pub.get("show") if publish_on else None)
+    if not got.get("workflow") or not got.get("graph"):
         raise ValueError(" ".join(p["text"] for p in got.get("problems") or []) or "The farm refused the options.")
+    label = (got.get("workflow") or {}).get("label") or wf.get("label") or wf["name"]
+    options = {}
+    if wf.get("publish"):
+        try:
+            options = farm.publish_options(wf["name"])
+        except farm.FarmError as e:
+            options = {"why": str(e)}
+        if not pub:
+            pub = PanelModel.publish_prefill(None, PanelModel.rdo_context(), options)
     if anchor is None:
         picked = [n for n in hou.selectedNodes() if n.parent() is not None]
         anchor = picked[0] if picked else None
     parent = parent or (anchor.parent() if anchor is not None else hou.node("/out"))
     node = parent.createNode(GRAPH_TYPE, _unique(parent, node_name(wf["name"])))
     node.parm("graphName").set(got["graph"])
-    rows = [list(p) for p in got["pairs"]] + [["input", ""]]
-    node.parm("graphOptions").set(len(rows))
-    for i, (name, value) in enumerate(rows):
-        node.parm(f"graphOptionName_{i}").set(name)
-        node.parm(f"graphOptionValue_{i}").set(value)
-    node.parm(f"graphOptionValue_{len(rows) - 1}").setExpression(INPUT_EXPR, hou.exprLanguage.Python)
     one = any(p.get("name") == input_param and p.get("takes") == "image" for p in wf.get("params") or [])
     mode, rop, path = mode_for(raw, source, input_param, one_image=one)
+    specs = form_specs(wf)
     group = node.parmTemplateGroup()
-    group.append(_folder(hou, (got.get("workflow") or {}).get("label") or wf["name"], mode, rop, path))
+    _arrange(group, _folder(hou, label, mode, rop, path,
+                            settings=tuple(_field(hou, s, raw.get(s["param"])) for s in specs),
+                            publish=tuple(_publish_fields(hou, wf, options, pub, publish_on))))
     node.setParmTemplateGroup(group)
-    node.setUserData(USER_DATA, json.dumps({"workflow": wf["name"], "params": params, "publish": publish_on,
-                                            "publish_params": pub, "options": got.get("options")}))
-    node.setComment(f"ComfyFarm: {(got.get('workflow') or {}).get('label') or wf['name']}")
+    _save(node, {"workflow": wf["name"], "label": label,
+                 "form": [{k: s[k] for k in ("param", "parm", "kind")} for s in specs]})
+    node.setUserData(HOOK_DATA, HOOK)
+    write_rows(node, [["workflow", wf["name"]]])
+    node.parm("graphOptionValue_0").setExpression(INPUT_EXPR, hou.exprLanguage.Python)
+    problems = refresh(node)                    # the rows, from the form as the node has it
+    node.setComment(f"ComfyFarm: {label}")
     how = wire(node, anchor) if anchor is not None else "not wired: connect it between the renders and Tractor"
+    if problems:
+        how += ". Its form still needs: " + " ".join(problems)
     node.moveToGoodPosition()
     return node, how
 
