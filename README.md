@@ -995,6 +995,16 @@ The input is worked out when Tractor submits:
 | A publish | a published file by name, as a PlaceholderRdo names one in Nuke (below) |
 | A path | as typed: `/path/x.%04d.exr 1001-1100` |
 
+**Made after a slapcomp** (decision 0237), the node starts on A publish with Version From the job
+above: it takes the precomp this submit's slapcomp makes, and nothing is set by hand. The publish
+is the one the slapcomp's Previous Renders names (its Publish Flow, Step, Variant, Name and Part).
+While that names none, it is the Context's only precomp, and with several the Publish is left to
+pick, which Check says. A workflow of one image takes the frame at the playbar. Everything else
+starts as before: a node beside the slapcomp reads the render, an input the panel's form gave (a
+path, From selected) is kept, and a Houdini without the pipeline stays on Auto. Auto reads the
+newest version folder there is when the job starts, which can be another submit's, and it needs
+the slapcomp to have rendered once.
+
 **A publish as the input** (decision 0233). The input is a placeholder for a published file, and
 a wire only says which jobs run first. The rows:
 
