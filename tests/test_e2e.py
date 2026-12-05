@@ -133,8 +133,8 @@ convert:
         for u in range(1001, 1011):
             (tex / "set" / f"rockB_diffuse.{u}.png").write_bytes(png_bytes(2, (2048, 2048)))
         (tex / "setexr").mkdir()
-        for u in range(1001, 1007):   # 1005 starts the second batch and has no R, G, B
-            data = exr_header(["diffuse.B", "diffuse.G", "diffuse.R"], (0, 0, 2047, 2047)) if u == 1005 \
+        for u in range(1001, 1007):   # 1005 starts the second batch and has no R, G, B: a normals pass
+            data = exr_header(["N.x", "N.y", "N.z"], (0, 0, 2047, 2047)) if u == 1005 \
                 else exr_sized(2048, 2048)
             (tex / "setexr" / f"rockB_color.{u}.exr").write_bytes(data)
         # Larger than CHORD's work_resolution (1024). Only the header is read (the size).

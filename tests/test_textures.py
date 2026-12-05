@@ -287,9 +287,30 @@ class ChannelTests(unittest.TestCase):
         for names, ch in cases:
             path = self.write("t.exr", exr_header(names))
             self.assertEqual((M.image_channels(path), M.channel_args(path)), (names, ch), names)
-        layered = self.write("t.exr", exr_header(["diffuse.B", "diffuse.G", "diffuse.R"]))
-        with self.assertRaisesRegex(C.ConvertError, "t.exr has no R, G, B or single grey channel .*diffuse.B"):
-            M.channel_args(layered)
+        data = self.write("t.exr", exr_header(["N.x", "N.y", "N.z"]))        # no colour at all: a normals pass
+        with self.assertRaisesRegex(C.ConvertError, "t.exr has no R, G, B or single grey channel .*N.x, N.y, N.z"):
+            M.channel_args(data)
+
+    def test_exr_colour_in_a_layer(self):
+        """A Houdini render names its image rgba.R, rgba.G, rgba.B with no plain R, G, B. The layer
+        called rgba is the image, as Nuke reads it; without one, the only layer that has colour."""
+        houdini = ["rgba.A", "rgba.B", "rgba.G", "rgba.R"]                   # as the header lists them
+        cases = ((houdini, "R=rgba.R,G=rgba.G,B=rgba.B"),
+                 (houdini + ["depth.Z", "diffuse.B", "diffuse.G", "diffuse.R"], "R=rgba.R,G=rgba.G,B=rgba.B"),
+                 (["RGBA.b", "RGBA.g", "RGBA.r"], "R=RGBA.r,G=RGBA.g,B=RGBA.b"),      # named as the file names them
+                 (["diffuse.B", "diffuse.G", "diffuse.R", "depth.Z"], "R=diffuse.R,G=diffuse.G,B=diffuse.B"),
+                 (["A", "B", "G", "R"] + houdini, "R,G,B"),                  # plain R, G, B comes first, as before
+                 (["Y"] + houdini, "R=Y,G=Y,B=Y"))                           # and so does a grey channel
+        for names, ch in cases:
+            path = self.write("t.exr", exr_header(names))
+            self.assertEqual(M.channel_args(path), ch, names)
+        self.assertEqual(M.colour_layers(houdini + ["diffuse.R", "diffuse.G", "P.x", "R", "odd."]),
+                         {"rgba": ("rgba.R", "rgba.G", "rgba.B")})           # a layer needs all three
+        several = self.write("t.exr", exr_header(["spec.B", "spec.G", "spec.R", "diffuse.B", "diffuse.G", "diffuse.R"]))
+        with self.assertRaisesRegex(C.ConvertError, r"t.exr has no R, G, B, and its colour is in 2 layers \(diffuse, "
+                                                    r"spec\): the farm can't tell which one is the image. Write the "
+                                                    r"image as R, G, B, or as a layer called rgba."):
+            M.channel_args(several)
 
     def test_unreadable_files_keep_rgb(self):
         self.assertEqual(M.channel_args(self.write("empty.png", b"")), "R,G,B")
@@ -321,9 +342,15 @@ class ChannelTests(unittest.TestCase):
         asyncio.run(C.convert_exr(c, ConvertConfig(tools={"oiiotool": FAKE_OIIOTOOL}), lambda d_, n: None))
         calls = [json.loads(line)["args"] for line in Path(log).read_text().splitlines()]
         self.assertEqual([a[a.index("--ch") + 1] for a in calls], ["R=Y,G=Y,B=Y"] * 2)
-        Path(f"{d}/src/grey.1001.exr").write_bytes(exr_header(["diffuse.R", "diffuse.G", "diffuse.B"]))
+        Path(f"{d}/src/grey.1001.exr").write_bytes(exr_header(["N.x", "N.y", "N.z"]))
         with self.assertRaisesRegex(C.ConvertError, "grey.1001.exr has no R, G, B"):
             asyncio.run(C.convert_exr(c, ConvertConfig(tools={"oiiotool": FAKE_OIIOTOOL}), lambda d_, n: None))
+        for f in (1001, 1002):                                # a Houdini render: the layer's channels are asked for
+            Path(f"{d}/src/grey.{f}.exr").write_bytes(exr_header(["rgba.A", "rgba.B", "rgba.G", "rgba.R"]))
+        Path(log).write_text("")
+        asyncio.run(C.convert_exr(c, ConvertConfig(tools={"oiiotool": FAKE_OIIOTOOL}), lambda d_, n: None))
+        calls = [json.loads(line)["args"] for line in Path(log).read_text().splitlines()]
+        self.assertEqual([a[a.index("--ch") + 1] for a in calls], ["R=rgba.R,G=rgba.G,B=rgba.B"] * 2)
 
 
 class WorkResolutionTests(unittest.TestCase):
@@ -592,6 +619,44 @@ class StampedExrTests(unittest.TestCase):
                 info = subprocess.run([*cmd, "--info", "-v", exr], capture_output=True, text=True, check=True).stdout
                 self.assertRegex(info, r'comfyfarm:job: "?0123abcd"?', info)
                 self.assertRegex(info, r'comfyfarm:provenance: "?provenance\.002\.json"?', info)
+
+
+@unittest.skipUnless(find_tool("oiiotool"), "needs oiiotool (OpenImageIO, in requirements.txt)")
+class LayeredExrTests(unittest.TestCase):
+    """An EXR whose colour is in a layer, converted by the real oiiotool with the repo's OCIO
+    config, as an agent does: the same picture as the same pixels in plain R, G, B."""
+
+    def convert(self, d, name, chnames):
+        cmd = find_tool("oiiotool")
+        os.makedirs(f"{d}/{name}/out")
+        made = subprocess.run([*cmd, "--create", "8x4", str(len(chnames)), "--fill:color=" + ",".join(
+            ("0.8", "0.4", "0.1", "1", "0.02", "0.02", "0.02")[:len(chnames)]), "8x4", "--chnames", ",".join(chnames),
+            "-d", "half", "-o", f"{d}/{name}/a.1001.exr"], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        ocio = ocio_setup(OcioConfig(), PathsConfig(validate_inputs=False))
+        c = dict(ocio, kind="exr", src_dir=f"{d}/{name}/", src_pattern="a.%04d.exr", first=1001, last=1001,
+                 dst_dir=f"{d}/{name}/out/", dst_pattern="a.%04d.png", extra_args=list(ConvertConfig().exr.extra_args))
+        asyncio.run(C.convert_exr(c, ConvertConfig(tools={"oiiotool": cmd}), lambda done, n: None))
+        return M.png_pixels(f"{d}/{name}/out/a.1001.png")
+
+    def test_a_houdini_render_converts_as_plain_rgb_does(self):
+        with tempfile.TemporaryDirectory() as d:
+            plain = self.convert(d, "plain", ["R", "G", "B", "A"])
+            self.assertEqual(plain[:3], (8, 4, 3))
+            self.assertGreater(min(plain[4][:3]), 0, plain[4][:3])           # a picture, not black
+            self.assertEqual(self.convert(d, "houdini", ["rgba.R", "rgba.G", "rgba.B", "rgba.A"]), plain)
+            self.assertEqual(self.convert(d, "aovs", ["rgba.R", "rgba.G", "rgba.B", "rgba.A", "diffuse.R",
+                                                      "diffuse.G", "diffuse.B"]), plain)
+
+    def test_asked_for_plain_rgb_it_would_be_black(self):
+        """What went wrong before: oiiotool fills a channel it doesn't find with 0 and only warns."""
+        cmd = find_tool("oiiotool")
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run([*cmd, "--create", "8x4", "4", "--chnames", "rgba.R,rgba.G,rgba.B,rgba.A", "-d", "half",
+                            "-o", f"{d}/a.exr"], check=True, capture_output=True)
+            out = subprocess.run([*cmd, f"{d}/a.exr", "--ch", "R,G,B", "-o", f"{d}/a.png"], capture_output=True,
+                                 text=True)
+            self.assertIn(M.UNKNOWN_CHANNEL, out.stdout + out.stderr)
 
 
 class PreflightTests(unittest.TestCase):

@@ -18,8 +18,8 @@ from .errors import ConvertError, SequenceError
 from . import tools as TL   # by module, so tests can patch find_tool in one place
 
 __all__ = ["timecode_to_frame", "frame_to_timecode", "parse_probe", "probe_movie", "parse_ffmpeg_info", "probe_movie_ffmpeg",
-           "read_movie_info", "image_channels", "image_size", "fit_size", "rgb_channels", "channel_args",
-           "UNKNOWN_CHANNEL"]
+           "read_movie_info", "image_channels", "image_size", "fit_size", "colour_layers", "rgb_channels",
+           "channel_args", "UNKNOWN_CHANNEL"]
 
 
 _TC = re.compile(r"^(\d{1,2}):(\d{2}):(\d{2})([:;.,])(\d{2,3})$")
@@ -358,16 +358,39 @@ def fit_size(size: tuple[int, int], limit: int) -> tuple[int, int]:
     return (limit, max(1, round(h * limit / w))) if w >= h else (max(1, round(w * limit / h)), limit)
 
 
+# An EXR can name its colour inside a layer, `layer.R`, with no plain R, G, B at all. Houdini's renders
+# do: their image is rgba.R, rgba.G, rgba.B, rgba.A. Nuke reads the layer called rgba as the image itself
+# (rgba.red is R), so such a file looks like any other there, and the farm reads it the same way.
+MAIN_LAYER = "rgba"
+
+
+def colour_layers(names: list[str] | None) -> dict[str, tuple[str, str, str]]:
+    """{layer: its (R, G, B) channels, as the file names them} for each layer that has all three.
+    A layer is what stands before a channel name's last dot (rgba in rgba.R)."""
+    found: dict[str, dict[str, str]] = {}
+    for name in names or []:
+        layer, dot, last = name.rpartition(".")
+        if dot and layer and last.upper() in ("R", "G", "B"):
+            found.setdefault(layer, {})[last.upper()] = name
+    return {layer: (c["R"], c["G"], c["B"]) for layer, c in found.items() if len(c) == 3}
+
+
 def rgb_channels(names: list[str] | None) -> str | None:
-    """The `--ch` list that gives R, G, B from an image with these channels: as they are,
-    or one grey channel copied into all three. None if the image has neither."""
+    """The `--ch` list that gives R, G, B from an image with these channels: as they are, one
+    grey channel copied into all three, or a layer's (the layer called rgba, else the only layer
+    that has colour). None if the image has none of them, or several layers to choose from."""
     if names is None:
         return "R,G,B"                     # unknown: oiiotool's own warning is caught instead
     upper = {n.upper() for n in names}
     if {"R", "G", "B"} <= upper or {"RY", "BY"} <= upper:   # RGB, or luminance/chroma (read as RGB)
         return "R,G,B"
     grey = next((n for n in names if n.upper() == "Y"), names[0] if len(names) == 1 else None)
-    return f"R={grey},G={grey},B={grey}" if grey else None
+    if grey:
+        return f"R={grey},G={grey},B={grey}"
+    layers = colour_layers(names)
+    layer = next((k for k in layers if k.lower() == MAIN_LAYER), None) or (next(iter(layers)) if len(layers) == 1
+                                                                           else None)
+    return "R={},G={},B={}".format(*layers[layer]) if layer else None
 
 
 def channel_args(src: str) -> str:
@@ -375,6 +398,11 @@ def channel_args(src: str) -> str:
     names = image_channels(src)
     ch = rgb_channels(names)
     if ch is None:
+        layers = sorted(colour_layers(names), key=str.lower)
+        if layers:
+            raise ConvertError(f"{os.path.basename(src)} has no R, G, B, and its colour is in {len(layers)} layers "
+                               f"({', '.join(layers[:8])}): the farm can't tell which one is the image. Write the "
+                               f"image as R, G, B, or as a layer called {MAIN_LAYER}.")
         raise ConvertError(f"{os.path.basename(src)} has no R, G, B or single grey channel "
                            f"(it has {', '.join(names[:8])}).")
     return ch
