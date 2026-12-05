@@ -555,7 +555,7 @@ class Form(FormBase):
         self.assertEqual(node.parm("cf_pub_template").evalAsString(), "comp/ai_slap")
 
     def test_plan_only(self):
-        """The graph's --dryRun from the node (decision 0000): looked up and planned, nothing queued."""
+        """The graph's --dryRun from the node (decision 0236): looked up and planned, nothing queued."""
         node, _ = self.make()
         self.assertEqual((node.parm("cf_plan_only").eval(), R.plans_only(node)), (0, False))    # off until ticked
         R.on_submit(node, [])

@@ -903,7 +903,7 @@ def _folder(hou, workflow_label: str, mode: str, rop: str, path: str, settings: 
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
         parts.append(section("cf_f_publish", "Publish", publish))
-    # The graph's --dryRun (decision 0000): the first submit of a new set-up can be a look, not a job.
+    # The graph's --dryRun (decision 0236): the first submit of a new set-up can be a look, not a job.
     parts.append(hou.ToggleParmTemplate(
         "cf_plan_only", "Plan only", default_value=False,
         help="The graph job looks up the input (a publish's version), asks the farm whether it would take the job "
