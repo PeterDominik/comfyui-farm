@@ -131,3 +131,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0232](0232-comfyfarm-in-the-rop-networks-right-click-menu.md) | ComfyFarm in the ROP network's right-click menu, as Nuke's node graph has it | accepted |
 | [0233](0233-the-nodes-input-as-a-publish-placeholder.md) | The ComfyFarm node's input as a publish placeholder | accepted |
 | [0234](0234-from-the-job-above.md) | From the job above: the version this submit makes | accepted |
+| [0235](0235-a-job-keeps-its-published-inputs.md) | A job keeps which published files its inputs were read from | accepted |

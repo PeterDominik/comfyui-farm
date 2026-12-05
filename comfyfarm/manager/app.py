@@ -37,7 +37,7 @@ from . import usage as US
 from . import bills as BL
 from . import automates as AUT
 from .evals import EvalError
-from .farm import Farm, FarmError
+from .farm import Farm, FarmError, published_inputs
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -128,6 +128,9 @@ class JobRequest(BaseModel):
     # What the artist said yes to, in US dollars, for a job that costs at least the policy's
     # budgets.confirm_above (decision 0060). Without it such a job is refused with `confirm`.
     confirm_cost: float | None = Field(None, ge=0)
+    # The published files the client read the inputs from, by input name: {input: {type, name,
+    # version, status, where, how}}. Kept with the job as told (decision 0235).
+    published_inputs: dict | None = None
 
 
 class TemplateSave(BaseModel):
@@ -420,7 +423,8 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         if req.priority > 0 and cfg.auth.api_keys and not ident.admin:
             raise HTTPException(403, "Only admins can submit with priority above 0.")
         job = farm.submit(req.workflow, req.params, user, name=req.name, priority=req.priority,
-                          show=req.show, shot=req.shot, publish=req.publish, confirm_cost=req.confirm_cost)
+                          show=req.show, shot=req.shot, publish=req.publish, confirm_cost=req.confirm_cost,
+                          published=req.published_inputs)
         return farm.annotate([job])[0]
 
     @app.post("/api/v1/plan")
@@ -430,6 +434,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         {request} or {why})."""
         user = ident.user if cfg.auth.api_keys else ((req.user or ident.user).strip()[:64] or "anonymous")
         plan = farm.plan(req.workflow, req.params, show=req.show, shot=req.shot, user=user)   # as submit names them
+        published_inputs(plan["wf"], req.published_inputs)       # refused now as a submit would refuse it
         out = farm.plan_summary(plan)
         if req.publish is not None:
             out["publish"] = farm.publish_preview(plan, req.publish)

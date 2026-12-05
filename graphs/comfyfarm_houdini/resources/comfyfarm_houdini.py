@@ -564,13 +564,19 @@ def execute(processInput, processArguments=None):
             extra[key] = source["frames"]
     params = dict(extra)
     params["input"] = frames
+    # What each input was read from goes with the job, for its record and its provenance file (decision 0235):
+    # the frames alone don't say which publish or version they are.
+    told = dict((key, dict((k, v) for k, v in source.items() if k != "frames" and v not in (None, "")))
+                for key, source in sources.items())
     _say("workflow %s, params %s" % (workflow, json.dumps(params)))
     if publish is not None:
         _say("publish when done, asked for: %s" % json.dumps(publish))
 
     if dry_run:
-        answer = _call("/api/v1/plan", {"workflow": workflow, "params": params, "show": None, "shot": None,
-                                        "publish": publish})
+        body = {"workflow": workflow, "params": params, "show": None, "shot": None, "publish": publish}
+        if told:
+            body["published_inputs"] = told
+        answer = _call("/api/v1/plan", body)
         if publish is not None:
             verdict = answer.get("publish") or {}
             if verdict.get("why"):
@@ -581,8 +587,11 @@ def execute(processInput, processArguments=None):
         return {"dry_run": True, "workflow": workflow, "input": frames, "publish": publish, "sources": sources}
 
     name = "houdini %s %s" % (os.path.basename(frames.split(" ")[0]), workflow)
-    job = _call("/api/v1/jobs", {"workflow": workflow, "params": params, "name": name[:200], "priority": 0,
-                                 "show": None, "shot": None, "user": getpass.getuser(), "publish": publish})
+    body = {"workflow": workflow, "params": params, "name": name[:200], "priority": 0, "show": None, "shot": None,
+            "user": getpass.getuser(), "publish": publish}
+    if told:
+        body["published_inputs"] = told
+    job = _call("/api/v1/jobs", body)
     _say("queued job %s" % job.get("id"))
     if publish is not None:
         accepted = dict((job.get("info") or {}).get("publish_request") or {})

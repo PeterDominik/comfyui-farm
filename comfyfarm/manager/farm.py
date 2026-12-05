@@ -56,6 +56,43 @@ def publish_target_ok(cfg, show: str) -> bool:
     return folder is None or folder.is_dir()
 
 
+PUBLISHED_INPUT = ("type", "name", "version", "status", "where", "how")     # what a client says of each
+
+
+def published_inputs(wf, given) -> dict:
+    """The published files a client read a job's inputs from, by input name (decision 0235):
+    {input: {type, name, version, status?, where?, how?}}. The Houdini graph looks a publish up
+    when its job starts and sends the farm its frames, which say nothing of which publish or
+    version they are. Kept as told, for the job's record and its provenance file: the farm asks
+    ShotGrid nothing, and plans nothing from it."""
+    if not given:
+        return {}
+    shape = "published_inputs is a dict by input name: {input: {type, name, version, status, where, how}}"
+    if not isinstance(given, dict) or len(given) > 16:
+        raise ParamError(f"{shape}.")
+    out = {}
+    for param, source in given.items():
+        if param not in wf.params:
+            raise ParamError(f"published_inputs names {param}, which {wf.name} doesn't take.")
+        if not isinstance(source, dict) or set(source) - set(PUBLISHED_INPUT):
+            raise ParamError(f"{shape}; {param} has {source!r:.200}.")
+        version = source.get("version")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+            raise ParamError(f"published_inputs: {param}'s version is a number, not {version!r:.60}.")
+        entry = {"version": version}
+        for key in ("type", "name", "status", "where", "how"):
+            value = source.get(key)
+            if value in (None, ""):
+                continue
+            if not isinstance(value, str) or len(value) > 300 or any(ord(c) < 32 for c in value):
+                raise ParamError(f"published_inputs: {param}'s {key} is one line of text, up to 300 characters.")
+            entry[key] = value
+        if "type" not in entry or "name" not in entry:
+            raise ParamError(f"published_inputs: {param} doesn't say which publish (its type and name).")
+        out[param] = entry
+    return out
+
+
 class FarmError(Exception):
     def __init__(self, message: str, status: int = 400, extra: dict | None = None):
         super().__init__(message)
@@ -783,9 +820,11 @@ class Farm:
     def submit(self, workflow: str, params: dict, user: str, name: str | None = None,
                priority: int = 0, show: str | None = None, shot: str | None = None,
                publish: dict | None = None, evaluation: dict | None = None,
-               confirm_cost: float | None = None) -> dict:
+               confirm_cost: float | None = None, published: dict | None = None) -> dict:
         """Validate and queue a job. Runs in a thread (touches network storage). `publish`:
         publish it when it's done ({show, shot, step, template, description}, checked now).
+        `published`: the published files the client read its inputs from, kept in the job's info
+        as told (published_inputs, decision 0235).
         `evaluation`: an eval (manager/evals.py, decision 0053): its machine, its checks, and
         `folder`, the farm's folder its outputs go into; kept in the job's info.
         `confirm_cost`: what the artist said yes to, for a job that costs at least the
@@ -803,6 +842,7 @@ class Farm:
                 raise FarmError(L.confirm_text(cost, plan["provider_label"], cost["confirm_above"]), 409,
                                 {"confirm": cost})
             wf, values, seq, out_dir = plan["wf"], plan["values"], plan["seq"], plan["out_dir"]
+            plan["published_inputs"] = published_inputs(wf, published)
             pub = None
             if publish is not None:
                 if plan.get("batches"):
@@ -860,6 +900,8 @@ class Farm:
             "input_posix": P.to_posix(seq.farm_path, pc.mappings) if seq else None,
             # ShotGrid Versions given as inputs (their links stay in params), by param
             "sources": plan.get("sources") or {},
+            # Published files a client read the inputs from, by param, as it told them (decision 0235)
+            "published_inputs": plan.get("published_inputs") or {},
             # The other inputs, by name (None: left empty). The agent converts each.
             "inputs": {n: (x.as_dict() if x else None) for n, x in (plan.get("inputs") or {}).items()},
             "inputs_posix": {n: (P.to_posix(x.farm_path, pc.mappings) if x else None)
@@ -966,8 +1008,10 @@ class Farm:
             raise FarmError("That's one batch of a set: Retry failed on the set reruns it in place, Run again "
                             "on the set runs the whole set again.", 409)
         info = old["info"] or {}
+        # The same params are the same files: what they were read from still holds.
         again = dict(workflow=old["workflow"], params=old["params"], user=user, name=old["name"],
-                     priority=old["priority"], show=info.get("show"), shot=info.get("shot"), confirm_cost=confirm_cost)
+                     priority=old["priority"], show=info.get("show"), shot=info.get("shot"), confirm_cost=confirm_cost,
+                     published=info.get("published_inputs") or None)
         asked = {k: v for k, v in (info.get("publish_request") or {}).items() if k != "user"}
         if asked:                           # published when done, as the first run was
             try:
