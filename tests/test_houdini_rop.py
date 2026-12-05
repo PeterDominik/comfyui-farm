@@ -419,7 +419,7 @@ SAM3 = {"name": "sam3_mask", "label": "SAM3 mask", "publish": {"step": "comp"}, 
 
 
 class Form(Base):
-    """The node is a form (decision 0000): the workflow's settings as fields, the pipeline's Graph
+    """The node is a form (decision 0231): the workflow's settings as fields, the pipeline's Graph
     folder hidden, the rows written by the farm from the form when Tractor submits."""
 
     def setUp(self):

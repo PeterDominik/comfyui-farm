@@ -10,7 +10,7 @@ above it. So where the node is wired decides when the AI job runs:
   renders -> merge -> dispatch_nuke_rdo -\\
                   \\-> ComfyFarm ---------+-> merge -> tractor_rdo       beside it, after the renders
 
-The node is a form (decision 0000): its ComfyFarm folder has the input, the workflow's settings
+The node is a form (decision 0231): its ComfyFarm folder has the input, the workflow's settings
 as fields, and Publish when done, as the panel's submission form has them. The pipeline's Graph
 folder (the graph's path and its option rows) is hidden: the farm writes those rows from the form
 (POST /api/v1/automates/dispatch, the same rules and writer as a Daiquiri Automate's) when the
@@ -212,7 +212,7 @@ def mode_for(raw: dict, source: dict | None, input_param: str | None,
     return ("path", "", typed) if typed else ("auto", "", "")
 
 
-# ============================================================== the form (decision 0000)
+# ============================================================== the form (decision 0231)
 def form_specs(wf: dict) -> list[dict]:
     """The workflow's settings as the node's fields, in the workflow's order: {param, parm, kind,
     label, default, help, choices, min, max}. All but its inputs: the node's Input gives those.
