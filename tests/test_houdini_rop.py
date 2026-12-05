@@ -328,8 +328,10 @@ class Wiring(Base):
         joined = self.tractor.inputs()[0]
         self.assertEqual(joined.type().name(), "merge")
         self.assertEqual(joined.inputs(), [self.slap, node])                 # renders -> (slapcomp || AI) -> Tractor
-        self.assertEqual(node.parm("cf_input").evalAsString(), "render")     # only renders above it
-        self.assertEqual(R.input_value(node), "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001-1010")
+        # Only renders above it: nothing is read off them. It is a placeholder, and says what it still needs.
+        self.assertEqual((node.parm("cf_input").evalAsString(), node.parm("cf_in_reads").eval()),
+                         ("publish", "No slapcomp is above this node."))
+        self.assertIn("pick the Type and the Publish it reads from their menus", R.submit_problems(node)[0])
 
     def test_nothing_selected(self):
         node, how = R.create(WF, raw={"prompt": "people"}, input_param="input")
@@ -365,47 +367,54 @@ class Wiring(Base):
 
 class Input(Base):
     def test_modes(self):
+        """A placeholder or a path (decision 0237): the node has no other Input."""
+        self.assertEqual((R.INPUT_MODES, R.INPUT_LABELS), (("publish", "path"), ("A placeholder", "A path")))
         node, _ = self.create(self.slap)
-        node.parm("cf_input").set("render")
-        self.assertEqual(R.input_value(node), "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001-1010")
-        node.parm("cf_rop").set("/out/fetch_fx")
-        self.assertEqual(R.input_value(node), "/r/fx.%04d.exr 1001-1010")
+        self.assertEqual(node.parm("cf_input").items, ["publish", "path"])
+        self.assertIsNone(node.parm("cf_rop"))                               # no Render ROP field: nothing is read
+        self.submitting()                                                    # off the nodes above
+        self.assertEqual(R.input_value(node), TAKES + " job=env.houdini.untitled:v4")
         node.parm("cf_input").set("path")
-        with self.assertRaises(R.InputError):
+        with self.assertRaises(R.InputError) as e:
             R.input_value(node)
+        self.assertIn("Input is A path, and the path is empty. Type the frames (path.%04d.exr 1001-1100) or set "
+                      "Input to A placeholder.", str(e.exception))
         node.parm("cf_path").set("/r/plate.%04d.exr 1-5")
         self.assertEqual(R.input_value(node), "/r/plate.%04d.exr 1-5")
 
     def test_from_the_panels_form(self):
+        """A path in the panel's input field is A path as it stands, typed or taken From selected:
+        the node the panel read it off is not followed."""
         node, _ = R.create(WF, raw={"input": "/r/plate.%04d.exr 1-5"}, input_param="input", anchor=self.merge)
         self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)), ("path", "/r/plate.%04d.exr 1-5"))
-        node, _ = R.create(WF, raw={"input": "/r/fx.%04d.exr 1001-1010"}, source={"input": "/out/fetch_fx"},
-                           input_param="input", anchor=self.merge)
-        self.assertEqual((node.parm("cf_input").evalAsString(), node.parm("cf_rop").eval()),
-                         ("render", "/out/fetch_fx"))
+        self.merge.setSelected(True)
+        name = H.create_node(WF, raw={"input": "/r/fx.%04d.exr 1001-1010"}, source={"input": "/out/fetch_fx"})
+        node = self.h.node("/out/" + name.split()[0])
+        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)),
+                         ("path", "/r/fx.%04d.exr 1001-1010"))
         one = {"name": "flux2_klein_edit", "params": [{"name": "input", "type": "sequence", "takes": "image"}]}
-        node, _ = R.create(one, raw={"input": "/r/fx.%04d.exr 1050"}, source={"input": "/out/fetch_fx"},
-                           input_param="input", anchor=self.merge)
+        node, _ = R.create(one, raw={"input": "/r/fx.%04d.exr 1050"}, input_param="input", anchor=self.merge)
         self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)), ("path", "/r/fx.%04d.exr 1050"))
 
-    def test_the_inputs_that_read_previous_renders_are_gone(self):
-        """Auto and The slapcomp's newest render (decision 0237): a node made before still says one."""
-        self.assertEqual(R.INPUT_MODES, ("publish", "render", "path"))
-        self.assertEqual(R.INPUT_LABELS[0], "A placeholder")                  # as Nuke's: found when the job runs
+    def test_the_inputs_that_read_the_nodes_above_are_gone(self):
+        """Auto, The slapcomp's newest render and The render ROP's frames (decision 0237): a node made
+        before still says one, and is told what to set instead."""
         node, _ = self.create(self.slap)
         node.parm("cf_input").items = ["auto", "slapcomp", "render", "publish", "path"]     # as that node has it
-        for old, label in (("auto", "Auto"), ("slapcomp", "The slapcomp's newest render")):
+        for old, label in (("auto", "Auto"), ("slapcomp", "The slapcomp's newest render"),
+                           ("render", "The render ROP's frames")):
             node.parm("cf_input").set(old)
             with self.subTest(old=old), self.assertRaises(R.InputError) as e:
                 R.input_value(node)
             self.assertIn(f"its Input is {label}, which the farm no longer has", str(e.exception))
-            self.assertIn("Set Input to A placeholder with Version From the job above and leave the Publish empty",
-                          str(e.exception))
+            self.assertIn("Set Input to A placeholder. After a slapcomp, Version From the job above with the Publish "
+                          "left empty takes whatever that slapcomp publishes. For a render, pick its Type and its "
+                          "Publish.", str(e.exception))
+            self.assertEqual(R.submit_problems(node), [str(e.exception)])     # the submit's check refuses it
+            self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: its Input is "))
         self.slap.parm("image_filename").set("")                               # what its Previous Renders shows
         node.parm("cf_input").set("publish")                                   # is nothing to the node any more
         self.assertEqual(R.submit_problems(node), [])
-        node.parm("cf_input").set("render")                                    # the renders still work
-        self.assertTrue(R.input_value(node).startswith("/rdo/shows/bri3/render/beauty/"))
 
     def test_the_row_is_never_empty(self):
         """Tractor's submit reads a failed expression as empty, which the graph rejects without a word of
@@ -436,13 +445,11 @@ class Input(Base):
 
     def test_no_slapcomp_above(self):
         node, _ = self.create(self.merge)                                    # beside the slapcomp: the renders
-        for name, value in (("cf_input", "publish"), ("cf_in_type", "precomp"), ("cf_in_version", "job")):
-            node.parm(name).set(value)
         line, problems = R.publish_state(node)
         self.assertEqual(line, "No slapcomp is above this node.")
         self.assertIn("the Publish is left empty, which takes whatever precomp the slapcomp above publishes in this "
                       "submit, and no slapcomp (Dispatch Nuke) is above this node. Wire the node after the slapcomp, "
-                      "pick the Publish from its menu, or set Input to The render ROP's frames.", problems[0])
+                      "or pick the Type and the Publish it reads from their menus (a render's, say).", problems[0])
         self.assertEqual(R.submit_problems(node), problems)
 
     def test_paths_the_graph_refuses(self):
@@ -914,7 +921,7 @@ class APublish(PublishBase):
         self.assertEqual(node.parm("cf_input").items, list(R.INPUT_MODES))
         self.assertEqual(node.parm("cf_input").evalAsString(), "publish")     # after a slapcomp (decision 0237)
         beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
-        self.assertEqual(beside.parm("cf_input").evalAsString(), "render")    # with only renders above it
+        self.assertEqual(beside.parm("cf_input").evalAsString(), "publish")   # and with only renders above it
 
     def test_a_render_wired_in_twice(self):
         node = self.publish()                                                # after the slapcomp
@@ -926,6 +933,8 @@ class APublish(PublishBase):
         self.assertIn("/out/fetch_beauty is wired into /out/comfyfarm_sam3_mask and into /out/slapcomp above it",
                       errors[0].shortMessage)
         self.assertIn("Take the wire from fetch_beauty to comfyfarm_sam3_mask away", errors[0].shortMessage)
+        self.assertIn("To read that render, pick its publish as the placeholder (its Type and its Publish).",
+                      errors[0].shortMessage)
         beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
         self.assertEqual(R.wired_twice(beside), [])                          # beside the slapcomp: not above it
 
@@ -1060,13 +1069,11 @@ class AfterASlapcomp(PublishBase):
 
     def test_only_when_the_form_gave_no_input(self):
         beside, how = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
-        self.assertEqual((how, beside.parm("cf_input").evalAsString()),
-                         ("beside the slapcomp, after the renders", "render"))     # only renders above it
+        self.assertEqual(how, "beside the slapcomp, after the renders")       # only renders above it: the same
+        self.assertEqual([beside.parm(k).evalAsString() for k in ("cf_input", "cf_in_version")], ["publish", "job"])
+        self.assertIn("no slapcomp (Dispatch Nuke) is above this node", R.submit_problems(beside)[0])
         typed, _ = self.make(raw={"input": "/r/plate.%04d.exr 1-5", "prompt": "people"})
         self.assertEqual(typed.parm("cf_input").evalAsString(), "path")       # the panel's form said which
-        picked, _ = self.make(raw={"input": "/r/fx.%04d.exr 1001-1010", "prompt": "people"},
-                              source={"input": "/out/fetch_fx"})
-        self.assertEqual(picked.parm("cf_input").evalAsString(), "render")
         alone, how = R.create(SAM3, raw={"prompt": "people"}, input_param="input", parent=self.h.node("/out"))
         self.assertEqual([alone.parm(k).evalAsString() for k in ("cf_input", "cf_in_version")], ["publish", "job"])
         self.assertIn("no slapcomp (Dispatch Nuke) is above this node", R.submit_problems(alone)[0])
@@ -1074,15 +1081,15 @@ class AfterASlapcomp(PublishBase):
     def test_one_image_takes_the_frame_at_the_playbar(self):
         one = {"name": "flux2_klein_edit", "label": "Flux 2 Klein 4B edit",
                "params": [{"name": "input", "type": "sequence", "takes": "image", "required": True}]}
-        frame = "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"
-        node, _ = R.create(one, raw={}, input_param="input", anchor=self.slap, one_frame=frame)
+        node, _ = R.create(one, raw={}, input_param="input", anchor=self.slap)
         self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_in_version", "cf_in_frame")],
                          ["publish", "job", "number"])
         self.assertEqual(node.parm("cf_in_frame_number").eval(), 1001)        # the playbar's, of the precomp
         self.submitting()
         self.assertEqual(R.input_value(node), TAKES + " frame=1001 job=env.houdini.untitled:v4")
-        beside, _ = R.create(one, raw={}, input_param="input", anchor=self.merge, one_frame=frame)
-        self.assertEqual((beside.parm("cf_input").evalAsString(), R.input_value(beside)), ("path", frame))
+        beside, _ = R.create(one, raw={}, input_param="input", anchor=self.merge)
+        self.assertEqual([beside.parm(k).evalAsString() for k in ("cf_input", "cf_path", "cf_in_frame")],
+                         ["publish", "", "number"])                           # no render's frame is looked for
 
 
 class FromTheJobAbove(PublishBase):
@@ -1139,9 +1146,20 @@ class FromTheJobAbove(PublishBase):
         R.on_submit(alone, errors)
         self.assertEqual(len(errors), 1)
         self.assertIn("Version is From the job above, and no job is above this node to make precomp "
-                      "env.primary.main.defPart. Wire the node after the job that publishes it (the slapcomp), or "
-                      "set Version to Latest.", errors[0].shortMessage)
+                      "env.primary.main.defPart. Wire the node after the job that publishes it (the slapcomp, or "
+                      "the render), or set Version to Latest.", errors[0].shortMessage)
         self.assertEqual(alone.parm("cf_in_reads").eval(), "No job is above this node.")
+
+    def test_a_render_wired_into_the_node_is_a_job_above(self):
+        """Renders wired into the node (through a merge, as Fetches) are submitted as its own, before
+        it: From the job above can name what one of them publishes."""
+        beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
+        self.assertEqual([n.path() for n in R.jobs_above(beside)], ["/out/fetch_fx", "/out/fetch_beauty"])
+        self.publish(beside, cf_in_type="render", cf_in_name="env.primary.beauty.defPart", cf_in_version="job")
+        self.assertEqual(R.submit_problems(beside), [])
+        self.assertEqual(beside.parm("cf_in_reads").eval(),
+                         "render env.primary.beauty.defPart in bri3 envBriarcliffSchool: the version the job above "
+                         "(fetch_fx) makes in this submit. It has no finished version yet.")
 
     def test_the_note_is_of_one_publish_and_one_submit(self):
         node = self.publish(cf_in_version="job")
@@ -1237,11 +1255,13 @@ class Menu(Base):
                          ["publish", "", "job"])                              # what the slapcomp publishes
         self.assertIn("after the slapcomp", self.said[-1])
 
-    def test_one_image_takes_the_renders_frame(self):
+    def test_one_image_is_a_placeholder_too(self):
+        """No render's frame is looked for (decision 0237): the placeholder, its frame the playbar's."""
         self.picked = ["ComfyUI Local/Image/Flux 2 Klein 4B edit"]
         node = R.add_from_menu(self.merge)
-        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)),
-                         ("path", "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"))
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_path", "cf_in_frame")],
+                         ["publish", "", "number"])
+        self.assertEqual(node.parm("cf_in_frame_number").eval(), 1001)
 
     def test_what_makes_no_node(self):
         self.picked = ["fal.ai  (off-site)/Video/Kling O3 - edit  (not on this show)"]
@@ -1359,8 +1379,9 @@ class TabMenu(Menu):
 
     def test_one_image_takes_the_frame_at_the_playbar(self):
         node = R.add_from_tab("flux2_klein_edit", {"pane": self.pane, "inputs": [(self.merge, 0)]})
-        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)),
-                         ("path", "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"))
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_path", "cf_in_frame")],
+                         ["publish", "", "number"])
+        self.assertEqual(node.parm("cf_in_frame_number").eval(), 1001)
 
     def test_what_makes_no_node(self):
         self.assertIsNone(R.add_from_tab("kling", {"pane": self.pane}))
@@ -1388,13 +1409,11 @@ class Core(unittest.TestCase):
 
     def test_node_names(self):
         self.assertEqual(R.node_name("ltx2.5-alpha"), "comfyfarm_ltx2_5_alpha")
-        self.assertEqual(R.mode_for({}, None, "input"), ("", "", ""))         # the node starts itself
 
-    def test_one_image_keeps_the_forms_frame(self):
-        raw, source = {"input": "/r/fx.%04d.exr 1050"}, {"input": "/out/fetch_fx"}
-        self.assertEqual(R.mode_for(raw, source, "input"), ("render", "/out/fetch_fx", ""))
-        self.assertEqual(R.mode_for(raw, source, "input", one_image=True), ("path", "", "/r/fx.%04d.exr 1050"))
-        self.assertEqual(R.mode_for({}, source, "input", one_image=True), ("render", "/out/fetch_fx", ""))
+    def test_the_forms_path_is_a_path(self):
+        self.assertEqual(R.mode_for({}, "input"), ("", ""))                   # the node starts itself
+        self.assertEqual(R.mode_for({"input": " /r/fx.%04d.exr 1050 "}, "input"), ("path", "/r/fx.%04d.exr 1050"))
+        self.assertEqual(R.mode_for({"input": "/r/fx.%04d.exr 1050"}, None), ("", ""))
 
 
 if __name__ == "__main__":

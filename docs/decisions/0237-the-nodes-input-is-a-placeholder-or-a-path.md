@@ -1,4 +1,4 @@
-# 0237. A node takes what the slapcomp above publishes, and Auto is gone
+# 0237. The node's Input is a placeholder or a path, and nothing is read off the nodes above
 
 Date: 2026-12-05. Status: accepted.
 
@@ -28,23 +28,49 @@ pipeline publishes it anew for every submit and hands it to the slapcomp's job, 
 what it publishes. Decision 0234 used it to tell one version of a named publish from the others.
 It tells the publish too.
 
+The third input, The render ROP's frames, read the image path off the first render node above.
+In Peter's networks the renders are Fetch nodes to `usd_render_rdo` ROPs, and the node found no
+image path on them, on a fresh ROP and on one already rendered: the submit's check refused the
+node ("no render above it writes an image the farm can read"). A render is published too, so a
+placeholder reads it without asking the render node anything.
+
+So all three inputs that read something off the nodes above went wrong on the first day, each in
+its own way. Peter's decisions, in his words (5 December): "lets scrap the auto mode. and rename
+A publish to A placeholder"; the slapcomp's newest render goes because "slapcomp can produce
+multiple renders and versions in shotgun so this one is ambiguous"; "we can drop the fetch node
+as well because placeholder achieves the same outcome"; "lets keep A Path option where artist can
+use a direct path to unpublished file".
+
 ## Decision
 
+- **The node has two inputs: A placeholder and A path.** A placeholder stands for a publish, and
+  the graph job finds the version when it starts. A path is given as typed, for a file that is
+  not published. The node reads nothing off the nodes above it: a wire only says which jobs run
+  first.
+- **The first is called A placeholder**, not A publish: as a PlaceholderRdo in Nuke, it stands for
+  a publish and finds the version when the job runs. Only the label changes: the field's token
+  stays `publish`, which nodes already made and the graph's reference say.
 - **From the job above can leave the Publish empty.** The node then says only the type and the
   submit's workfile (`type=precomp version=job job=<workfile>:v<N>`). The graph job asks ShotGrid
   once for the entity's publishes of that type and takes the one whose newest versions name that
   workfile. It looks at the two newest versions of each publish that are not omitted or deleted.
-- **The input is called A placeholder**, not A publish (Peter, 5 December): as a PlaceholderRdo in
-  Nuke, it stands for a publish and finds the version when the job runs. Only the label changes.
 - **A node made after a slapcomp starts that way**: A placeholder, Type `precomp`, the Publish empty,
   Version From the job above. Nothing is read from the slapcomp's Previous Renders. A node not
   wired yet starts the same, and its Check says it waits for a slapcomp.
-- **With only renders above it, a new node starts on The render ROP's frames.** That path is the
-  render node's own, not a guess. An input the panel's form gave (a path, From selected) is kept.
-  A workflow of one image takes the frame at the playbar, of the precomp or of the render.
-- **Auto and The slapcomp's newest render are removed from the node.** A node made before this
-  that still says one of them is refused by the check, which says what to set. The graph keeps
-  `latest:` for a path typed that way.
+- **A node with only renders above it starts the same.** Its Check says no slapcomp is above it,
+  and the artist picks the Type and the Publish it reads (the render's). Nothing is filled from
+  the render node. A workflow of one image takes the frame at the playbar, as a frame number of
+  the publish: the menus no longer look for a render's frame to give it as a path.
+- **A path in the panel's form is A path as it stands**, typed or taken with From selected. The
+  panel still reads the selected render's image path into its own field, where the artist sees
+  it. The node no longer follows the render it came from.
+- **Auto, The slapcomp's newest render and The render ROP's frames are removed from the node.** A
+  node made before this that still says one of them is refused by the check, which says why it
+  went and what to set. The graph keeps `latest:` for a path typed that way.
+- **A render wired into the node counts as a job above it** for From the job above (decision
+  0234). The node submits that render as its own, before its job, so the rule can name what it
+  publishes. Until now only dispatch nodes above counted, and a node with only renders wired in
+  was refused.
 - **Only the workfile finds an unnamed publish.** Decision 0234's fallback (the newest finished
   version since the submit) belongs to one named publish and is not used. So the check refuses an
   empty Publish when no slapcomp is above the node, and when the slapcomp is in Asset Review
@@ -55,8 +81,8 @@ It tells the publish too.
 - **The check does not wait for the workfile.** The Check button runs outside a submit, where no
   workfile is published yet, and says so in its Input line. Should a submit reach the row without
   one, the row says `error:` and why, as for any input the node can't give (decision 0214).
-- **No setting.** It changes what a new node starts with and takes away two inputs that read the
-  wrong thing. Every field can still be changed on the node.
+- **No setting.** It changes what a new node starts with and takes away three inputs that read
+  the wrong thing or nothing. Every field can still be changed on the node.
 
 ## Consequences
 
@@ -64,6 +90,14 @@ It tells the publish too.
   nothing on the node has to be kept in step with the slapcomp's template or its Previous Renders.
 - The first submit of a chain needs no earlier render of the slapcomp, and no frame range is
   guessed: the job reads the published version's own files.
+- A node that reads a render takes two picks, its Type and its Publish, where The render ROP's
+  frames took none when it worked. A render that is not published at all (a ROP writing to a
+  folder) is read as A path, typed or taken with From selected in the panel.
+- A node made before this with one of the three inputs stops at the check until its Input is set
+  again. The message says what to set.
+- From the job above for a render leans on decision 0234's second mark (the newest finished
+  version since the submit, the artist's own): a render's metadata names no workfile. That path
+  has not run for real either.
 - The job's log and the job (`info.published_inputs`, decision 0235) name the publish it turned
   out to be, so the unnamed input is named afterwards.
 - A template that writes two precomps costs one failed AI job and a second submit, with the
