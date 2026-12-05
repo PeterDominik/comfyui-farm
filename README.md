@@ -991,7 +991,37 @@ The input is worked out when Tractor submits:
 | Auto | the slapcomp above it if there is one, else the render's frames |
 | The slapcomp's newest render | `latest:` and its Previous Renders path: the graph takes the newest `vN` when it runs |
 | The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
+| A publish | a published file by name, as a PlaceholderRdo names one in Nuke (below) |
 | A path | as typed: `/path/x.%04d.exr 1001-1100` |
+
+**A publish as the input** (decision 0233). The input is a placeholder for a published file, and
+a wire only says which jobs run first. The rows:
+
+| Row | What it is |
+|---|---|
+| Type | the publish's type as ShotGrid has it (`precomp` for a slapcomp's result). Its menu lists the types the node's Context has |
+| Publish | the publish's name. Its menu lists the ones of that type in the node's Context; one that doesn't exist yet can be typed |
+| Version | **Latest** (versions still in progress, omitted or deleted are left out), **Latest Approved** (approved, pushed or final), or **Manual** and a number |
+| Frame | for a workflow of one image: the first, middle or last frame, or a frame number |
+| Only files named | for a publish with several file sequences: part of the name of the one to read |
+| Reads | what the rule takes now, written by the node: `precomp env.primary.main.defPart in bri3 envBriarcliffSchool: Latest is v12 (apr) now.` |
+
+The entity is the node's own Context (its Context rows). The node writes the graph a reference in
+words (`publish: project=... type=... name=... version=latest`, decision 0230), and the graph job
+looks the version up once, when it starts: after the jobs the node is wired below, so Latest is
+then what those jobs made. Nothing is versioned or looked up for it at submit beyond the check:
+
+- a publish, or a version the rule takes, that ShotGrid doesn't have stops the submit, unless a
+  job above the node could still make it;
+- a version in progress is said in Reads and is not read;
+- ShotGrid away at submit stops nothing: the job looks when it starts, and says what it found.
+
+The node needs no wire at all: with none, the AI job starts at once and reads what is published.
+
+**A render wired in twice is refused.** A render wired into the ComfyFarm node and into a
+dispatch node above it (the slapcomp) would get a version for each in one submit. The check says
+which wire to take away: the node runs after the slapcomp anyway, and can read that render with
+Input set to The render ROP's frames, which needs no wire.
 
 A workflow that takes one image (Flux 2 Klein 4B edit) runs too: the node gets the panel's
 input, which names the frame (`/path/x.%04d.exr 1050`). Given a range instead, the farm refuses

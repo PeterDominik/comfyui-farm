@@ -80,10 +80,11 @@ class Template:
     kind = ""
 
     def __init__(self, name, *a, **kw):
-        self.name, self.args, self.kw, self.hidden, self.conditional = name, a, kw, False, None
+        self.name, self.args, self.kw, self.hidden, self.conditional, self.when = name, a, kw, False, None, {}
 
     def setConditional(self, *a):  # noqa: N802
         self.conditional = a
+        self.when[a[0]] = a[1]
 
     def label(self):
         return self.args[0]
@@ -233,7 +234,7 @@ def fake_hou():
     h.folderType = types.SimpleNamespace(Simple="simple")
     h.scriptLanguage = types.SimpleNamespace(Python="python")
     h.severityType = types.SimpleNamespace(Warning=1)
-    h.parmCondType = types.SimpleNamespace(HideWhen=1)
+    h.parmCondType = types.SimpleNamespace(HideWhen=1, DisableWhen=2)
     h.exprLanguage = types.SimpleNamespace(Python="python")
     Node(h, "/", "root")
     Node(h, "/out", "ropnet")
@@ -425,9 +426,8 @@ SAM3 = {"name": "sam3_mask", "label": "SAM3 mask", "publish": {"step": "comp"}, 
     {"name": "output_path", "type": "output_folder", "label": "Output folder"}]}
 
 
-class Form(Base):
-    """The node is a form (decision 0231): the workflow's settings as fields, the pipeline's Graph
-    folder hidden, the rows written by the farm from the form when Tractor submits."""
+class FormBase(Base):
+    """A farm that answers from the form it is given, and a node made of SAM3's."""
 
     def setUp(self):
         super().setUp()
@@ -455,6 +455,10 @@ class Form(Base):
     def make(self, raw=None, **kw):
         raw = {"input": "", "prompt": "people", "threshold": "0.25"} if raw is None else raw
         return R.create(SAM3, raw=raw, input_param="input", anchor=self.slap, **kw)
+
+class Form(FormBase):
+    """The node is a form (decision 0231): the workflow's settings as fields, the pipeline's Graph
+    folder hidden, the rows written by the farm from the form when Tractor submits."""
 
     def test_the_fields(self):
         specs = {s["param"]: s for s in R.form_specs(SAM3)}
@@ -632,6 +636,259 @@ class Form(Base):
         group = Group()                                                      # no Context, no Graph
         R._arrange(group, self.h.FolderParmTemplate("comfyfarm", "ComfyFarm"))
         self.assertEqual(group.names(), ["comfyfarm"])
+
+
+class FakePipeline:
+    """The pipeline as the node reads it (R.Pipeline): a context's words, its types, its publishes."""
+
+    def __init__(self, where, have):
+        self.where, self.have, self.asked = where, have, []
+
+    def context(self, node):
+        return "the node's context"
+
+    def words(self, context):
+        return dict(self.where)
+
+    def types(self, context):
+        return sorted(self.have)
+
+    def versions(self, context, kind, fresh=False):
+        self.asked.append((kind, fresh))
+        return {name: list(versions) for name, versions in self.have.get(kind, {}).items()}
+
+
+ASSET = {"project": "bri3", "asset": "envBriarcliffSchool"}
+HAVE = {"precomp": {"env.primary.main.defPart": [(10, "apr"), (11, "omt"), (12, "new"), (13, "ip")],
+                    "env.primary.fog.defPart": [(1, "new")]},
+        "render": {"beauty": [(3, "apr")]}}
+
+
+def graph_script():
+    import importlib.util
+    path = REPO / "graphs" / "comfyfarm_houdini" / "resources" / "comfyfarm_houdini.py"
+    spec = importlib.util.spec_from_file_location("comfyfarm_houdini_script_for_rop", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class APublish(FormBase):
+    """The input as a publish placeholder (decision 0233): which publish and which version, in the
+    node's own context, written for the graph's lookup (decision 0230)."""
+
+    def setUp(self):
+        super().setUp()
+        self.pipe = FakePipeline(ASSET, HAVE)
+        patch = mock.patch.dict(R._pipeline, {"it": self.pipe})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def publish(self, node=None, name="env.primary.main.defPart", **parms):
+        node = node or self.make()[0]
+        for key, value in dict({"cf_input": "publish", "cf_in_type": "precomp", "cf_in_name": name}, **parms).items():
+            node.parm(key).set(value)
+        return node
+
+    def test_the_reference(self):
+        node = self.publish()
+        latest = "publish: project=bri3 asset=envBriarcliffSchool type=precomp name=env.primary.main.defPart"
+        self.assertEqual(R.input_value(node), latest + " version=latest")
+        self.assertEqual(R.input_row(node), latest + " version=latest")
+        node.parm("cf_in_version").set("approved")
+        self.assertEqual(R.input_value(node), latest + " version=approved")
+        self.publish(node, cf_in_version="manual", cf_in_number=12, cf_in_file="beauty")
+        self.assertEqual(R.input_value(node), latest + " version=12 file=beauty")
+        self.pipe.where = {"project": "bri3", "sequence": "301", "shot": "301_0010"}
+        self.assertTrue(R.input_value(node).startswith("publish: project=bri3 sequence=301 shot=301_0010 type="))
+
+    def test_the_graph_reads_what_the_node_writes(self):
+        graph = graph_script()
+        node = self.publish(cf_in_version="manual", cf_in_number=12, cf_in_file="beauty")
+        self.assertEqual(graph.reference(R.input_value(node)), {
+            "project": "bri3", "asset": "envBriarcliffSchool", "type": "precomp", "name": "env.primary.main.defPart",
+            "version": 12, "file": "beauty"})
+        self.pipe.where = {"project": "bri3", "sequence": "301", "shot": "301_0010"}
+        node.parm("cf_in_version").set("approved")
+        ref = graph.reference(R.input_value(node))
+        self.assertEqual((ref["sequence"], ref["shot"], ref["version"]), ("301", "301_0010", "approved"))
+        self.assertEqual((graph.UNFINISHED, graph.GONE), (R.UNFINISHED, ("omt", "del", "void")))   # the same rules
+
+    def test_one_image_picks_its_frame(self):
+        one = dict(SAM3, params=[{"name": "input", "type": "sequence", "takes": "image"}] + SAM3["params"][1:])
+        node, _ = R.create(one, raw={"prompt": "people"}, input_param="input", anchor=self.slap)
+        self.publish(node)
+        self.assertTrue(R.input_value(node).endswith("version=latest frame=first"))
+        self.publish(node, cf_in_frame="number", cf_in_frame_number=1050)
+        self.assertTrue(R.input_value(node).endswith("version=latest frame=1050"))
+        self.assertEqual(graph_script().reference(R.input_value(node))["frame"], 1050)
+        self.assertIsNone(self.make()[0].parm("cf_in_frame"))                 # frames: no such field
+
+    def test_what_is_missing(self):
+        node = self.publish(name="")
+        with self.assertRaises(R.InputError) as e:
+            R.input_value(node)
+        self.assertIn("Input is A publish, and its Publish is empty", str(e.exception))
+        self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: Input is A publish"))
+        for parms, said in (({"cf_in_name": "two words"}, "it is one word"),
+                            ({"cf_in_version": "manual", "cf_in_number": 0}, "Version is Manual, and its number is 0"),
+                            ({"cf_in_file": "a b"}, "give one part of a file's name")):
+            with self.subTest(parms=parms), self.assertRaises(R.InputError) as e:
+                R.input_value(self.publish(**parms))
+            self.assertIn(said, str(e.exception))
+        self.pipe.where = {"project": "bri3"}
+        with self.assertRaises(R.InputError) as e:
+            R.input_value(self.publish())
+        self.assertIn("the node's Context names no asset or shot", str(e.exception))
+
+    def test_a_houdini_without_the_pipeline(self):
+        with mock.patch.dict(R._pipeline, clear=True), mock.patch.object(R, "Pipeline", side_effect=ImportError("x")):
+            with self.assertRaises(R.InputError) as e:
+                R.input_value(self.publish())
+        self.assertIn("this Houdini can't load the pipeline's lookup (ImportError: x)", str(e.exception))
+
+    def test_which_version_a_rule_takes(self):
+        versions = HAVE["precomp"]["env.primary.main.defPart"]
+        self.assertEqual(R.pick_version(versions, "latest"), (12, "new"))      # not the one in progress
+        self.assertEqual(R.pick_version(versions, "approved"), (10, "apr"))
+        self.assertEqual(R.pick_version(versions, 11), (11, "omt"))
+        self.assertIsNone(R.pick_version(versions, 14))
+        self.assertIsNone(R.pick_version([(1, "ip")], "latest"))
+
+    def test_what_it_reads_now(self):
+        node = self.publish()
+        line, problems = R.publish_state(node)
+        self.assertEqual((line, problems), (
+            "precomp env.primary.main.defPart in bri3 envBriarcliffSchool: Latest is v12 (new) now. v13 is in "
+            "progress: it is read once it is done. The job takes the one there is when it starts.", []))
+        self.publish(node, cf_in_version="manual", cf_in_number=10)
+        self.assertEqual(R.publish_state(node), (
+            "precomp env.primary.main.defPart v10 in bri3 envBriarcliffSchool (apr).", []))
+        for number, said in ((14, "has no v14. Its versions are v10 apr, v11 omt, v12 new, v13 ip"),
+                             (11, "was omitted or deleted (omt)")):
+            node.parm("cf_in_number").set(number)
+            self.assertIn(said, R.publish_state(node)[1][0])
+
+    def test_a_publish_the_job_above_still_has_to_make(self):
+        node = self.publish(name="env.primary.new.defPart")                  # after the slapcomp
+        line, problems = R.publish_state(node)
+        self.assertEqual(problems, [])
+        self.assertIn("is not in bri3 envBriarcliffSchool yet: the job above (slapcomp) has to publish it", line)
+        alone, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", parent=self.h.node("/out"))
+        self.publish(alone, name="env.primary.new.defPart")
+        line, problems = R.publish_state(alone)
+        self.assertIn("no job above this node that could publish it", problems[0])
+        self.publish(alone, name="env.primary.fog.defPart", cf_in_version="approved")
+        self.assertIn("has no version that Latest Approved takes (v1 new)", R.publish_state(alone)[1][0])
+        self.assertIn("Approve one in ShotGrid", R.publish_state(alone)[1][0])
+        self.assertEqual(R.publish_state(self.publish(name="env.primary.fog.defPart", cf_in_version="approved"))[1], [])
+
+    def test_the_submit_looks_again(self):
+        alone, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", parent=self.h.node("/out"))
+        self.publish(alone)
+        self.assertEqual(R.on_submit(alone, []), [])
+        self.assertEqual(self.pipe.asked[-1], ("precomp", True))               # not the session's cached list
+        self.assertIn("Latest is v12 (new) now", alone.parm("cf_in_reads").eval())
+        self.publish(alone, name="env.primary.gone.defPart")
+        errors = []
+        R.on_submit(alone, errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("there is no precomp env.primary.gone.defPart in bri3 envBriarcliffSchool",
+                      errors[0].shortMessage)
+        self.assertEqual(alone.parm("cf_in_reads").eval(),
+                         "precomp env.primary.gone.defPart is not in bri3 envBriarcliffSchool.")
+
+    def test_shotgrid_away_doesnt_stop_a_submit(self):
+        node = self.publish()
+        self.pipe.versions = mock.Mock(side_effect=OSError("ShotGrid timed out"))
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertIn("Couldn't be looked up now (OSError: ShotGrid timed out)", node.parm("cf_in_reads").eval())
+
+    def test_the_fields_menus(self):
+        node = self.publish(name="typed.by.hand")
+        self.assertEqual(R.type_menu(node), ["precomp", "precomp", "render", "render"])
+        self.assertEqual(R.name_menu(node), ["env.primary.fog.defPart"] * 2 + ["env.primary.main.defPart"] * 2
+                         + ["typed.by.hand"] * 2)                              # what was typed stays
+        self.pipe.types = mock.Mock(side_effect=RuntimeError("no ShotGrid"))
+        self.assertEqual(R.type_menu(node), ["precomp", "precomp"])
+        script = R.MENU_SCRIPT.format("name_menu")
+        body = "def menu(kwargs):\n" + "".join(f"    {line}\n" for line in script.splitlines())
+        space = {}
+        exec(body, space)                                                    # noqa: S102  our own text
+        self.assertEqual(space["menu"]({"node": node}), R.name_menu(node))
+
+    def test_its_rows(self):
+        node, _ = self.make()
+        rows = {t.name: t for t in walk(node.group.entries) if t.name.startswith("cf_in_")}
+        self.assertEqual(list(rows), ["cf_in_type", "cf_in_name", "cf_in_version", "cf_in_number", "cf_in_file",
+                                      "cf_in_reads"])
+        self.assertEqual({t.when[1] for t in rows.values()},
+                         {'{ cf_input != "publish" }', '{ cf_input != "publish" } { cf_in_version != "manual" }'})
+        self.assertEqual(rows["cf_in_reads"].when[2], '{ cf_input != "" }')    # the node writes it, not the artist
+        self.assertEqual(node.parm("cf_input").items, list(R.INPUT_MODES))
+        self.assertEqual(node.parm("cf_input").evalAsString(), "auto")        # as before, until it is picked
+
+    def test_a_render_wired_in_twice(self):
+        node, _ = self.make()                                                # after the slapcomp
+        self.assertEqual(R.wired_twice(node), [])
+        node.setInput(1, self.h.node("/out/fetch_beauty"))                   # and straight from a render above it
+        errors = []
+        R.on_submit(node, errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("/out/fetch_beauty is wired into /out/comfyfarm_sam3_mask and into /out/slapcomp above it",
+                      errors[0].shortMessage)
+        self.assertIn("Take the wire from fetch_beauty to comfyfarm_sam3_mask away", errors[0].shortMessage)
+        beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
+        self.assertEqual(R.wired_twice(beside), [])                          # beside the slapcomp: not above it
+
+    def test_the_pipelines_calls(self):
+        """R.Pipeline against stand-ins of Rodeo's modules, written from their sources."""
+        contexts = types.ModuleType("rdo_context")
+
+        class Project:
+            def __init__(self, project):
+                self.project = types.SimpleNamespace(name=project)
+
+        class Asset(Project):
+            def __init__(self, project, asset):
+                super().__init__(project)
+                self.name = asset
+
+        class Sequence(Project):
+            def __init__(self, project, sequence):
+                super().__init__(project)
+                self.sequence = types.SimpleNamespace(name=sequence)
+
+        class Shot(Sequence):
+            def __init__(self, project, sequence, shot):
+                super().__init__(project, sequence)
+                self.name = shot
+        contexts.Project, contexts.Asset, contexts.Sequence, contexts.Shot = Project, Asset, Sequence, Shot
+        asset, calls = Asset("bri3", "envBriarcliffSchool"), []
+        publish = types.SimpleNamespace(name="env.primary.main.defPart",
+                                        statuses=lambda: iter([(12, "new"), (10, "apr")]))
+        store = types.ModuleType("_store")
+        store.getPublishFlows = lambda: [types.SimpleNamespace(name="precomp"), types.SimpleNamespace(name="render")]
+        store.getAllPublishTypes = lambda ctx, flows: (calls.append(("types", flows)), ["precomp"])[1]
+        store.getAllPublishes = lambda ctx, kind: (calls.append(("publishes", kind)), [publish])[1]
+        store.removeFromCache = lambda func, *args: calls.append(("fresh", func is store.getAllPublishes, args))
+        factory, hda = types.ModuleType("rdo_houdini.nodeParmFactory"), types.ModuleType("tractorSubmit.hda")
+        factory._store = store
+        hda.DispatchGraph = lambda node: types.SimpleNamespace(getContext=lambda: asset)
+        modules = {"rdo_context": contexts, "rdo_houdini": types.ModuleType("rdo_houdini"),
+                   "rdo_houdini.nodeParmFactory": factory, "rdo_houdini.nodeParmFactory._store": store,
+                   "tractorSubmit": types.ModuleType("tractorSubmit"), "tractorSubmit.hda": hda}
+        with mock.patch.dict(sys.modules, modules):
+            pipe = R.Pipeline()
+        self.assertIs(pipe.context(self.slap), asset)
+        self.assertEqual(pipe.words(asset), ASSET)
+        self.assertEqual(pipe.words(Shot("bri3", "301", "301_0010")),
+                         {"project": "bri3", "sequence": "301", "shot": "301_0010"})
+        self.assertEqual(pipe.types(asset), ["precomp"])
+        self.assertEqual(pipe.versions(asset, "precomp", fresh=True),
+                         {"env.primary.main.defPart": [(10, "apr"), (12, "new")]})
+        self.assertEqual(calls, [("types", ("precomp", "render")), ("fresh", True, (asset, "precomp")),
+                                 ("publishes", "precomp")])
 
 
 TREE = [{"label": "ComfyUI Local", "tasks": [

@@ -129,3 +129,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0230](0230-the-graph-looks-up-a-publish.md) | The Houdini graph looks up an input that names a publish | accepted |
 | [0231](0231-the-comfyfarm-node-is-a-form.md) | Houdini's ComfyFarm node is a form, and its graph fields are hidden | accepted |
 | [0232](0232-comfyfarm-in-the-rop-networks-right-click-menu.md) | ComfyFarm in the ROP network's right-click menu, as Nuke's node graph has it | accepted |
+| [0233](0233-the-nodes-input-as-a-publish-placeholder.md) | The ComfyFarm node's input as a publish placeholder | accepted |

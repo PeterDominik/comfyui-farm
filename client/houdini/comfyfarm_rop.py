@@ -18,7 +18,12 @@ node is made, when its Check button is pressed, and when Tractor submits (tracto
 node's `tractorSubmitValidate` user data first, and shows what it refuses in the node's Errors).
 One row, `input`, stays a Python expression evaluated as Tractor submits: the slapcomp's newest
 render (`latest:` and the path its Previous Renders shows; the graph takes the newest vN when it
-runs), the render ROP's frames, or a typed path.
+runs), the render ROP's frames, a typed path, or a publish.
+
+A publish as the input (decision 0233) is a placeholder, as a PlaceholderRdo is in Nuke: its
+type and name in the node's own context, and a version rule (Latest, Latest Approved, Manual).
+The node writes the graph a reference in words, and the graph job looks the version up when it
+starts (graphs/comfyfarm_houdini, decision 0230). A wire then only says which jobs run first.
 
 The ROP network's right-click menu (the Tab menu) has ComfyFarm > Provider > Task > Workflow, as
 Nuke's node graph has it (decision 0232): shelf tools the client writes from the farm's menus
@@ -27,6 +32,7 @@ beside this file, decision 0210), which shows the same tree in a dialog.
 
 Layout of this file:
   the core     the input and the rows, and which nodes are which (unit-tested with a fake hou)
+  a publish    the input as a publish: the pipeline's lookups, the reference, what it reads now
   the form     the workflow's settings as fields, the rows the farm writes from them, the submit check
   the node     creating it, its ComfyFarm folder, and wiring it into the network
   the menu     the right-click menus: pick a workflow, and its node is made
@@ -47,9 +53,15 @@ SLAPCOMP, TRACTOR = "dispatch_nuke_rdo", "tractor_rdo"
 SUBMITTERS = ("tractor_rdo", "dispatch_graph_rdo", "dispatch_nuke_rdo", "dispatch_houdini_rdo", "dispatch_daily_rdo")
 PASS_THROUGH = ("merge", "null", "switch", "subnet", "output")     # tractorSubmit's connection nodes, but Fetch
 LATEST = "latest:"
-INPUT_MODES = ("auto", "slapcomp", "render", "path")
+INPUT_MODES = ("auto", "slapcomp", "render", "publish", "path")
 INPUT_LABELS = ("Auto (the slapcomp above, else the render)", "The slapcomp's newest render",
-                "The render ROP's frames", "A path")
+                "The render ROP's frames", "A publish", "A path")
+# A publish as the input (decision 0233): which one, and which of its versions the job reads when it starts.
+RULES = ("latest", "approved", "manual")
+RULE_LABELS = ("Latest", "Latest Approved", "Manual")
+FRAMES = ("first", "middle", "last", "number")
+FRAME_LABELS = ("The first frame", "The middle frame", "The last frame", "A frame number")
+UNFINISHED, GONE, APPROVED = ("ip",), ("omt", "del", "void"), ("apr", "psh", "fin")    # ShotGrid's statuses
 # The input row's expression. Whatever goes wrong in it reaches the graph as `error:` and why: Tractor's
 # submit reads a failed expression as an empty value, which the graph's parser rejects with no word of why.
 NOT_LOADED = "the ComfyFarm client is not loaded in this Houdini. Run install_for_me.py and restart Houdini"
@@ -73,6 +85,9 @@ HOOK = ("try:\n    import comfyfarm_rop\nexcept ImportError:\n    comfyfarm_rop 
         "    class ComfyFarmNotLoaded(NodeError):\n        '''" + NOT_CHECKED + "'''\n"
         "    errors.append(ComfyFarmNotLoaded(node))\nelse:\n    comfyfarm_rop.on_submit(node, errors)\n")
 CHECK_CALL = "import comfyfarm_rop; comfyfarm_rop.check_node(kwargs['node'])"
+READS_CALL = "import comfyfarm_rop; comfyfarm_rop.show_reads(kwargs['node'])"
+MENU_SCRIPT = ("try:\n    import comfyfarm_rop\n    return comfyfarm_rop.{}(kwargs['node'])\n"
+               "except Exception:\n    return []")                 # a field's menu: a function's body, never raising
 
 
 class InputError(ValueError):
@@ -155,6 +170,8 @@ def slapcomp_input(slap) -> str:
 def input_value(node) -> str:
     """The `input` row, when Tractor submits: as the node's ComfyFarm folder says."""
     mode = _eval(node, "cf_input") or "auto"
+    if mode == "publish":
+        return check(publish_reference(node), node.path())
     if mode == "path":
         value = _eval(node, "cf_path")
         if not value:
@@ -213,6 +230,270 @@ def mode_for(raw: dict, source: dict | None, input_param: str | None,
     if source and input_param in source and not (one_image and typed):
         return "render", source[input_param], ""
     return ("path", "", typed) if typed else ("auto", "", "")
+
+
+# ============================================================== a publish as the input (decision 0233)
+class Pipeline:
+    """Rodeo's pipeline as the node reads it: the node's context, and the publishes ShotGrid has in
+    it, through the calls Houdini's own publish menus make (rdo_houdini.nodeParmFactory._store).
+    Every call to the pipeline is in this class, loaded when a node first needs it: a change in
+    its API is a change here, and the tests give the node a stand-in."""
+
+    def __init__(self):
+        import rdo_context
+        from rdo_houdini.nodeParmFactory import _store
+        from tractorSubmit.hda import DispatchGraph
+        self.contexts, self.store, self.dispatch = rdo_context, _store, DispatchGraph
+
+    def context(self, node):
+        """The node's context, as its Context rows say (tractorSubmit's own reading of them)."""
+        return self.dispatch(node).getContext()
+
+    def words(self, context) -> dict:
+        """The context as the graph's reference names it: {project, asset} or {project, sequence, shot}."""
+        c, out = self.contexts, {}
+        if isinstance(context, c.Project):
+            out["project"] = context.project.name
+        if isinstance(context, c.Asset):
+            out["asset"] = context.name
+        if isinstance(context, c.Sequence):
+            out["sequence"] = context.sequence.name
+        if isinstance(context, c.Shot):
+            out["shot"] = context.name
+        return {k: str(v) for k, v in out.items() if v}
+
+    def types(self, context) -> list:
+        """The publish types the context has publishes of, as the pipeline's Type menus list them."""
+        flows = tuple(flow.name for flow in self.store.getPublishFlows())
+        return [str(t) for t in self.store.getAllPublishTypes(context, flows)]
+
+    def versions(self, context, kind: str, fresh: bool = False) -> dict:
+        """{a publish's name: [(version, ShotGrid status)], oldest first} for a type: one ShotGrid query,
+        which the pipeline keeps for the session. `fresh` asks again (at a submit, at Check)."""
+        if fresh:
+            self.store.removeFromCache(self.store.getAllPublishes, context, kind)
+        return {str(p.name): sorted((int(number), str(status)) for number, status in p.statuses())
+                for p in self.store.getAllPublishes(context, kind)}
+
+
+_pipeline: dict = {}
+
+
+def pipeline():
+    """The pipeline, loaded once. InputError when this Houdini has none (outside Rodeo, a bare session)."""
+    if "it" not in _pipeline:
+        try:
+            _pipeline["it"] = Pipeline()
+        except Exception as e:  # noqa: BLE001  whatever the packages raise as they load
+            raise InputError(f"Input is A publish, and this Houdini can't load the pipeline's lookup "
+                             f"({type(e).__name__}: {e}). Start Houdini from the pipeline, or pick another "
+                             f"Input.") from None
+    return _pipeline["it"]
+
+
+def publish_words(node) -> dict:
+    """What the node's form says of its publish: {type, name, version, frame, file}, with the
+    version 'latest', 'approved' or a number. InputError for what is missing."""
+    kind, name = _eval(node, "cf_in_type"), _eval(node, "cf_in_name")
+    for value, label in ((kind, "Type"), (name, "Publish")):
+        if not value:
+            raise InputError(f"{node.path()}: Input is A publish, and its {label} is empty. Pick one from its "
+                             f"menu, or type it as ShotGrid has it.")
+        if len(value.split()) != 1:
+            raise InputError(f"{node.path()}: the publish's {label} is {value}: it is one word, as ShotGrid has it.")
+    words = {"type": kind, "name": name, "version": _eval(node, "cf_in_version") or "latest"}
+    if words["version"] == "manual":
+        number = node.parm("cf_in_number")
+        words["version"] = int(number.eval()) if number is not None else 0
+        if words["version"] < 1:
+            raise InputError(f"{node.path()}: Version is Manual, and its number is {words['version']}. Give the "
+                             f"version's number, or pick Latest.")
+    frame = _eval(node, "cf_in_frame")                # a workflow of one image has the field
+    if frame == "number":
+        words["frame"] = int(node.parm("cf_in_frame_number").eval())
+    elif frame:
+        words["frame"] = frame
+    part = _eval(node, "cf_in_file")
+    if part:
+        if len(part.split()) != 1:
+            raise InputError(f"{node.path()}: Only files named is {part}: give one part of a file's name.")
+        words["file"] = part
+    return words
+
+
+def publish_reference(node, pipe=None) -> str:
+    """The `input` row for a publish, as the farm's graph reads one (graphs/comfyfarm_houdini,
+    decision 0230): `publish: project=bri3 asset=envSchool type=precomp name=... version=latest`.
+    The entity is the node's own context, as its Context rows say."""
+    words = publish_words(node)
+    pipe = pipe or pipeline()
+    where = pipe.words(pipe.context(node))
+    if not where.get("project") or not (where.get("asset") or where.get("sequence")):
+        raise InputError(f"{node.path()}: Input is A publish, and the node's Context names no asset or shot. "
+                         f"Set it in the node's Context rows.")
+    parts = [f"{k}={where[k]}" for k in ("project", "sequence", "shot", "asset") if where.get(k)]
+    parts += [f"{k}={words[k]}" for k in ("type", "name", "version", "frame", "file") if k in words]
+    return "publish: " + " ".join(parts)
+
+
+def pick_version(versions: list, rule):
+    """The (version, status) a rule takes among a publish's versions, as the pipeline picks:
+    Latest leaves out versions in progress, omitted and deleted; Latest Approved takes approved,
+    pushed and final ones; a number takes that version. None when the rule finds none."""
+    if isinstance(rule, int):
+        return next((v for v in versions if v[0] == rule), None)
+    wanted = [v for v in versions if (v[1] in APPROVED if rule == "approved" else v[1] not in UNFINISHED + GONE)]
+    return wanted[-1] if wanted else None
+
+
+def _feeds(node) -> list:
+    """What a submitter submits as its own: the nodes above it, through merges and the like, as far
+    as the next submitter (which has its own job)."""
+    seen, out, todo = set(), [], list(_inputs(node))
+    while todo:
+        n = todo.pop()
+        if n.path() in seen:
+            continue
+        seen.add(n.path())
+        if kind(n) in SUBMITTERS and not _bypassed(n):
+            continue
+        out.append(n)
+        todo.extend(_inputs(n))
+    return out
+
+
+def _bypassed(node) -> bool:
+    try:
+        return bool(node.isBypassed())
+    except AttributeError:
+        return False
+
+
+def submitters_above(node) -> list:
+    """Every dispatch node above this one whose job Tractor submits before it."""
+    seen, out, todo = set(), [], list(_inputs(node))
+    while todo:
+        n = todo.pop()
+        if n.path() in seen:
+            continue
+        seen.add(n.path())
+        if kind(n) in SUBMITTERS and not _bypassed(n):
+            out.append(n)
+        todo.extend(_inputs(n))
+    return out
+
+
+def wired_twice(node) -> list[str]:
+    """Renders wired into this node that a dispatch node above it submits too: tractorSubmit gives
+    such a render a version for each of the two (and, with several renders merged above, can
+    render it twice). The wire adds nothing: the node runs after that dispatch node anyway."""
+    mine = {n.path(): n for n in _feeds(node) if kind(n) not in PASS_THROUGH}
+    out = []
+    for above in submitters_above(node):
+        for n in _feeds(above):
+            if n.path() in mine:
+                out.append(f"{n.path()} is wired into {node.path()} and into {above.path()} above it: Tractor "
+                           f"would give it two versions in one submit. Take the wire from {n.name()} to "
+                           f"{node.name()} away: the node runs after {above.name()} anyway. To read that render, "
+                           f"set Input to The render ROP's frames and pick it as the Render ROP.")
+                mine.pop(n.path())
+    return out
+
+
+def publish_state(node, fresh: bool = False, pipe=None) -> tuple[str, list[str]]:
+    """(what the publish reads now, in a line for the node; what stops a submit). The job looks
+    again when it starts, so a version the jobs above still have to make is no problem here:
+    only a publish or a version that nothing in this submit could make is."""
+    words = publish_words(node)
+    pipe = pipe or pipeline()
+    context = pipe.context(node)
+    where = " ".join(pipe.words(context).values())
+    label, rule = f"{words['type']} {words['name']}", words["version"]
+    versions = pipe.versions(context, words["type"], fresh=fresh).get(words["name"])
+    said = f"v{rule}" if isinstance(rule, int) else RULE_LABELS[RULES.index(rule)]
+    above = submitters_above(node)
+    after = f"the job above ({above[0].name()})" if above else ""
+    if versions is None:
+        if above:
+            return f"{label} is not in {where} yet: {after} has to publish it before this job starts.", []
+        return f"{label} is not in {where}.", [
+            f"{node.path()}: there is no {label} in {where}, and no job above this node that could publish it. "
+            f"Pick the Publish from its menu, or wire the node after the job that publishes it."]
+    have = ", ".join(f"v{n} {status}" for n, status in versions[-6:])
+    picked = pick_version(versions, rule)
+    if picked is None:
+        if isinstance(rule, int):
+            return f"{label} has no v{rule} ({have}).", [
+                f"{node.path()}: {label} in {where} has no v{rule}. Its versions are {have}. Change Version."]
+        if above:
+            return f"{label} has no version {said} takes yet ({have}): {after} has to make one.", []
+        return f"{label} has no version {said} takes ({have}).", [
+            f"{node.path()}: {label} in {where} has no version that {said} takes ({have}), and no job above this "
+            f"node that could make one. " + ("Approve one in ShotGrid, or set Version to Latest."
+                                             if rule == "approved" else "Wait for its job, or change Version.")]
+    number, status = picked
+    line = f"{label} in {where}: {said} is v{number} ({status}) now."
+    if isinstance(rule, int):
+        state = "in progress, " if status in UNFINISHED else "omitted or deleted, " if status in GONE else ""
+        line = f"{label} v{number} in {where} ({state}{status})."
+        if status in GONE:
+            return line, [f"{node.path()}: {label} v{number} in {where} was omitted or deleted ({status}). "
+                          f"Change Version."]
+    newer = [v for v in versions if v[0] > number and v[1] in UNFINISHED]
+    if newer and not isinstance(rule, int):
+        line += f" v{newer[-1][0]} is in progress: it is read once it is done."
+    if not isinstance(rule, int):
+        line += " The job takes the one there is when it starts."
+    return line, []
+
+
+def show_reads(node, fresh: bool = False) -> list[str]:
+    """Write what the publish reads now into the node's Reads line, and return what stops a submit.
+    Nothing is raised: this runs from a field's callback and from the submit's check."""
+    if _eval(node, "cf_input") != "publish":
+        return []
+    try:
+        line, problems = publish_state(node, fresh=fresh)
+    except InputError as e:
+        line, problems = str(e).split(": ", 1)[-1], [str(e)]
+    except Exception as e:  # noqa: BLE001  ShotGrid away, a pipeline that changed
+        line = f"Couldn't be looked up now ({type(e).__name__}: {e}). The job looks when it starts."
+        problems = []
+    reads = node.parm("cf_in_reads")
+    if reads is not None:
+        try:
+            reads.set(line)
+        except Exception:  # noqa: BLE001  a locked parm: the line is a nicety
+            pass
+    return problems
+
+
+def _menu(items, current: str) -> list[str]:
+    """A string field's menu, as Houdini takes it (token, label, token, label...): the items, and
+    the field's own value when it isn't one of them, so that picking never loses what was typed."""
+    items = [str(i) for i in items if str(i)]
+    if current and current not in items:
+        items.append(current)
+    return [x for item in items for x in (item, item)]
+
+
+def type_menu(node) -> list[str]:
+    """The Type field's menu: the publish types the node's context has. Never raises."""
+    try:
+        pipe = pipeline()
+        return _menu(pipe.types(pipe.context(node)), _eval(node, "cf_in_type"))
+    except Exception:  # noqa: BLE001  no pipeline, ShotGrid away: the field still takes what is typed
+        return _menu([], _eval(node, "cf_in_type"))
+
+
+def name_menu(node) -> list[str]:
+    """The Publish field's menu: the publishes of that type in the node's context. Never raises."""
+    try:
+        pipe, kind_ = pipeline(), _eval(node, "cf_in_type")
+        names = sorted(pipe.versions(pipe.context(node), kind_), key=str.lower) if kind_ else []
+        return _menu(names, _eval(node, "cf_in_name"))
+    except Exception:  # noqa: BLE001
+        return _menu([], _eval(node, "cf_in_name"))
 
 
 # ============================================================== the form (decision 0231)
@@ -363,7 +644,9 @@ def submit_problems(node) -> list[str]:
         input_value(node)
     except InputError as e:
         problems.append(str(e))
-    return problems
+    else:
+        problems += show_reads(node, fresh=True)      # a publish: what ShotGrid has of it now
+    return problems + wired_twice(node)
 
 
 _errors: dict = {}
@@ -460,7 +743,49 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool) -> lis
     return [toggle] + fields
 
 
-def _folder(hou, workflow_label: str, mode: str, rop: str, path: str, settings: tuple = (), publish: tuple = ()):
+def _publish_rows(hou, one_image: bool) -> list:
+    """The Input's rows for A publish, as a PlaceholderRdo has them: which publish (its type and
+    name, with the pipeline's menus, or typed), which version, and what that reads now. The entity
+    is the node's own Context. A workflow of one image also picks its frame."""
+    python = hou.scriptLanguage.Python
+
+    def named(name: str, label: str, menu: str, tip: str):
+        return hou.StringParmTemplate(name, label, 1, default_value=("",), help=tip,
+                                      item_generator_script=MENU_SCRIPT.format(menu),
+                                      item_generator_script_language=python, menu_type=hou.menuType.StringReplace,
+                                      script_callback=READS_CALL, script_callback_language=python)
+    number = hou.IntParmTemplate("cf_in_number", "Number", 1, default_value=(1,), min=1, min_is_strict=True,
+                                 script_callback=READS_CALL, script_callback_language=python)
+    reads = hou.StringParmTemplate("cf_in_reads", "Reads", 1, default_value=("",),
+                                   help="What the publish reads now. Check looks again.")
+    rows = [
+        named("cf_in_type", "Type", "type_menu", "The publish's type, as ShotGrid has it (precomp for a slapcomp's "
+              "result). The menu lists the types the node's Context has."),
+        named("cf_in_name", "Publish", "name_menu", "The publish's name, as ShotGrid has it. The menu lists the "
+              "ones of that type in the node's Context. One that doesn't exist yet can be typed."),
+        hou.MenuParmTemplate("cf_in_version", "Version", RULES, RULE_LABELS, default_value=0,
+                             script_callback=READS_CALL, script_callback_language=python,
+                             help="Which version the job reads, looked up when the job starts. Latest leaves out "
+                                  "versions still in progress."),
+        number]
+    manual, numbered = ' { cf_in_version != "manual" }', ' { cf_in_frame != "number" }'
+    also = ["", "", "", manual]                         # when each row is hidden, beyond another Input
+    if one_image:
+        frame = hou.IntParmTemplate("cf_in_frame_number", "Frame number", 1, default_value=(1001,))
+        rows += [hou.MenuParmTemplate("cf_in_frame", "Frame", FRAMES, FRAME_LABELS, default_value=0,
+                                      help="The workflow takes one image: which frame of the publish."), frame]
+        also += ["", numbered]
+    rows += [hou.StringParmTemplate("cf_in_file", "Only files named", 1, default_value=("",),
+                                    help="For a publish with several file sequences: part of the name of the one "
+                                         "to read. Empty: its only image sequence."), reads]
+    for t, more in zip(rows, also + ["", ""]):
+        t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "publish" }' + more)
+    reads.setConditional(hou.parmCondType.DisableWhen, '{ cf_input != "" }')      # always: it is the node's to write
+    return rows
+
+
+def _folder(hou, workflow_label: str, mode: str, rop: str, path: str, settings: tuple = (), publish: tuple = (),
+            one_image: bool = False):
     """The ComfyFarm folder, top to bottom as the panel's form: the workflow, its input, its
     settings, Publish when done, and Check."""
     simple = getattr(getattr(hou, "folderType", None), "Simple", None)
@@ -478,7 +803,7 @@ def _folder(hou, workflow_label: str, mode: str, rop: str, path: str, settings: 
     wf_t = hou.LabelParmTemplate("cf_workflow", "Workflow", column_labels=(workflow_label,))
     rop_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "render" }')
     path_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "path" }')
-    parts = [wf_t, section("cf_f_input", "Input", (menu, rop_t, path_t))]
+    parts = [wf_t, section("cf_f_input", "Input", [menu, rop_t, path_t] + _publish_rows(hou, one_image))]
     if settings:
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
@@ -513,6 +838,8 @@ def summary(node) -> str:
     _params, publish_on, pub = form_values(node, state)
     lines = [f"{state.get('label') or state.get('workflow')} is ready: Tractor submits it with the renders.",
              f"Input: {input_value(node)}"]
+    if _eval(node, "cf_input") == "publish" and node.parm("cf_in_reads") is not None:
+        lines.append(f"Reads: {node.parm('cf_in_reads').eval()}")
     if publish_on:
         dry = " (dry run: nothing goes to Tractor)" if pub.get("dry_run") else ""
         lines.append("Publish when done: yes" + (f", step {pub['step']}" if pub.get("step") else "") + dry)
@@ -608,7 +935,7 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     group = node.parmTemplateGroup()
     _arrange(group, _folder(hou, label, mode, rop, path,
                             settings=tuple(_field(hou, s, raw.get(s["param"])) for s in specs),
-                            publish=tuple(_publish_fields(hou, wf, options, pub, publish_on))))
+                            publish=tuple(_publish_fields(hou, wf, options, pub, publish_on)), one_image=one))
     node.setParmTemplateGroup(group)
     _save(node, {"workflow": wf["name"], "label": label,
                  "form": [{k: s[k] for k in ("param", "parm", "kind")} for s in specs]})
