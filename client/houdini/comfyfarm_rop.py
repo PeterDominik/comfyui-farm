@@ -16,6 +16,7 @@ folder (the graph's path and its option rows) is hidden: the farm writes those r
 (POST /api/v1/automates/dispatch, the same rules and writer as a Daiquiri Automate's) when the
 node is made, when its Check button is pressed, and when Tractor submits (tractorSubmit runs the
 node's `tractorSubmitValidate` user data first, and shows what it refuses in the node's Errors).
+Plan only gives the graph its --dryRun: the job looks up its input, asks the farm, and queues nothing.
 One row, `input`, stays a Python expression evaluated as Tractor submits: the slapcomp's newest
 render (`latest:` and the path its Previous Renders shows; the graph takes the newest vN when it
 runs), the render ROP's frames, a typed path, or a publish.
@@ -692,15 +693,24 @@ def write_rows(node, pairs: list) -> None:
             node.parm(f"graphOptionValue_{i}").set(value)
 
 
+def plans_only(node) -> bool:
+    """Plan only is ticked: the graph gets --dryRun, and queues nothing."""
+    parm = node.parm("cf_plan_only")
+    return bool(parm.eval()) if parm is not None else False
+
+
 def refresh(node) -> list[str]:
     """Write the node's rows from its form, as the farm writes them, and return what the farm
     refuses in it, in sentences. With the farm away, rows that still match the form stand."""
     state = _state(node)
     params, publish_on, pub = form_values(node, state)
     asked = {"params": params, "publish": publish_on, "publish_params": pub}
+    plan_only = plans_only(node)
+    if plan_only:              # only when on: a node asked before this field existed still matches its form
+        asked["dry_run"] = True
     try:
         got = farm.dispatch_options(state["workflow"], params, publish=publish_on, publish_params=pub,
-                                    show=pub.get("show"))
+                                    dry_run=plan_only, show=pub.get("show"))
     except farm.FarmError as e:
         if state.get("asked") == asked and not state.get("problems"):
             return []
@@ -893,6 +903,12 @@ def _folder(hou, workflow_label: str, mode: str, rop: str, path: str, settings: 
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
         parts.append(section("cf_f_publish", "Publish", publish))
+    # The graph's --dryRun (decision 0000): the first submit of a new set-up can be a look, not a job.
+    parts.append(hou.ToggleParmTemplate(
+        "cf_plan_only", "Plan only", default_value=False,
+        help="The graph job looks up the input (a publish's version), asks the farm whether it would take the job "
+             "and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still "
+             "run. Turn it off for the real job."))
     parts.append(hou.ButtonParmTemplate(
         "cf_check", "Check", script_callback=CHECK_CALL, script_callback_language=hou.scriptLanguage.Python,
         help="What Tractor's submit would refuse in this node, said now: its settings, its input, its publish."))
@@ -923,6 +939,8 @@ def summary(node) -> str:
     _params, publish_on, pub = form_values(node, state)
     lines = [f"{state.get('label') or state.get('workflow')} is ready: Tractor submits it with the renders.",
              f"Input: {input_value(node)}"]
+    if plans_only(node):
+        lines.insert(1, "Plan only: the graph job says what it would do in its Tractor log, and queues nothing.")
     if _eval(node, "cf_input") == "publish" and node.parm("cf_in_reads") is not None:
         lines.append(f"Reads: {node.parm('cf_in_reads').eval()}")
     if publish_on:

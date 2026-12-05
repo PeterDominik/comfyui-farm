@@ -443,6 +443,8 @@ class FormBase(Base):
             pairs = [["workflow", workflow], ["params", repr(given)]]
             if publish:
                 pairs += [["publish", ""]] + ([["publishParams", repr(publish_params)]] if publish_params else [])
+            if dry_run:
+                pairs += [["dryRun", ""]]
             return {"ok": not problems, "graph": GRAPH, "workflow": {"name": workflow, "label": "SAM3 mask"},
                     "options": "", "pairs": [] if problems else pairs, "problems": problems}
         for name, value in (("dispatch_options", answer), ("publish_options", lambda name: PUBLISHES)):
@@ -486,7 +488,7 @@ class Form(FormBase):
         self.assertEqual([t.hidden for t in node.group.entries], [False, False, True])   # Graph is out of sight
         form = node.group.entries[0]
         self.assertEqual([t.name for t in form.kw["parm_templates"]],
-                         ["cf_workflow", "cf_f_input", "cf_f_settings", "cf_f_publish", "cf_check"])
+                         ["cf_workflow", "cf_f_input", "cf_f_settings", "cf_f_publish", "cf_plan_only", "cf_check"])
         self.assertEqual(form.kw["folder_type"], "simple")
         self.assertEqual((node.parm("cf_p_prompt").eval(), node.parm("cf_p_threshold").eval()), ("people", 0.25))
         self.assertEqual((node.parm("cf_p_mode").evalAsString(), node.parm("cf_p_invert").eval()), ("best", False))
@@ -551,6 +553,35 @@ class Form(FormBase):
                           node.parm("cf_pub_shot").eval(), node.parm("cf_pub_step").eval()),
                          (False, "bri3", "301_0010", "comp"))
         self.assertEqual(node.parm("cf_pub_template").evalAsString(), "comp/ai_slap")
+
+    def test_plan_only(self):
+        """The graph's --dryRun from the node (decision 0000): looked up and planned, nothing queued."""
+        node, _ = self.make()
+        self.assertEqual((node.parm("cf_plan_only").eval(), R.plans_only(node)), (0, False))    # off until ticked
+        R.on_submit(node, [])
+        self.assertNotIn(["dryRun", ""], self.rows(node))
+        self.assertNotIn("dry_run", R._state(node)["asked"])
+        node.parm("cf_plan_only").set(1)
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(self.rows(node)[-1], ["dryRun", ""])                 # a flag: dispatchGraph takes no value
+        self.assertEqual(self.rows(node)[0][0], "input")                      # the expression's row stays first
+        self.assertIn("Plan only: the graph job says what it would do in its Tractor log, and queues nothing.",
+                      R.summary(node))
+        names = [t.name for t in walk(node.group.entries)]
+        self.assertLess(names.index("cf_plan_only"), names.index("cf_check"))
+        node.parm("cf_plan_only").set(0)
+        R.on_submit(node, [])
+        self.assertNotIn(["dryRun", ""], self.rows(node))                     # and the real job again
+        self.assertNotIn("Plan only", R.summary(node))
+
+    def test_plan_only_with_the_farm_away(self):
+        node, _ = self.make()
+        self.away = True
+        self.assertEqual(R.on_submit(node, []), [])                           # as the farm last wrote it
+        node.parm("cf_plan_only").set(1)                                      # changed since: the rows lack --dryRun
+        self.assertIn("this node's form changed since the farm last wrote its options", R.on_submit(node, [])[0])
+        old = self.h.node("/out").createNode("rdo::dispatch_graph_rdo", "made_before")
+        self.assertFalse(R.plans_only(old))                                   # a node without the field
 
     def test_a_workflow_the_farm_cant_publish_says_so(self):
         node, _ = R.create(dict(SAM3, publish=None), raw={"prompt": "people"}, input_param="input", anchor=self.slap)
