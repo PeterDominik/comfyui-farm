@@ -13,7 +13,16 @@ twin for frames instead of a ShotGrid Version; comfyfarm_trigger, which Daiquiri
     --input <frames>              what the workflow reads, as the farm takes it: '/path/x.%04d.exr 1001-1100',
                                   one image, or a movie. 'latest:<frames>' takes the newest vN folder beside
                                   the one in the path, now (the slapcomp's render: nothing reserves its
-                                  version, so the newest when its job is done is the one it made) (required)
+                                  version, so the newest when its job is done is the one it made).
+                                  'publish: <key>=<value> ...' is a published file by name, looked up once,
+                                  now, with the studio pipeline's own lookup (decision 0230):
+                                      project=bri3 asset=envSchool        or  sequence=301011 shot=301011_0070
+                                      type=precomp name=env.primary.main.defPart
+                                      version=latest | approved | <number>          (latest when left out)
+                                      frame=first | middle | last | <number>        (a workflow of one image)
+                                      file=<part of a file's name>      (a publish of several file sequences)
+                                  A value of --params that starts with 'publish: project=' is looked up
+                                  the same way (a workflow's other inputs).                        (required)
     --params "{'prompt': '..'}"   more workflow params, a Python or JSON dict                      (optional)
     --publish                     publish the result when the job is done (the farm's defaults)    (optional)
     --publishParams "{..}"        changes to that publish: show, shot, step, template, description, dry_run.
@@ -24,7 +33,8 @@ twin for frames instead of a ShotGrid Version; comfyfarm_trigger, which Daiquiri
 Standard library only, and Python 2.7 as well as 3, like comfyfarm_trigger: the graph job runs in the rez
 build the show pins. It speaks the manager's REST API itself: the address from COMFYFARM_URL, else the "url"
 in manager.json (COMFYFARM_ADDRESS_FILE, else the share's, COMFYFARM_SHARE, /rdo/bank/comfy_farm), and
-COMFYFARM_API_KEY if one is set.
+COMFYFARM_API_KEY if one is set. The pipeline's packages (rdo_context, rdo_publish_pipeline) are imported
+only when an input is a publish: a job that is given paths needs none of them.
 """
 from __future__ import print_function
 
@@ -56,10 +66,26 @@ ERROR = "error:"                                                   # the node's 
 RANGE = re.compile(r"^(.*\S)\s+(-?\d+(?:-\d+)?)$")                 # 'path first-last' or 'path frame'
 VERSION_DIR = re.compile(r"^v(\d+)$")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")                 # a show's or a shot's name
+PUBLISH = "publish:"                                               # the input is a published file, by name
+REFERENCE_KEYS = ("project", "sequence", "shot", "asset", "type", "name", "version", "frame", "file")
+WORD = re.compile(r"^([A-Za-z]+)=(\S+)$")                          # one key=value of a publish reference
+RULES = ("latest", "approved")                                     # or a version number
+FRAMES = ("first", "middle", "last")                               # or a frame number
+UNFINISHED = ("ip",)                    # ShotGrid's status of a version registered before its files are done
+GONE = ("omt", "del", "void")
+SIDECARS = (".json", ".ndjson")                                    # as the pipeline's own path helper skips
+MOVIES = (".mov", ".mp4", ".mxf", ".webm", ".mkv")
+PICTURES = (".exr", ".dpx", ".tif", ".tiff", ".png", ".jpg", ".jpeg", ".tga", ".hdr") + MOVIES
+NUMBERED = re.compile(r"^(.*[._])(\d+)(\.[A-Za-z0-9]+)$")                  # x.1001.exr
+RV_RANGE = re.compile(r"^(.*?)(\d+)-(\d+)(#|@+)(\.[A-Za-z0-9]+)$")         # x.1001-1007#.exr, the pipeline's notation
 
 
 class FarmError(RuntimeError):
     """The farm refused the request or can't be reached; the message says why."""
+
+
+class PublishError(ValueError):
+    """A publish the input names can't be read; the message says which, why, and what to do."""
 
 
 def _base_url():
@@ -160,6 +186,215 @@ def latest(frames, listdir=os.listdir, isdir=os.path.isdir):
     return "/".join(folders) + rng
 
 
+def reference(text):
+    """'publish: project=bri3 asset=envSchool type=precomp name=env.primary.main.defPart version=latest'
+    -> {'project': 'bri3', 'asset': 'envSchool', 'type': 'precomp', 'name': ..., 'version': 'latest'}.
+    The version is 'latest', 'approved' or a number (an int here); the frame 'first', 'middle', 'last' or a
+    number. Plain words only, so the row holds none of the characters the graph's options refuse."""
+    ref = {}
+    for word in text[len(PUBLISH):].split():
+        m = WORD.match(word)
+        if not m or m.group(1) not in REFERENCE_KEYS:
+            raise PublishError("The input '%s' has '%s': a publish is named with %s." % (
+                text, word, ", ".join("%s=" % k for k in REFERENCE_KEYS)))
+        ref[m.group(1)] = m.group(2)
+    missing = [k for k in ("project", "type", "name") if k not in ref]
+    if missing:
+        raise PublishError("The input '%s' doesn't say which publish: %s missing." % (
+            text, " and ".join("%s=" % k for k in missing)))
+    if "asset" in ref and ("shot" in ref or "sequence" in ref):
+        raise PublishError("The input '%s' names an asset and a shot: a publish belongs to one." % text)
+    if "shot" in ref and "sequence" not in ref:
+        raise PublishError("The input '%s' names a shot without its sequence= (the pipeline needs both)." % text)
+    for key, words in (("version", RULES), ("frame", FRAMES)):
+        value = ref.get(key, "latest" if key == "version" else None)
+        if value is not None and value not in words:
+            number = re.match(r"^v?(-?\d+)$", value) if key == "version" else re.match(r"^(-?\d+)$", value)
+            if not number:
+                raise PublishError("The input '%s' has %s=%s: it is %s or a number." % (
+                    text, key, value, ", ".join(words)))
+            value = int(number.group(1))
+        if value is not None:
+            ref[key] = value
+    return ref
+
+
+def publish_files(paths):
+    """A published file's files as the farm reads them: [(path or frame pattern, first, last)]. Numbered files
+    are one sequence ('x.%04d.exr', 1001, 1007), in whichever way the pipeline lists them (every file, or
+    'x.1001-1007#.exr'); a lone file is itself, first and last None. Sidecars (.json) are left out."""
+    found, groups = [], {}
+    for path in paths:
+        path = ("%s" % (path,)).replace("\\", "/")
+        if path.lower().endswith(SIDECARS):
+            continue
+        m = RV_RANGE.match(path)
+        if m:
+            width = 4 if m.group(4) == "#" else len(m.group(4))
+            found.append(["%s%%0%dd%s" % (m.group(1), width, m.group(5)), int(m.group(2)), int(m.group(3))])
+            continue
+        m = NUMBERED.match(path)
+        if not m:
+            found.append([path, None, None])
+            continue
+        key = (m.group(1), m.group(3))
+        if key not in groups:
+            groups[key] = {"digits": [], "paths": []}
+            found.append(key)
+        groups[key]["digits"].append(m.group(2))
+        groups[key]["paths"].append(path)
+    out = []
+    for item in found:
+        if isinstance(item, list):
+            out.append(tuple(item))
+            continue
+        digits, files = groups[item]["digits"], groups[item]["paths"]
+        widths = set(len(d) for d in digits)
+        padded = any(d.startswith("0") and len(d) > 1 for d in digits)
+        if len(digits) < 2 or (len(widths) > 1 and padded):     # one file, or numbers that are no frame count
+            out.extend((f, None, None) for f in files)
+            continue
+        token = "%%0%dd" % widths.pop() if len(widths) == 1 and (padded or len(digits[0]) > 1) else "%d"
+        frames = [int(d) for d in digits]
+        out.append((item[0] + token + item[1], min(frames), max(frames)))
+    return out
+
+
+def pick_files(files, part, label):
+    """The one thing of a publish the workflow reads: the files whose name has `part`, else its only image
+    sequence, else its only picture or movie, else its only file. More than one: say which there are."""
+    def names(them):
+        return ", ".join(os.path.basename(f[0]) for f in them[:8]) + (" ..." if len(them) > 8 else "")
+    if not files:
+        raise PublishError("%s has no files: was it published empty?" % label)
+    if part:
+        chosen = [f for f in files if part in os.path.basename(f[0])]
+        if len(chosen) != 1:
+            raise PublishError("%s has %s with '%s' in the name (%s). Change Files on the ComfyFarm node." % (
+                label, "no file" if not chosen else "%d files" % len(chosen), part, names(chosen or files)))
+        return chosen[0]
+    pictures = [f for f in files if f[0].lower().endswith(PICTURES)]
+    sequences = [f for f in pictures if f[1] is not None and not f[0].lower().endswith(MOVIES)]
+    for them in (sequences, pictures, files):
+        if len(them) == 1:
+            return them[0]
+        if them:
+            raise PublishError("%s holds %d things the workflow could read: %s. Say which with Files on the "
+                               "ComfyFarm node (file=<part of the name>)." % (label, len(them), names(them)))
+
+
+def farm_frames(found, frame, label):
+    """What the farm takes for (path or pattern, first, last): 'x.%04d.exr 1001-1007', one frame of it for a
+    workflow of one image ('x.%04d.exr 1004'), or the lone file."""
+    path, first, last = found
+    if first is None:
+        return path
+    if frame is None:
+        return "%s %d-%d" % (path, first, last)
+    number = {"first": first, "middle": (first + last) // 2, "last": last}.get(frame, frame)
+    if not first <= number <= last:
+        raise PublishError("%s has frames %d-%d, not frame %d. Change Frame on the ComfyFarm node." % (
+            label, first, last, number))
+    return "%s %d" % (path, number)
+
+
+class Pipeline(object):
+    """The studio pipeline's lookup, the one a PlaceholderRdo and Houdini's publish menus read
+    (rdo_publish_pipeline.manager), loaded when the first publish is asked for. Every call to the pipeline
+    is in this class: a change in its API is a change here."""
+
+    def __init__(self):
+        try:
+            import rdo_context
+            from rdo_publish_pipeline import manager
+        except Exception as error:  # noqa: BLE001  whatever the packages raise as they load, the job can't go on
+            raise PublishError(
+                "The input is a publish, and this job's Python (%s on %s) can't load the pipeline's lookup: %s: "
+                "%s. The graph job needs rdo_context and rdo_publish_pipeline: add them to the graph's "
+                "rezPackages (graphs/comfyfarm_houdini/build.py), or set the node's Input to a path." % (
+                    sys.version.split()[0], socket.gethostname(), type(error).__name__, error))
+        self.contexts, self.manager = rdo_context, manager
+
+    def context(self, ref):
+        """The reference's entity, built as the pipeline's context rows build one."""
+        if "asset" in ref:
+            return self.contexts.Asset(ref["project"], ref["asset"])
+        if "shot" in ref:
+            return self.contexts.Shot(ref["project"], ref["sequence"], ref["shot"])
+        if "sequence" in ref:
+            return self.contexts.Sequence(ref["project"], ref["sequence"])
+        return self.contexts.Project(ref["project"])
+
+    def publishes(self, context, kind, name=None):
+        """The entity's publishes of this type, and name: manager.find, one ShotGrid query. The publishes
+        come back holding their versions, so picking one below asks ShotGrid nothing more."""
+        if name:
+            return list(self.manager.find(context, name=name, publishType=kind) or [])
+        return list(self.manager.find(context, publishType=kind) or [])
+
+    def version(self, publish, rule):
+        """The published file the rule names, or None. Latest is the pipeline's latestValid: versions in
+        progress, omitted and deleted are left out. Approved is its latestApproved."""
+        if rule == "latest":
+            rule = self.manager.version.latestValid if hasattr(self.manager.version, "latestValid") \
+                else self.manager.version.latest
+        elif rule == "approved":
+            rule = self.manager.version.latestApproved
+        return publish.version(rule)
+
+    def statuses(self, publish):
+        """[(version number, ShotGrid status)], oldest first."""
+        return sorted((int(number), "%s" % (status,)) for number, status in publish.statuses())
+
+
+def _where(ref):
+    return " ".join(ref[k] for k in ("project", "sequence", "shot", "asset") if k in ref)
+
+
+def _no_version(label, where, rule, statuses):
+    """Why the rule finds no version, with the versions there are."""
+    have = ", ".join("v%d %s" % pair for pair in statuses[-6:])
+    if not statuses:
+        return "%s in %s has never been published." % (label, where)
+    if rule == "approved":
+        return ("%s in %s has no approved version (%s). Approve one in ShotGrid, or set Version to Latest on "
+                "the ComfyFarm node." % (label, where, have))
+    if rule == "latest":
+        return ("%s in %s has no finished version (%s): a version in progress is still being written. Submit "
+                "again when its job is done, or wire the ComfyFarm node after that job." % (label, where, have))
+    return "%s in %s has no v%d (%s). Change Version on the ComfyFarm node." % (label, where, rule, have)
+
+
+def resolve(ref, pipeline):
+    """A publish reference -> what the farm reads and which version that is: {'frames', 'type', 'name',
+    'version', 'status', 'where'}. One lookup, now: nothing waits for a version to appear."""
+    where, label = _where(ref), "%s %s" % (ref["type"], ref["name"])
+    context = pipeline.context(ref)
+    found = [p for p in pipeline.publishes(context, ref["type"], ref["name"])
+             if _text(getattr(p, "name", "")) == ref["name"]]
+    if not found:
+        others = sorted(set(_text(getattr(p, "name", "")) for p in pipeline.publishes(context, ref["type"])))
+        raise PublishError("There is no %s in %s. %s Pick one on the ComfyFarm node, or wire the node after the "
+                           "job that publishes it." % (label, where, (
+                               "Its %s publishes are: %s." % (ref["type"], ", ".join(others[:12]))
+                               if others else "It has no %s publish at all." % ref["type"])))
+    rule = ref["version"]
+    published = pipeline.version(found[0], rule)
+    if published is None:
+        raise PublishError(_no_version(label, where, rule, pipeline.statuses(found[0])))
+    number, status = int(published.versionNumber), _text(getattr(published, "status", ""))
+    label = "%s v%d" % (label, number)
+    if status in UNFINISHED:
+        raise PublishError("%s in %s is still in progress: its files aren't all written. Submit again when its "
+                           "job is done, or wire the ComfyFarm node after that job." % (label, where))
+    if status in GONE:
+        raise PublishError("%s in %s was omitted or deleted (status %s). Change Version on the ComfyFarm "
+                           "node." % (label, where, status))
+    files = pick_files(publish_files(list(published.path)), ref.get("file"), label)
+    return {"frames": farm_frames(files, ref.get("frame"), label), "type": ref["type"], "name": ref["name"],
+            "version": number, "status": status, "where": where}
+
+
 def _context_name(value):
     """dispatchGraph's project or entity as a plain name, or None (it may come as a dict or a path)."""
     if isinstance(value, dict):
@@ -213,14 +448,35 @@ def execute(processInput, processArguments=None):
         raise ValueError("The ComfyFarm node had no input when it was submitted: %s." % why)
     if not given or given == PLACEHOLDER:
         raise ValueError("No input: the ComfyFarm node's Graph Options need --input <frames>.")
-    frames = latest(given[len(LATEST):].strip()) if given.startswith(LATEST) else given
     extra = _dict(data.get("params"), "params")
     publish = _publish_request(data)
     dry_run = bool(data.get("dryRun"))
 
     _say("python %s on %s, farm at %s" % (sys.version.split()[0], socket.gethostname(), _base_url()))
+    frames = latest(given[len(LATEST):].strip()) if given.startswith(LATEST) else given
     if frames != given:
         _say("%s -> %s" % (given, frames))
+    # Every input that names a publish is looked up here, once, as the job starts (decision 0230).
+    sources, pipeline = {}, None
+    # A param is one only when it reads as the node writes it, 'publish: project=...': a prompt may say more.
+    named = [("input", given)] + sorted((key, value.strip()) for key, value in extra.items()
+                                        if key != "input" and isinstance(value, STRING_TYPES)
+                                        and re.match(r"^%s\s*project=\S" % PUBLISH, value.strip()))
+    for key, text in named:
+        if not text.startswith(PUBLISH):
+            continue
+        ref = reference(text)
+        pipeline = pipeline or Pipeline()
+        source = resolve(ref, pipeline)
+        rule = {"latest": "Latest", "approved": "Latest Approved"}.get(ref["version"], "Manual")
+        _say("%s: %s %s in %s, %s is v%d (%s)" % (key, source["type"], source["name"], source["where"], rule,
+                                                 source["version"], source["status"] or "no status"))
+        _say("%s: %s" % (key, source["frames"]))
+        sources[key] = source
+        if key == "input":
+            frames = source["frames"]
+        else:
+            extra[key] = source["frames"]
     params = dict(extra)
     params["input"] = frames
     _say("workflow %s, params %s" % (workflow, json.dumps(params)))
@@ -237,7 +493,7 @@ def execute(processInput, processArguments=None):
             if verdict.get("request"):
                 _say("publish when done, as the farm completes it: %s" % json.dumps(verdict["request"]))
         _say("dry run: the farm accepts it, nothing was queued")
-        return {"dry_run": True, "workflow": workflow, "input": frames, "publish": publish}
+        return {"dry_run": True, "workflow": workflow, "input": frames, "publish": publish, "sources": sources}
 
     name = "houdini %s %s" % (os.path.basename(frames.split(" ")[0]), workflow)
     job = _call("/api/v1/jobs", {"workflow": workflow, "params": params, "name": name[:200], "priority": 0,
@@ -247,4 +503,5 @@ def execute(processInput, processArguments=None):
         accepted = dict((job.get("info") or {}).get("publish_request") or {})
         accepted.pop("user", None)
         _say("it publishes when done: %s" % json.dumps(accepted or publish))
-    return {"dry_run": False, "workflow": workflow, "input": frames, "job": job.get("id"), "publish": publish}
+    return {"dry_run": False, "workflow": workflow, "input": frames, "job": job.get("id"), "publish": publish,
+            "sources": sources}

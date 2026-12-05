@@ -17,8 +17,10 @@ from pathlib import Path
 NAME = "comfyfarm_houdini"
 HERE = Path(__file__).resolve().parent
 DESCRIPTION = ("Queue a comfy-farm job for frames a Houdini ROP network made, after its Tractor jobs "
-               "(Houdini's ComfyFarm dispatch node). Options: --workflow <name> --input <frames or "
-               "latest:<frames>> [--params \"{...}\"] [--publish [--publishParams \"{...}\"]] [--dryRun]. "
+               "(Houdini's ComfyFarm dispatch node). Options: --workflow <name> --input <frames, "
+               "latest:<frames> or publish: project=.. asset=.. type=.. name=.. version=..> "
+               "[--params \"{...}\"] [--publish [--publishParams \"{...}\"]] [--dryRun]. "
+               "A publish is looked up with the pipeline when the job starts. "
                "Show and shot for a publish come from the node's context.")
 PARAMETERS = [("workflow", "REQUIRED"), ("input", "REQUIRED"), ("params", {}), ("dryRun", False),
               ("publish", False), ("publishParams", {}), ("project", ""), ("entity", "")]
