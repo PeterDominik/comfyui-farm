@@ -989,6 +989,30 @@ frames: the newest `vN` folder beside the one in the path, when it runs), `--par
 ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` gives them. Installing
 it is a step on Rodeo's network: copy the folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
+**An input can name a publish** instead of a path (decision 0000), the way a PlaceholderRdo
+does in Nuke:
+
+```
+--input "publish: project=bri3 asset=envBriarcliffSchool type=precomp name=env.primary.main.defPart version=latest"
+```
+
+| Word | What it says |
+|---|---|
+| `project=`, then `asset=`, or `sequence=` and `shot=` | whose publish it is (a sequence alone, or the show alone, work too) |
+| `type=`, `name=` | the publish, as ShotGrid names it |
+| `version=` | `latest` (when left out), `approved`, or a number |
+| `frame=` | `first`, `middle`, `last` or a number: one frame, for a workflow of one image |
+| `file=` | part of a file's name, when the publish holds several file sequences |
+
+The script looks the publish up once, when the graph job starts, with the studio pipeline's own
+lookup (`rdo_publish_pipeline`): nothing waits or polls. *Latest* is the pipeline's: versions
+still in progress, omitted or deleted are left out, so a job never reads a render that is still
+being written. The published file's own list of files gives the path and the frame range. When
+nothing fits, the job fails and its Tractor log says which publish, which versions it has, and
+what to change on the node. A value in `--params` that starts with `publish: project=` is looked
+up the same way, for a workflow's other inputs. A job given paths imports nothing of the
+pipeline. `--dryRun` looks the publish up, prints what it found, and queues nothing.
+
 Install: *Deploying → Artists (Houdini)*.
 
 **Artist workflow:**

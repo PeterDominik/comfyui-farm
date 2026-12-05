@@ -3,18 +3,25 @@ file is what build.py writes, with the parameters dispatchGraph needs; its scrip
 `latest:` frames, takes a publish's show and shot from the ROP's context, and asks the farm to
 plan or queue the job. The farm is a stand-in: nothing is queued.
 
+An input can name a publish (`publish: project=.. type=.. name=..`, decision 0000): the script
+looks it up with the studio pipeline when the job starts. The pipeline here is a stand-in with
+the signatures of rdo_context and rdo_publish_pipeline.manager as their sources have them.
+
     python -m unittest tests.test_houdini_graph -v
 """
 
+import ast
 import importlib.util
 import io
 import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 HERE = REPO / "graphs" / "comfyfarm_houdini"
@@ -143,6 +150,273 @@ class Execute(unittest.TestCase):
             self.run_graph(workflow="w", input="error:/out/n: Input is A path, and the path is empty.")
         self.assertEqual(str(e.exception), "The ComfyFarm node had no input when it was submitted: "
                                            "/out/n: Input is A path, and the path is empty.")
+
+
+class Reference(unittest.TestCase):
+    def test_a_publish_by_name(self):
+        ref = G.reference("publish: project=bri3 asset=envSchool type=precomp name=env.primary.main.defPart")
+        self.assertEqual(ref, {"project": "bri3", "asset": "envSchool", "type": "precomp",
+                               "name": "env.primary.main.defPart", "version": "latest"})
+        ref = G.reference("publish:project=bri3 sequence=301011 shot=301011_0070 type=plate name=bg01 "
+                          "version=v12 frame=middle file=bg01_acescg")
+        self.assertEqual((ref["sequence"], ref["shot"], ref["version"], ref["frame"], ref["file"]),
+                         ("301011", "301011_0070", 12, "middle", "bg01_acescg"))
+        self.assertEqual(G.reference("publish: project=p type=t name=n version=approved frame=1004")["frame"], 1004)
+
+    def test_what_it_refuses(self):
+        for text, why in (("publish: project=bri3 type=precomp", "name= missing"),
+                          ("publish: asset=x", "project= and type= and name= missing"),
+                          ("publish: project=p type=t name=n colour=red", "'colour=red'"),
+                          ("publish: project=p type=t name=n version=newest", "version=newest"),
+                          ("publish: project=p type=t name=n frame=half", "frame=half"),
+                          ("publish: project=p shot=s type=t name=n", "without its sequence="),
+                          ("publish: project=p asset=a shot=s sequence=q type=t name=n", "an asset and a shot")):
+            with self.subTest(text=text), self.assertRaises(G.PublishError) as e:
+                G.reference(text)
+            self.assertIn(why, str(e.exception))
+
+
+class PublishFiles(unittest.TestCase):
+    def test_numbered_files_are_one_sequence(self):
+        files = ["/p/v9/x.v9.%d.exr" % f for f in range(1001, 1008)] + ["/p/v9/publish.json"]
+        self.assertEqual(G.publish_files(files), [("/p/v9/x.v9.%04d.exr", 1001, 1007)])
+        self.assertEqual(G.publish_files(["/p/x.%d.png" % f for f in (8, 9, 10)]), [("/p/x.%d.png", 8, 10)])
+        self.assertEqual(G.publish_files(["/p/x.0998.png", "/p/x.1002.png"]), [("/p/x.%04d.png", 998, 1002)])
+
+    def test_the_pipelines_own_notation(self):
+        self.assertEqual(G.publish_files(("/p/v9/x.v9.1001-1007#.exr",)), [("/p/v9/x.v9.%04d.exr", 1001, 1007)])
+        self.assertEqual(G.publish_files(["/p/x.1-20@@@.exr"]), [("/p/x.%03d.exr", 1, 20)])
+
+    def test_lone_files_and_windows_slashes(self):
+        self.assertEqual(G.publish_files(["/p/v2/shot.mov", "/p/v2/x.1001.exr", "S:\\p\\still.png"]),
+                         [("/p/v2/shot.mov", None, None), ("/p/v2/x.1001.exr", None, None),
+                          ("S:/p/still.png", None, None)])
+
+    def test_which_one_the_workflow_reads(self):
+        seq, mov, thumb, script = ("/p/x.%04d.exr", 1, 9), ("/p/x.mov", None, None), ("/p/thumb.png", None, None), \
+            ("/p/x.nk", None, None)
+        self.assertEqual(G.pick_files([script, thumb, mov, seq], None, "precomp x v2"), seq)   # the sequence
+        self.assertEqual(G.pick_files([script, mov], None, "precomp x v2"), mov)               # else the picture
+        self.assertEqual(G.pick_files([script], None, "precomp x v2"), script)                 # else what there is
+        two = [("/p/beauty.%04d.exr", 1, 9), ("/p/depth.%04d.exr", 1, 9)]
+        self.assertEqual(G.pick_files(two, "depth", "render x v2"), two[1])
+        for files, part, why in ((two, None, "holds 2 things the workflow could read: beauty.%04d.exr, depth"),
+                                 (two, "normal", "no file with 'normal' in the name"),
+                                 (two, ".exr", "2 files with '.exr' in the name"), ([], None, "has no files")):
+            with self.subTest(part=part, files=files), self.assertRaises(G.PublishError) as e:
+                G.pick_files(files, part, "render x v2")
+            self.assertIn(why, str(e.exception))
+
+    def test_frames_as_the_farm_takes_them(self):
+        seq = ("/p/x.%04d.exr", 1001, 1007)
+        self.assertEqual(G.farm_frames(seq, None, "x"), "/p/x.%04d.exr 1001-1007")
+        self.assertEqual([G.farm_frames(seq, f, "x") for f in ("first", "middle", "last", 1002)],
+                         ["/p/x.%04d.exr 1001", "/p/x.%04d.exr 1004", "/p/x.%04d.exr 1007", "/p/x.%04d.exr 1002"])
+        self.assertEqual(G.farm_frames(("/p/x.mov", None, None), "middle", "x"), "/p/x.mov")
+        with self.assertRaises(G.PublishError) as e:
+            G.farm_frames(seq, 1100, "precomp x v9")
+        self.assertIn("has frames 1001-1007, not frame 1100", str(e.exception))
+
+
+# ---------------------------------------------------------------- a stand-in for the pipeline
+class Number:
+    """rdo_publish_manager's PublishedVersion: an object, with int()."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __int__(self):
+        return self.value
+
+
+class Published:
+    def __init__(self, number, status, paths):
+        self.versionNumber, self.status, self.path = Number(number), status, tuple(paths)
+
+
+class Publish:
+    """rdo_publish_pipeline's Publish: version() takes a number or a manager.version member, with the
+    statuses each member takes as rdo_publish_manager/_core/_publish.py has them."""
+
+    def __init__(self, name, kind, versions):
+        self.name, self.publishType = name, kind
+        self._versions = {int(v.versionNumber): v for v in versions}
+
+    def version(self, requested):
+        if isinstance(requested, int):
+            return self._versions.get(requested)
+        keep = {"latestValid": lambda s: s not in ("omt", "ip", "void", "del"),
+                "latest": lambda s: s not in ("omt", "ip", "void", "del"),
+                "latestApproved": lambda s: s in ("apr", "psh", "fin")}[requested]
+        numbers = [n for n, v in self._versions.items() if keep(v.status)]
+        return self._versions[max(numbers)] if numbers else None
+
+    def statuses(self):
+        for number, version in self._versions.items():
+            yield Number(number), version.status
+
+
+def stand_in(publishes):
+    """(rdo_context, rdo_publish_pipeline, its manager) as modules, over {context: [Publish]}; the manager
+    keeps the calls it got."""
+    contexts = types.ModuleType("rdo_context")
+    contexts.Asset = lambda project, asset: ("Asset", project, asset)
+    contexts.Shot = lambda project, sequence, shot: ("Shot", project, sequence, shot)
+    contexts.Sequence = lambda project, sequence: ("Sequence", project, sequence)
+    contexts.Project = lambda project: ("Project", project)
+    manager = types.ModuleType("rdo_publish_pipeline.manager")
+    manager.version = types.SimpleNamespace(latest="latest", latestValid="latestValid",
+                                            latestApproved="latestApproved")
+    manager.calls = []
+
+    def find(context, flowName=None, name=None, publishType=None, mode="regular", status="all",  # noqa: N803
+             sgFilters=None, **kwargs):
+        manager.calls.append((context, name, publishType))
+        return [p for p in publishes.get(context, []) if p.publishType == publishType and name in (None, p.name)]
+    manager.find = find
+    package = types.ModuleType("rdo_publish_pipeline")
+    package.manager = manager
+    return contexts, package, manager
+
+
+SCHOOL = ("Asset", "bri3", "envSchool")
+NAME = "env.primary.main.defPart"
+V9 = ["/shows/bri3/precomp/v9/%s.v9.%d.exr" % (NAME, f) for f in range(1001, 1008)] + ["/shows/bri3/precomp/v9/p.json"]
+
+
+def precomps():
+    return {SCHOOL: [
+        Publish(NAME, "precomp", [Published(7, "apr", ["/s/v7/x.1001-1007#.exr"]), Published(8, "omt", ["/s/v8/x.mov"]),
+                                  Published(9, "new", V9), Published(10, "ip", ["/s/v10/x.1001.exr"])]),
+        Publish("env.primary.shots.defPart", "precomp", [Published(1, "new", ["/s/v1/y.mov"])]),
+        Publish("env.beauty", "render", [])]}
+
+
+class Resolve(unittest.TestCase):
+    """The lookup, through the script's Pipeline class, against the stand-in modules."""
+
+    def setUp(self):
+        contexts, package, self.manager = stand_in(precomps())
+        patch = mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                              "rdo_publish_pipeline.manager": self.manager})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def resolve(self, more=""):
+        ref = G.reference("publish: project=bri3 asset=envSchool type=precomp name=%s %s" % (NAME, more))
+        return G.resolve(ref, G.Pipeline())
+
+    def test_latest_is_the_newest_finished_version(self):
+        got = self.resolve()
+        self.assertEqual(got, {"frames": "/shows/bri3/precomp/v9/%s.v9.%%04d.exr 1001-1007" % NAME, "type": "precomp",
+                               "name": NAME, "version": 9, "status": "new", "where": "bri3 envSchool"})
+        self.assertEqual(self.manager.calls, [(SCHOOL, NAME, "precomp")])       # one question to the pipeline
+
+    def test_approved_manual_and_one_frame(self):
+        self.assertEqual(self.resolve("version=approved")["frames"], "/s/v7/x.%04d.exr 1001-1007")
+        self.assertEqual(self.resolve("version=9 frame=middle")["frames"],
+                         "/shows/bri3/precomp/v9/%s.v9.%%04d.exr 1004" % NAME)
+
+    def test_a_shot_a_sequence_and_a_show(self):
+        pipeline = G.Pipeline()
+        for words, context in (("sequence=301011 shot=301011_0070", ("Shot", "bri3", "301011", "301011_0070")),
+                               ("sequence=301011", ("Sequence", "bri3", "301011")), ("", ("Project", "bri3"))):
+            ref = G.reference("publish: project=bri3 %s type=plate name=bg01" % words)
+            self.assertEqual(pipeline.context(ref), context)
+
+    def test_why_there_is_nothing_to_read(self):
+        for more, why in (("version=10", "precomp %s v10 in bri3 envSchool is still in progress" % NAME),
+                          ("version=8", "v8 in bri3 envSchool was omitted or deleted (status omt)"),
+                          ("version=12", "has no v12 (v7 apr, v8 omt, v9 new, v10 ip)")):
+            with self.subTest(more=more), self.assertRaises(G.PublishError) as e:
+                self.resolve(more)
+            self.assertIn(why, str(e.exception))
+        for name, kind, more, why in (
+                ("env.primary.shots.defPart", "precomp", "version=approved", "has no approved version (v1 new)"),
+                ("env.beauty", "render", "", "render env.beauty in bri3 envSchool has never been published"),
+                ("env.primary.typo.defPart", "precomp", "", "Its precomp publishes are: env.primary.main.defPart, "
+                                                            "env.primary.shots.defPart."),
+                ("x", "cache", "", "It has no cache publish at all.")):
+            ref = G.reference("publish: project=bri3 asset=envSchool type=%s name=%s %s" % (kind, name, more))
+            with self.subTest(name=name), self.assertRaises(G.PublishError) as e:
+                G.resolve(ref, G.Pipeline())
+            self.assertIn(why, str(e.exception))
+
+    def test_latest_with_only_a_version_in_progress(self):
+        contexts, package, manager = stand_in({SCHOOL: [Publish("n", "render", [Published(1, "ip", ["/x.1.exr"])])]})
+        with mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                           "rdo_publish_pipeline.manager": manager}):
+            with self.assertRaises(G.PublishError) as e:
+                G.resolve(G.reference("publish: project=bri3 asset=envSchool type=render name=n"), G.Pipeline())
+        self.assertIn("has no finished version (v1 ip): a version in progress is still being written",
+                      str(e.exception))
+
+
+class ExecuteAPublish(Execute):
+    """--input names a publish: the job is queued on the files of the version the rule takes."""
+
+    def setUp(self):
+        super().setUp()
+        contexts, package, self.manager = stand_in(precomps())
+        patch = mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                              "rdo_publish_pipeline.manager": self.manager})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.given = "publish: project=bri3 asset=envSchool type=precomp name=%s" % NAME
+
+    def test_queues_the_publishs_frames(self):
+        result, log = self.run_graph(workflow="flux2_klein_edit", input=self.given, params="{'prompt': 'fog'}")
+        frames = "/shows/bri3/precomp/v9/%s.v9.%%04d.exr 1001-1007" % NAME
+        self.assertEqual(self.calls[-1][1]["params"], {"prompt": "fog", "input": frames})
+        self.assertEqual(result["sources"]["input"]["version"], 9)
+        self.assertIn("input: precomp %s in bri3 envSchool, Latest is v9 (new)" % NAME, log)
+        self.assertIn("input: %s" % frames, log)
+
+    def test_another_input_of_the_workflow(self):
+        mask = "publish: project=bri3 asset=envSchool type=precomp name=env.primary.shots.defPart version=1"
+        _, log = self.run_graph(workflow="w", input="/r/x.%04d.exr 1-9",
+                                params={"mask": mask, "prompt": "publish: the fog rolls in"})
+        self.assertEqual(self.calls[-1][1]["params"], {"mask": "/s/v1/y.mov", "prompt": "publish: the fog rolls in",
+                                                       "input": "/r/x.%04d.exr 1-9"})    # a prompt stays a prompt
+        self.assertIn("mask: precomp env.primary.shots.defPart in bri3 envSchool, Manual is v1 (new)", log)
+
+    def test_a_dry_run_looks_up_and_queues_nothing(self):
+        result, log = self.run_graph(workflow="w", input=self.given + " frame=first", dryRun=True)
+        self.assertEqual([c[0] for c in self.calls], ["/api/v1/plan"])
+        self.assertTrue(self.calls[-1][1]["params"]["input"].endswith(".v9.%04d.exr 1001"))
+        self.assertIn("nothing was queued", log)
+
+    def test_nothing_is_queued_when_the_publish_cant_be_read(self):
+        with self.assertRaises(G.PublishError):
+            self.run_graph(workflow="w", input=self.given + " version=approved file=nothing")
+        self.assertEqual(self.calls, [])
+
+    def test_a_path_needs_no_pipeline(self):
+        with mock.patch.dict(sys.modules, {"rdo_context": None, "rdo_publish_pipeline": None}):
+            self.run_graph(workflow="w", input="/r/x.exr")                       # a path: nothing is imported
+            self.assertEqual(self.calls[-1][0], "/api/v1/jobs")
+            with self.assertRaises(G.PublishError) as e:
+                self.run_graph(workflow="w", input=self.given)
+        self.assertIn("can't load the pipeline's lookup", str(e.exception))
+        self.assertIn("rezPackages", str(e.exception))
+
+
+class Python27(unittest.TestCase):
+    def test_the_script_keeps_to_what_python_2_7_parses(self):
+        """The graph job runs in the rez build the show pins, Python 2.7 on the older ones: no f-strings,
+        annotations, keyword-only arguments, nonlocal, walrus, yield from, raise from or async."""
+        text = (HERE / "resources" / "comfyfarm_houdini.py").read_text(encoding="utf-8")
+        refused = (ast.JoinedStr, ast.AnnAssign, ast.Nonlocal, ast.NamedExpr, ast.YieldFrom, ast.AsyncFunctionDef,
+                   ast.Await, ast.MatMult)
+        for node in ast.walk(ast.parse(text)):
+            where = "line %s" % getattr(node, "lineno", "?")
+            self.assertNotIsInstance(node, refused, where)
+            if isinstance(node, ast.FunctionDef):
+                self.assertFalse(node.args.kwonlyargs or node.returns, where)
+                self.assertFalse(any(a.annotation for a in node.args.args), where)
+            if isinstance(node, ast.Raise):
+                self.assertIsNone(node.cause, where)
+        self.assertIn("from __future__ import print_function", text)
 
 
 if __name__ == "__main__":
