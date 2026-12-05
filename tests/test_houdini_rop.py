@@ -912,7 +912,7 @@ class APublish(PublishBase):
 
 
 class FromTheJobAbove(PublishBase):
-    """Version: From the job above (decision 0000). The version the jobs above make in this submit,
+    """Version: From the job above (decision 0234). The version the jobs above make in this submit,
     told apart by the submit's Houdini workfile and by the newest version there was at the submit."""
 
     NAMED = "publish: project=bri3 asset=envBriarcliffSchool type=precomp name=env.primary.main.defPart version=job"

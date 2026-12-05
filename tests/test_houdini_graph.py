@@ -385,7 +385,7 @@ def submits():
 
 
 class FromTheJobAbove(unittest.TestCase):
-    """version=job: the version the jobs above made in this submit (decision 0000)."""
+    """version=job: the version the jobs above made in this submit (decision 0234)."""
 
     def setUp(self):
         contexts, package, self.manager = stand_in(submits())

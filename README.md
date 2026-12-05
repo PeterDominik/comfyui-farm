@@ -1018,7 +1018,7 @@ then what those jobs made. Nothing is versioned or looked up for it at submit be
 
 The node needs no wire at all: with none, the AI job starts at once and reads what is published.
 
-**From the job above** (decision 0000). Wired after the slapcomp, Latest is usually the version
+**From the job above** (decision 0234). Wired after the slapcomp, Latest is usually the version
 that slapcomp made, but not always: another artist's submit, or your own next one, can publish a
 newer version before the AI job starts, and a slapcomp that made nothing leaves Latest on an
 older one. From the job above takes the version this submit made and no other. The node tells

@@ -24,7 +24,7 @@ A publish as the input (decision 0233) is a placeholder, as a PlaceholderRdo is 
 type and name in the node's own context, and a version rule (Latest, Latest Approved, Manual).
 The node writes the graph a reference in words, and the graph job looks the version up when it
 starts (graphs/comfyfarm_houdini, decision 0230). A wire then only says which jobs run first.
-A fourth rule, From the job above (decision 0000), is the version those jobs make in this very
+A fourth rule, From the job above (decision 0234), is the version those jobs make in this very
 submit: the node tells the graph the submit's Houdini workfile, which the pipeline publishes anew
 for each submit and hands to the slapcomp's job, and the newest version there was at the submit.
 
@@ -61,7 +61,7 @@ INPUT_MODES = ("auto", "slapcomp", "render", "publish", "path")
 INPUT_LABELS = ("Auto (the slapcomp above, else the render)", "The slapcomp's newest render",
                 "The render ROP's frames", "A publish", "A path")
 # A publish as the input (decision 0233): which one, and which of its versions the job reads when it starts.
-# From the job above (decision 0000) is the version the jobs this node is wired after make in this submit.
+# From the job above (decision 0234) is the version the jobs this node is wired after make in this submit.
 RULES = ("latest", "approved", "manual", "job")
 RULE_LABELS = ("Latest", "Latest Approved", "Manual", "From the job above")
 PLAIN = re.compile(r"^[A-Za-z0-9_.-]+$")       # a word the graph's reference can carry

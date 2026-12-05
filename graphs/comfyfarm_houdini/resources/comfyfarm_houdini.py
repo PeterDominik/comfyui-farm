@@ -20,7 +20,7 @@ twin for frames instead of a ShotGrid Version; comfyfarm_trigger, which Daiquiri
                                       type=precomp name=env.primary.main.defPart
                                       version=latest | approved | <number>          (latest when left out)
                                       version=job job=<workfile>:v<N> after=<N> by=<artist>   the version the
-                                          jobs above made in this submit (decision 0000): the one whose
+                                          jobs above made in this submit (decision 0234): the one whose
                                           stream names the submit's Houdini workfile, else the newest
                                           finished since the submit (it had v<after> then)
                                       frame=first | middle | last | <number>        (a workflow of one image)
