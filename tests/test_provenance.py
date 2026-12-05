@@ -120,8 +120,9 @@ class TheFile(unittest.TestCase):
                                          "shotgrid": {"input": {"id": 7}},
                                          "published": {"input": {"type": "precomp", "name": "env.main",
                                                                  "version": 13}}})      # decision 0235
-        self.assertEqual(PR.document(frames_job(), machine="gpu1", gpu={}, farm="x", runner={}, started=1, finished=2,
-                                     outputs={}, wrote=[], warnings=[])["inputs"]["published"], {})
+        plain = PR.document(frames_job(), machine="gpu1", gpu={}, farm="x", runner={}, started=1_700_000_010,
+                            finished=1_700_000_070, outputs={}, wrote=[], warnings=[])
+        self.assertEqual(plain["inputs"]["published"], {})                  # a job that read no publish
         self.assertEqual((doc["params"], doc["folder"], doc["files"]), ({"seed": 4}, D, ["plate.wan_v001.1001.png"]))
         self.assertEqual((doc["artifacts"], doc["warnings"]), ([{"kind": "frames"}], ["w"]))
         json.dumps(doc)                                                     # all of it is JSON
