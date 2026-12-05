@@ -113,7 +113,7 @@ class Node:
         self.nk, self._cls, self._name, self.parent = nk, cls, name, parent
         self._knobs = {}
         for k in ("label", "tile_color", "knobChanged", "which", "on_error", "file", "first", "last", "origfirst",
-                  "origlast"):
+                  "origlast", "icon"):
             self._knobs[k] = Knob(k, value=0 if k in ("which", "tile_color") else "")
         for k, v in knobs.items():
             self._knobs[k] = Knob(k, value=v)
@@ -312,13 +312,22 @@ class FakeFarm:
     def retention(self):
         return {"enabled": True, "keep_days": 3, "at": "03:00"}
 
+    pictures_asked: list = []
+
+    def thumbnail(self, name):
+        self.pictures_asked.append(name)
+        if name == "unreachable":
+            raise farm.FarmError("Can't reach the farm")
+        return b"webp" if name == "ltx25_layout_render" else None
+
 
 class Base(unittest.TestCase):
     def load(self):
         self.nuke = make_nuke()
         self.farm = FakeFarm()
         patches = [mock.patch.dict(sys.modules, {"nuke": self.nuke}), mock.patch.object(farm, "POSIX", True)]
-        for name in ("publish_options", "submit", "get", "cancel", "publish", "workflows", "retention", "catalog"):
+        for name in ("publish_options", "submit", "get", "cancel", "publish", "workflows", "retention", "catalog",
+                     "thumbnail"):
             patches.append(mock.patch.object(farm, name, getattr(self.farm, name)))
         for p in patches:
             p.start()
@@ -497,6 +506,34 @@ class TheNode(Base):
         self.assertEqual(self.inside(node, "Show")["which"].value(), 0)    # passes the layout through for now
         self.assertTrue(node.panel_open and node.selected)
         self.assertIn("comfyfarm_node.knob_changed", node["knobChanged"].value())
+
+    def test_the_workflows_picture_on_the_node(self):
+        self.farm.pictures_asked = []
+        made = []
+
+        def files(name, data, folder=None):
+            made.append((name, data))
+            return (f"/home/a/.nuke/comfyfarm_pictures/{name}.png", f"/home/a/.nuke/comfyfarm_pictures/{name}_icon.png")
+        with mock.patch.object(self.m, "picture_files", files):
+            node = self.m.create_node(LAYOUT)
+            self.assertEqual(node["cf_picture"].value(),
+                             '<img src="/home/a/.nuke/comfyfarm_pictures/ltx25_layout_render.png" width="240">')
+            self.assertEqual(node["icon"].value(), "/home/a/.nuke/comfyfarm_pictures/ltx25_layout_render_icon.png")
+            second = self.m.create_node(LAYOUT)               # asked once a session
+            self.assertIn("ltx25_layout_render.png", second["cf_picture"].value())
+            self.assertEqual(made, [("ltx25_layout_render", b"webp")])
+            self.m.rebuild(node)                               # kept by Rebuild
+            self.assertIn("ltx25_layout_render.png", node["cf_picture"].value())
+        self.assertEqual(self.farm.pictures_asked, ["ltx25_layout_render"])
+        self.assertEqual(self.m.picture_html(None), "")
+        self.assertIsNone(self.m.picture_files("x", None, folder="/nonexistent"))
+
+    def test_a_workflow_without_a_picture_keeps_a_plain_node(self):
+        node = self.m.create_node(CHORD)
+        self.assertEqual((node["cf_picture"].value(), node["icon"].value()), ("", ""))
+        self.m._pictures.pop("unreachable", None)
+        self.assertIsNone(self.m._pictures_of("unreachable"))
+        self.assertNotIn("unreachable", self.m._pictures)        # asked again next time
 
     def test_from_the_tab_menu(self):
         a = self.read("A", SEQ, y=0)

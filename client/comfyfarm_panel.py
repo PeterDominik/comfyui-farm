@@ -51,8 +51,10 @@ PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("disp
                   "dispatched": ("sent to Tractor", "#93d6a6"), "dry_run": ("dry run passed", "#93d6a6"),
                   "failed": ("publish failed", "#f0a59c")}
 # The workflow picker's pictures (decision 0226): the grid's cards, the search's list, the picked card.
-CARD_THUMB, HIT_THUMB, PICKED_THUMB = (192, 120), (64, 40), (120, 75)
-CARDS_PER_PAGE = 6          # three across, two rows
+# Cards keep their size: a wider panel shows more of them across, never bigger ones.
+CARD_THUMB, HIT_THUMB, PICKED_THUMB = (160, 100), (64, 40), (160, 100)
+CARD_CELL = (CARD_THUMB[0] + 16, CARD_THUMB[1] + 46)    # a card: its picture and two lines of name
+CARD_ROWS = 2               # rows a page
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
 
 
@@ -1131,11 +1133,15 @@ if QtWidgets is not None:
             self.grid.setWordWrap(True)
             self.grid.setUniformItemSizes(True)
             self.grid.setIconSize(QtCore.QSize(*CARD_THUMB))
-            self.grid.setGridSize(QtCore.QSize(CARD_THUMB[0] + 12, CARD_THUMB[1] + 44))
-            self.grid.setFixedHeight(2 * (CARD_THUMB[1] + 44) + 8)   # two rows a page
+            self.grid.setGridSize(QtCore.QSize(*CARD_CELL))
+            self.grid.setSpacing(0)
+            self.grid.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            self.grid.setFrameShape(QtWidgets.QFrame.NoFrame)
+            self.grid.setStyleSheet("QListWidget { background: transparent; }")
             self.grid.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
             # The picked one framed in Rodeo's gold, its name still readable (no selection fill).
-            self.grid.setStyleSheet("QListWidget::item:selected { border: 2px solid #A68B4D; "
+            self.grid.setStyleSheet("QListWidget { background: transparent; } "
+                                    "QListWidget::item:selected { border: 2px solid #A68B4D; "
                                     "background: rgba(166, 139, 77, 40); color: palette(text); }")
             self.grid.itemClicked.connect(lambda item: self._pick(item.data(QtCore.Qt.UserRole)))
             tl.addWidget(self.grid)
@@ -1316,9 +1322,10 @@ if QtWidgets is not None:
             if p is None:
                 return ""
             where = html.escape(f"{p['label']} › {t['label']}".upper())
-            return (f"<span style='color:#D2B677; font-size:9px; letter-spacing:2px'>{where}</span><br>"
-                    f"<span style='font-size:14px; font-weight:600'>{html.escape(wf.get('label') or wf['name'])}</span>"
-                    "<br><br>")
+            # Sizes relative to the DCC's own font (Nuke's is large), never in pixels.
+            return (f"<span style='color:#D2B677; font-size:small'>{where}</span><br>"
+                    f"<span style='font-size:large; font-weight:600'>{html.escape(wf.get('label') or wf['name'])}"
+                    "</span><br>")
 
         def _placeholder(self, size):
             """What a workflow without a picture (or not loaded yet) shows."""
@@ -1374,9 +1381,13 @@ if QtWidgets is not None:
                 return
             flows = PanelModel.task_workflows(tree, self.prov_combo.currentData(), self.task_combo.currentData())
             picked = self.wf_combo.currentData()
+            cols = self._columns()
+            per = cols * CARD_ROWS
             if follow:
-                self._page = PanelModel.page_of(flows, picked, CARDS_PER_PAGE)
-            shown, self._page, pages = PanelModel.paged(flows, self._page, CARDS_PER_PAGE)
+                self._page = PanelModel.page_of(flows, picked, per)
+            shown, self._page, pages = PanelModel.paged(flows, self._page, per)
+            rows = max(1, -(-len(shown) // cols))
+            self.grid.setFixedHeight(rows * CARD_CELL[1] + 4)       # only the rows it has
             self.grid_label.setText(f"{self.task_combo.currentText().upper()} · {len(flows)} workflow"
                                     f"{'' if len(flows) == 1 else 's'}")
             self.page_label.setText(f"{self._page + 1} / {pages}")
@@ -1395,16 +1406,19 @@ if QtWidgets is not None:
             self.grid.blockSignals(False)
             self._want_pictures(shown)
 
+        def _columns(self) -> int:
+            """How many cards fit across the panel (a page is two rows of them)."""
+            return max(1, (self.grid.viewport().width() - 4) // CARD_CELL[0])
+
         def resizeEvent(self, event):  # noqa: N802 (Qt naming)
-            """Three cards across whatever the panel's width; the search's list closes."""
+            """As many cards across as fit, two rows a page; the search's list closes."""
             super().resizeEvent(event)
             if not hasattr(self, "grid"):
                 return
-            w = max(90, (self.grid.viewport().width() - 6) // 3)
-            icon = QtCore.QSize(w - 12, (w - 12) * CARD_THUMB[1] // CARD_THUMB[0])
-            self.grid.setIconSize(icon)
-            self.grid.setGridSize(QtCore.QSize(w, icon.height() + 44))
-            self.grid.setFixedHeight(2 * (icon.height() + 44) + 8)
+            cols = self._columns()
+            if cols != getattr(self, "_cols", None):
+                self._cols = cols
+                self._draw_grid(follow=True)
             self.hits.hide()
 
         def _turn_page(self, step):

@@ -125,3 +125,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0222](0222-seedvr2-upscaling-at-fal.md) | SeedVR2 upscaling, at fal.ai | accepted |
 | [0224](0224-placeholder-reads-for-a-slapcomp.md) | Placeholder Reads for a slapcomp, from the Nuke panel | accepted |
 | [0226](0226-the-panel-finds-workflows-as-the-dashboard-does.md) | The panel finds workflows as the dashboard does | accepted |
+| [0228](0228-the-workflows-picture-on-its-node.md) | The workflow's picture on its node; the panel's cards keep their size | accepted |
