@@ -28,6 +28,8 @@ starts (graphs/comfyfarm_houdini, decision 0230). A wire then only says which jo
 A fourth rule, From the job above (decision 0234), is the version those jobs make in this very
 submit: the node tells the graph the submit's Houdini workfile, which the pipeline publishes anew
 for each submit and hands to the slapcomp's job, and the newest version there was at the submit.
+A node made after a slapcomp starts that way (decision 0237): Input A publish, the precomp the
+slapcomp's Previous Renders names, Version From the job above.
 
 The ROP network's right-click menu (the Tab menu) has ComfyFarm > Provider > Task > Workflow, as
 Nuke's node graph has it (decision 0232): shelf tools the client writes from the farm's menus
@@ -55,6 +57,7 @@ from comfyfarm_panel import PanelModel
 
 GRAPH_TYPE = "rdo::dispatch_graph_rdo"
 SLAPCOMP, TRACTOR = "dispatch_nuke_rdo", "tractor_rdo"
+PRECOMP = "precomp"                             # the type a slapcomp publishes its result as
 SUBMITTERS = ("tractor_rdo", "dispatch_graph_rdo", "dispatch_nuke_rdo", "dispatch_houdini_rdo", "dispatch_daily_rdo")
 PASS_THROUGH = ("merge", "null", "switch", "subnet", "output")     # tractorSubmit's connection nodes, but Fetch
 LATEST = "latest:"
@@ -168,8 +171,9 @@ def slapcomp_input(slap) -> str:
     path = parm.evalAtFrame(first) if parm is not None else ""
     if not path:
         raise InputError(f"{slap.path()} shows no previous render, so the farm can't tell where its frames go. "
-                         f"Render the slapcomp once (or press Refresh in its Previous Renders), or set the "
-                         f"ComfyFarm node's Input to the render ROP's frames.")
+                         f"Set the ComfyFarm node's Input to A publish and its Version to From the job above: the "
+                         f"job then takes the precomp this submit's slapcomp makes. Or pick the precomp in the "
+                         f"slapcomp's Previous Renders and press its Refresh.")
     pattern = H.frame_pattern(path, parm.evalAtFrame(first + 1), first, first + 1) or path
     return LATEST + H.farm_input(pattern.replace("\\", "/"), first, last)
 
@@ -281,6 +285,24 @@ class Pipeline:
             self.store.removeFromCache(self.store.getAllPublishes, context, kind)
         return {str(p.name): sorted((int(number), str(status)) for number, status in p.statuses())
                 for p in self.store.getAllPublishes(context, kind)}
+
+    def previous_renders(self, slap) -> tuple | None:
+        """(type, name) of the publish a slapcomp's Previous Renders names: the precomp its renders
+        are published as, in the pipeline's own fields on that node (its Publish Flow, and the
+        flow's tokens: Step, Variant, Name, Part), named as the pipeline names a publish. None
+        while a token is still undefined, and for a node without those fields."""
+        try:
+            from rdo_houdini.nodeParmFactory import _publish as fields
+            flow = fields.getPublishFlow(slap)
+            tokens = {}
+            for token in flow.getTemplateTokens():
+                parm = slap.parm(fields.PUBLISH_TOKEN_PARM_PREFIX + token)
+                tokens[token] = parm.evalAsString() if parm is not None else ""
+            if not tokens or not all(tokens.values()):
+                return None
+            return str(flow.name), str(flow.getPublishName(**tokens))
+        except Exception:  # noqa: BLE001  a slapcomp of another kind, a pipeline that changed: it names none
+            return None
 
     def workfile(self) -> tuple | None:
         """The Houdini workfile this submit published, as (its publish's name, its version): the
@@ -537,6 +559,34 @@ def show_reads(node, fresh: bool = False) -> list[str]:
             state["before"] = before
             _save(node, state)
     return problems
+
+
+def start_after_slapcomp(node, pipe=None) -> bool:
+    """A node made after a slapcomp starts as the plan for the node has it (decision 0237): Input
+    A publish, the publish the slapcomp's Previous Renders names (else the context's only precomp,
+    else left for the artist to pick), Version From the job above. The job then takes the precomp
+    this submit's slapcomp makes, where Auto reads the newest version folder there is when the job
+    starts, which may be another submit's. A workflow of one image takes the frame at the playbar.
+    True when the node starts so: without the pipeline (outside Rodeo), or with ShotGrid away and
+    nothing named, it stays on Auto as before."""
+    slap = upstream(node, (SLAPCOMP,))
+    if slap is None or node.parm("cf_in_name") is None:
+        return False
+    try:
+        pipe = pipe or pipeline()
+        found = pipe.previous_renders(slap)
+        if not found:
+            names = sorted(pipe.versions(pipe.context(node), PRECOMP))
+            found = (PRECOMP, names[0] if len(names) == 1 else "")
+    except Exception:  # noqa: BLE001  no pipeline here, ShotGrid away: nothing is known, so nothing changes
+        return False
+    values = {"cf_input": "publish", "cf_in_type": found[0], "cf_in_name": found[1], "cf_in_version": "job"}
+    if node.parm("cf_in_frame") is not None:            # one image: the frame the artist is looking at
+        values.update(cf_in_frame="number", cf_in_frame_number=int(H._hou().frame()))
+    for name, value in values.items():
+        node.parm(name).set(value)
+    show_reads(node)
+    return True
 
 
 def submit_start(node, pipe=None) -> dict | None:
@@ -1004,11 +1054,14 @@ def wire(node, anchor) -> str:
 
 
 def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_values: dict | None = None,
-           source: dict | None = None, input_param: str | None = None, anchor=None, parent=None):
+           source: dict | None = None, input_param: str | None = None, anchor=None, parent=None,
+           one_frame: str = ""):
     """A ComfyFarm dispatch node for the workflow: its form filled from `raw` (the panel's form),
     its rows written by the farm, wired from `anchor` (or the selected node). Returns (node, how
     it is wired, and what its form still needs). ValueError when the workflow can't run from the
-    farm's graph at all: no node then."""
+    farm's graph at all: no node then. A form that gives no input leaves it to the node: after a
+    slapcomp, what the slapcomp makes in this submit (decision 0237); else `one_frame`, the
+    render's frame a menu found for a workflow of one image; else Auto."""
     hou = H._hou()
     raw = dict(raw or {})
     pub = dict(pub_values or {})
@@ -1048,6 +1101,9 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     problems = refresh(node)                    # the rows, from the form as the node has it
     node.setComment(f"ComfyFarm: {label}")
     how = wire(node, anchor) if anchor is not None else "not wired: connect it between the renders and Tractor"
+    if mode == "auto" and not start_after_slapcomp(node) and one_frame:
+        node.parm("cf_input").set("path")       # one image: Auto would read all the render's frames
+        node.parm("cf_path").set(one_frame)
     if problems:
         how += ". Its form still needs: " + " ".join(problems)
     node.moveToGoodPosition()
@@ -1245,14 +1301,12 @@ def add_from_tab(name: str, kwargs: dict | None = None):
     wf = next((w for w in workflows if w["name"] == name), None)
     if wf is None:
         return _warn(f"The farm has no workflow {name} any more. It leaves this menu when Houdini restarts.")
-    raw = {}
+    frame = ""
     if anchor is not None and takes_one_image(wf):         # one image: the render's frame at the playbar's
         rop = anchor if kind(anchor) not in PASS_THROUGH + SUBMITTERS else render_rop(anchor)
-        frames = H.node_sequence(rop, int(hou.frame())) if rop is not None else None
-        if frames:
-            raw["input"] = frames
+        frame = (H.node_sequence(rop, int(hou.frame())) if rop is not None else None) or ""
     try:
-        made, how = create(wf, raw=raw, input_param="input", anchor=anchor, parent=parent)
+        made, how = create(wf, raw={}, input_param="input", anchor=anchor, parent=parent, one_frame=frame)
     except ValueError as e:
         return _warn(f"Couldn't create the node: {e}")
     try:
@@ -1303,13 +1357,12 @@ def add_from_menu(node):
         if button != 0:
             return None
         raw = {p["name"]: v.strip() for p, v in zip(needed, values)}
+    frame = ""
     if takes_one_image(wf):                     # one image: the render's frame at the playbar's
         rop = node if kind(node) not in PASS_THROUGH + SUBMITTERS else render_rop(node)
-        frames = H.node_sequence(rop, int(hou.frame())) if rop is not None else None
-        if frames:
-            raw["input"] = frames
+        frame = (H.node_sequence(rop, int(hou.frame())) if rop is not None else None) or ""
     try:
-        made, how = create(wf, raw=raw, input_param="input", anchor=node)
+        made, how = create(wf, raw=raw, input_param="input", anchor=node, one_frame=frame)
     except ValueError as e:
         return say(f"Couldn't create the node: {e}")
     hou.ui.setStatusMessage(f"ComfyFarm: {made.name()} ({how})")

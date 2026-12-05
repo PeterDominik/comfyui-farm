@@ -374,7 +374,8 @@ class Input(Base):
         self.slap.parm("image_filename").set("")
         with self.assertRaises(R.InputError) as e:
             R.input_value(node)
-        self.assertIn("Render the slapcomp once", str(e.exception))
+        self.assertIn("Set the ComfyFarm node's Input to A publish and its Version to From the job above",
+                      str(e.exception))                                        # the way out that needs no render
         node.parm("cf_input").set("render")                                    # the renders still work
         self.assertTrue(R.input_value(node).startswith("/rdo/shows/bri3/render/beauty/"))
 
@@ -672,8 +673,11 @@ class Form(FormBase):
 class FakePipeline:
     """The pipeline as the node reads it (R.Pipeline): a context's words, its types, its publishes."""
 
-    def __init__(self, where, have):
-        self.where, self.have, self.asked, self.published = where, have, [], None
+    def __init__(self, where, have, shown=None):
+        self.where, self.have, self.asked, self.published, self.shown = where, have, [], None, shown
+
+    def previous_renders(self, slap):
+        return self.shown
 
     def context(self, node):
         return "the node's context"
@@ -718,8 +722,12 @@ class PublishBase(FormBase):
         self.addCleanup(patch.stop)
 
     def publish(self, node=None, name="env.primary.main.defPart", **parms):
-        node = node or self.make()[0]
-        for key, value in dict({"cf_input": "publish", "cf_in_type": "precomp", "cf_in_name": name}, **parms).items():
+        """A publish picked on a node. One made here is set to Latest, as these tests read it: made
+        after the slapcomp, it starts on From the job above (decision 0237)."""
+        picked = {"cf_input": "publish", "cf_in_type": "precomp", "cf_in_name": name}
+        if node is None:
+            node, picked["cf_in_version"] = self.make()[0], "latest"
+        for key, value in dict(picked, **parms).items():
             node.parm(key).set(value)
         return node
 
@@ -755,7 +763,7 @@ class APublish(PublishBase):
     def test_one_image_picks_its_frame(self):
         one = dict(SAM3, params=[{"name": "input", "type": "sequence", "takes": "image"}] + SAM3["params"][1:])
         node, _ = R.create(one, raw={"prompt": "people"}, input_param="input", anchor=self.slap)
-        self.publish(node)
+        self.publish(node, cf_in_version="latest", cf_in_frame="first")
         self.assertTrue(R.input_value(node).endswith("version=latest frame=first"))
         self.publish(node, cf_in_frame="number", cf_in_frame_number=1050)
         self.assertTrue(R.input_value(node).endswith("version=latest frame=1050"))
@@ -864,10 +872,12 @@ class APublish(PublishBase):
                          {'{ cf_input != "publish" }', '{ cf_input != "publish" } { cf_in_version != "manual" }'})
         self.assertEqual(rows["cf_in_reads"].when[2], '{ cf_input != "" }')    # the node writes it, not the artist
         self.assertEqual(node.parm("cf_input").items, list(R.INPUT_MODES))
-        self.assertEqual(node.parm("cf_input").evalAsString(), "auto")        # as before, until it is picked
+        self.assertEqual(node.parm("cf_input").evalAsString(), "publish")     # after a slapcomp (decision 0237)
+        beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
+        self.assertEqual(beside.parm("cf_input").evalAsString(), "auto")      # elsewhere: as before, until picked
 
     def test_a_render_wired_in_twice(self):
-        node, _ = self.make()                                                # after the slapcomp
+        node = self.publish()                                                # after the slapcomp
         self.assertEqual(R.wired_twice(node), [])
         node.setInput(1, self.h.node("/out/fetch_beauty"))                   # and straight from a render above it
         errors = []
@@ -940,6 +950,96 @@ class APublish(PublishBase):
                 "<PublishedFile context='<Asset project='bri3' name='envBriarcliffSchool' step='env'>', "
                 "publishName='env.houdini.untitled', publishType='workfile', version='v4' published>")
             self.assertEqual(pipe.workfile(), ("env.houdini.untitled", 4))
+        # The publish a slapcomp's Previous Renders names: its Publish Flow and that flow's tokens, in order.
+        fields = types.ModuleType("rdo_houdini.nodeParmFactory._publish")
+        fields.PUBLISH_TOKEN_PARM_PREFIX = "rdoPublishFlowToken_"
+        flow = types.SimpleNamespace(
+            name="precomp", getTemplateTokens=lambda: ["step", "variant", "name", "part"],
+            getPublishName=lambda **tokens: ".".join(tokens[k] for k in ("step", "variant", "name", "part")))
+        fields.getPublishFlow = lambda node: flow if node.parm("rdoPublishType") is not None else None
+        modules = {"rdo_houdini": types.ModuleType("rdo_houdini"), "rdo_houdini.nodeParmFactory": factory,
+                   "rdo_houdini.nodeParmFactory._publish": fields}
+        factory._publish = fields
+        with mock.patch.dict(sys.modules, modules):
+            self.assertIsNone(pipe.previous_renders(self.slap))               # a node without those fields
+            self.slap._parms.update({"rdoPublishType": Parm("precomp"), "rdoPublishFlowToken_step": Parm("env"),
+                                     "rdoPublishFlowToken_variant": Parm("primary"),
+                                     "rdoPublishFlowToken_name": Parm("main"), "rdoPublishFlowToken_part": Parm("")})
+            self.assertIsNone(pipe.previous_renders(self.slap))               # Part is still undefined
+            self.slap.parm("rdoPublishFlowToken_part").set("defPart")
+            self.assertEqual(pipe.previous_renders(self.slap), ("precomp", "env.primary.main.defPart"))
+        self.assertIsNone(pipe.previous_renders(self.slap))                   # a pipeline without them: none
+
+
+class AfterASlapcomp(PublishBase):
+    """A node made after a slapcomp starts as a publish placeholder for what the slapcomp makes in
+    this submit (decision 0237): the artist sets nothing."""
+
+    MAIN = "env.primary.main.defPart"
+
+    def test_it_starts_as_what_the_slapcomp_makes(self):
+        self.pipe.shown = ("precomp", self.MAIN)                              # its Previous Renders names it
+        node, how = self.make()
+        self.assertEqual(how, "after the slapcomp")
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_in_type", "cf_in_name",
+                                                                "cf_in_version")],
+                         ["publish", "precomp", self.MAIN, "job"])
+        self.assertEqual(node.parm("cf_in_reads").eval(),
+                         f"precomp {self.MAIN} in bri3 envBriarcliffSchool: the version the job above (slapcomp) "
+                         "makes in this submit. It has v12 (new) now.")
+        self.assertEqual(R.submit_problems(node), [])                         # ready as it is made
+        with mock.patch.object(R.getpass, "getuser", return_value="pdominik"):
+            self.assertEqual(R.input_value(node), "publish: project=bri3 asset=envBriarcliffSchool type=precomp "
+                                                  f"name={self.MAIN} version=job after=12 by=pdominik")
+        self.slap.parm("image_filename").set("")                              # a slapcomp that never rendered
+        self.assertEqual(R.submit_problems(node), [])                         # is no trouble any more
+
+    def test_previous_renders_names_none(self):
+        only = FakePipeline(ASSET, {"precomp": {self.MAIN: [(3, "new")]}})
+        with mock.patch.dict(R._pipeline, {"it": only}):
+            node, _ = self.make()
+        self.assertEqual((node.parm("cf_in_name").eval(), node.parm("cf_in_version").evalAsString()),
+                         (self.MAIN, "job"))                                  # the context's only precomp
+        node, _ = self.make()                                                 # two precomps: the artist picks
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_in_type", "cf_in_name",
+                                                                "cf_in_version")], ["publish", "precomp", "", "job"])
+        problems = R.submit_problems(node)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("its Publish is empty. Pick one from its menu", problems[0])
+        self.assertIn("its Publish is empty", node.parm("cf_in_reads").eval())
+
+    def test_nothing_known_leaves_it_on_auto(self):
+        with mock.patch.dict(R._pipeline, clear=True):                        # a Houdini without the pipeline
+            node, _ = self.make()
+        self.assertEqual(node.parm("cf_input").evalAsString(), "auto")
+        self.assertTrue(R.input_value(node).startswith("latest:/rdo/shows/bri3/.published/precomp/"))
+        with mock.patch.object(self.pipe, "versions", side_effect=RuntimeError("ShotGrid is away")):
+            node, _ = self.make()                                             # nothing named, nothing listed
+        self.assertEqual(node.parm("cf_input").evalAsString(), "auto")
+
+    def test_only_after_a_slapcomp_and_only_when_the_form_gave_no_input(self):
+        self.pipe.shown = ("precomp", self.MAIN)
+        beside, how = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
+        self.assertEqual((how, beside.parm("cf_input").evalAsString()),
+                         ("beside the slapcomp, after the renders", "auto"))  # it reads the render
+        typed, _ = self.make(raw={"input": "/r/plate.%04d.exr 1-5", "prompt": "people"})
+        self.assertEqual(typed.parm("cf_input").evalAsString(), "path")       # the panel's form said which
+        picked, _ = self.make(raw={"input": "/r/fx.%04d.exr 1001-1010", "prompt": "people"},
+                              source={"input": "/out/fetch_fx"})
+        self.assertEqual(picked.parm("cf_input").evalAsString(), "render")
+
+    def test_one_image_takes_the_frame_at_the_playbar(self):
+        one = {"name": "flux2_klein_edit", "label": "Flux 2 Klein 4B edit",
+               "params": [{"name": "input", "type": "sequence", "takes": "image", "required": True}]}
+        frame = "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"
+        self.pipe.shown = ("precomp", self.MAIN)
+        node, _ = R.create(one, raw={}, input_param="input", anchor=self.slap, one_frame=frame)
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_in_version", "cf_in_frame")],
+                         ["publish", "job", "number"])
+        self.assertEqual(node.parm("cf_in_frame_number").eval(), 1001)        # the playbar's, of the precomp
+        with mock.patch.dict(R._pipeline, clear=True):                        # without the pipeline: as before,
+            node, _ = R.create(one, raw={}, input_param="input", anchor=self.slap, one_frame=frame)
+        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)), ("path", frame))
 
 
 class FromTheJobAbove(PublishBase):
