@@ -946,7 +946,7 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
   Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below).
 - **Right-click in a ROP network ▸ ComfyFarm ▸ Provider ▸ Task ▸ Workflow** does the same
-  without the panel, as Nuke's node graph does (decision 0000). It is Houdini's Tab menu, so
+  without the panel, as Nuke's node graph does (decision 0232). It is Houdini's Tab menu, so
   typing a workflow's name finds it too. Opened on a node's output, the node is wired after that
   node; opened on empty space, after the selected ROP, else left where the menu was opened.
   Nothing is asked: the node is the form, and says what it still needs. A workflow that takes one

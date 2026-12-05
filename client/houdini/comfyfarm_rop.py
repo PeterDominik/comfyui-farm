@@ -21,7 +21,7 @@ render (`latest:` and the path its Previous Renders shows; the graph takes the n
 runs), the render ROP's frames, or a typed path.
 
 The ROP network's right-click menu (the Tab menu) has ComfyFarm > Provider > Task > Workflow, as
-Nuke's node graph has it (decision 0000): shelf tools the client writes from the farm's menus
+Nuke's node graph has it (decision 0232): shelf tools the client writes from the farm's menus
 into the artist's Houdini preferences. A ROP's own right-click menu has one entry (OPmenu.xml
 beside this file, decision 0210), which shows the same tree in a dialog.
 
@@ -660,7 +660,7 @@ def takes_one_image(wf: dict, name: str = "input") -> bool:
     return any(p.get("name") == name and p.get("takes") == "image" for p in wf.get("params") or [])
 
 
-# ---- the ROP network's own right-click menu (the Tab menu), as Nuke's node graph has it (decision 0000)
+# ---- the ROP network's own right-click menu (the Tab menu), as Nuke's node graph has it (decision 0232)
 TOOLS_FILE = "comfyfarm_workflows.shelf"
 TOOL_PREFIX = "comfyfarm_wf_"
 MENU = "ComfyFarm"

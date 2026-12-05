@@ -721,7 +721,7 @@ class Menu(Base):
 
 class TabMenu(Menu):
     """The ROP network's own right-click menu: ComfyFarm > Provider > Task > Workflow, as Nuke's node
-    graph has it (decision 0000), from shelf tools the client writes out of the farm's menus."""
+    graph has it (decision 0232), from shelf tools the client writes out of the farm's menus."""
 
     def setUp(self):
         super().setUp()
