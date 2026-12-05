@@ -164,10 +164,13 @@ def check(value: str, node_path: str) -> str:
 
 
 def slapcomp_input(slap) -> str:
-    """`latest:` and the frames the slapcomp's Previous Renders shows: the graph takes the
-    newest vN of them when it runs, after the slapcomp's job."""
+    """`latest:` and the files the slapcomp's Previous Renders shows, with no frame range: the
+    graph takes the newest vN of them when it runs, after the slapcomp's job, and the farm reads
+    the frames that version has. The slapcomp's own range is in its Frame Range fields, in modes
+    Houdini can't always work out (the template's full range, first-middle-last), and the scene's
+    timeline is not it: a range from there asked for frames a one-frame slapcomp never wrote."""
     parm = slap.parm("image_filename")
-    first, last = H._frame_range(slap)
+    first, _last = H._frame_range(slap)                 # only to tell the frame number in the file's name
     path = parm.evalAtFrame(first) if parm is not None else ""
     if not path:
         raise InputError(f"{slap.path()} shows no previous render, so the farm can't tell where its frames go. "
@@ -175,7 +178,7 @@ def slapcomp_input(slap) -> str:
                          f"job then takes the precomp this submit's slapcomp makes. Or pick the precomp in the "
                          f"slapcomp's Previous Renders and press its Refresh.")
     pattern = H.frame_pattern(path, parm.evalAtFrame(first + 1), first, first + 1) or path
-    return LATEST + H.farm_input(pattern.replace("\\", "/"), first, last)
+    return LATEST + pattern.replace("\\", "/")
 
 
 def input_value(node) -> str:

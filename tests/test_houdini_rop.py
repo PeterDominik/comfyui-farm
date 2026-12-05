@@ -302,8 +302,9 @@ class Wiring(Base):
         self.assertEqual(self.rows(node), [["input", ""], ["workflow", "sam3_mask"],
                                            ["params", "{'prompt': 'people'}"]])
         self.assertEqual(node.parm("graphOptionValue_0").expression, (R.INPUT_EXPR, "python"))
+        # No range: the farm reads the frames the newest version has, not the node's or the timeline's.
         self.assertEqual(R.input_value(node),
-                         "latest:/rdo/shows/bri3/.published/precomp/lay.primary.main/v4/x.%04d.exr 1001-1010")
+                         "latest:/rdo/shows/bri3/.published/precomp/lay.primary.main/v4/x.%04d.exr")
         self.assertEqual(self.asked[0][0][:2], ("sam3_mask", {"prompt": "people"}))   # the input isn't the farm's
 
     def test_beside_the_slapcomp(self):
@@ -660,7 +661,7 @@ class Form(FormBase):
         node.parm("cf_publish").set(True)
         self.assertEqual(R.check_node(node), [])
         self.assertIn("SAM3 mask is ready", self.said[-1])
-        self.assertIn("Input: latest:/rdo/shows/bri3/.published/precomp/lay.primary.main/v4/x.%04d.exr 1001-1010",
+        self.assertIn("Input: latest:/rdo/shows/bri3/.published/precomp/lay.primary.main/v4/x.%04d.exr",
                       self.said[-1])
         self.assertIn("Publish when done: yes, step comp", self.said[-1])
 

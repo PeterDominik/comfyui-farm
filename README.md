@@ -990,7 +990,7 @@ The input is worked out when Tractor submits:
 | Input | What the farm gets |
 |---|---|
 | Auto | the slapcomp above it if there is one, else the render's frames |
-| The slapcomp's newest render | `latest:` and its Previous Renders path: the graph takes the newest `vN` when it runs |
+| The slapcomp's newest render | `latest:` and its Previous Renders path, with no frame range: the graph takes the newest `vN` when it runs, and the farm reads the frames that version has |
 | The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
 | A publish | a published file by name, as a PlaceholderRdo names one in Nuke (below) |
 | A path | as typed: `/path/x.%04d.exr 1001-1100` |
@@ -1003,7 +1003,9 @@ pick, which Check says. A workflow of one image takes the frame at the playbar. 
 starts as before: a node beside the slapcomp reads the render, an input the panel's form gave (a
 path, From selected) is kept, and a Houdini without the pipeline stays on Auto. Auto reads the
 newest version folder there is when the job starts, which can be another submit's, and it needs
-the slapcomp to have rendered once.
+the slapcomp to have rendered once. It sends no frame range for a slapcomp: the farm reads the
+frames the newest version has. The slapcomp's range is in its own Frame Range fields, and the
+scene's timeline, which the node sent before, asked for frames a shorter slapcomp never wrote.
 
 **A publish as the input** (decision 0233). The input is a placeholder for a published file, and
 a wire only says which jobs run first. The rows:
