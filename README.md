@@ -1034,7 +1034,7 @@ A version that names another submit's workfile is never taken. When the submit m
 versions there are. The rule needs a job above the node: with none, the check refuses it. Reads
 says which job that is and what the publish has now.
 
-**The job keeps which publish it read** (decision 0000). The graph job sends the farm frames,
+**The job keeps which publish it read** (decision 0235). The graph job sends the farm frames,
 and with them what it read them from: the publish's type and name, the version, its status,
 whose it is, and for From the job above how the version was told apart. The farm keeps that with
 the job as told (`info.published_inputs` in `GET /api/v1/jobs/{id}`) and writes it into the
@@ -1522,7 +1522,7 @@ only the files one lists.
     it came from;
   - when it was dispatched, started and finished, and the run's seconds;
   - the inputs with their frame range, the ShotGrid Versions, and the published files a client
-    said it read them from (`inputs.published`, decision 0000);
+    said it read them from (`inputs.published`, decision 0235);
   - the parameters;
   - the output folder, every file the job wrote there, and the warnings.
 - **Paths** are studio paths (`/rdo/shows/...`), whichever machine ran the job.
@@ -2034,7 +2034,7 @@ retention:
 | GET | `/api/v1/health` | Liveness, auth on/off, queue size |
 | GET | `/api/v1/workflows` | Workflows and parameter schemas, plus any preflight problems |
 | GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it; `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
-| POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?}}`, kept in the job's `info` as told, decision 0000) |
+| POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?}}`, kept in the job's `info` as told, decision 0235) |
 | POST | `/api/v1/plan` | Same body as submit; returns the destination folder and first/last file names without queuing, and `eta` (`run`: its seconds, `done_in`: behind the queue, `workers`); with `publish`, also whether publishing it when done would be accepted (`publish`: `{request}` or `{why}`) |
 | GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `provider` (`{name, label}` of the definition's, or null), `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
 | GET | `/api/v1/jobs?parent={set id}` | A texture set's batches, in order |

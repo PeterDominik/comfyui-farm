@@ -60,7 +60,7 @@ PUBLISHED_INPUT = ("type", "name", "version", "status", "where", "how")     # wh
 
 
 def published_inputs(wf, given) -> dict:
-    """The published files a client read a job's inputs from, by input name (decision 0000):
+    """The published files a client read a job's inputs from, by input name (decision 0235):
     {input: {type, name, version, status?, where?, how?}}. The Houdini graph looks a publish up
     when its job starts and sends the farm its frames, which say nothing of which publish or
     version they are. Kept as told, for the job's record and its provenance file: the farm asks
@@ -824,7 +824,7 @@ class Farm:
         """Validate and queue a job. Runs in a thread (touches network storage). `publish`:
         publish it when it's done ({show, shot, step, template, description}, checked now).
         `published`: the published files the client read its inputs from, kept in the job's info
-        as told (published_inputs, decision 0000).
+        as told (published_inputs, decision 0235).
         `evaluation`: an eval (manager/evals.py, decision 0053): its machine, its checks, and
         `folder`, the farm's folder its outputs go into; kept in the job's info.
         `confirm_cost`: what the artist said yes to, for a job that costs at least the
@@ -900,7 +900,7 @@ class Farm:
             "input_posix": P.to_posix(seq.farm_path, pc.mappings) if seq else None,
             # ShotGrid Versions given as inputs (their links stay in params), by param
             "sources": plan.get("sources") or {},
-            # Published files a client read the inputs from, by param, as it told them (decision 0000)
+            # Published files a client read the inputs from, by param, as it told them (decision 0235)
             "published_inputs": plan.get("published_inputs") or {},
             # The other inputs, by name (None: left empty). The agent converts each.
             "inputs": {n: (x.as_dict() if x else None) for n, x in (plan.get("inputs") or {}).items()},

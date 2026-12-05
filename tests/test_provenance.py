@@ -119,7 +119,7 @@ class TheFile(unittest.TestCase):
         self.assertEqual(doc["inputs"], {"input": "/rdo/shows/xyz/in.%04d.exr", "range": [1001, 1003], "others": {},
                                          "shotgrid": {"input": {"id": 7}},
                                          "published": {"input": {"type": "precomp", "name": "env.main",
-                                                                 "version": 13}}})      # decision 0000
+                                                                 "version": 13}}})      # decision 0235
         self.assertEqual(PR.document(frames_job(), machine="gpu1", gpu={}, farm="x", runner={}, started=1, finished=2,
                                      outputs={}, wrote=[], warnings=[])["inputs"]["published"], {})
         self.assertEqual((doc["params"], doc["folder"], doc["files"]), ({"seed": 4}, D, ["plate.wan_v001.1001.png"]))

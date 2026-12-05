@@ -1,4 +1,4 @@
-"""Published inputs (decision 0000): the published files a client read a job's inputs from, told to
+"""Published inputs (decision 0235): the published files a client read a job's inputs from, told to
 the farm with the job and kept as told, in the job's info and its provenance file. The Houdini
 graph tells them: it looks a publish up when its job starts and sends the farm frames, which say
 nothing of which publish or version they are.

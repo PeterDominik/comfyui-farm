@@ -129,7 +129,7 @@ class JobRequest(BaseModel):
     # budgets.confirm_above (decision 0060). Without it such a job is refused with `confirm`.
     confirm_cost: float | None = Field(None, ge=0)
     # The published files the client read the inputs from, by input name: {input: {type, name,
-    # version, status, where, how}}. Kept with the job as told (decision 0000).
+    # version, status, where, how}}. Kept with the job as told (decision 0235).
     published_inputs: dict | None = None
 
 

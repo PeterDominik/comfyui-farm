@@ -564,7 +564,7 @@ def execute(processInput, processArguments=None):
             extra[key] = source["frames"]
     params = dict(extra)
     params["input"] = frames
-    # What each input was read from goes with the job, for its record and its provenance file (decision 0000):
+    # What each input was read from goes with the job, for its record and its provenance file (decision 0235):
     # the frames alone don't say which publish or version they are.
     told = dict((key, dict((k, v) for k, v in source.items() if k != "frames" and v not in (None, "")))
                 for key, source in sources.items())

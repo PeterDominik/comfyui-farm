@@ -475,7 +475,7 @@ class ExecuteAPublish(Execute):
         frames = "/shows/bri3/precomp/v9/%s.v9.%%04d.exr 1001-1007" % NAME
         self.assertEqual(self.calls[-1][1]["params"], {"prompt": "fog", "input": frames})
         self.assertEqual(result["sources"]["input"]["version"], 9)
-        # The farm is told what the frames were read from (decision 0000); the frames themselves are the param.
+        # The farm is told what the frames were read from (decision 0235); the frames themselves are the param.
         self.assertEqual(self.calls[-1][1]["published_inputs"], {"input": {
             "type": "precomp", "name": NAME, "version": 9, "status": "new", "where": "bri3 envSchool"}})
         self.assertIn("input: precomp %s in bri3 envSchool, Latest is v9 (new)" % NAME, log)
