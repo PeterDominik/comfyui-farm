@@ -38,8 +38,26 @@ class Parm:
     def set(self, v):
         self._v = v
 
+    def evalAsString(self):  # noqa: N802
+        return str(self.eval())
+
     def setExpression(self, text, language=None):  # noqa: N802
         self.expression = (text, language)
+
+
+class MenuParm(Parm):
+    """A menu, as Houdini has it: eval() is the picked item's index, evalAsString() its token, and
+    set() takes either."""
+
+    def __init__(self, items, index=0):
+        super().__init__(index)
+        self.items = items
+
+    def set(self, v):
+        self._v = self.items.index(v) if isinstance(v, str) else v
+
+    def evalAsString(self):  # noqa: N802
+        return self.items[self.eval()]
 
 
 class NodeType:
@@ -135,7 +153,7 @@ class Node:
             for p in t.kw.get("parm_templates", ()):
                 default = p.kw.get("default_value")
                 if p.name == "cf_input":
-                    self._parms[p.name] = Parm(R.INPUT_MODES[default])
+                    self._parms[p.name] = MenuParm(R.INPUT_MODES, default)
                 elif p.name != "cf_workflow":
                     self._parms[p.name] = Parm(default[0])
 
@@ -284,14 +302,15 @@ class Input(Base):
 
     def test_from_the_panels_form(self):
         node, _ = R.create(WF, raw={"input": "/r/plate.%04d.exr 1-5"}, input_param="input", anchor=self.merge)
-        self.assertEqual((node.parm("cf_input").eval(), R.input_value(node)), ("path", "/r/plate.%04d.exr 1-5"))
+        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)), ("path", "/r/plate.%04d.exr 1-5"))
         node, _ = R.create(WF, raw={"input": "/r/fx.%04d.exr 1001-1010"}, source={"input": "/out/fetch_fx"},
                            input_param="input", anchor=self.merge)
-        self.assertEqual((node.parm("cf_input").eval(), node.parm("cf_rop").eval()), ("render", "/out/fetch_fx"))
+        self.assertEqual((node.parm("cf_input").evalAsString(), node.parm("cf_rop").eval()),
+                         ("render", "/out/fetch_fx"))
         one = {"name": "flux2_klein_edit", "params": [{"name": "input", "type": "sequence", "takes": "image"}]}
         node, _ = R.create(one, raw={"input": "/r/fx.%04d.exr 1050"}, source={"input": "/out/fetch_fx"},
                            input_param="input", anchor=self.merge)
-        self.assertEqual((node.parm("cf_input").eval(), R.input_value(node)), ("path", "/r/fx.%04d.exr 1050"))
+        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)), ("path", "/r/fx.%04d.exr 1050"))
 
     def test_a_slapcomp_never_rendered(self):
         node, _ = self.create(self.slap)
@@ -394,13 +413,13 @@ class Menu(Base):
         self.assertIs(node.inputs()[0], self.slap)
         self.assertIs(self.tractor.inputs()[0], node)
         self.assertEqual(self.asked[0][0][:2], ("sam3_mask", {"prompt": "people"}))
-        self.assertEqual(node.parm("cf_input").eval(), "auto")
+        self.assertEqual(node.parm("cf_input").evalAsString(), "auto")
         self.assertIn("after the slapcomp", self.said[-1])
 
     def test_one_image_takes_the_renders_frame(self):
         self.picked = ["ComfyUI Local/Image/Flux 2 Klein 4B edit"]
         node = R.add_from_menu(self.merge)
-        self.assertEqual((node.parm("cf_input").eval(), R.input_value(node)),
+        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)),
                          ("path", "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"))
 
     def test_what_makes_no_node(self):
