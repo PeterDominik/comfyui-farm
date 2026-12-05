@@ -119,6 +119,7 @@ class Execute(unittest.TestCase):
         self.assertEqual(path, "/api/v1/jobs")
         self.assertEqual(body["params"], {"prompt": "people", "input": "/r/x.%04d.exr 1001-1010"})
         self.assertEqual((body["name"], body["publish"]), ("houdini x.%04d.exr sam3_mask", None))
+        self.assertNotIn("published_inputs", body)                                # a path: nothing to tell
         self.assertEqual(result["job"], "j1")
         self.assertIn("[comfyfarm_houdini] queued job j1", log)
 
@@ -474,6 +475,9 @@ class ExecuteAPublish(Execute):
         frames = "/shows/bri3/precomp/v9/%s.v9.%%04d.exr 1001-1007" % NAME
         self.assertEqual(self.calls[-1][1]["params"], {"prompt": "fog", "input": frames})
         self.assertEqual(result["sources"]["input"]["version"], 9)
+        # The farm is told what the frames were read from (decision 0000); the frames themselves are the param.
+        self.assertEqual(self.calls[-1][1]["published_inputs"], {"input": {
+            "type": "precomp", "name": NAME, "version": 9, "status": "new", "where": "bri3 envSchool"}})
         self.assertIn("input: precomp %s in bri3 envSchool, Latest is v9 (new)" % NAME, log)
         self.assertIn("input: %s" % frames, log)
 
@@ -489,6 +493,7 @@ class ExecuteAPublish(Execute):
         result, log = self.run_graph(workflow="w", input=self.given + " frame=first", dryRun=True)
         self.assertEqual([c[0] for c in self.calls], ["/api/v1/plan"])
         self.assertTrue(self.calls[-1][1]["params"]["input"].endswith(".v9.%04d.exr 1001"))
+        self.assertEqual(self.calls[-1][1]["published_inputs"]["input"]["version"], 9)   # checked by the dry run too
         self.assertIn("nothing was queued", log)
 
     def test_nothing_is_queued_when_the_publish_cant_be_read(self):
@@ -504,6 +509,7 @@ class ExecuteAPublish(Execute):
                                          % WORKFILE)
         self.assertEqual(self.calls[-1][1]["params"]["input"], "/s/v8/x.%04d.exr 1001-1007")
         self.assertEqual(result["sources"]["input"]["how"], "its stream names this submit's workfile, %s v4" % WORKFILE)
+        self.assertEqual(self.calls[-1][1]["published_inputs"]["input"]["how"], result["sources"]["input"]["how"])
         self.assertIn("input: precomp %s in bri3 envSchool, From the job above is v8 (new)" % NAME, log)
         self.assertIn("input: v8 because its stream names this submit's workfile, %s v4" % WORKFILE, log)
 

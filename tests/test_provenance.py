@@ -102,7 +102,8 @@ class TheFile(unittest.TestCase):
 
     def test_what_the_document_says(self):
         job = frames_job(input={"first": 1001, "last": 1003}, input_posix="/rdo/shows/xyz/in.%04d.exr",
-                         sources={"input": {"id": 7}}, show="xyz", shot="abc_0010", version=1, provenance=True)
+                         sources={"input": {"id": 7}}, show="xyz", shot="abc_0010", version=1, provenance=True,
+                         published_inputs={"input": {"type": "precomp", "name": "env.main", "version": 13}})
         job.update(attempt="a1", name="abc_0010", user="ann", workflow="wan22_i2i", dispatched_at=1_700_000_000,
                    request={"definition": "0123456789abcdef", "values": {"seed": 4}})
         doc = PR.document(job, machine="gpu1", gpu={"name": "RTX", "driver": "570"}, farm="0.1.0+abc",
@@ -116,7 +117,11 @@ class TheFile(unittest.TestCase):
         self.assertEqual((doc["ran"]["machine"], doc["ran"]["seconds"]), ("gpu1", 60.0))
         self.assertRegex(doc["ran"]["started"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
         self.assertEqual(doc["inputs"], {"input": "/rdo/shows/xyz/in.%04d.exr", "range": [1001, 1003], "others": {},
-                                         "shotgrid": {"input": {"id": 7}}})
+                                         "shotgrid": {"input": {"id": 7}},
+                                         "published": {"input": {"type": "precomp", "name": "env.main",
+                                                                 "version": 13}}})      # decision 0000
+        self.assertEqual(PR.document(frames_job(), machine="gpu1", gpu={}, farm="x", runner={}, started=1, finished=2,
+                                     outputs={}, wrote=[], warnings=[])["inputs"]["published"], {})
         self.assertEqual((doc["params"], doc["folder"], doc["files"]), ({"seed": 4}, D, ["plate.wan_v001.1001.png"]))
         self.assertEqual((doc["artifacts"], doc["warnings"]), ([{"kind": "frames"}], ["w"]))
         json.dumps(doc)                                                     # all of it is JSON
