@@ -1425,6 +1425,52 @@ class TabMenu(Menu):
             self.assertIsNone(R.refresh_menu())
         self.assertEqual(self.said[-1], "The farm can't be reached: no route")
 
+    def test_refresh_says_what_houdini_dropped(self):
+        """Refresh compares the menu Houdini has with the farm's: which workflows were missing before it,
+        and which still are, and why, as far as Houdini can say."""
+        tools = R.menu_tools(TREE, FORMS)
+        path = str(Path(self.home) / "toolbar" / R.TOOLS_FILE)
+        have = {t["name"]: {"label": t["label"], "file": path, "submenus": [t["submenu"]]} for t in tools}
+        self.assertEqual(R.menu_check(tools, have, path), [])
+        sam, flux, kling = (t["name"] for t in tools)
+        broken = {**have, flux: {**have[flux], "file": "/rdo/old/toolbar/x.shelf"},
+                  kling: {**have[kling], "submenus": ["AI Farm/Elsewhere"]}}
+        del broken[sam]
+        said = R.menu_check(tools, broken, path)
+        self.assertEqual(len(said), 3)
+        self.assertIn("AI Farm/ComfyUI Local/Masking > SAM3 mask: Houdini hasn't loaded it", said[0])
+        self.assertIn("from another file, /rdo/old/toolbar/x.shelf", said[1])
+        self.assertIn("under AI Farm/Elsewhere", said[2])
+        self.assertEqual(R.menu_check(tools, {**have, sam: {"label": "", "file": "", "submenus": []}}, path), [])
+        report = R.menu_report(tools, {kling: have[kling]}, have, path)
+        self.assertIn("Before this refresh, the menu lacked 2 of them", report)
+        self.assertIn("They are all in the menu now.", report)
+        self.assertEqual(R.menu_report(tools, have, have, path), "")
+        self.assertEqual(R.menu_report(tools, {}, have, path), "")          # never written before: nothing lacked
+        self.assertEqual(R.menu_report(tools, {}, {}, path), "")            # a Houdini that can't list its tools
+        self.assertIn("Still not in the menu", R.menu_report(tools, have, broken, path))
+
+        class Tool:
+            def __init__(self, t):
+                self.t = t
+
+            def label(self):
+                return self.t["label"]
+
+            def filePath(self):
+                return path
+
+            def toolMenuLocations(self):
+                return (self.t["submenu"],)
+        loaded = {t["name"]: Tool(t) for t in tools[1:]}
+        loaded["someone_elses"] = Tool(tools[0])
+        self.h.shelves.tools = lambda: loaded
+        self.h.ui.setStatusMessage = lambda text, **kw: self.said.append(text)
+        self.assertEqual(R.refresh_menu({}), 3)
+        self.assertIn("Before this refresh, the menu lacked 1 of them:\n  AI Farm/ComfyUI Local/Masking > SAM3 mask",
+                      self.said[-1])
+        self.assertIn("Still not in the menu as written after it (1)", self.said[-1])     # this stand-in never loads
+
     def test_the_panel_keeps_it_current(self):
         H.catalog_loaded(TREE, FORMS)
         self.assertEqual(len(self.loaded), 1)
