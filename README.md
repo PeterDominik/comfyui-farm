@@ -2194,7 +2194,7 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 With them on, the show field suggests ShotGrid's active shows that have a show folder
 (`publish.show_folder`), and **Publish to** lists that show's assets, sequences and shots
-(without on-hold, omitted, hidden and void ones), each with its icon (decision 0242). Its three
+(without on-hold, omitted, hidden and void ones), each with its icon (decisions 0242, 0243). Its three
 filter buttons, Asset, Sequence and Shot, choose what the list holds, and typing narrows it; the
 filters stay as last left. Picking one, or typing one of them, sends its kind with the publish;
 a name the lists don't hold goes without one, and the farm asks ShotGrid what it is. Batch
