@@ -41,6 +41,11 @@ FAKE_DISPATCH = textwrap.dedent("""\
     if "fail-please" in " ".join(args):
         print("ERROR    | rdo.__main__ | No entity named 305046_9999")
         sys.exit(2)
+    if "nothing-please" in " ".join(args):      # as for an asset given as --entities: read, nothing found, no error
+        print("INFO     | rdo.__main__ | expectedArgs: Namespace(graph='update_and_render_nuke', dry_run=False, "
+              "entities=['envBriarcliffSchool'], batch_assets=False, batch_shots=False, sequences=None)")
+        print("INFO     | rdo.__main__ | parameterArgs: {'step': 'env', 'frameRange': 1, 'owner': 'pdominik'}")
+        sys.exit(0)
     print("INFO     | rdo.rdo_graph_core.core._engine.dispatch | Dispatched engine, #ID: 6501887.")
     print("INFO     | rdo.__main__ | jobTitle: [Nuke Render] bri3 - 305046_0010 - main - lay - update_and_render_nuke")
     """)
@@ -345,6 +350,20 @@ class PublisherTests(unittest.TestCase):
         self.assertIn("dispatchGraph failed (exit 2): ERROR", rec["error"])
         self.assertIn("No entity named", rec["output"])
         self.assertEqual([p["state"] for p in self.store.publishes(job["id"])], ["failed", "dry_run"])
+
+    def test_nothing_sent_to_tractor_is_a_failure(self):
+        """dispatchGraph ends without an error when it finds nothing to dispatch for (Peter's asset, 5 December):
+        its output names no Tractor job, and the publish must not say it was sent."""
+        job = self.done_job()
+        rec = self.pub.start_publish(job["id"], {"description": "nothing-please"}, "jdoe", wait=True)
+        self.assertEqual((rec["state"], rec["tractor_id"]), ("failed", None))
+        self.assertIn("dispatchGraph sent nothing to Tractor", rec["error"])
+        self.assertIn("nothing called 305046_0010 in bri3", rec["error"])      # what to look at
+        self.assertIn("expectedArgs", rec["output"])                           # and its output is kept
+        self.assertEqual(self.farm.annotate([self.store.get(job["id"])])[0]["publish"]["state"], "failed")
+        # A dry run names no Tractor job either way, so it can't tell: it passes, as it did for that asset.
+        rec = self.pub.start_publish(job["id"], {"description": "nothing-please"}, "jdoe", dry_run=True, wait=True)
+        self.assertEqual(rec["state"], "dry_run")
 
     def test_only_finished_jobs(self):
         job = self.done_job()
