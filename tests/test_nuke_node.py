@@ -317,6 +317,9 @@ class FakeFarm:
 
     pictures_asked: list = []
 
+    def shotgrid_entities(self, show, refresh=False):
+        raise farm.FarmError("This farm has no ShotGrid")      # the name is typed, unless a test gives lists
+
     def thumbnail(self, name):
         self.pictures_asked.append(name)
         if name == "unreachable":
@@ -330,7 +333,7 @@ class Base(unittest.TestCase):
         self.farm = FakeFarm()
         patches = [mock.patch.dict(sys.modules, {"nuke": self.nuke}), mock.patch.object(farm, "POSIX", True)]
         for name in ("publish_options", "submit", "get", "cancel", "publish", "workflows", "retention", "catalog",
-                     "thumbnail"):
+                     "thumbnail", "shotgrid_entities"):
             patches.append(mock.patch.object(farm, name, getattr(self.farm, name)))
         for p in patches:
             p.start()
@@ -715,6 +718,44 @@ class TheNode(Base):
         # A node made before Publish to: no kind knob, so the farm asks ShotGrid.
         plain = self.m.create_node(LAYOUT, raw={"input": SEQ}, publish_on=True, pub_values={"shot": "abc_0010"})
         self.assertEqual(plain["cf_pub_kind"].value(), "Shot")
+
+    def test_publish_to_is_picked_from_a_list(self):                           # decision 0248
+        data = {"shots": [{"code": "abc_0010", "sequence": "abc"}], "sequences": ["abc"],
+                "assets": [{"code": "envSchool", "type": "Environment"}, {"code": "Bench", "type": "Prop"}]}
+        self.m._entities.clear()
+        with mock.patch.object(farm, "shotgrid_entities", return_value=data) as asked:
+            node = self.m.create_node(LAYOUT, raw={"input": SEQ}, publish_on=True,
+                                      pub_values={"show": "xyz", "shot": "envSchool", "kind": "asset"})
+            pick = node["cf_pub_pick"]
+            self.assertEqual((pick.values, pick.value()), ([self.m.NO_PICK, "Bench", "envSchool"], "envSchool"))
+            self.assertEqual((pick.visible, node["cf_pub_shot"].visible), (True, False))   # a list, not typed
+            self.assertNotIn(1, pick.flags)                                  # beside the Type
+            pick.setValue("Bench")
+            self.m.knob_changed(node, pick)
+            self.assertEqual(self.m.publish_values(node)["shot"], "Bench")
+            node["cf_pub_kind"].setValue("Shot")                             # another type: its own list
+            self.m.knob_changed(node, node["cf_pub_kind"])
+            self.assertEqual((pick.values, node["cf_pub_shot"].value()), ([self.m.NO_PICK, "abc_0010"], ""))
+            pick.setValue("abc_0010")
+            self.m.knob_changed(node, pick)
+            self.m.submit(node)
+            self.assertEqual((self.farm.submitted[-1]["publish"]["shot"], self.farm.submitted[-1]["publish"]["kind"]),
+                             ("abc_0010", "shot"))
+            pick.setValue(self.m.NO_PICK)                                    # the input path's
+            self.m.knob_changed(node, pick)
+            self.assertEqual(node["cf_pub_shot"].value(), "")
+            self.m.knob_changed(node, node["cf_publish"])
+        self.assertEqual(asked.call_count, 1)                                # kept a minute
+        node["cf_publish"].setValue(False)
+        self.m.knob_changed(node, node["cf_publish"])
+        self.assertFalse(pick.visible or node["cf_pub_shot"].visible)
+        # ShotGrid away: the name is typed, as before.
+        self.m._entities.clear()
+        with mock.patch.object(farm, "shotgrid_entities", side_effect=farm.FarmError("away")):
+            node = self.m.create_node(LAYOUT, raw={"input": SEQ}, publish_on=True,
+                                      pub_values={"show": "xyz", "shot": "zz", "kind": "asset"})
+        self.assertEqual((node["cf_pub_pick"].visible, node["cf_pub_shot"].visible), (False, True))
+        self.assertEqual(self.m.publish_values(node)["shot"], "zz")
 
     def test_cancel(self):
         node = self.m.create_node(LAYOUT, raw={"input": SEQ})
