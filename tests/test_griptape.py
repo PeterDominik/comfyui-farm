@@ -734,7 +734,7 @@ class ThePublishing(Tmp):
     def test_the_publish_when_done_a_submit_asks_for_is_checked(self):
         plan = {"wf": self.farm.registry.get("ltx_alpha_griptape"), "show": "bri3", "shot": "305046_0010"}
         self.assertEqual(self.farm.publish_preview(plan, {"dry_run": True}),
-                         {"request": {"show": "bri3", "shot": "305046_0010", "step": "ai",
+                         {"request": {"show": "bri3", "shot": "305046_0010", "kind": None, "step": "ai",
                                       "template": "_global/default", "description": "Auto Publish", "dry_run": True}})
         self.assertIn("isn't one of the studio's", self.farm.publish_preview(plan, {"step": "nope"})["why"])
 
