@@ -963,7 +963,7 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 
 #### The AI Farm dispatch node
 
-A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's Houdini graph,
+A `dispatch_graph_rdo` named `aifarm_<workflow>` running the farm's Houdini graph,
 `comfyfarm_houdini` (`shotgrid.automate.houdini_graph`; Daiquiri's `comfyfarm_trigger` is left as
 it is, decision 0198). The node is a form (decision 0231): its AI Farm folder comes first and
 reads like the panel's submission form, and the pipeline's Graph folder (the graph's path and its
@@ -1092,9 +1092,9 @@ with nothing to find it by, a form the farm refused, the client not loaded in th
 the graph's job fails with that sentence in its Tractor log (decision 0214).
 
 ```
-renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
+renders -> merge -> dispatch_nuke_rdo -> aifarm_<wf> -> tractor_rdo         after the slapcomp
 renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 beside it
-                \-> comfyfarm_<wf> ---/
+                \-> aifarm_<wf> ---/
 ```
 
 **The graph** is in the repository, `graphs/comfyfarm_houdini/`: the graph file (written by its

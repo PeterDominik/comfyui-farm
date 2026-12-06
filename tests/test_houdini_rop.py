@@ -1483,7 +1483,7 @@ class Core(unittest.TestCase):
         self.assertEqual(R.kind(types.SimpleNamespace(type=lambda: NodeType("merge"))), "merge")
 
     def test_node_names(self):
-        self.assertEqual(R.node_name("ltx2.5-alpha"), "comfyfarm_ltx2_5_alpha")
+        self.assertEqual(R.node_name("ltx2.5-alpha"), "aifarm_ltx2_5_alpha")
 
     def test_the_forms_path_is_a_path(self):
         self.assertEqual(R.mode_for({}, "input"), ("", ""))                   # the node starts itself
