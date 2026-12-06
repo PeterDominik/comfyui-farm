@@ -185,6 +185,22 @@ class TheArithmetic(unittest.TestCase):
         self.assertIsNone(got[2]["description"])                    # not a variation: the farm's own description
         self.assertIsNone(got[3])
 
+    def test_published_to_its_versions_own_or_one(self):                     # decision 0242
+        fill = {"$step": "env", "$template": "default", "$dry": False, "$description": ""}
+        on = {"$publish": True, "$description": ""}
+        asset = {"version": {"asset": "envBriarcliffSchool", "shot": None}, "values": on}
+        shot = {"version": {"shot": "305046_0010", "asset": None}, "values": on}
+        seq = {"version": {"entity_type": "Sequence", "sequence": "305046", "shot": None}, "values": on}
+        path = {"values": on}
+        one = {**fill, "$where": "one", "$toShow": "bri3", "$to": "305046", "$toKind": "sequence"}
+        got = self.run_js(*[["published", [fill, r]] for r in (asset, shot, seq, path)], ["published", [one, asset]],
+                          ["published", [{**one, "$to": ""}, shot]])
+        self.assertEqual([(g.get("shot"), g.get("kind")) for g in got[:4]],
+                         [("envBriarcliffSchool", "asset"), ("305046_0010", "shot"), ("305046", "sequence"),
+                          (None, None)])                                  # a path's row: the farm reads the path
+        self.assertEqual((got[4]["show"], got[4]["shot"], got[4]["kind"], got[4]["step"]), ("bri3", "305046", "sequence", "env"))
+        self.assertNotIn("shot", got[5])                                  # "one" with nothing picked yet: the path's
+
     def test_a_changed_default_leaves_the_varied_fields_alone(self):
         # The farm's default for Megapixels went from 1 to 1.5: the rows following the fill take it, but not
         # a row that varies it, nor a row changed on its own.

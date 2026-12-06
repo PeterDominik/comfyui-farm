@@ -2193,9 +2193,13 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 ### ShotGrid lookups
 
 With them on, the show field suggests ShotGrid's active shows that have a show folder
-(`publish.show_folder`), and the shot field that
-show's shots (without on-hold, omitted, hidden and void ones), narrowed by the sequence
-field. **↻** next to the shot reloads both from ShotGrid, for a shot created since. A
+(`publish.show_folder`), and **Publish to** lists that show's assets, sequences and shots
+(without on-hold, omitted, hidden and void ones), each with its icon (decision 0242). Its three
+filter buttons, Asset, Sequence and Shot, choose what the list holds, and typing narrows it; the
+filters stay as last left. Picking one, or typing one of them, sends its kind with the publish;
+a name the lists don't hold goes without one, and the farm asks ShotGrid what it is. Batch
+Submit publishes each row to its own Version's asset or shot, or all of them to one picked the
+same way. **↻** next to the field reloads the lists from ShotGrid, for one created since. A
 publish to a name that is neither a shot nor an asset of the show is refused at submit (after
 reloading the show's shots once, and asking ShotGrid for that one shot and that one asset). When ShotGrid isn't set up the fields are plain text; when it doesn't answer
 they say so and keep the last lists. Publishing never waits on ShotGrid. The same set-up lets
