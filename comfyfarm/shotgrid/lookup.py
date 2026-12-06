@@ -276,8 +276,7 @@ class ShotGrid:
     # ---------------------------------------------------------------- publishing
     def check(self, show: str, shot: str) -> str | None:
         """Why a publish can't go to this shot, or None (also when ShotGrid can't be asked:
-        Daiquiri has the last word). An asset of the show is published to as a shot is: Daiquiri's
-        --entities names either (decision 0239)."""
+        Daiquiri has the last word). An asset of the show is published to as a shot is (decision 0239)."""
         if self.why():
             return None
         data = self.shots(show)
@@ -288,23 +287,38 @@ class ShotGrid:
             except Unavailable:
                 return None
             return None if found else f"There's no show {show} in ShotGrid."
-        if data["why"]:
+        if self.entity(show, shot) != "neither":
             return None
-        want = shot.strip().lower()
+        return f"There's no shot or asset {shot} in {data['show']} in ShotGrid."
+
+    def entity(self, show: str, name: str) -> str:
+        """What a publish's name is in the show: "shot", "asset", "neither", or "unknown" when ShotGrid
+        can't say (off, not answering, a show it doesn't list as active, a site that refuses the
+        question). The publisher dispatches an asset another way than a shot (decision 0241)."""
+        if self.why():
+            return "unknown"
+        data = self.shots(show)
+        if data["known_show"] is False or data["why"]:
+            return "unknown"
+        want = name.strip().lower()
         if any(s["code"].lower() == want for s in data["shots"]):
-            return None
+            return "shot"
         data = self.shots(show, refresh=True)          # created since the list was loaded?
-        if data["why"] or any(s["code"].lower() == want for s in data["shots"]):
-            return None
-        named = [["project", "is", {"type": "Project", "id": self._project(show)["id"]}], ["code", "is", shot]]
+        if data["why"]:
+            return "unknown"
+        if any(s["code"].lower() == want for s in data["shots"]):
+            return "shot"
+        named = [["project", "is", {"type": "Project", "id": self._project(show)["id"]}], ["code", "is", name]]
         try:
             # A shot with a status the lists leave out, or an asset: the lists hold shots only, and a
             # Houdini file is as often in an asset (envBriarcliffSchool) as in a shot.
-            found = (self._ask("find_one", "Shot", named, ["sg_status_list"])
-                     or self._ask("find_one", "Asset", named, ["sg_status_list"]))
+            if self._ask("find_one", "Shot", named, ["sg_status_list"]):
+                return "shot"
+            if self._ask("find_one", "Asset", named, ["sg_status_list"]):
+                return "asset"
         except Unavailable:
-            return None
-        return None if found else f"There's no shot or asset {shot} in {data['show']} in ShotGrid."
+            return "unknown"
+        return "neither"
 
     # ---------------------------------------------------------------- Versions (job inputs)
     def version(self, vid: int) -> dict:

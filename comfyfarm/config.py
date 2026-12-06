@@ -356,6 +356,9 @@ class PublishConfig(BaseModel):
     command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_LAUNCHER}/rdo_rez_launcher.bash -a graph "
                     f"-c dispatchGraph {{graph}} --description {{description}} --step {{step}} "
                     f"--entities {{shot}} --workfile {{workfile}} --frameRange {{frames}} --owner {{user}}")
+    # Added to the command when the name is an asset of the show (ShotGrid says which): dispatchGraph
+    # looks for --entities among shots unless it is told to process assets. Empty: never added.
+    asset_flag: str = "--batch-assets"
     job_id_pattern: str = r"#ID:\s*(\d+)"    # the Tractor job in dispatchGraph's output
     timeout: float = 600.0
     workers: int = 2                    # publishes dispatched at once
