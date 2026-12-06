@@ -85,11 +85,44 @@ class Served(unittest.TestCase):
         c = self.make({"workflows_dir": str(self.tmp / "workflows")})
         self.assertEqual(c.get("/api/v1/workflows/multimatte/thumbnail").status_code, 404)
 
+    def test_as_a_png_for_a_qt_without_webp(self):
+        # Houdini's panel (decision 0245): the first frame as a PNG, the same size as the WebP.
+        try:
+            import OpenImageIO as oiio  # noqa: N813
+        except ImportError:
+            self.skipTest("needs OpenImageIO")
+        r = self.make().get("/api/v1/workflows/sam3_mask/thumbnail?format=png")
+        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/png"))
+        self.assertTrue(r.content.startswith(b"\x89PNG\r\n\x1a\n"))
+        png = self.tmp / "t.png"
+        png.write_bytes(r.content)
+        got, want = oiio.ImageInput.open(str(png)), oiio.ImageInput.open(str(REPO / "workflows" / "sam3_mask" / "thumbnail.webp"))
+        self.assertEqual((got.spec().width, got.spec().height), (want.spec().width, want.spec().height))
+        got.close(), want.close()
+
     def test_with_api_keys_the_key_may_come_in_the_address(self):
         c = self.make({"auth": {"api_keys": {"k1": "pdominik"}}})
         self.assertEqual(c.get("/api/v1/workflows/sam3_mask/thumbnail").status_code, 401)
         self.assertEqual(c.get("/api/v1/workflows/sam3_mask/thumbnail?key=nope").status_code, 401)
         self.assertEqual(c.get("/api/v1/workflows/sam3_mask/thumbnail?key=k1").status_code, 200)
+
+
+class Png(unittest.TestCase):
+    """The PNG writer the manager uses for a picture (comfyfarm/manager/pictures.py)."""
+
+    def test_a_tiny_picture(self):
+        import struct
+        import zlib
+
+        from comfyfarm.manager.pictures import png_bytes
+        data = png_bytes(2, 1, 3, bytes([255, 0, 0, 0, 0, 255]))
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", data[16:24]), (2, 1))
+        idat = data.index(b"IDAT")
+        size = struct.unpack(">I", data[idat - 4:idat])[0]
+        self.assertEqual(zlib.decompress(data[idat + 4:idat + 4 + size]), b"\x00" + bytes([255, 0, 0, 0, 0, 255]))
+        with self.assertRaises(ValueError):
+            png_bytes(2, 2, 3, b"short")
 
 
 if __name__ == "__main__":

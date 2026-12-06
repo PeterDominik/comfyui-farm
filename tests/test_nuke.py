@@ -566,38 +566,14 @@ class PanelLogic(unittest.TestCase):
         self.client.shotgrid_projects = lambda refresh=False: (_ for _ in ()).throw(farm.FarmError("farm down"))
         self.assertEqual(self.m.sg_projects(refresh=True)["why"], "farm down")
 
-    def test_machines(self):
-        now = 10_000.0
-        PM = self.panel.PanelModel
-        w = {"name": "wrk59467w-5090", "rank": 1, "online": True, "connected": True, "checked": True, "inflight": 1,
-             "max_inflight": 2, "last_seen": now - 2, "comfyui_version": "0.33.0", "agent_version": "0.1.0+590a1d1",
-             "gpu": {"name": "cuda:0 NVIDIA GeForce RTX 5090 : cudaMallocAsync", "vram_free": 21 * 2**30,
-                     "vram_total": 32 * 2**30}, "problems": {}}
-        jobs = [{"id": "a", "name": "abc_0010", "worker": "wrk59467w-5090", "status": "running"},
-                {"id": "b", "name": "old", "worker": "wrk59467w-5090", "status": "done"},
-                {"id": "c", "name": "elsewhere", "worker": "wrk1125l-3090", "status": "running"}]
-        self.assertEqual(PM.machine_row(w, jobs, now),
-                         ["1", "wrk59467w-5090", "busy", "NVIDIA GeForce RTX 5090", "21.0 GB of 32.0 GB", "1/2",
-                          "abc_0010", "0.33.0", "590a1d1", "just now"])
-        ranked = PM.machines([dict(w, name="c", rank=None), dict(w, name="b", rank=2), w])
-        self.assertEqual([m["name"] for m in ranked], ["wrk59467w-5090", "b", "c"])   # in the order they get jobs
-        self.assertEqual(PM.machine_state(dict(w, inflight=0))[0], "ready")
-        self.assertEqual(PM.machine_state(dict(w, online=False))[0], "offline")
-        self.assertEqual(PM.machine_state(dict(w, checked=False))[0], "checking nodes")
-        self.assertEqual(PM.machine_state(dict(w, problems={"chord_pbr": ["x"]}))[0], "can't run chord_pbr")
-        # After a pull changed the farm nodes: no new jobs until ComfyUI restarts.
-        for state, shown in (("waiting", "new farm nodes: restarting ComfyUI when idle"),
-                             ("manual", "farm nodes out of date")):
-            self.assertEqual(PM.machine_state(dict(w, farm_nodes={"state": state, "message": "m"}))[0], shown)
-        self.assertEqual(PM.machine_state(dict(w, drained={"by": "peter"}, held=2))[0], "draining (2 jobs left)")
-        self.assertEqual(PM.machine_state(dict(w, drained={"by": "peter"}, held=0))[0], "drained: no new jobs")
-        self.assertEqual(PM.online([w, dict(w, drained={"by": "peter"})]), 1)
-        restarting = dict(w, online=False, farm_nodes={"state": "restarting", "message": "m"})
-        self.assertEqual(PM.machine_state(restarting)[0], "restarting ComfyUI (new farm nodes)")
-        self.assertEqual(PM.online([w, dict(w, farm_nodes={"state": "waiting"})]), 1)
-        line = PM.summary({"queued": 3}, [w, dict(w, name="b", online=False), dict(w, problems={"x": ["y"]})], "peter")
-        self.assertIn("2 of 3 machines online", line)      # one lacking a workflow's nodes still takes jobs
-        self.assertIn("3 queued", line)
+    def test_no_machines_tab(self):
+        # Decision 0245: the farm's machines, its address and the dashboard button are on the
+        # dashboard only; the panel says the farm is unreachable above its tabs, and nothing else.
+        src = (Path(self.panel.__file__)).read_text(encoding="utf-8")
+        for gone in ('addTab(machines, "Machines")', "MACHINE_COLUMNS", "def machine_row", "def summary(",
+                     'QPushButton("Dashboard")', "self.url_edit", "self.grid", "CARD_THUMB"):
+            self.assertNotIn(gone, src)
+        self.assertIn("self.status_label.setVisible(bool(error))", src)
 
     def test_destination_text(self):
         html = self.panel.PanelModel.destination_html({
@@ -734,18 +710,6 @@ class PanelMenus(unittest.TestCase):
         self.assertEqual(self.PM.search(None, "alpha"), [])
         self.assertEqual(len(self.PM.search(TREE, "a", limit=2)), 2)
 
-    def test_the_picture_grid_pages(self):
-        flows = [{"name": f"w{i}", "hidden": i == 0} for i in range(8)]
-        tree = [{"name": "p", "label": "P", "tasks": [{"name": None, "label": "Other", "workflows": flows}]}]
-        got = self.PM.task_workflows(tree, "p", "")
-        self.assertEqual([w["name"] for w in got], [f"w{i}" for i in range(1, 8)] + ["w0"])   # artists' first
-        self.assertEqual(self.PM.task_workflows(tree, "nope", ""), [])
-        self.assertEqual(self.PM.paged(got, 1), (got[6:], 1, 2))
-        self.assertEqual(self.PM.paged(got, 9)[1:], (1, 2))          # past the end: the last page
-        self.assertEqual(self.PM.paged([], 0), ([], 0, 1))
-        self.assertEqual(self.PM.page_of(got, "w0"), 1)
-        self.assertEqual(self.PM.page_of(got, "gone"), 0)
-
     def test_pictures_are_asked_once(self):
         client = mock.Mock(FarmError=farm.FarmError)
         client.thumbnail.side_effect = [b"webp", None, farm.FarmError("HTTP 500")]
@@ -755,6 +719,18 @@ class PanelMenus(unittest.TestCase):
         self.assertIsNone(m.thumb("c"))                   # the farm failed: shown without one
         self.assertEqual(client.thumbnail.call_count, 3)
         self.assertIsNone(self.PM(client=object(), user="peter").thumb("a"))   # an older client
+
+    def test_pictures_as_png_where_qt_has_no_webp(self):
+        # Houdini's Qt has no WebP plugin (decision 0245): the panel asks the farm for PNGs.
+        client = mock.Mock(FarmError=farm.FarmError)
+        client.thumbnail.return_value = b"png"
+        m = self.PM(client=client, user="peter")
+        m.picture_format = "png"
+        self.assertEqual(m.thumb("a"), b"png")
+        client.thumbnail.assert_called_once_with("a", fmt="png")
+        plain = mock.Mock(FarmError=farm.FarmError)
+        self.PM(client=plain, user="peter").thumb("a")
+        plain.thumbnail.assert_called_once_with("a")                       # WebP as before
 
     def test_the_card(self):
         sam3 = {"name": "sam3_ltx_alpha", "description": "Mattes one <subject>.", "problems": []}
@@ -788,6 +764,7 @@ class ClientThumbnail(unittest.TestCase):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 (http.server naming)
                 code, body = {"/api/v1/workflows/a%20b/thumbnail": (200, b"RIFFwebp"),
+                              "/api/v1/workflows/a%20b/thumbnail?format=png": (200, b"\x89PNG"),
                               "/api/v1/workflows/none/thumbnail": (404, b'{"detail": "No picture"}')}.get(
                     self.path, (500, b""))
                 self.send_response(code)
@@ -804,6 +781,7 @@ class ClientThumbnail(unittest.TestCase):
         farm.set_url(f"http://127.0.0.1:{server.server_address[1]}")
         self.addCleanup(farm.set_url, None)
         self.assertEqual(farm.thumbnail("a b"), b"RIFFwebp")     # the name quoted in the address
+        self.assertEqual(farm.thumbnail("a b", fmt="png"), b"\x89PNG")
         self.assertIsNone(farm.thumbnail("none"))
         with self.assertRaises(farm.FarmError):
             farm.thumbnail("broken")

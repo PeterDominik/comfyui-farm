@@ -36,6 +36,7 @@ from . import sweeper as SW
 from . import usage as US
 from . import bills as BL
 from . import automates as AUT
+from . import pictures as PIC
 from .evals import EvalError
 from .farm import Farm, FarmError, published_inputs
 
@@ -736,14 +737,20 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         return FileResponse(path, media_type="video/mp4")
 
     @app.get("/api/v1/workflows/{name}/thumbnail")
-    def workflow_thumbnail(name: str, key: str | None = None, x_api_key: str | None = Header(None)):
+    def workflow_thumbnail(name: str, key: str | None = None, format: str | None = None,  # noqa: A002 (the query's name)
+                           x_api_key: str | None = Header(None)):
         """A workflow's picture in the dashboard's menus (decision 0079). <img> tags can't send
-        headers, so the key may come as ?key=, as for a job's preview."""
+        headers, so the key may come as ?key=, as for a job's preview. ?format=png: its first
+        frame as a PNG, for a panel whose Qt can't read WebP (Houdini's, decision 0245)."""
         if cfg.auth.api_keys and not _user_for_key(x_api_key or key):
             raise HTTPException(401, "Missing or unknown API key.")
         wf = registry.workflows.get(name)
         if wf is None or wf.thumbnail is None:
             raise HTTPException(404, "No picture for this workflow.")
+        if format == "png":
+            data = PIC.as_png(str(wf.thumbnail))
+            if data is not None:
+                return Response(data, media_type="image/png", headers=FRESH)
         kind = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}[wf.thumbnail.suffix.lower()]
         return FileResponse(wf.thumbnail, media_type=kind, headers=FRESH)
 

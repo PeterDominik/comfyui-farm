@@ -8,8 +8,11 @@ prerender the plate to a PNG sequence (or use a movhistory .mov), then, on the S
      render ROP, a Fetch or a File COP), "Browse…", or a pasted path
   2. check the destination line (exact folder and file names, like the web form)
   3. Submit. The Queue tab follows the job (which workflow, on which machine); a Read node
-     (Houdini: a File COP) is created when it finishes. The Machines tab shows the farm's
-     GPU machines.
+     (Houdini: a File COP) is created when it finishes.
+
+The Submit tab reads as the dashboard's (decision 0245): the menus, the picked workflow's
+picture with what it does beside it, its fields, then "Publish when done" under a line. The
+farm's machines are on the dashboard, not here.
 
 Publishing (workflows that publish, when the farm has it switched on): "Publish when done"
 on the Submit tab, or Publish… on a finished job in the Queue (right-click). The show and
@@ -41,10 +44,7 @@ STATUS_COLORS = {"preparing": "#ecc98a", "queued": "#cdbdf0", "dispatched": "#b8
 COLUMNS = ["Job", "Shot / name", "Workflow", "Machine", "User", "Status", "Progress", "Wait", "Submitted", "Took",
            "Publish"]
 STATUS_COL, PROGRESS_COL, PUBLISH_COL = COLUMNS.index("Status"), COLUMNS.index("Progress"), COLUMNS.index("Publish")
-MACHINE_COLUMNS = ["#", "Machine", "Status", "GPU", "VRAM free", "Jobs", "Running", "ComfyUI", "Agent", "Last seen"]
-MACHINE_STATUS_COL = 2
 ACTIVE = ("queued", "preparing", "dispatched", "running", "postprocessing")
-ON_MACHINE = ("preparing", "dispatched", "running", "postprocessing")
 # The Nuke session's pipeline context: where a publish goes when the input path doesn't say.
 # RDO_CURRENT_ASSET in an asset's session is the pipeline's naming as read, not yet seen in one.
 RDO_ENV = {"show": "RDO_CURRENT_SHOW", "sequence": "RDO_CURRENT_SEQUENCE", "shot": "RDO_CURRENT_SHOT",
@@ -56,11 +56,8 @@ KIND_COLORS = {"asset": "#F2A33A", "sequence": "#B48CF0", "shot": "#6FCF8F"}
 PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("dispatching…", "#ecc98a"),
                   "dispatched": ("sent to Tractor", "#93d6a6"), "dry_run": ("dry run passed", "#93d6a6"),
                   "failed": ("publish failed", "#f0a59c")}
-# The workflow picker's pictures (decision 0226): the grid's cards, the search's list, the picked card.
-# Cards keep their size: a wider panel shows more of them across, never bigger ones.
-CARD_THUMB, HIT_THUMB, PICKED_THUMB = (160, 100), (64, 40), (160, 100)
-CARD_CELL = (CARD_THUMB[0] + 16, CARD_THUMB[1] + 46)    # a card: its picture and two lines of name
-CARD_ROWS = 2               # rows a page
+# The workflow picker's pictures (decisions 0226, 0245): the search's list, and the picked workflow's.
+HIT_THUMB, PICKED_THUMB = (64, 40), (160, 100)
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
 
 
@@ -114,16 +111,6 @@ def eta_text(plan_eta: dict | None) -> str:
     return out + "."
 
 
-def _gpu_name(worker: dict) -> str:
-    """'cuda:0 NVIDIA GeForce RTX 3090 : cudaMallocAsync' -> 'NVIDIA GeForce RTX 3090'."""
-    name = ((worker.get("gpu") or {}).get("name") or "").split(" : ")[0]
-    return name.split(" ", 1)[1] if name.startswith("cuda:") and " " in name else name
-
-
-def _gb(b) -> str:
-    return f"{b / 2**30:.1f} GB" if b else ""
-
-
 class PanelModel:
     """What the panel does, independent of Qt and Nuke."""
 
@@ -136,6 +123,7 @@ class PanelModel:
         self.sources: dict[str, str] = {}        # id -> Nuke node the input came from
         self._pub_options: dict[str, dict] = {}  # workflow -> its publish options
         self._thumbs: dict[str, bytes | None] = {}   # workflow -> its picture (thumb)
+        self.picture_format: str | None = None       # "png" where the DCC's Qt can't read WebP (Houdini's)
         self._sg_projects: tuple[float, dict] | None = None
         self._sg_entities: dict[str, tuple[float, dict]] = {}
 
@@ -229,33 +217,14 @@ class PanelModel:
                                                      "thumbnail": bool(w.get("thumbnail"))}))
         return [f for _, _, f in sorted(found, key=lambda x: (x[0], x[1]))[:limit]]
 
-    @staticmethod
-    def task_workflows(tree: list | None, provider: str | None, task: str | None) -> list[dict]:
-        """The picked task's workflows (the picture grid), artists' first as on the dashboard."""
-        p = next((x for x in tree or [] if x["name"] == provider), None)
-        t = next((x for x in (p or {}).get("tasks") or [] if (x.get("name") or "") == (task or "")), None)
-        flows = list((t or {}).get("workflows") or [])
-        return [w for w in flows if not w.get("hidden")] + [w for w in flows if w.get("hidden")]
-
-    @staticmethod
-    def paged(items: list, page: int, per: int = 6) -> tuple[list, int, int]:
-        """(this page's items, the page, how many pages): a page out of range is the nearest."""
-        pages = max(1, -(-len(items) // per))
-        page = max(0, min(pages - 1, page))
-        return items[page * per:page * per + per], page, pages
-
-    @staticmethod
-    def page_of(items: list, name: str | None, per: int = 6) -> int:
-        """The page a workflow is on in the grid (0 when it isn't there)."""
-        i = next((k for k, w in enumerate(items) if w["name"] == name), 0)
-        return i // per
-
     def thumb(self, name: str) -> bytes | None:
         """A workflow's picture, kept for the session; None when it has none or the farm
-        can't give it (an older farm): the grid then shows "no preview yet"."""
+        can't give it (an older farm): the panel then shows "no preview yet". As a PNG when
+        picture_format says so (decision 0245)."""
         if name not in self._thumbs:
             try:
-                self._thumbs[name] = self.client.thumbnail(name)
+                self._thumbs[name] = (self.client.thumbnail(name, fmt=self.picture_format) if self.picture_format
+                                      else self.client.thumbnail(name))
             except (farm.FarmError, AttributeError, OSError):
                 self._thumbs[name] = None
         return self._thumbs[name]
@@ -692,65 +661,6 @@ class PanelModel:
         return [job.get("short_id") or job["id"][:8], name, workflow, PanelModel.machine_of(job), job.get("user", ""),
                 status, progress, wait, _ago(job.get("created_at"), now), took, PanelModel.publish_cell(job)[0]]
 
-    # ------------------------------------------------------------ machines
-    @staticmethod
-    def machine_state(w: dict) -> tuple[str, str]:
-        """(what the machine is doing, a colour) for the Machines tab."""
-        nodes = w.get("farm_nodes") or {}       # its ComfyUI runs other farm nodes than its checkout
-        if nodes.get("state") == "restarting":
-            return ("restarting ComfyUI (new farm nodes)", "#e0a24a")
-        if nodes.get("state") == "syncing":     # comfyfarm comfyui sync is updating it
-            return ("updating ComfyUI (sync)", "#e0a24a")
-        if not w.get("online"):
-            return ("offline", "#e0675b")
-        if not w.get("connected"):
-            return ("ComfyUI connecting", "#e0a24a")
-        if nodes:
-            return ({"waiting": "new farm nodes: restarting ComfyUI when idle"}.get(nodes.get("state"),
-                                                                                    "farm nodes out of date"), "#e0a24a")
-        if w.get("drained"):                     # from the dashboard: finishes what it holds
-            held = w.get("held") or 0
-            return (f"draining ({held} job{'s' if held > 1 else ''} left)" if held else "drained: no new jobs",
-                    "#e0a24a")
-        if w.get("checked") is False:
-            return ("checking nodes", "#e0a24a")
-        if w.get("problems"):
-            return ("can't run " + ", ".join(sorted(w["problems"])), "#e0a24a")
-        return ("busy" if w.get("inflight") else "ready", "#93d6a6")
-
-    @staticmethod
-    def machine_row(w: dict, jobs: list[dict], now: float | None = None) -> list[str]:
-        now = now or time.time()
-        gpu = w.get("gpu") or {}
-        vram = f"{_gb(gpu.get('vram_free'))} of {_gb(gpu.get('vram_total'))}" if gpu.get("vram_total") else ""
-        running = [j.get("name") or j.get("short_id") or "" for j in jobs
-                   if j.get("worker") == w["name"] and j.get("status") in ON_MACHINE]
-        rank = w.get("rank")
-        return ["" if rank is None else str(rank), w["name"], PanelModel.machine_state(w)[0], _gpu_name(w), vram,
-                f"{w.get('inflight', 0)}/{w.get('max_inflight', 0)}", ", ".join(running),
-                w.get("comfyui_version") or "", (w.get("agent_version") or "").split("+")[-1],
-                _ago(w.get("last_seen"), now)]
-
-    @staticmethod
-    def machines(workers: list[dict]) -> list[dict]:
-        """In the order they get jobs (rank) of a workflow that hasn't run on their GPUs yet: a
-        job goes to the first free one that can run it. A workflow with run times goes to
-        its fastest GPU first (the dashboard's Run times tab)."""
-        return sorted(workers, key=lambda w: (w.get("rank") if w.get("rank") is not None else 10**9, w.get("name") or ""))
-
-    @staticmethod
-    def online(workers: list[dict]) -> int:
-        """Machines taking jobs (some may lack a workflow's nodes: see the Machines tab)."""
-        return sum(1 for w in workers if w.get("online") and w.get("connected") and w.get("checked") is not False
-                   and not w.get("farm_nodes") and not w.get("drained"))
-
-    @staticmethod
-    def summary(health: dict, workers: list[dict], user: str) -> str:
-        """One line above the tabs: how many machines are online, the queue, who you are."""
-        up = PanelModel.online(workers)
-        color = "#93d6a6" if workers and up == len(workers) else "#e0a24a"
-        return (f"<span style='color:{color}'>●</span> {up} of {len(workers)} machines online  ·  "
-                f"{health.get('queued', 0)} queued  ·  you are <b>{html.escape(user)}</b>")
 
 
 # ============================================================== Qt view
@@ -1121,6 +1031,9 @@ if QtWidgets is not None:
             super().__init__(parent)
             ComfyFarmPanel.instances.append(self)
             self.model = PanelModel()
+            # Houdini's Qt has no WebP plugin: its pictures come from the farm as PNGs (decision 0245).
+            formats = {bytes(f).decode().lower() for f in QtGui.QImageReader.supportedImageFormats()}
+            self.model.picture_format = None if "webp" in formats else "png"
             self.settings = QtCore.QSettings("ComfyFarm", "NukePanel")
             if not farm.base_url() and self.settings.value("farm_url"):
                 farm.set_url(str(self.settings.value("farm_url")))
@@ -1130,12 +1043,10 @@ if QtWidgets is not None:
             self.name_edit = None
             self._jobs: dict[str, dict] = {}       # shown in the table, by id
             self._selected_node: tuple[str, str] | None = None   # (node, input) from "From selected"
-            self._workers: list[dict] = []
             self._plan_seq = 0
             self._plan: dict | None = None             # the destination preview's answer
             self.pub_check = self.pub_fields = self.pub_host = None   # "Publish when done"
             self._polling = False
-            self._polls = 0
             self._build()
             self.plan_timer = QtCore.QTimer(self)
             self.plan_timer.setSingleShot(True)
@@ -1170,22 +1081,14 @@ if QtWidgets is not None:
             outer = QtWidgets.QVBoxLayout(self)
             outer.setContentsMargins(6, 6, 6, 6)
 
-            # One line above the tabs: the farm in short, its address, the dashboard.
-            head = QtWidgets.QHBoxLayout()
-            self.status_label = QtWidgets.QLabel("Connecting…")
+            # Above the tabs only when the farm can't be reached (decision 0245): the machines, the
+            # farm's address and the dashboard are on the dashboard.
+            self.status_label = QtWidgets.QLabel("")
             self.status_label.setTextFormat(QtCore.Qt.RichText)
-            self.url_edit = QtWidgets.QLineEdit(farm.base_url() or "")
-            self.url_edit.setPlaceholderText("http://comfyfarm01:8000")
-            self.url_edit.setToolTip("Farm address (normally from the shared folder's manager.json, or $COMFYFARM_URL)")
-            self.url_edit.editingFinished.connect(self._url_changed)
-            dash = QtWidgets.QPushButton("Dashboard")
-            dash.setToolTip("Open the web dashboard")
-            dash.clicked.connect(lambda *_: self._open_dashboard())
-            head.addWidget(self.status_label, 1)
-            head.addWidget(QtWidgets.QLabel("Farm:"))
-            head.addWidget(self.url_edit)
-            head.addWidget(dash)
-            outer.addLayout(head)
+            self.status_label.setWordWrap(True)
+            self.status_label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            self.status_label.hide()
+            outer.addWidget(self.status_label)
 
             self.tabs = QtWidgets.QTabWidget()
             outer.addWidget(self.tabs, 1)
@@ -1226,48 +1129,11 @@ if QtWidgets is not None:
                 pickers.addWidget(combo, i, 1)
             pickers.setColumnStretch(1, 1)
             tl.addLayout(pickers)
-            # The picked task's workflows as pictures, a page at a time; a click picks.
-            pager = QtWidgets.QHBoxLayout()
-            self.grid_label = QtWidgets.QLabel("")
-            self.grid_label.setStyleSheet("QLabel { color: #8a8a8a; }")
-            self.prev_btn, self.next_btn = QtWidgets.QPushButton("‹"), QtWidgets.QPushButton("›")
-            self.page_label = QtWidgets.QLabel("")
-            for b, step in ((self.prev_btn, -1), (self.next_btn, 1)):
-                b.setFixedWidth(28)
-                b.clicked.connect(lambda *_, d=step: self._turn_page(d))
-            pager.addWidget(self.grid_label, 1)
-            pager.addWidget(self.prev_btn)
-            pager.addWidget(self.page_label)
-            pager.addWidget(self.next_btn)
-            self.pager_host = QtWidgets.QWidget()
-            self.pager_host.setLayout(pager)
-            pager.setContentsMargins(0, 0, 0, 0)
-            tl.addWidget(self.pager_host)
-            self.grid = QtWidgets.QListWidget()
-            self.grid.setViewMode(QtWidgets.QListView.IconMode)
-            self.grid.setMovement(QtWidgets.QListView.Static)
-            self.grid.setResizeMode(QtWidgets.QListView.Adjust)
-            self.grid.setWrapping(True)
-            self.grid.setWordWrap(True)
-            self.grid.setUniformItemSizes(True)
-            self.grid.setIconSize(QtCore.QSize(*CARD_THUMB))
-            self.grid.setGridSize(QtCore.QSize(*CARD_CELL))
-            self.grid.setSpacing(0)
-            self.grid.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-            self.grid.setFrameShape(QtWidgets.QFrame.NoFrame)
-            self.grid.setStyleSheet("QListWidget { background: transparent; }")
-            self.grid.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-            # The picked one framed in Rodeo's gold, its name still readable (no selection fill).
-            self.grid.setStyleSheet("QListWidget { background: transparent; } "
-                                    "QListWidget::item:selected { border: 2px solid #A68B4D; "
-                                    "background: rgba(166, 139, 77, 40); color: palette(text); }")
-            self.grid.itemClicked.connect(lambda item: self._pick(item.data(QtCore.Qt.UserRole)))
-            tl.addWidget(self.grid)
-            self._page = 0
             self._pixmaps: dict[str, object] = {}       # workflow -> QPixmap, once loaded
             self._asked: set[str] = set()                # pictures asked of the farm
-            # The card: its picture, where it is, what it does, where it runs, off-site, not on
-            # this show, problems.
+            # The picked workflow alone, as on the dashboard (decision 0245): its picture on the
+            # left; where it is, what it does, where it runs, off-site, not on this show and
+            # problems on the right; its fields under them.
             card = QtWidgets.QHBoxLayout()
             self.pic_label = QtWidgets.QLabel()
             self.pic_label.setFixedSize(*PICKED_THUMB)
@@ -1353,23 +1219,7 @@ if QtWidgets is not None:
             bl.addWidget(self.table, 1)
             self.tabs.addTab(queue, "Queue")
 
-            # Machines: the farm's GPU machines and what they're doing.
-            machines = QtWidgets.QWidget()
-            ml = QtWidgets.QVBoxLayout(machines)
-            self.machines = QtWidgets.QTreeWidget()
-            self.machines.setColumnCount(len(MACHINE_COLUMNS))
-            self.machines.setHeaderLabels(MACHINE_COLUMNS)
-            self.machines.setRootIsDecorated(False)
-            self.machines.setUniformRowHeights(True)
-            self.machines.setAlternatingRowColors(True)
-            ml.addWidget(self.machines, 1)
-            self.machines_note = QtWidgets.QLabel("")
-            self.machines_note.setWordWrap(True)
-            self.machines_note.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-            ml.addWidget(self.machines_note)
-            self.tabs.addTab(machines, "Machines")
-
-            self.tabs.setCurrentIndex(int(self.settings.value("tab", 0) or 0))
+            self.tabs.setCurrentIndex(min(int(self.settings.value("tab", 0) or 0), self.tabs.count() - 1))
             self.tabs.currentChanged.connect(self._tab_changed)
 
         def _tab_changed(self, index):
@@ -1378,19 +1228,21 @@ if QtWidgets is not None:
 
         # -------------------------------------------------------- farm / workflows
         def _connect(self):
-            self.status_label.setText("Connecting…")
             show = PanelModel.rdo_context().get("show")      # the session's: what its menus may offer
-            self._async(lambda: (farm.health(), farm.workers(), self.model.load_workflows(),
-                                 self.model.load_catalog(show)), self._connected)
+            self._async(lambda: (self.model.load_workflows(), self.model.load_catalog(show)), self._connected)
+
+        def _show_error(self, error):
+            """The farm can't be reached (or refused): said above the tabs until it answers again."""
+            self.status_label.setText(f"<span style='color:#e0675b'>{html.escape(str(error))}</span>" if error else "")
+            self.status_label.setVisible(bool(error))
 
         def _connected(self, result, error):
+            self._show_error(error)
             if error:
-                self.status_label.setText(f"<span style='color:#e0675b'>{html.escape(str(error))}</span>")
                 return
-            health, workers, workflows, _ = result
+            workflows, _ = result
             if getattr(host, "catalog_loaded", None) is not None:       # Houdini: its right-click menu
                 host.catalog_loaded(self.model.catalog, workflows)
-            self._show_status(health, workers)
             self._fill_pickers(workflow=self.wf_combo.currentData() or self.settings.value("workflow"))
             self._workflow_changed()
             self._poll(force=True)
@@ -1409,7 +1261,7 @@ if QtWidgets is not None:
             picker alone, listing every workflow as before."""
             tree = self.model.catalog
             for w in (self.prov_label, self.prov_combo, self.task_label, self.task_combo, self.search_edit,
-                      self.pager_host, self.grid, self.pic_label):
+                      self.pic_label):
                 w.setVisible(tree is not None)
             if tree is None:
                 items = [(wf["name"], wf["label"] + ("" if wf["enabled"] else "  (disabled)"))
@@ -1471,7 +1323,7 @@ if QtWidgets is not None:
 
         def _want_pictures(self, entries):
             """Ask the farm for the pictures not asked yet, in the background, one request
-            after another; the grid, the list and the card are redrawn as they come."""
+            after another; the search's list and the picked one are redrawn as they come."""
             names = [w["name"] for w in entries if w.get("thumbnail") and w["name"] not in self._asked]
             if not names:
                 return
@@ -1483,9 +1335,8 @@ if QtWidgets is not None:
                 return
             for name, data in result.items():
                 image = QtGui.QImage.fromData(data) if data else QtGui.QImage()
-                if not image.isNull():      # a Qt without the WebP plugin can't read it: no picture
+                if not image.isNull():      # unreadable (a WebP from a farm too old to send PNGs): none
                     self._pixmaps[name] = QtGui.QPixmap.fromImage(image)
-            self._draw_grid()
             self._draw_hits()
             wf = self._wf()
             if wf:
@@ -1493,57 +1344,13 @@ if QtWidgets is not None:
 
         def _draw_picture(self, wf):
             self.pic_label.setPixmap(self._icon(wf["name"], PICKED_THUMB).pixmap(*PICKED_THUMB))
-
-        def _draw_grid(self, follow=False):
-            """The picked task's workflows, a page of them; `follow`: turn to the picked one's page."""
-            tree = self.model.catalog
-            if tree is None:
-                return
-            flows = PanelModel.task_workflows(tree, self.prov_combo.currentData(), self.task_combo.currentData())
-            picked = self.wf_combo.currentData()
-            cols = self._columns()
-            per = cols * CARD_ROWS
-            if follow:
-                self._page = PanelModel.page_of(flows, picked, per)
-            shown, self._page, pages = PanelModel.paged(flows, self._page, per)
-            rows = max(1, -(-len(shown) // cols))
-            self.grid.setFixedHeight(rows * CARD_CELL[1] + 4)       # only the rows it has
-            self.grid_label.setText(f"{self.task_combo.currentText().upper()} · {len(flows)} workflow"
-                                    f"{'' if len(flows) == 1 else 's'}")
-            self.page_label.setText(f"{self._page + 1} / {pages}")
-            self.prev_btn.setEnabled(self._page > 0)
-            self.next_btn.setEnabled(self._page < pages - 1)
-            self.grid.blockSignals(True)
-            self.grid.clear()
-            for w in shown:
-                item = QtWidgets.QListWidgetItem(self._icon(w["name"], CARD_THUMB), PanelModel.workflow_text(w))
-                item.setData(QtCore.Qt.UserRole, w["name"])
-                item.setToolTip(w.get("description") or "")
-                item.setTextAlignment(QtCore.Qt.AlignHCenter | QtCore.Qt.AlignTop)
-                self.grid.addItem(item)
-                if w["name"] == picked:
-                    item.setSelected(True)
-            self.grid.blockSignals(False)
-            self._want_pictures(shown)
-
-        def _columns(self) -> int:
-            """How many cards fit across the panel (a page is two rows of them)."""
-            return max(1, (self.grid.viewport().width() - 4) // CARD_CELL[0])
+            self._want_pictures([wf])
 
         def resizeEvent(self, event):  # noqa: N802 (Qt naming)
-            """As many cards across as fit, two rows a page; the search's list closes."""
+            """The search's list closes: it was placed for the old size."""
             super().resizeEvent(event)
-            if not hasattr(self, "grid"):
-                return
-            cols = self._columns()
-            if cols != getattr(self, "_cols", None):
-                self._cols = cols
-                self._draw_grid(follow=True)
-            self.hits.hide()
-
-        def _turn_page(self, step):
-            self._page += step
-            self._draw_grid()
+            if hasattr(self, "hits"):
+                self.hits.hide()
 
         def _search_changed(self, text):
             self._hit_rows = PanelModel.search(self.model.catalog, text)
@@ -1607,53 +1414,6 @@ if QtWidgets is not None:
                     self._draw_hits()
             return super().eventFilter(obj, event)
 
-        def _show_status(self, health, workers):
-            self._workers = workers
-            self.status_label.setText(PanelModel.summary(health, workers, self.model.user))
-            self.tabs.setTabText(2, f"Machines ({PanelModel.online(workers)}/{len(workers)} online)")
-            self._fill_machines()
-
-        def _fill_machines(self):
-            now = time.time()
-            jobs = list(self._jobs.values())
-            self.machines.clear()
-            notes = []
-            for w in PanelModel.machines(self._workers):
-                item = QtWidgets.QTreeWidgetItem(PanelModel.machine_row(w, jobs, now))
-                state, color = PanelModel.machine_state(w)
-                item.setForeground(MACHINE_STATUS_COL, QtGui.QBrush(QtGui.QColor(color)))
-                tip = (w.get("farm_nodes") or {}).get("message") or w.get("error") or \
-                    "; ".join(f"{wf}: {'; '.join(p)}" for wf, p in (w.get("problems") or {}).items())
-                skips = "; ".join(f"not for {wf} ({why})" for wf, why in (w.get("skips") or {}).items())
-                tip = "\n".join(t for t in (tip, skips) if t)
-                item.setToolTip(MACHINE_STATUS_COL, tip)
-                item.setToolTip(0, "The order machines get jobs in: a job goes to the first free one that can run it")
-                self.machines.addTopLevelItem(item)
-                if w.get("farm_nodes"):
-                    notes.append(f"<b>{html.escape(w['name'])}</b>: {html.escape(w['farm_nodes'].get('message') or '')}")
-                elif w.get("problems"):
-                    notes.append(f"<b>{html.escape(w['name'])}</b> can't run "
-                                 + "; ".join(f"{html.escape(wf)} ({html.escape(p[0])})" for wf, p in w["problems"].items()))
-                elif w.get("error") and not w.get("online"):
-                    notes.append(f"<b>{html.escape(w['name'])}</b>: {html.escape(w['error'])}")
-            for col in range(len(MACHINE_COLUMNS)):
-                self.machines.resizeColumnToContents(col)
-            self.machines_note.setText("<br>".join(notes) if notes else
-                                       ("" if self._workers else "No machines have checked in."))
-
-        def _url_changed(self):
-            url = self.url_edit.text().strip().rstrip("/")
-            if url == (farm.base_url() or ""):
-                return
-            farm.set_url(url or None)
-            self.settings.setValue("farm_url", url)
-            self._connect()
-
-        def _open_dashboard(self):
-            import webbrowser
-            if farm.base_url():
-                webbrowser.open(farm.base_url() + "/")
-
         def _wf(self):
             return self.model.workflow(self.wf_combo.currentData()) if self.wf_combo.count() else None
 
@@ -1667,7 +1427,6 @@ if QtWidgets is not None:
                 return
             self.settings.setValue("workflow", wf["name"])
             self.desc_label.setText(self._crumb_html(wf) + PanelModel.card_html(wf, self.model.catalog))
-            self._draw_grid(follow=True)
             self._draw_picture(wf)
             for p in wf["params"]:
                 widget, row = self._field(wf, p)
@@ -1694,12 +1453,18 @@ if QtWidgets is not None:
             check.setToolTip("A Nuke template rendered with the frames on Tractor (Daiquiri), with a daily "
                              "in Artist Review")
             host = QtWidgets.QWidget()
-            QtWidgets.QVBoxLayout(host).setContentsMargins(12, 0, 0, 0)
+            QtWidgets.QVBoxLayout(host).setContentsMargins(0, 0, 0, 0)
             host.setVisible(False)
             check.setEnabled(False)
             check.toggled.connect(host.setVisible)
-            self.form.addRow("", check)
-            self.form.addRow("", host)
+            # Its own group under a line, from the panel's left edge like the fields' names
+            # (decision 0245), not indented under the fields.
+            line = QtWidgets.QFrame()
+            line.setFrameShape(QtWidgets.QFrame.HLine)
+            line.setFrameShadow(QtWidgets.QFrame.Sunken)
+            self.form.addRow(line)
+            self.form.addRow(check)
+            self.form.addRow(host)
             self.pub_check, self.pub_host = check, host
 
             def done(options, error):
@@ -1947,24 +1712,20 @@ if QtWidgets is not None:
             if self._polling or (not force and not self.isVisible() and not self.model.session_jobs):
                 return
             self._polling = True
-            self._polls += 1
-            header = force or self._polls % 5 == 0 or self.tabs.currentIndex() == 2   # machines: every poll
             mine, active = self.mine_check.isChecked(), self.active_check.isChecked()
 
             def work():
-                jobs, finished = self.model.poll(mine=mine, active_only=active, limit=150)
-                status = (farm.health(), farm.workers()) if header else None
-                return jobs, finished, status
+                return self.model.poll(mine=mine, active_only=active, limit=150)
 
             def done(result, error):
                 self._polling = False
+                self._show_error(error)
                 if error:
-                    self.status_label.setText(f"<span style='color:#e0675b'>{html.escape(str(error))}</span>")
                     return
-                jobs, finished, status = result
+                if not self.model.workflows:        # the farm answers again after a failed start
+                    self._connect()
+                jobs, finished = result
                 self._fill_table(jobs)
-                if status:
-                    self._show_status(*status)   # after the jobs: the Machines tab lists what each runs
                 for job in finished:
                     self._job_finished(job)
             self._async(work, done)
