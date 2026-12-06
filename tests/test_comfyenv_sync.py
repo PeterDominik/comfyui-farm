@@ -209,6 +209,23 @@ class SyncTests(unittest.TestCase):
         self.plan(force=True).steps[0].run()
         self.assertIn("0.33.0", (self.farm.comfy / "comfyui_version.py").read_text())
 
+    @unittest.skipIf(os.name == "nt", "Windows has no executable bit")
+    def test_a_change_of_file_mode_alone_isnt_a_local_change(self):
+        """A folder copied from a Windows share, or a chmod -R, marks every file executable: git calls
+        them modified, but nothing was edited, so the checkout goes ahead without --force (decision 0245)."""
+        for f in (self.farm.comfy / "comfyui_version.py", *self.farm.comfy.glob("*.py")):
+            f.chmod(0o755)
+        self.assertIn("comfyui_version.py", Y.git(self.farm.comfy, "status", "--porcelain"))
+        self.plan().steps[0].run()
+        self.assertIn("0.33.0", (self.farm.comfy / "comfyui_version.py").read_text())
+        # An edit is still one, mode or not.
+        Y.git(self.farm.comfy, "checkout", "--quiet", "--force", "--detach", self.core[0])
+        write(self.farm.comfy / "comfyui_version.py", '__version__ = "edited"\n')
+        (self.farm.comfy / "comfyui_version.py").chmod(0o755)
+        with self.assertRaises(Y.SyncError) as e:
+            self.plan().steps[0].run()
+        self.assertIn("has local changes", str(e.exception))
+
     def test_a_pack_that_isnt_a_git_checkout_is_replaced_by_one(self):
         ltx = self.farm.comfy / "custom_nodes" / "ComfyUI-LTXVideo"
         rmtree(ltx / ".git")
