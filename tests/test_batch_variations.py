@@ -264,15 +264,29 @@ class ThePage(unittest.TestCase):
 
     def test_its_jobs_named_and_its_table_kept(self):
         self.assertIn("name: row.vals ? bVarName(row) : null", self.js)
-        self.assertIn("src: batch.src, q: batch.q, v: batch.v,", self.js)
+        self.assertIn("src: batch.src, q: batch.q, v: batch.v, rows: bRowsSaved(batch.rows),", self.js)
         self.assertIn("job: r.job || null, label: r.label, vals: r.vals", self.js)
         self.assertIn("const BATCH_VARY_MAX = 64;", self.js)
         self.assertIn('const BATCH_SRCS = ["playlist", "query", "variations"];', self.js)
 
+    def test_each_source_keeps_its_own_table(self):
+        # Decision 0253: switching Playlist, ShotGrid query and Variations puts the shown table away
+        # under the source it came from and brings the other's back; kept in this browser too.
+        swap = self.js[self.js.index("function bSwapTable(src)"):self.js.index("function bSetSrc(")]
+        self.assertIn("batch.tabs[from] = { link: batch.link, playlist: batch.playlist, rows: batch.rows, why: batch.why };", swap)
+        self.assertIn('const t = batch.tabs[src] || { link: "", playlist: null, rows: [], why: "" };', swap)
+        self.assertIn("bSwapTable(src);\n  batch.src = src;", self.js)
+        self.assertIn("tabs: Object.fromEntries(Object.entries(batch.tabs)", self.js)
+        self.assertIn("batch.tabs = Object.fromEntries(Object.entries(saved.tabs || {})", self.js)
+        # A playlist or query still loading when another source is picked fills its own table.
+        self.assertIn("else batch.tabs[src] = { link, playlist, rows, why: \"\" };", self.js)
+        # Another workflow changes every source's rows, checked again when shown.
+        self.assertIn("for (const t of [batch, ...Object.values(batch.tabs)]) {", self.js)
+
     def test_when_each_job_is_done(self):
         # Under the workflow, on every source: the fill's Publish, step, template, description and dry run.
-        panel = self.html[self.html.index('<div class="wfpanel">', self.html.index('id="tab-batch"')):]
-        panel = panel[:panel.index('<div class="bsrc" id="srcPlaylist">')]
+        panel = self.html[self.html.index('<div class="wfpanel bstep">', self.html.index('id="tab-batch"')):]
+        panel = panel[:panel.index('class="lbl">Step 2 of 3</span>')]
         self.assertIn('<div class="bpub" id="bPub" hidden></div>', panel)
         for name in ("$publish", "$step", "$template", "$description", "$dry"):
             self.assertIn(f'data-pub="{name}"', self.js)

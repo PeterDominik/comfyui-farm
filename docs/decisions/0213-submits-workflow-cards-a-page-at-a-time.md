@@ -31,3 +31,5 @@ A task that fits one page shows no page buttons. Batch shows only the picked wor
 (decision 0082) and is unchanged.
 `catalogPages`, `catalogArtistsFirst` and `catalogCardLabel` touch no page;
 `tests/test_dashboard_catalog.py` (`Pages`) holds them.
+
+Later: decision 0253 shows the picked workflow alone in place of the cards.

@@ -16,7 +16,7 @@
 // state, switchWorkflow). Its entry points: catalogInit() once the workflows are loaded,
 // catalogShow(name) to pick a workflow on Submit (a deep link), and catalogPicker() for
 // another tab's pickers (batch.js). catalogPick(), catalogWhere(), catalogOnly(),
-// catalogSearch(), catalogPages() and the label functions touch no page, so a test runs them
+// catalogSearch() and the label functions touch no page, so a test runs them
 // alone (tests/test_dashboard_catalog.py).
 "use strict";
 
@@ -41,23 +41,6 @@ function catalogWorkflowLabel(w) {
 // would be lost among them.
 function catalogArtistsFirst(ws) {
   return [...(ws || []).filter(w => !w.hidden), ...(ws || []).filter(w => w.hidden)];
-}
-
-// A workflow's name on its card: its picture says when it is hidden from artists.
-function catalogCardLabel(w) {
-  return w.label + (w.enabled === false ? " (turned off)" : "");
-}
-
-// Which of a task's cards show (decision 0213): `per` a page, page `page` (from 0) of them, kept
-// in range. {page, pages, from, to: the slice, buttons: the page numbers to offer, null for a gap},
-// the first, the last, and the pages either side of this one.
-function catalogPages(count, per, page) {
-  const pages = Math.max(1, Math.ceil(count / Math.max(1, per)));
-  const at = Math.min(Math.max(0, page || 0), pages - 1);
-  const shown = [...new Set([0, at - 1, at, at + 1, pages - 1])].filter(x => x >= 0 && x < pages).sort((a, b) => a - b);
-  const buttons = [];
-  shown.forEach((x, i) => { if (i && x - shown[i - 1] > 1) buttons.push(null); buttons.push(x); });
-  return { page: at, pages, from: at * per, to: Math.min(count, (at + 1) * per), buttons };
 }
 
 // Where a workflow is in the menus: {provider, task} as the pickers' values ("" for no
@@ -144,18 +127,14 @@ function catalogPath(name) {
 }
 
 // The pickers of one tab, drawn from `tree`: three menus (ids.provider, ids.task, ids.workflow),
-// a search field and its list (ids.search, ids.results) and, where the tab has one, the cards
-// of the picked task's workflows with their pictures (ids.cards, headed by ids.cardsHead), two
-// rows a page with their page buttons (ids.pager, decision 0213), or the picked workflow alone
-// with its picture and description (ids.picked: Batch, decision 0082).
+// a search field and its list (ids.search, ids.results), and the picked workflow alone with its
+// picture and description (ids.picked: every tab, decisions 0082, 0253; the Nuke and Houdini
+// panels show it the same way).
 // onPick(name) runs after a workflow is picked by any of them; show(name) picks one without it.
 function catalogPicker(tree, ids, onPick) {
   const el = id => (id ? $(id) : null);
-  const search = el(ids.search), list = el(ids.results), cards = el(ids.cards), head = el(ids.cardsHead);
-  const picked = el(ids.picked);
-  const pager = el(ids.pager);
+  const search = el(ids.search), list = el(ids.results), picked = el(ids.picked);
   let hits = [], at = 0;
-  let shown = null, page = 0, per = 0;          // the cards' pick, their page, and how many a page
 
   function fill(choice) {
     const pick = catalogPick(tree, choice.provider, choice.task, choice.workflow);
@@ -167,66 +146,22 @@ function catalogPicker(tree, ids, onPick) {
     put(ids.provider, pick.providers, pick.provider);
     put(ids.task, pick.tasks, pick.task);
     put(ids.workflow, pick.workflows, pick.workflow);
-    drawCards(pick);
+    drawPicked(pick);
     return pick;
   }
-  // Two rows of cards a page, as many a row as the grid's width takes; six when it isn't drawn yet.
-  function perPage() {
-    const cols = getComputedStyle(cards).gridTemplateColumns.split(" ").filter(x => /px$/.test(x)).length;
-    return 2 * (cols || 6);
-  }
-  // The picked task's cards: the page that holds the picked workflow, or page `keep` when one of
-  // the page buttons was pressed. With no page buttons to press, all of them.
-  function drawCards(pick, keep = null) {
-    if (picked) drawPicked(pick);
-    if (!cards) return;
-    shown = pick;
-    const p = tree.find(x => x.name === pick.provider);
-    const t = p && (p.tasks || []).find(x => (x.name ?? "") === pick.task);
-    const ws = catalogArtistsFirst(t ? t.workflows : []);
-    per = pager ? perPage() : Math.max(1, ws.length);
-    const mine = Math.max(0, ws.findIndex(w => w.name === pick.workflow));
-    const pg = catalogPages(ws.length, per, keep ?? Math.floor(mine / per));
-    page = pg.page;
-    const hid = ws.filter(w => w.hidden).length;
-    const many = `${ws.length} workflow${ws.length === 1 ? "" : "s"}`
-      + (pg.pages > 1 ? ` · ${pg.from + 1}–${pg.to}` : "");
-    const help = hid && hid < ws.length
-      ? `For artists first (${ws.length - hid}), then the ${hid} hidden from artists, marked on their picture`
-      : "Pictures from each workflow folder's thumbnail.webp";
-    if (head) head.innerHTML = t ? `<span class="lbl">${esc(t.label)} <span class="faint">· ${many}</span></span>`
-      + `<span class="help">${help}</span>` : "";
-    if (pager) pager.innerHTML = pg.pages < 2 ? "" : drawPager(pg, t.label);
-    cards.innerHTML = ws.slice(pg.from, pg.to).map(w => {
-      const on = w.name === pick.workflow;
-      return `<button type="button" class="wfcard${on ? " on" : ""}"
-        data-wf="${esc(w.name)}" title="${esc(w.description || "")}" aria-pressed="${on}">
-        <span class="wfthumb">${w.thumbnail ? `<img src="${esc(catalogThumb(w.name))}" alt="" loading="lazy">`
-          : `<span class="nopic">no preview yet</span>`}
-          <span class="tags">${p?.offsite ? '<span class="lbl offsite">Off-site</span>' : ""}${w.hidden
-            ? '<span class="lbl hidtag">Hidden from artists</span>' : ""}</span></span>
-        <span class="wftext"><span class="wfname">${esc(catalogCardLabel(w))}</span>
-        <span class="wfdesc">${esc(w.description || "")}</span></span></button>`;
-    }).join("");
-  }
-  // ‹ 1 … 4 5 6 … 9 ›: the page buttons under the cards.
-  function drawPager(pg, task) {
-    const go = (n, label, text, on = false) => `<button type="button" data-page="${n}" aria-label="${label}"`
-      + `${on ? ' class="on" aria-current="page"' : ""}${n < 0 || n >= pg.pages ? " disabled" : ""}>${text}</button>`;
-    return `<div class="seg" role="group" aria-label="Pages of ${esc(task)}'s workflows">`
-      + go(pg.page - 1, "Previous page", "‹")
-      + pg.buttons.map(n => n === null ? '<span class="gap" aria-hidden="true">…</span>'
-        : go(n, `Page ${n + 1} of ${pg.pages}`, n + 1, n === pg.page)).join("")
-      + go(pg.page + 1, "Next page", "›") + "</div>";
-  }
+  // Its picture on the left (tagged Off-site, or Hidden from artists), where it is in the menus,
+  // its name and what it does on the right.
   function drawPicked(pick) {
+    if (!picked) return;
     const p = tree.find(x => x.name === pick.provider);
     const t = p && (p.tasks || []).find(x => (x.name ?? "") === pick.task);
     const w = t && (t.workflows || []).find(x => x.name === pick.workflow);
     picked.innerHTML = w ? `<span class="wfthumb">${w.thumbnail ? `<img src="${esc(catalogThumb(w.name))}" alt="">`
-        : `<span class="nopic">no preview yet</span>`}${p.offsite ? '<span class="lbl offsite">Off-site</span>' : ""}</span>
+        : `<span class="nopic">no preview yet</span>`}<span class="tags">${p.offsite ? '<span class="lbl offsite">Off-site</span>'
+        : ""}${w.hidden ? '<span class="lbl hidtag">Hidden from artists</span>' : ""}</span></span>
       <span class="wftext"><span class="lbl">${esc(`${catalogProviderLabel(p)} › ${t.label}`)}</span>
-      <span class="wfname">${esc(catalogWorkflowLabel(w))}</span><span class="wfdesc">${esc(w.description || "")}</span></span>`
+      <span class="wfname">${esc(w.label + (w.enabled === false ? " (turned off)" : ""))}</span>
+      <span class="wfdesc">${esc(w.description || "")}</span></span>`
       : "";
   }
   function show(name) {
@@ -260,18 +195,8 @@ function catalogPicker(tree, ids, onPick) {
 
   $(ids.provider).onchange = () => { fill({ provider: $(ids.provider).value }); onPick($(ids.workflow).value); };
   $(ids.task).onchange = () => { fill({ provider: $(ids.provider).value, task: $(ids.task).value }); onPick($(ids.workflow).value); };
-  $(ids.workflow).onchange = () => { drawCards(catalogPick(tree, $(ids.provider).value, $(ids.task).value, $(ids.workflow).value));
+  $(ids.workflow).onchange = () => { drawPicked(catalogPick(tree, $(ids.provider).value, $(ids.task).value, $(ids.workflow).value));
                                      onPick($(ids.workflow).value); };
-  if (cards) cards.onclick = e => { const b = e.target.closest("[data-wf]"); if (b) pick(b.dataset.wf); };
-  if (pager) pager.onclick = e => {
-    const b = e.target.closest("button[data-page]");
-    if (b && !b.disabled && shown) drawCards(shown, Number(b.dataset.page));
-  };
-  // A wider or narrower page takes more or fewer cards a row: the same two rows, the page that
-  // holds the first card shown. Also when the tab first shows, its grid drawn at last.
-  if (cards && pager && window.ResizeObserver) new ResizeObserver(() => {
-    if (shown && perPage() !== per) drawCards(shown, Math.floor(page * per / perPage()));
-  }).observe(cards);
   if (search && list) {
     search.oninput = () => { hits = catalogSearch(tree, search.value); at = 0; drawList(); };
     search.onfocus = () => { if (search.value.trim()) drawList(); };
@@ -314,8 +239,7 @@ async function catalogInit() {
   $("#catalogPickers").classList.toggle("plain", !catalogTree);
   if (!catalogTree) return;
   catalogSubmit = catalogPicker(catalogTree, { provider: "#provSelect", task: "#taskSelect", workflow: "#wfSelect",
-                                               search: "#wfSearch", results: "#wfResults", cards: "#wfCards",
-                                               cardsHead: "#wfCardsHead", pager: "#wfPager" },
+                                               search: "#wfSearch", results: "#wfResults", picked: "#wfPicked" },
                                 () => switchWorkflow());
   catalogSubmit.fill({});
 }

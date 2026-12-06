@@ -97,13 +97,6 @@
   .wfnone { padding: 10px; color: var(--muted); font-size: 13px; }
   .wfthumb { display: block; background: var(--panel2); border-radius: 4px; overflow: hidden; }
   .wfthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  /* Submit's cards: the picked task's workflows, each with its picture (decision 0079) */
-  .wfcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 14px 14px 0; }
-  .wfcards:empty { display: none; }
-  .wfcard { display: grid; gap: 6px; padding: 6px; text-align: left; align-content: start; }
-  .wfcard .wfthumb { aspect-ratio: 1; }
-  .wfcard .wfname { font-size: 12px; line-height: 1.3; }
-  .wfcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   input, select, textarea, button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
   input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
   textarea { width: 100%; min-height: 54px; resize: vertical; }
@@ -434,7 +427,7 @@
   .seg button { border: 0; min-height: 40px; padding: 0 16px; font: 600 10px var(--font-wide); letter-spacing: .16em; color: var(--label); }
   .seg button.on { background: var(--text); color: var(--bg); }
   .seg button:disabled { color: var(--faint); opacity: .6; }
-  nav.tabs button, .wfcard, .wfhit { min-height: 0; }
+  nav.tabs button, .wfhit { min-height: 0; }
   /* The workflow panel: a search, or the three menus, then the picked task's workflows as cards */
   .wfpanel { background: var(--panel); border: 1px solid var(--line); padding: 24px; display: flex; flex-direction: column; gap: 16px;
              position: relative; z-index: 2; min-width: 0; }
@@ -454,41 +447,26 @@
   .wfhit.on, .wfhit:hover { background: var(--selbg); box-shadow: inset 2px 0 0 var(--accent); }
   .wfhit .wfthumb { width: 64px; height: 40px; border: 1px solid var(--line); }
   .wfhittext b { font-weight: 600; }
-  /* Batch: the picked workflow alone, its picture beside its name and description (decision 0082) */
-  .wfpicked { display: flex; gap: 16px; align-items: center; border-top: 1px solid var(--line); padding-top: 16px; min-width: 0; }
+  /* Every tab, as in the Nuke and Houdini panels: the picked workflow alone, its picture on the left, where it
+     is, its name and what it does on the right, the form under them (decisions 0082, 0253) */
+  .wfpicked { display: flex; gap: 20px; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 16px; min-width: 0; }
   .wfpicked:empty, .pickers.plain ~ .wfpicked { display: none; }
-  .wfpicked .wfthumb { width: 160px; flex: none; aspect-ratio: 16 / 10; border: 1px solid var(--line); }
-  .wfpicked .wftext { padding: 0; gap: 4px; }
-  .wfpicked .wfname { font-weight: 600; font-size: 16px; }
-  .wfpicked .wfdesc { -webkit-line-clamp: 3; max-width: 900px; }
-  .cardshead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
-  .cardshead:empty, .pickers.plain ~ .cardshead { display: none; }
-  .wfcards { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; padding: 0; }
-  .wfcard { display: flex; flex-direction: column; padding: 0; gap: 0; background: var(--field); border: 1px solid var(--line);
-            border-radius: 2px; overflow: hidden; text-align: left; font: 14px/1.45 var(--font); letter-spacing: 0; text-transform: none;
-            color: var(--text); }
-  .wfcard:hover { border-color: var(--line2); }
-  .wfcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .wfpicked .wfthumb { width: 200px; flex: none; aspect-ratio: 16 / 10; border: 1px solid var(--line); }
+  .wfpicked .wftext { padding: 0; gap: 6px; }
+  .wfpicked .wfname { font-weight: 600; font-size: 18px; }
+  .wfpicked .wfdesc { display: block; font-size: 13px; max-width: 900px; }
   .wfthumb { position: relative; display: flex; align-items: center; justify-content: center; border-radius: 0;
              background: var(--thumb) repeating-linear-gradient(135deg, transparent 0 10px, var(--hatch) 10px 11px); }
-  .wfcard .wfthumb { aspect-ratio: 16 / 10; border-bottom: 1px solid var(--line); }
   .wfthumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .wfthumb .nopic { font: 10px var(--mono); color: var(--faint); }
-  /* A card's tags sit on its picture: Off-site, and Hidden from artists on the workflows only admins see
+  /* The tags sit on the picture: Off-site, and Hidden from artists on the workflows only admins see
      (decision 0213) */
   .wfthumb .tags { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
   .wfthumb .tags .lbl, .wfthumb > .offsite { font-size: 9px; padding: 4px 6px; }
   .wfthumb > .offsite { position: absolute; top: 8px; left: 8px; }
   .wfthumb .offsite { background: var(--bg); color: var(--accent-text); }
   .wfthumb .hidtag { background: var(--text); color: var(--bg); }
-  /* Two rows of cards a page; the page buttons under them, in the middle */
-  .wfpager { display: flex; justify-content: center; }
-  .wfpager:empty, .pickers.plain ~ .wfpager { display: none; }
-  .wfpager .seg button { min-width: 40px; padding: 0 10px; justify-content: center; }
-  .wfpager .gap { display: inline-flex; align-items: center; justify-content: center; min-width: 32px;
-                  color: var(--faint); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
   .wftext { display: flex; flex-direction: column; gap: 3px; padding: 12px 12px 14px; min-width: 0; }
-  .wfcard .wfname { font-weight: 600; font-size: 14px; line-height: 1.3; color: var(--text); }
   .wfdesc { font-size: 12px; line-height: 1.4; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
             overflow: hidden; }
   .wfdesc:empty { display: none; }
@@ -524,6 +502,17 @@
   .bq label.qchk { flex-direction: row; align-items: center; min-height: 44px; font: 14px var(--font); letter-spacing: 0; text-transform: none;
                    color: var(--text); }
   #plInfo { padding: 0; font-size: 12px; }
+  /* Batch in three steps (decision 0253): the workflow and where the rows come from each a box as wide as
+     Submit's form, in the middle; the jobs' table the window's full width */
+  .bsteps { display: flex; flex-direction: column; gap: 28px; width: 100%; max-width: 1360px; margin: 0 auto; min-width: 0; }
+  .bstep .stephead, .bstep3 .stephead { padding-bottom: 14px; }
+  .bstep .stephead .bignum, .bstep3 .stephead .bignum { font-size: 40px; }
+  .bstep .stephead h3, .bstep3 .stephead h3 { font-size: 24px; }
+  .bstep .stephead #batchSrc { margin-left: auto; }
+  .bstep3 { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .bstep3 .stephead { border-bottom: 0; padding-bottom: 0; }
+  .bstep3 .btwrap:has(+ .vtools:not([hidden])) { margin-bottom: -16px; }   /* the tools on the table, under the step's gap */
+  .jobhead.bare { border-top: 0; padding-top: 0; }
   .btwrap:has(td.empty) #batchTable { width: 100%; }
   .btwrap { border-top: 1px solid var(--line); }
   #batchTable .b-stick, #batchTable .b-end { background: var(--sunk); }
@@ -805,9 +794,7 @@
           <select id="taskSelect" title="Task: what you want done"></select></div>
         <div class="field fwf"><label class="lbl" for="wfSelect">Workflow</label><select id="wfSelect"></select></div>
       </div>
-      <div class="cardshead" id="wfCardsHead"></div>
-      <div class="wfcards" id="wfCards" aria-label="The task's workflows"></div>
-      <div class="wfpager" id="wfPager"></div>
+      <div class="wfpicked" id="wfPicked" aria-live="polite"></div>
     </div>
     <form id="form" autocomplete="off"></form>
   </section>
@@ -815,14 +802,15 @@
   <section id="tab-batch" class="page" hidden>
     <div class="sechead pagehead">
       <div class="ptitle"><span class="lbl" id="batchKicker">One workflow, many shots</span><h2>Batch</h2></div>
-      <div class="seg" id="batchSrc" role="group" aria-label="Where the rows come from">
-        <button type="button" class="on" data-src="playlist" title="Rows from a ShotGrid Playlist, or Versions picked in ShotGrid">Playlist</button>
-        <button type="button" data-src="query" title="Rows from a ShotGrid search: show, sequences, shots, name, status, step…">ShotGrid query</button>
-        <button type="button" data-src="variations"
-          title="One input, a row for each combination of values picked for some fields (wedges)">Variations</button>
-      </div>
+      <span class="help phelp">Three steps: the workflow every row runs, where the rows come from, then the table of
+        jobs to check and submit.</span>
     </div>
-    <div class="wfpanel">
+    <!-- Batch in three steps (decision 0253): the workflow and the rows' source as wide as Submit's form, the
+         table the window's full width -->
+    <div class="bsteps">
+    <div class="wfpanel bstep">
+      <div class="stephead"><span class="bignum" aria-hidden="true">01</span><div class="stepname"><span
+        class="lbl">Step 1 of 3</span><h3>Workflow</h3></div></div>
       <div class="pickers plain" id="batchPickers">
         <div class="field wfsearch"><label class="lbl" for="bSearch">Find a workflow</label>
           <div class="searchbox"><svg class="searchicon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="bSearch" type="search" placeholder="Search by name, task or what it does"
@@ -839,6 +827,15 @@
       <div class="wfpicked" id="bPicked" aria-live="polite"></div>
       <div class="bpub" id="bPub" hidden></div>
     </div>
+    <div class="wfpanel bstep">
+      <div class="stephead"><span class="bignum" aria-hidden="true">02</span><div class="stepname"><span
+        class="lbl">Step 2 of 3</span><h3>Rows</h3></div>
+        <div class="seg" id="batchSrc" role="group" aria-label="Where the rows come from">
+          <button type="button" class="on" data-src="playlist" title="Rows from a ShotGrid Playlist, or Versions picked in ShotGrid">Playlist</button>
+          <button type="button" data-src="query" title="Rows from a ShotGrid search: show, sequences, shots, name, status, step…">ShotGrid query</button>
+          <button type="button" data-src="variations"
+            title="One input, a row for each combination of values picked for some fields (wedges)">Variations</button>
+        </div></div>
     <div class="bsrc" id="srcPlaylist">
       <label class="field">Playlist<input id="plLink" class="mono" placeholder="https://rodeofx.shotgrid.autodesk.com/detail/Playlist/… (or Version links)" autocomplete="off"></label>
       <button type="button" id="plLoad">Load</button>
@@ -875,9 +872,16 @@
       </div>
     </div>
     <div id="plInfo"></div>
+    </div>
+    </div>
+    <div class="bstep3">
+      <div class="stephead"><span class="bignum" aria-hidden="true">03</span><div class="stepname"><span
+        class="lbl">Step 3 of 3</span><h3>Jobs</h3></div><span class="help stepsum">Each row is one job: check it,
+        change any cell, then submit the ticked rows.</span></div>
     <div class="btwrap"><table id="batchTable"></table></div>
     <div class="vtools" id="vTools" hidden></div>
     <div id="batchFoot"></div>
+    </div>
     <div id="batchLog" aria-live="polite"></div>
   </section>
 
@@ -1628,10 +1632,12 @@ function renderForm() {
     return `<label class="wide">${esc(p.label)}${p.required ? " *" : ""}<input id="${id}" class="mono" value="${esc(val)}" placeholder="${esc(ph)}">${help}</label>`;
   };
   // The workflow's name and where it is in the menus over its fields; what it will write and the Submit
-  // button beside them (decision 0081).
+  // button beside them (decision 0081). With the menus, its picture, name and description are in the
+  // workflow panel above, as on Batch (decision 0253): only what it needs stays here.
   const where = window.catalogPath?.(wf.name) || "";
-  f.innerHTML = `<div class="jobmain"><div class="jobhead">${where ? `<span class="lbl">${esc(where)}</span>` : ""}
-      <h3>${esc(wf.label || wf.name)}</h3><p>${esc(wf.description)}${requiresText(wf.requires)}</p></div>`
+  const needs = requiresText(wf.requires);
+  f.innerHTML = `<div class="jobmain">` + (where ? (needs ? `<div class="jobhead bare"><p>${needs.trim()}</p></div>` : "")
+      : `<div class="jobhead"><h3>${esc(wf.label || wf.name)}</h3><p>${esc(wf.description)}${needs}</p></div>`)
     + (wf.enabled ? "" : `<div class="msg err">Workflow disabled: ${esc(wf.problems.join("; "))}</div>`)
     + (Object.keys(wf.worker_problems || {}).length ? `<div class="msg err">Preflight: ${esc(Object.entries(wf.worker_problems).map(([w, p]) => w + ": " + p.join("; ")).join(" | "))}</div>` : "")
     + `<div class="fields">` + wf.params.map(field).join("")

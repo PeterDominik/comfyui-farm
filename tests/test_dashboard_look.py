@@ -85,15 +85,16 @@ class AsTheMockupDrawsIt(unittest.TestCase):
     def test_labelled_pickers_and_the_submit_form(self):
         for el in ("wfSearch", "provSelect", "taskSelect", "wfSelect", "bSearch", "bProv", "bTask", "batchWf"):
             self.assertIn(f'<label class="lbl" for="{el}">', self.html)
-        self.assertIn('<div class="cardshead" id="wfCardsHead"></div>', self.html)
-        for part in ('<div class="jobmain"><div class="jobhead">',
+        self.assertIn('<div class="wfpicked" id="wfPicked" aria-live="polite"></div>', self.html)
+        for part in ('<div class="jobmain">` + (where ? (needs ? `<div class="jobhead bare">',
+                     ': `<div class="jobhead"><h3>',
                      '<aside class="jobside" aria-label="What it writes">',
                      '<div class="dest" id="dest" aria-live="polite">',
                      '<button class="primary" type="submit">Submit job</button>'):
             self.assertIn(part, self.html)
         catalog = (STATIC / "catalog.js").read_text(encoding="utf-8")
         self.assertIn("function catalogPath(name)", catalog)
-        self.assertIn('cardsHead: "#wfCardsHead"', catalog)
+        self.assertIn('picked: "#wfPicked"', catalog)
         self.assertIn('<span class="nopic">no preview yet</span>', catalog)
 
 
@@ -162,7 +163,7 @@ class SecondRound(unittest.TestCase):
         self.assertIn('picked: "#bPicked"', (STATIC / "batch.js").read_text(encoding="utf-8"))
         catalog = (STATIC / "catalog.js").read_text(encoding="utf-8")
         self.assertIn("function drawPicked(", catalog)
-        self.assertIn("const picked = el(ids.picked);", catalog)
+        self.assertIn("search = el(ids.search), list = el(ids.results), picked = el(ids.picked);", catalog)
 
     def test_a_machines_problems_fold_and_stay_open(self):
         self.assertIn("function problemsFold(name, probs)", self.html)

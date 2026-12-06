@@ -298,8 +298,7 @@ python3 /rdo/bank/comfy_farm/client/nuke/install_for_me.py
 
 It adds one line to their `~/.nuke/init.py` (`--remove` takes it out again). The panel
 finds the manager through `manager.json` next to the client. A `COMFYFARM_URL` in
-someone's environment wins, and an address typed into the panel's *Farm* field applies
-until Nuke closes. Later, a Rez package can put `/rdo/bank/comfy_farm/client/nuke` on
+someone's environment wins. Later, a Rez package can put `/rdo/bank/comfy_farm/client/nuke` on
 `NUKE_PATH` instead.
 
 ### Artists (Houdini)
@@ -839,15 +838,14 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   takes a path or a ShotGrid Version link (see *ShotGrid Version links*). A link to
   `/#submit?workflow=<name>&input=<path or Version link>` opens the form filled in, its provider
   and task picked. *Find a workflow…* searches every workflow's name, description, task and
-  provider (↑ ↓, Enter). Under the pickers, a card for each workflow of the picked task, with
-  its picture when its folder has one (see *Workflow pictures*): two rows a page, as many a row
-  as the page's width takes, with the page buttons under them, opening on the page that holds
-  the picked workflow. The ones artists see come first, then those hidden from them, tagged
-  *Hidden from artists* on their picture.
+  provider (↑ ↓, Enter). Under the pickers, the picked workflow alone, as on Batch and in the
+  Nuke and Houdini panels (decision 0253): its picture on the left (see *Workflow pictures*;
+  tagged *Off-site* or *Hidden from artists*), where it is in the menus, its name and what it
+  does on the right, and its form under them. In the Workflow menu the ones artists see come
+  first, then those hidden from them.
 - **Batch** (Batch Submit): many jobs from one table, e.g. one per Version of a ShotGrid playlist, or
-  of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*). Its workflow
-  is picked as on Submit: provider, task, workflow, or the search; under the pickers, the picked
-  workflow's card with its picture and description.
+  of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*), in three
+  steps: the workflow, picked as on Submit; where the rows come from; then the table of jobs.
 - **Automate** (while `shotgrid.automate.enabled` is on): a Daiquiri Automate that runs a workflow
   when a Version changes status, built in four steps, tried on a Version and published to
   ShotGrid; *Published* lists the farm's on every show (see *Automates*).
@@ -898,8 +896,9 @@ farm.output_pattern(job)                    # /rdo/shows/.../<shot>_alpha_v001.%
 
 ### Nuke panel
 
-The AI Farm panel is the dashboard inside Nuke, with the same three tabs: *Submit*, *Queue*
-and *Machines*, and publishing (*Publishing* below). The form is built from the farm's workflow list, so it has the same fields as
+The AI Farm panel is the dashboard's Submit and Queue inside Nuke, and publishing
+(*Publishing* below). The farm's machines, its address and the dashboard itself are on the
+dashboard (decision 0253); the panel only says, above its tabs, when it can't reach the farm. The form is built from the farm's workflow list, so it has the same fields as
 the web page and picks up manifest changes without a client update. It shows the same live
 destination line. Nuke stays usable while jobs run, and a Read node for each finished job is
 created next to its source. Jobs are submitted from the form, or from an AI Farm node
@@ -907,13 +906,14 @@ created next to its source. Jobs are submitted from the form, or from an AI Farm
 
 **Finding a workflow** works as on the dashboard: type in *Find a workflow* (each word is
 looked for in the name, label, description, task and provider) and pick from the list under
-it, with ↑ ↓ and Enter or a click; or use *Provider*, *Task* and *Workflow*. The picked task's
-workflows are shown as pictures, two rows a page and as many across as the panel fits (the
-cards keep their size), artists' ones first; a click picks one. The
-picked workflow's card has its picture, where it is in the menus and what it does. Pictures
+it, with ↑ ↓ and Enter or a click; or use *Provider*, *Task* and *Workflow*. Under them, the
+picked workflow alone, laid out as on the dashboard (decision 0253): its picture on the left,
+where it is in the menus and what it does on the right, its fields under them, then a line and
+*Publish when done* with its fields, from the panel's left edge. Pictures
 are each workflow folder's `thumbnail.webp` (`GET /api/v1/workflows/<name>/thumbnail`, the
 client's `thumbnail(name)`), asked for in the background and kept for the session. A Qt
-without the WebP image plugin shows "no preview yet" instead. With a farm too old for the
+without the WebP image plugin (Houdini's) asks for them as PNGs (`?format=png`, the client's
+`thumbnail(name, fmt="png")`); the manager makes those with OpenImageIO. With a farm too old for the
 menus, the panel lists the workflows plainly, as before. Houdini's panel is the same.
 
 **Create placeholders** (next to *Create node*, also *AI Farm ▸ Create placeholders…*) adds
@@ -2547,9 +2547,13 @@ hold the show and shot lists back; only a ShotGrid that doesn't answer is left a
 
 ### Batch Submit
 
-The dashboard's **Batch Submit** tab makes one job per row of a table, one workflow per table.
-Three sources fill it. The first two make each ShotGrid Version a row with its link as the
-input (see *ShotGrid Version links*):
+The dashboard's **Batch Submit** tab makes one job per row of a table, one workflow per table,
+in three steps (decision 0253): **1 Workflow** (picked as on Submit, its picture and
+description, and *When each job is done*), **2 Rows** (the source below and what it needs),
+both as wide as Submit's form, then **3 Jobs**, the table, the window's full width.
+Three sources fill it, switched in step 2. Each keeps its own table: switching shows the other
+source's rows (or none yet), and coming back brings these back as they were. The first two make
+each ShotGrid Version a row with its link as the input (see *ShotGrid Version links*):
 
 - **Playlist:** paste a ShotGrid Playlist's link (or its id) and *Load*; its Versions come in
   the playlist's order.
@@ -2586,8 +2590,8 @@ input (see *ShotGrid Version links*):
 - **After sending:** a sent row is unticked and follows its job live (queued, running with its
   progress, done, its publish), its id opening it in the queue; *Submit again* sends it once
   more. The log under the table keeps what was sent and refused.
-- **Kept in your browser:** the table, its sent jobs and the log survive a reload; nobody else
-  sees them. ↻ loads the playlist again, keeping your edits.
+- **Kept in your browser:** each source's table, its sent jobs and the log survive a reload;
+  nobody else sees them. ↻ loads the playlist again, keeping your edits.
 
 Versions picked in ShotGrid come to the table too (see *ShotGrid right-click*): several
 selected and right-clicked, or Version links pasted into the Playlist field (one or more).
@@ -2928,7 +2932,9 @@ a value into the wrong node.
 ### Workflow pictures
 
 A definition's folder may hold a picture, `thumbnail.webp` (or `.png`, `.jpg`): the dashboard
-shows it on the workflow's card on Submit and in the workflow search (decision 0079). A square
+shows it beside the picked workflow on Submit, Batch and Automate and in the workflow search
+(decision 0079), and so do the Nuke and Houdini panels (as a PNG where the DCC's Qt can't read
+WebP: `?format=png`, decision 0253). A square
 of about 350 px, an animated webp if you like, as ComfyUI's own templates have. It isn't part
 of what runs: it is left out of a process definition's fingerprint, and changing it never
 stops a machine from running the workflow. The pictures that came from ComfyUI's templates

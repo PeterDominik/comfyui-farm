@@ -54,6 +54,8 @@ const batch = {
   qopts: null, shows: null, showsWhy: "",  // what the manager offers for q.show; the shows
   v: null,                                 // Variations: {input, vary: [the fields varied, in the order picked]}
   vcard: null,                             // the input's Version {link, loading, version, why}
+  tabs: {},                                // each source's own table while another is shown (decision 0253):
+                                           // src -> {link, playlist, rows, why}
 };
 const Q_EMPTY = () => ({ show: "", sequences: [], shots: [], name: "", filters: {}, since: "", latest: true });
 const V_EMPTY = () => ({ input: "", vary: [] });
@@ -148,11 +150,16 @@ function bWrite() {
   bSaveTimer = null;
   store.set(BATCH_KEY, JSON.stringify({
     workflow: batch.workflow, link: batch.link, playlist: batch.playlist, fill: batch.fill, fillSet: batch.fillSet, log: batch.log,
-    src: batch.src, q: batch.q, v: batch.v,
-    rows: batch.rows.map(r => ({ key: r.key, version: r.version, values: r.values, ticked: r.ticked, touched: r.touched,
-                                 job: r.job || null, label: r.label, vals: r.vals })),
+    src: batch.src, q: batch.q, v: batch.v, rows: bRowsSaved(batch.rows),
+    tabs: Object.fromEntries(Object.entries(batch.tabs).map(([src, t]) => [src, { link: t.link, playlist: t.playlist,
+                                                                                  rows: bRowsSaved(t.rows) }])),
   }));
 }
+function bRowsSaved(rows) {
+  return rows.map(r => ({ key: r.key, version: r.version, values: r.values, ticked: r.ticked, touched: r.touched,
+                          job: r.job || null, label: r.label, vals: r.vals }));
+}
+const bRowsRead = rows => (rows || []).map(r => ({ ...r, firstCheck: false, plan: null, error: null, checking: false, gen: 0 }));
 function batchSave() {                          // soon (typing saves once it pauses), and when the page goes
   clearTimeout(bSaveTimer);
   bSaveTimer = setTimeout(bWrite, 300);
@@ -171,7 +178,9 @@ function batchRestore() {
   batch.q = { ...Q_EMPTY(), ...(saved.q || {}) };
   batch.v = { ...V_EMPTY(), ...(saved.v || {}) };
   delete batch.v.values;                        // the value lists Variations had before its table (decision 0215)
-  batch.rows = (saved.rows || []).map(r => ({ ...r, firstCheck: false, plan: null, error: null, checking: false, gen: 0 }));
+  batch.rows = bRowsRead(saved.rows);
+  batch.tabs = Object.fromEntries(Object.entries(saved.tabs || {}).filter(([src]) => BATCH_SRCS.includes(src))
+    .map(([src, t]) => [src, { link: t.link || "", playlist: t.playlist || null, rows: bRowsRead(t.rows), why: "" }]));
 }
 
 // ------------------------------------------------------------- set up
@@ -293,13 +302,15 @@ function batchSetWorkflow(name, recheck = true) {
   batch.fill = Object.fromEntries(bAllCols(wf).map(p => [p.name, bDefault(p)]));
   batch.fillSet = {};
   // Another workflow: its defaults, the same inputs; a variation keeps the values it varies that
-  // this workflow has too.
-  const keep = bVaried(batch.link) ? bVarFields(wf, batch.v).map(p => p.name) : [];
-  for (const r of batch.rows) {
-    const input = oldP ? r.values[oldP.name] : r.version?.url;
-    const varied = Object.fromEntries(keep.map(n => [n, r.values[n] ?? batch.fill[n]]));
-    r.values = { ...batch.fill, [newP.name]: input ?? "", ...varied };
-    r.plan = null; r.error = null;
+  // this workflow has too. The other sources' tables too: checked again when shown.
+  for (const t of [batch, ...Object.values(batch.tabs)]) {
+    const keep = bVaried(t.link) ? bVarFields(wf, batch.v).map(p => p.name) : [];
+    for (const r of t.rows) {
+      const input = oldP ? r.values[oldP.name] : r.version?.url;
+      const varied = Object.fromEntries(keep.map(n => [n, r.values[n] ?? batch.fill[n]]));
+      r.values = { ...batch.fill, [newP.name]: input ?? "", ...varied };
+      r.plan = null; r.error = null;
+    }
   }
   bVarRelabel(wf);
   bRenderVary();
@@ -318,19 +329,24 @@ async function batchLoadPlaylist(link) {
     const r = bPicked(link) ? await api("/api/v1/shotgrid/versions?ids=" + encodeURIComponent(link.slice(9)))
       : bQueried(link) ? await api("/api/v1/shotgrid/query", { method: "POST", body: link.slice(6) })
       : await api("/api/v1/shotgrid/playlist?link=" + encodeURIComponent(link));
-    const keep = new Map(batch.link === link ? batch.rows.map(x => [x.key, x]) : []);   // reloaded: keep the edits
+    // The source asked: its table, even when another source is shown by now.
+    const src = bSrcOf(link), shown = src === (bSrcOf(batch.link) || batch.src);
+    const had = shown ? batch : (batch.tabs[src] || { link: "", rows: [] });
+    const keep = new Map(had.link === link ? had.rows.map(x => [x.key, x]) : []);   // reloaded: keep the edits
     const p = bPrimary(wf);
     if (!Object.keys(batch.fill).length) batch.fill = Object.fromEntries(bAllCols(wf).map(x => [x.name, bDefault(x)]));
-    batch.link = link; batch.playlist = r.playlist || { ...r.source, url: null };
-    batch.rows = r.rows.map(row => {
+    const rows = r.rows.map(row => {
       const key = String(row.version.id), was = keep.get(key);
       return was ? { ...was, version: row.version, firstCheck: false }
         : { key, version: row.version, values: { ...batch.fill, [p.name]: row.input }, ticked: true, touched: false,
             firstCheck: true, plan: null, error: null, checking: false, gen: 0, job: null };
     });
+    const playlist = r.playlist || { ...r.source, url: null };
+    if (shown) { batch.link = link; batch.playlist = playlist; batch.rows = rows; }
+    else batch.tabs[src] = { link, playlist, rows, why: "" };
     batch.checkedOnce = true;
     batchSave();
-    batch.rows.forEach(bCheck);
+    rows.forEach(bCheck);
   } catch (err) {
     batch.why = err.message;
   } finally {
@@ -347,8 +363,28 @@ async function batchLoadPlaylist(link) {
 const bQueried = link => /^query:/.test(link || "");
 const Q_PLACES = { sequences: "Sequences", shots: "Shots" };
 
+// Which source a table came from, by its link: a query's, Variations', or a Playlist's (picked
+// Versions too). An empty table belongs to the source shown.
+const bSrcOf = link => bQueried(link) ? "query" : bVaried(link) ? "variations" : link ? "playlist" : null;
+// Each source keeps its own table (decision 0253): switching puts the shown one away, under the
+// source it came from, and brings the new source's back, or an empty one. A table put away is
+// still the same rows: a check or a send under way goes on, and they are kept in this browser.
+function bSwapTable(src) {
+  const from = bSrcOf(batch.link) || batch.src;
+  if (from === src) return;
+  batch.tabs[from] = { link: batch.link, playlist: batch.playlist, rows: batch.rows, why: batch.why };
+  const t = batch.tabs[src] || { link: "", playlist: null, rows: [], why: "" };
+  delete batch.tabs[src];
+  batch.link = t.link; batch.playlist = t.playlist; batch.rows = t.rows; batch.why = t.why || "";
+  batch.footMsg = "";
+  if (src === "playlist") $("#plLink").value = bPicked(batch.link) ? "" : batch.link;
+  bVarRelabel();
+  if (bWf()) batch.rows.filter(r => !r.plan && !r.error && !r.checking && !r.job).forEach(bCheck);
+}
 function bSetSrc(src, save = true) {
-  batch.src = BATCH_SRCS.includes(src) ? src : "playlist";
+  src = BATCH_SRCS.includes(src) ? src : "playlist";
+  bSwapTable(src);
+  batch.src = src;
   bAll("#batchSrc [data-src]").forEach(b => b.classList.toggle("on", b.dataset.src === batch.src));
   $("#srcPlaylist").hidden = batch.src !== "playlist";
   $("#srcQuery").hidden = batch.src !== "query";
