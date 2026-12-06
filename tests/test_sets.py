@@ -310,8 +310,8 @@ class FarmSetTests(unittest.TestCase):
 
     def test_exr_set(self):
         good = exr_sized(4096, 4096)
-        layered = exr_header(["diffuse.B", "diffuse.G", "diffuse.R"], (0, 0, 4095, 4095))
-        src = self.tiles("exr", "rockA_color", range(1001, 1007), lambda u: layered if u == 1005 else good, "exr")
+        normals = exr_header(["N.x", "N.y", "N.z"], (0, 0, 4095, 4095))       # no colour to read as the image
+        src = self.tiles("exr", "rockA_color", range(1001, 1007), lambda u: normals if u == 1005 else good, "exr")
         s = self.farm.submit("chord_pbr", {"input": src}, "ann")
         b1, b2 = self.store.list(parent=s["id"])
         self.assertEqual([b1["info"]["input"]["convert"]["frames"], b2["info"]["input"]["convert"]["frames"]],

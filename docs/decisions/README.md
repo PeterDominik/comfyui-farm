@@ -133,3 +133,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0234](0234-from-the-job-above.md) | From the job above: the version this submit makes | accepted |
 | [0235](0235-a-job-keeps-its-published-inputs.md) | A job keeps which published files its inputs were read from | accepted |
 | [0236](0236-plan-only-on-the-comfyfarm-node.md) | Plan only on the ComfyFarm node | accepted |
+| [0238](0238-an-exrs-colour-can-be-in-a-layer.md) | An EXR's colour can be in a layer | accepted |
