@@ -983,7 +983,8 @@ option rows) is hidden, because the farm writes those from the form.
 The fields can be changed on the node at any time. When Tractor submits, the pipeline runs the
 node's check first: the farm reads the form and writes the node's options, and anything it
 refuses (a required setting left empty, a character the graph can't take, an input the node
-can't work out) stops the submit and shows in the Tractor node's Errors, with a link to this
+can't work out, a Publish when done that would go to a show, asset or shot ShotGrid doesn't have,
+decision 0255) stops the submit and shows in the Tractor node's Errors, with a link to this
 node. With the farm away, a form that hasn't changed since the farm last wrote its options is
 submitted as it is; a changed one is refused until the farm answers. Nodes made before this
 keep their rows in sight and are left alone: make them again to get the form.
