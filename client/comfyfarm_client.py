@@ -165,7 +165,7 @@ def workflows() -> list:
 def thumbnail(name: str, timeout: float = 10, fmt: str | None = None) -> bytes | None:
     """A workflow's picture (its folder's thumbnail.webp, decision 0079), or None when it has
     none. The panel's workflow picker shows them. fmt="png": as a PNG, for a Qt that can't read
-    WebP (decision 0245); a farm older than that sends the WebP."""
+    WebP (decision 0253); a farm older than that sends the WebP."""
     headers = {"X-User": getpass.getuser()}
     key = os.environ.get("COMFYFARM_API_KEY")
     if key:

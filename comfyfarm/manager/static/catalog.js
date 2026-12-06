@@ -128,7 +128,7 @@ function catalogPath(name) {
 
 // The pickers of one tab, drawn from `tree`: three menus (ids.provider, ids.task, ids.workflow),
 // a search field and its list (ids.search, ids.results), and the picked workflow alone with its
-// picture and description (ids.picked: every tab, decisions 0082, 0245; the Nuke and Houdini
+// picture and description (ids.picked: every tab, decisions 0082, 0253; the Nuke and Houdini
 // panels show it the same way).
 // onPick(name) runs after a workflow is picked by any of them; show(name) picks one without it.
 function catalogPicker(tree, ids, onPick) {

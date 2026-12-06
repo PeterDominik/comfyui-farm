@@ -175,7 +175,7 @@ class SubmitTab(unittest.TestCase):
         self.assertIn("await catalogInit();", html)
         self.assertIn("catalogShow(d.workflow); renderForm();", html)
         self.assertIn('api("/api/v1/catalog?hidden=true")', script)
-        # The picked workflow alone, as on Batch and in the panels (decision 0245): no list of cards.
+        # The picked workflow alone, as on Batch and in the panels (decision 0253): no list of cards.
         self.assertIn('<span class="lbl hidtag">Hidden from artists</span>', script)
         for el in ("wfSearch", "wfResults", "wfPicked"):
             self.assertIn(f'id="{el}"', html)

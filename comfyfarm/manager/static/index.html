@@ -448,7 +448,7 @@
   .wfhit .wfthumb { width: 64px; height: 40px; border: 1px solid var(--line); }
   .wfhittext b { font-weight: 600; }
   /* Every tab, as in the Nuke and Houdini panels: the picked workflow alone, its picture on the left, where it
-     is, its name and what it does on the right, the form under them (decisions 0082, 0245) */
+     is, its name and what it does on the right, the form under them (decisions 0082, 0253) */
   .wfpicked { display: flex; gap: 20px; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 16px; min-width: 0; }
   .wfpicked:empty, .pickers.plain ~ .wfpicked { display: none; }
   .wfpicked .wfthumb { width: 200px; flex: none; aspect-ratio: 16 / 10; border: 1px solid var(--line); }
@@ -502,7 +502,7 @@
   .bq label.qchk { flex-direction: row; align-items: center; min-height: 44px; font: 14px var(--font); letter-spacing: 0; text-transform: none;
                    color: var(--text); }
   #plInfo { padding: 0; font-size: 12px; }
-  /* Batch in three steps (decision 0245): the workflow and where the rows come from each a box as wide as
+  /* Batch in three steps (decision 0253): the workflow and where the rows come from each a box as wide as
      Submit's form, in the middle; the jobs' table the window's full width */
   .bsteps { display: flex; flex-direction: column; gap: 28px; width: 100%; max-width: 1360px; margin: 0 auto; min-width: 0; }
   .bstep .stephead, .bstep3 .stephead { padding-bottom: 14px; }
@@ -805,7 +805,7 @@
       <span class="help phelp">Three steps: the workflow every row runs, where the rows come from, then the table of
         jobs to check and submit.</span>
     </div>
-    <!-- Batch in three steps (decision 0245): the workflow and the rows' source as wide as Submit's form, the
+    <!-- Batch in three steps (decision 0253): the workflow and the rows' source as wide as Submit's form, the
          table the window's full width -->
     <div class="bsteps">
     <div class="wfpanel bstep">
@@ -1633,7 +1633,7 @@ function renderForm() {
   };
   // The workflow's name and where it is in the menus over its fields; what it will write and the Submit
   // button beside them (decision 0081). With the menus, its picture, name and description are in the
-  // workflow panel above, as on Batch (decision 0245): only what it needs stays here.
+  // workflow panel above, as on Batch (decision 0253): only what it needs stays here.
   const where = window.catalogPath?.(wf.name) || "";
   const needs = requiresText(wf.requires);
   f.innerHTML = `<div class="jobmain">` + (where ? (needs ? `<div class="jobhead bare"><p>${needs.trim()}</p></div>` : "")

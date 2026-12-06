@@ -839,7 +839,7 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   `/#submit?workflow=<name>&input=<path or Version link>` opens the form filled in, its provider
   and task picked. *Find a workflow…* searches every workflow's name, description, task and
   provider (↑ ↓, Enter). Under the pickers, the picked workflow alone, as on Batch and in the
-  Nuke and Houdini panels (decision 0245): its picture on the left (see *Workflow pictures*;
+  Nuke and Houdini panels (decision 0253): its picture on the left (see *Workflow pictures*;
   tagged *Off-site* or *Hidden from artists*), where it is in the menus, its name and what it
   does on the right, and its form under them. In the Workflow menu the ones artists see come
   first, then those hidden from them.
@@ -898,7 +898,7 @@ farm.output_pattern(job)                    # /rdo/shows/.../<shot>_alpha_v001.%
 
 The AI Farm panel is the dashboard's Submit and Queue inside Nuke, and publishing
 (*Publishing* below). The farm's machines, its address and the dashboard itself are on the
-dashboard (decision 0245); the panel only says, above its tabs, when it can't reach the farm. The form is built from the farm's workflow list, so it has the same fields as
+dashboard (decision 0253); the panel only says, above its tabs, when it can't reach the farm. The form is built from the farm's workflow list, so it has the same fields as
 the web page and picks up manifest changes without a client update. It shows the same live
 destination line. Nuke stays usable while jobs run, and a Read node for each finished job is
 created next to its source. Jobs are submitted from the form, or from an AI Farm node
@@ -907,7 +907,7 @@ created next to its source. Jobs are submitted from the form, or from an AI Farm
 **Finding a workflow** works as on the dashboard: type in *Find a workflow* (each word is
 looked for in the name, label, description, task and provider) and pick from the list under
 it, with ↑ ↓ and Enter or a click; or use *Provider*, *Task* and *Workflow*. Under them, the
-picked workflow alone, laid out as on the dashboard (decision 0245): its picture on the left,
+picked workflow alone, laid out as on the dashboard (decision 0253): its picture on the left,
 where it is in the menus and what it does on the right, its fields under them, then a line and
 *Publish when done* with its fields, from the panel's left edge. Pictures
 are each workflow folder's `thumbnail.webp` (`GET /api/v1/workflows/<name>/thumbnail`, the
@@ -2545,7 +2545,7 @@ hold the show and shot lists back; only a ShotGrid that doesn't answer is left a
 ### Batch Submit
 
 The dashboard's **Batch Submit** tab makes one job per row of a table, one workflow per table,
-in three steps (decision 0245): **1 Workflow** (picked as on Submit, its picture and
+in three steps (decision 0253): **1 Workflow** (picked as on Submit, its picture and
 description, and *When each job is done*), **2 Rows** (the source below and what it needs),
 both as wide as Submit's form, then **3 Jobs**, the table, the window's full width.
 Three sources fill it, switched in step 2. Each keeps its own table: switching shows the other
@@ -2931,7 +2931,7 @@ a value into the wrong node.
 A definition's folder may hold a picture, `thumbnail.webp` (or `.png`, `.jpg`): the dashboard
 shows it beside the picked workflow on Submit, Batch and Automate and in the workflow search
 (decision 0079), and so do the Nuke and Houdini panels (as a PNG where the DCC's Qt can't read
-WebP: `?format=png`, decision 0245). A square
+WebP: `?format=png`, decision 0253). A square
 of about 350 px, an animated webp if you like, as ComfyUI's own templates have. It isn't part
 of what runs: it is left out of a process definition's fingerprint, and changing it never
 stops a machine from running the workflow. The pictures that came from ComfyUI's templates

@@ -86,7 +86,7 @@ class Served(unittest.TestCase):
         self.assertEqual(c.get("/api/v1/workflows/multimatte/thumbnail").status_code, 404)
 
     def test_as_a_png_for_a_qt_without_webp(self):
-        # Houdini's panel (decision 0245): the first frame as a PNG, the same size as the WebP.
+        # Houdini's panel (decision 0253): the first frame as a PNG, the same size as the WebP.
         try:
             import OpenImageIO as oiio  # noqa: N813
         except ImportError:

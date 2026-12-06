@@ -10,7 +10,7 @@ prerender the plate to a PNG sequence (or use a movhistory .mov), then, on the S
   3. Submit. The Queue tab follows the job (which workflow, on which machine); a Read node
      (Houdini: a File COP) is created when it finishes.
 
-The Submit tab reads as the dashboard's (decision 0245): the menus, the picked workflow's
+The Submit tab reads as the dashboard's (decision 0253): the menus, the picked workflow's
 picture with what it does beside it, its fields, then "Publish when done" under a line. The
 farm's machines are on the dashboard, not here.
 
@@ -56,7 +56,7 @@ KIND_COLORS = {"asset": "#F2A33A", "sequence": "#B48CF0", "shot": "#6FCF8F"}
 PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("dispatching…", "#ecc98a"),
                   "dispatched": ("sent to Tractor", "#93d6a6"), "dry_run": ("dry run passed", "#93d6a6"),
                   "failed": ("publish failed", "#f0a59c")}
-# The workflow picker's pictures (decisions 0226, 0245): the search's list, and the picked workflow's.
+# The workflow picker's pictures (decisions 0226, 0253): the search's list, and the picked workflow's.
 HIT_THUMB, PICKED_THUMB = (64, 40), (160, 100)
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
 
@@ -220,7 +220,7 @@ class PanelModel:
     def thumb(self, name: str) -> bytes | None:
         """A workflow's picture, kept for the session; None when it has none or the farm
         can't give it (an older farm): the panel then shows "no preview yet". As a PNG when
-        picture_format says so (decision 0245)."""
+        picture_format says so (decision 0253)."""
         if name not in self._thumbs:
             try:
                 self._thumbs[name] = (self.client.thumbnail(name, fmt=self.picture_format) if self.picture_format
@@ -1031,7 +1031,7 @@ if QtWidgets is not None:
             super().__init__(parent)
             ComfyFarmPanel.instances.append(self)
             self.model = PanelModel()
-            # Houdini's Qt has no WebP plugin: its pictures come from the farm as PNGs (decision 0245).
+            # Houdini's Qt has no WebP plugin: its pictures come from the farm as PNGs (decision 0253).
             formats = {bytes(f).decode().lower() for f in QtGui.QImageReader.supportedImageFormats()}
             self.model.picture_format = None if "webp" in formats else "png"
             self.settings = QtCore.QSettings("ComfyFarm", "NukePanel")
@@ -1081,7 +1081,7 @@ if QtWidgets is not None:
             outer = QtWidgets.QVBoxLayout(self)
             outer.setContentsMargins(6, 6, 6, 6)
 
-            # Above the tabs only when the farm can't be reached (decision 0245): the machines, the
+            # Above the tabs only when the farm can't be reached (decision 0253): the machines, the
             # farm's address and the dashboard are on the dashboard.
             self.status_label = QtWidgets.QLabel("")
             self.status_label.setTextFormat(QtCore.Qt.RichText)
@@ -1131,7 +1131,7 @@ if QtWidgets is not None:
             tl.addLayout(pickers)
             self._pixmaps: dict[str, object] = {}       # workflow -> QPixmap, once loaded
             self._asked: set[str] = set()                # pictures asked of the farm
-            # The picked workflow alone, as on the dashboard (decision 0245): its picture on the
+            # The picked workflow alone, as on the dashboard (decision 0253): its picture on the
             # left; where it is, what it does, where it runs, off-site, not on this show and
             # problems on the right; its fields under them.
             card = QtWidgets.QHBoxLayout()
@@ -1458,7 +1458,7 @@ if QtWidgets is not None:
             check.setEnabled(False)
             check.toggled.connect(host.setVisible)
             # Its own group under a line, from the panel's left edge like the fields' names
-            # (decision 0245), not indented under the fields.
+            # (decision 0253), not indented under the fields.
             line = QtWidgets.QFrame()
             line.setFrameShape(QtWidgets.QFrame.HLine)
             line.setFrameShadow(QtWidgets.QFrame.Sunken)

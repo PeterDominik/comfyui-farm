@@ -567,7 +567,7 @@ class PanelLogic(unittest.TestCase):
         self.assertEqual(self.m.sg_projects(refresh=True)["why"], "farm down")
 
     def test_no_machines_tab(self):
-        # Decision 0245: the farm's machines, its address and the dashboard button are on the
+        # Decision 0253: the farm's machines, its address and the dashboard button are on the
         # dashboard only; the panel says the farm is unreachable above its tabs, and nothing else.
         src = (Path(self.panel.__file__)).read_text(encoding="utf-8")
         for gone in ('addTab(machines, "Machines")', "MACHINE_COLUMNS", "def machine_row", "def summary(",
@@ -721,7 +721,7 @@ class PanelMenus(unittest.TestCase):
         self.assertIsNone(self.PM(client=object(), user="peter").thumb("a"))   # an older client
 
     def test_pictures_as_png_where_qt_has_no_webp(self):
-        # Houdini's Qt has no WebP plugin (decision 0245): the panel asks the farm for PNGs.
+        # Houdini's Qt has no WebP plugin (decision 0253): the panel asks the farm for PNGs.
         client = mock.Mock(FarmError=farm.FarmError)
         client.thumbnail.return_value = b"png"
         m = self.PM(client=client, user="peter")

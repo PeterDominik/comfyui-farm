@@ -270,7 +270,7 @@ class ThePage(unittest.TestCase):
         self.assertIn('const BATCH_SRCS = ["playlist", "query", "variations"];', self.js)
 
     def test_each_source_keeps_its_own_table(self):
-        # Decision 0245: switching Playlist, ShotGrid query and Variations puts the shown table away
+        # Decision 0253: switching Playlist, ShotGrid query and Variations puts the shown table away
         # under the source it came from and brings the other's back; kept in this browser too.
         swap = self.js[self.js.index("function bSwapTable(src)"):self.js.index("function bSetSrc(")]
         self.assertIn("batch.tabs[from] = { link: batch.link, playlist: batch.playlist, rows: batch.rows, why: batch.why };", swap)

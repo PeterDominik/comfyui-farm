@@ -1,4 +1,4 @@
-"""A workflow's picture as a PNG, for a client whose Qt can't read WebP (decision 0245).
+"""A workflow's picture as a PNG, for a client whose Qt can't read WebP (decision 0253).
 
 Workflow pictures are WebP (decision 0079). Nuke's Qt reads them; Houdini's ships without
 Qt's WebP plugin, so its panel showed "no preview yet" for every workflow. The panel asks for

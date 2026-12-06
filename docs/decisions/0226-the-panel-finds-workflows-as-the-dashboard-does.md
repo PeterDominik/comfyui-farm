@@ -35,3 +35,5 @@ waits on them. A Qt without the WebP image plugin, or a farm without the endpoin
   list stays, as before.
 - The search's rules are in two places (catalog.js and the panel); a change to one is made to
   both.
+
+Later: decision 0253 shows the picked workflow alone in place of the cards.

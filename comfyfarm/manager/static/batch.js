@@ -54,7 +54,7 @@ const batch = {
   qopts: null, shows: null, showsWhy: "",  // what the manager offers for q.show; the shows
   v: null,                                 // Variations: {input, vary: [the fields varied, in the order picked]}
   vcard: null,                             // the input's Version {link, loading, version, why}
-  tabs: {},                                // each source's own table while another is shown (decision 0245):
+  tabs: {},                                // each source's own table while another is shown (decision 0253):
                                            // src -> {link, playlist, rows, why}
 };
 const Q_EMPTY = () => ({ show: "", sequences: [], shots: [], name: "", filters: {}, since: "", latest: true });
@@ -366,7 +366,7 @@ const Q_PLACES = { sequences: "Sequences", shots: "Shots" };
 // Which source a table came from, by its link: a query's, Variations', or a Playlist's (picked
 // Versions too). An empty table belongs to the source shown.
 const bSrcOf = link => bQueried(link) ? "query" : bVaried(link) ? "variations" : link ? "playlist" : null;
-// Each source keeps its own table (decision 0245): switching puts the shown one away, under the
+// Each source keeps its own table (decision 0253): switching puts the shown one away, under the
 // source it came from, and brings the new source's back, or an empty one. A table put away is
 // still the same rows: a check or a send under way goes on, and they are kept in this browser.
 function bSwapTable(src) {

@@ -741,7 +741,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
                            x_api_key: str | None = Header(None)):
         """A workflow's picture in the dashboard's menus (decision 0079). <img> tags can't send
         headers, so the key may come as ?key=, as for a job's preview. ?format=png: its first
-        frame as a PNG, for a panel whose Qt can't read WebP (Houdini's, decision 0245)."""
+        frame as a PNG, for a panel whose Qt can't read WebP (Houdini's, decision 0253)."""
         if cfg.auth.api_keys and not _user_for_key(x_api_key or key):
             raise HTTPException(401, "Missing or unknown API key.")
         wf = registry.workflows.get(name)
