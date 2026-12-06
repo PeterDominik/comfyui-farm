@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS publishes (
     user TEXT,
     state TEXT NOT NULL,        -- staging, dry_run, dispatched, failed
     show TEXT, shot TEXT, step TEXT, template TEXT, description TEXT, frames TEXT,
+    kind TEXT,                  -- what the shot field names: shot, asset or sequence; NULL: ShotGrid is asked
     workfile TEXT,              -- the staged .nk
     command TEXT,
     output TEXT,                -- dispatchGraph's
@@ -273,6 +274,8 @@ class JobStore:
                 self._db.execute("ALTER TABLE jobs ADD COLUMN lease_until REAL")
             if "gpu" not in have:           # the GPU type of the machine it was given to, for its metrics
                 self._db.execute("ALTER TABLE jobs ADD COLUMN gpu TEXT")
+            if "kind" not in {r[1] for r in self._db.execute("PRAGMA table_info(publishes)")}:   # 0242
+                self._db.execute("ALTER TABLE publishes ADD COLUMN kind TEXT")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
                 self._db.execute("ALTER TABLE rollouts ADD COLUMN gate TEXT")
             self._db.execute("CREATE INDEX IF NOT EXISTS jobs_output_key ON jobs(output_key)")

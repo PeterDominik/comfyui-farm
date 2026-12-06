@@ -31,6 +31,7 @@
     --accent: #A68B4D; --accent-text: #7A6330; --ok: #2E7D4F; --bad: #C2412F; --run: #8A6F32; --wait: #6B5BA8;
     --hover: #FAFAF8; --sunk: #FFFFFF; --code: #F6F6F4; --primary-bg: #000000; --primary-fg: #FFFFFF;
     --tb-bg: #FCF4F2; --tb-line: #EBCFCB; --tb-text: #5A2A24; --p-fal: #3B6FB6; --p-griptape: #7A4FA0;
+    --k-asset: #B35C00; --k-sequence: #7044B8; --k-shot: #2E7D4F;   /* Publish to's kinds, as Rodeo's context field (0242) */
     --shade: rgba(0, 0, 0, .06); --shadow: rgba(0, 0, 0, .14); --backdrop: rgba(0, 0, 0, .35); --logo: none;
     --use: var(--accent); --mem: var(--bad);   /* the graphs' two series: the brand's gold and the failed red (0082) */
     --b-preparing: #F6EEDC; --c-preparing: #7A5A14; --b-queued: #ECEAF4; --c-queued: #4E4380;
@@ -44,6 +45,7 @@
     --accent: #A68B4D; --accent-text: #C9AE6F; --ok: #7CC59A; --bad: #E5685A; --run: #C9AE6F; --wait: #a58ad8;
     --hover: #0C0C0C; --sunk: #050505; --code: #050505; --primary-bg: #FFFFFF; --primary-fg: #000000;
     --tb-bg: #0B0707; --tb-line: #3A2522; --tb-text: #E3D6D4; --p-fal: #7FA6DE; --p-griptape: #B592D9;
+    --k-asset: #F2A33A; --k-sequence: #B48CF0; --k-shot: #6FCF8F;
     --shade: rgba(255, 255, 255, .06); --shadow: rgba(0, 0, 0, .6); --backdrop: rgba(0, 0, 0, .65); --logo: invert(1);
     --b-preparing: #2D2716; --c-preparing: #E3C98A; --b-queued: #24202F; --c-queued: #C9BCEB; --b-dispatched: #1C2026; --c-dispatched: #B8C6D8;
     --b-running: #2A2416; --c-running: #D9BF84; --b-done: #14291D; --c-done: #93D6A6; --b-failed: #34160F; --c-failed: #F0A59C;
@@ -182,6 +184,30 @@
   .inrow input { flex: 1; width: 0; min-width: 0; }   /* width 0: the button stays inside the column */
   .pubbox label, #pubForm label { min-width: 0; }
   .inrow button { padding: 6px 9px; }
+  /* Publish to (decision 0242): filter buttons, then one field and its list, as Rodeo's own context field. */
+  .pubto { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pubto > .inrow { align-items: stretch; flex-wrap: wrap; }
+  .kinds { display: inline-flex; flex: none; border: 1px solid var(--line2); border-radius: 2px; }
+  .kinds button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-left: 1px solid var(--line); border-radius: 0;
+                  background: var(--field); color: var(--faint); min-height: 40px; padding: 0 10px;
+                  font: 13px var(--font); letter-spacing: 0; text-transform: none; }
+  .kinds button:first-child { border-left: 0; }
+  .kinds button[aria-pressed="true"] { background: var(--selbg); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+  .kinds button[aria-pressed="false"] svg { opacity: .45; }
+  .combo { position: relative; flex: 1 1 260px; min-width: 0; display: flex; }
+  .combo input { flex: 1; width: 0; min-width: 0; padding-left: 36px; }
+  .combo .lead { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); display: flex; pointer-events: none; }
+  .combo .pop { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 30; background: var(--field);
+                border: 1px solid var(--line2); box-shadow: 0 8px 24px var(--shadow); max-height: 320px; overflow: auto; }
+  .combo .pop[hidden] { display: none; }
+  .combo .opt { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-bottom: 1px solid var(--line);
+                border-radius: 0; background: none; min-height: 36px; padding: 0 10px; text-align: left; color: var(--text);
+                font: 14px var(--font); letter-spacing: 0; text-transform: none; }
+  .combo .opt:hover, .combo .opt.on { background: var(--selbg); }
+  .combo .opt .what { margin-left: auto; font: 600 10px/1 var(--font-wide); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .combo .more { padding: 8px 10px; font-size: 12px; color: var(--muted); }
+  .k-asset { color: var(--k-asset); } .k-sequence { color: var(--k-sequence); } .k-shot { color: var(--k-shot); }
+  .k-none { color: var(--faint); }
   form label[hidden] { display: none; }
   .kv pre { margin: 0; }
   dialog .kv { grid-template-columns: 120px minmax(0, 1fr); }
@@ -514,6 +540,12 @@
                       font: 600 11px/1.3 var(--font-wide); letter-spacing: .16em; text-transform: uppercase;
                       color: var(--label); }
   .bpub label.bpubdesc { flex: 1 1 320px; }
+  .bpubwhere { display: flex; flex-direction: column; gap: 0; flex: 1 1 100%; }
+  .bpubto { flex: 1 1 100%; display: grid; grid-template-columns: minmax(140px, 200px) minmax(0, 1fr); gap: 12px 16px; align-items: start; }
+  .bpubto label { display: flex; flex-direction: column; gap: 8px; min-width: 0; font: 600 11px/1.3 var(--font-wide);
+                  letter-spacing: .16em; text-transform: uppercase; color: var(--label); }
+  .bpubto .help { font: 12px/1.45 var(--font); color: var(--muted); }
+  .bpubto .pubto { grid-column: auto; }
   .bpub label.check { display: flex; align-items: center; gap: 10px; min-height: 44px; font: 14px var(--font);
                       letter-spacing: 0; text-transform: none; color: var(--text); }
   .bpub > .help { flex: 1 1 300px; padding-bottom: 8px; }
@@ -1701,8 +1733,11 @@ async function updateDest(wf, seqP, outP) {
   try {
     const r = await api("/api/v1/plan", { method: "POST", body: JSON.stringify({ workflow: wf.name, params }) });
     if (n !== destSeq) return;   // a newer request is on its way
-    state.planHint = { show: r.show, shot: r.shot };   // what a publish goes to unless entered
-    prefillTarget("sp_", r);
+    // What a publish goes to unless entered: the input path's shot, else an asset (its path, or the
+    // ShotGrid Version it is on).
+    const asset = r.shot ? null : r.asset || Object.values(r.sources || {}).map(x => x.asset).find(Boolean) || null;
+    state.planHint = { show: r.show, shot: r.shot, asset };
+    prefillTarget("sp_", { ...r, asset });
     const dir = r.output_dir_posix || r.output_dir;
     const files = r.last_file && r.last_file !== r.first_file
       ? `<code>${esc(r.first_file)}</code> … <code>${esc(r.last_file)}</code>` : `<code>${esc(r.first_file)}</code>`;
@@ -1988,10 +2023,10 @@ function wireTemplateReload(px, workflow) {
 const PUB_STATE = { queued: ["publish queued", "muted"], dispatching: ["dispatching to Tractor…", "warn"],
                     dispatched: ["sent to Tractor", "ok"], dry_run: ["dry run passed", "ok"], failed: ["publish failed", "err"] };
 
-// ShotGrid, through the manager (it alone has the script): the active shows, and each
-// show's shots and sequences, as suggestions for the fields. Kept for a few minutes here;
-// the ↻ button reloads them (a shot just created).
-const sg = { projects: null, shots: new Map() };
+// ShotGrid, through the manager (it alone has the script): the active shows, and what each show's
+// publishes can go to (its assets, sequences and shots), for the Publish to field. Kept for a few
+// minutes here; the ↻ button reloads them (one just created).
+const sg = { projects: null, entities: new Map() };
 const SG_KEEP = 300;   // seconds
 async function sgProjects(refresh = false) {
   if (sg.projects && !refresh && Date.now() / 1000 - sg.projects.at < SG_KEEP) return sg.projects;
@@ -2000,57 +2035,137 @@ async function sgProjects(refresh = false) {
   sg.projects.at = Date.now() / 1000;
   return sg.projects;
 }
-async function sgShots(show, refresh = false) {
-  const key = show.toLowerCase(), had = sg.shots.get(key);
+async function sgEntities(show, refresh = false) {
+  const key = show.toLowerCase(), had = sg.entities.get(key);
   if (had && !refresh && Date.now() / 1000 - had.at < SG_KEEP) return had;
   let r;
-  try { r = await api(`/api/v1/shotgrid/projects/${encodeURIComponent(show)}/shots${refresh ? "?refresh=true" : ""}`); }
-  catch (err) { r = { shots: [], sequences: [], why: err.message, set_up: true }; }
+  try { r = await api(`/api/v1/shotgrid/projects/${encodeURIComponent(show)}/entities${refresh ? "?refresh=true" : ""}`); }
+  catch (err) { r = { shots: [], sequences: [], assets: [], why: err.message, set_up: true }; }
   r.at = Date.now() / 1000;
-  sg.shots.set(key, r);
+  // One list for the field, in the order Rodeo's own context field has them: assets, sequences, shots.
+  r.items = [...(r.assets || []).map(a => ({ code: a.code, kind: "asset", what: a.type || "asset" })),
+             ...(r.sequences || []).map(q => ({ code: q, kind: "sequence", what: "sequence" })),
+             ...(r.shots || []).map(x => ({ code: x.code, kind: "shot", what: x.sequence ? `shot · ${x.sequence}` : "shot" }))];
+  sg.entities.set(key, r);
   return r;
 }
 
-// Show and shot follow the input path (prefilled) until they're typed in. A path naming
-// another show or shot than the last one fills show, sequence and shot again, typed in or
-// not; the same shot again (another frame range, a resubmit) keeps them.
-const seqFromShot = shot => shot.includes("_") ? shot.slice(0, shot.lastIndexOf("_")) : "";   // <sequence>_<number>
+// What a publish goes to: an asset, a sequence or a shot (decision 0242). Each has its icon, in the
+// colours of Rodeo's own context field, and the Publish to field filters by them.
+const KINDS = ["asset", "sequence", "shot"];
+const KIND_LABEL = { asset: "Asset", sequence: "Sequence", shot: "Shot" };
+const KIND_SVG = {
+  asset: '<circle cx="12" cy="4.5" r="2.2"/><path d="M12 8v7M7 10.5l5-1.5 5 1.5M12 15l-3.5 6M12 15l3.5 6"/>',
+  sequence: '<rect x="3" y="7" width="12" height="12" rx="1"/><path d="M7 7V4h13v12h-5"/>',
+  shot: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+};
+const kindIcon = (k, size = 16) => KIND_SVG[k] ? `<svg class="k-${k}" aria-hidden="true" width="${size}" height="${size}" `
+  + `viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${KIND_SVG[k]}</svg>` : "";
+const SEARCH_SVG = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+  + 'stroke-width="2" class="k-none"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>';
+// The filter buttons as last left, for every form.
+function kindsOn() {
+  try { const v = JSON.parse(localStorage.getItem("comfyfarm.pubto.kinds") || "null"); if (v && typeof v === "object") return v; }
+  catch { /* the default */ }
+  return { asset: true, sequence: true, shot: true };
+}
+function keepKindsOn(on) { try { localStorage.setItem("comfyfarm.pubto.kinds", JSON.stringify(on)); } catch { /* fine */ } }
+
+// Show and Publish to follow the input path (prefilled) until they're typed in. A path naming another
+// show, shot or asset than the last one fills them again, typed in or not; the same one again (another
+// frame range, a resubmit) keeps them.
 function prefillTarget(px, r) {
-  const show = $("#" + px + "show"), target = `${r.show || ""}|${r.shot || ""}`;
+  const show = $("#" + px + "show"), name = r.shot || r.asset || "", kind = r.shot ? "shot" : r.asset ? "asset" : "";
+  const target = `${r.show || ""}|${name}`;
   if (show && show.dataset.target !== target) {
     show.dataset.target = target;
-    for (const k of ["show", "seq", "shot"]) { const el = $("#" + px + k); if (el) delete el.dataset.touched; }
+    for (const k of ["show", "shot"]) { const el = $("#" + px + k); if (el) delete el.dataset.touched; }
   }
   let changed = false;
-  for (const k of ["show", "shot"]) {
+  for (const [k, v] of [["show", r.show], ["shot", name]]) {
     const el = $("#" + px + k);
     if (!el) continue;
-    el.placeholder = fromPath(r[k]);
-    if (!el.dataset.touched && r[k] && el.value !== r[k]) { el.value = r[k]; changed = true; }
+    el.placeholder = k === "shot" ? (name ? `${name} (from the input path)` : "Type an asset, sequence or shot") : fromPath(v);
+    if (!el.dataset.touched && v && el.value !== v) { el.value = v; changed = true; }
   }
-  if (changed) {
-    const seq = $("#" + px + "seq"), shot = $("#" + px + "shot");
-    if (seq && shot) seq.value = seqFromShot(shot.value.trim());   // ShotGrid's once its shots are in
-    show.dispatchEvent(new Event("prefill"));
-  }
+  const to = $("#" + px + "shot");
+  if (to && !to.dataset.touched && name) { to.dataset.kind = kind; to.dataset.from = "the input path"; }
+  if (changed) show.dispatchEvent(new Event("prefill"));
+  if (to) to.dispatchEvent(new Event("kindchange"));
 }
 
-// The suggestions for show, sequence and shot (the sequence only narrows the shots down).
+// The Publish to field: the filter buttons, the field and its list of the show's assets, sequences and
+// shots. Picking one, or typing one of them, sets its kind (data-kind), sent with the publish; a name
+// ShotGrid doesn't list goes without one, and the farm asks ShotGrid when it publishes.
 function wireShotGrid(px) {
   const el = id => $("#" + px + id);
-  const show = el("show"), seq = el("seq"), shot = el("shot"), note = el("sgNote");
-  if (!show) return;
-  let shots = [], n = 0;
-  const fillShots = () => {
-    const s = seq.value.trim().toLowerCase();
-    el("shotList").innerHTML = shots.filter(x => !s || (x.sequence || "").toLowerCase() === s)
-      .map(x => `<option value="${esc(x.code)}"></option>`).join("");      // just the codes
+  const show = el("show"), to = el("shot"), pop = el("toList"), note = el("sgNote"), lead = el("toIcon");
+  if (!show || !to) return;
+  let items = [], n = 0, hi = -1, shown = [];
+  const on = kindsOn();
+  const MAX = 60;
+  const kindOf = () => {                  // the kind of what is typed: the picked one, else the first of that name
+    const v = to.value.trim().toLowerCase();
+    if (!v) return "";
+    const same = items.filter(x => x.code.toLowerCase() === v);
+    return (same.find(x => x.kind === to.dataset.kind) || same.find(x => on[x.kind]) || same[0] || {}).kind || "";
   };
-  const seqOfShot = () => {          // a shot picked: its sequence
-    const x = shots.find(x => x.code.toLowerCase() === shot.value.trim().toLowerCase());
-    if (x?.sequence && seq.value.trim().toLowerCase() !== x.sequence.toLowerCase()) { seq.value = x.sequence; fillShots(); }
+  const showKind = () => {
+    const k = to.value.trim() ? to.dataset.kind || "" : "";
+    lead.innerHTML = kindIcon(k) || SEARCH_SVG;
+    const from = to.dataset.from && !to.dataset.touched ? ` · from ${to.dataset.from}` : "";
+    el("toKind").textContent = k ? `${KIND_LABEL[k]} of ${show.value.trim() || "the show"}${from}`
+      : to.value.trim() && items.length ? "Not in ShotGrid's lists: the farm asks ShotGrid what it is when it publishes" : "";
   };
-  const showSetUp = on => { for (const x of [el("seqBox"), el("sgRefresh")]) if (x) x.hidden = !on; };
+  const close = () => { pop.hidden = true; to.setAttribute("aria-expanded", "false"); hi = -1; };
+  const fill = () => {
+    const q = to.value.trim().toLowerCase();
+    const match = items.filter(x => on[x.kind] && (!q || x.code.toLowerCase().includes(q)));
+    shown = match.slice(0, MAX);
+    pop.innerHTML = shown.map((x, i) => `<button type="button" class="opt${i === hi ? " on" : ""}" role="option" id="${px}opt${i}"
+        aria-selected="${i === hi}" data-i="${i}" tabindex="-1">${kindIcon(x.kind)}<span>${esc(x.code)}</span><span class="what">${esc(x.what)}</span></button>`).join("")
+      + (match.length > MAX ? `<div class="more">${match.length - MAX} more: keep typing to narrow the list</div>` : "")
+      + (!match.length ? `<div class="more">${items.length ? `Nothing of ${esc(show.value.trim())} matches. A name ShotGrid doesn't list yet can still be typed.`
+                                                           : "No list from ShotGrid for this show: type the name."}</div>` : "");
+    if (hi >= 0) to.setAttribute("aria-activedescendant", `${px}opt${hi}`); else to.removeAttribute("aria-activedescendant");
+  };
+  const open = () => { if (!items.length && !show.value.trim()) return; fill(); pop.hidden = false; to.setAttribute("aria-expanded", "true"); };
+  const pick = x => {
+    to.value = x.code; to.dataset.kind = x.kind; to.dataset.touched = "1"; delete to.dataset.from;
+    close(); showKind(); to.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  for (const b of el("kinds").querySelectorAll("button[data-kind]")) {
+    b.setAttribute("aria-pressed", on[b.dataset.kind] ? "true" : "false");
+    b.onclick = () => {
+      on[b.dataset.kind] = !on[b.dataset.kind];
+      b.setAttribute("aria-pressed", on[b.dataset.kind] ? "true" : "false");
+      keepKindsOn(on);
+      to.focus(); open();
+    };
+  }
+  to.addEventListener("input", e => {
+    if (e.isTrusted) { to.dataset.touched = "1"; delete to.dataset.from; }
+    to.dataset.kind = kindOf(); hi = -1; showKind(); open();
+  });
+  to.addEventListener("kindchange", () => { if (to.value.trim() && !to.dataset.kind) to.dataset.kind = kindOf(); showKind(); });
+  to.addEventListener("focus", open);
+  to.addEventListener("blur", () => setTimeout(() => { if (!pop.contains(document.activeElement)) close(); }, 150));
+  to.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (pop.hidden) open();
+      if (!shown.length) return;
+      e.preventDefault();
+      hi = e.key === "ArrowDown" ? Math.min(shown.length - 1, hi + 1) : Math.max(0, hi - 1);
+      fill(); $("#" + px + "opt" + hi)?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && !pop.hidden && hi >= 0 && shown[hi]) {
+      e.preventDefault(); pick(shown[hi]);
+    } else if (e.key === "Escape" && !pop.hidden) {
+      e.preventDefault(); close();
+    }
+  });
+  pop.addEventListener("mousedown", e => e.preventDefault());     // keeps the field's focus
+  pop.addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (b) pick(shown[+b.dataset.i]); });
+  const showSetUp = ok => { const b = el("sgRefresh"); if (b) b.hidden = !ok; };
   const loadShows = async refresh => {
     const r = await sgProjects(refresh);
     showSetUp(r.set_up !== false);
@@ -2058,16 +2173,17 @@ function wireShotGrid(px) {
       `<option value="${esc(p.code)}">${p.name && p.name !== p.code ? esc(p.name) : ""}</option>`).join("");
     return r;
   };
-  const loadShots = async refresh => {
+  const loadList = async refresh => {
     const name = show.value.trim(), mine = ++n;
-    if (!name) { shots = []; fillShots(); note.textContent = ""; return; }
-    const r = await sgShots(name, refresh);
+    if (!name) { items = []; note.textContent = ""; showKind(); return; }
+    const r = await sgEntities(name, refresh);
     if (mine !== n || !document.body.contains(show)) return;
-    if (r.set_up === false) { note.textContent = ""; return; }   // no ShotGrid: plain text fields
-    shots = r.shots || [];
-    el("seqList").innerHTML = (r.sequences || []).map(x => `<option value="${esc(x)}"></option>`).join("");
-    fillShots();
-    seqOfShot();
+    if (r.set_up === false) { items = []; note.textContent = ""; showKind(); return; }   // no ShotGrid: a plain field
+    items = r.items || [];
+    if (to.value.trim() && (!to.dataset.kind || !items.some(x => x.kind === to.dataset.kind
+        && x.code.toLowerCase() === to.value.trim().toLowerCase()))) to.dataset.kind = kindOf() || to.dataset.kind || "";
+    if (!pop.hidden) fill();
+    showKind();
     note.className = "help warn";
     note.textContent = r.why || "";      // only when ShotGrid's lists couldn't be loaded
   };
@@ -2077,22 +2193,48 @@ function wireShotGrid(px) {
     touched(e);
     clearTimeout(wait);
     const known = (sg.projects?.projects || []).some(p => p.code.toLowerCase() === show.value.trim().toLowerCase());
-    wait = setTimeout(() => loadShots(false), known ? 0 : 500);
+    wait = setTimeout(() => loadList(false), known ? 0 : 500);
   });
-  show.addEventListener("prefill", () => loadShots(false));
-  shot.addEventListener("input", e => { touched(e); seqOfShot(); });
-  seq.addEventListener("input", fillShots);
+  show.addEventListener("prefill", () => loadList(false));
   el("sgRefresh").onclick = async () => {
     const b = el("sgRefresh");
     b.disabled = true;
-    try { await loadShows(true); await loadShots(true); } finally { b.disabled = false; }
+    try { await loadShows(true); await loadList(true); } finally { b.disabled = false; }
     if (!show.value.trim()) { note.className = "help warn"; note.textContent = sg.projects?.why || ""; }
   };
-  loadShows(false).then(() => loadShots(false));
+  showKind();
+  loadShows(false).then(() => loadList(false));
+}
+// The Show and Publish to fields, their ids prefixed (decision 0242). `v`: values to start from ({show,
+// shot, kind}); `hint`: what the input path names.
+function destFields(px, v = {}, hint = {}) {
+  const name = v.shot || "", kind = name ? (v.kind || (v.shot === hint.shot ? "shot" : v.shot === hint.asset ? "asset" : "")) : "";
+  const fromHint = hint.shot || hint.asset;
+  return `<label>Show<input id="${px}show" list="${px}showList" autocomplete="off" value="${esc(v.show || "")}" placeholder="${esc(fromPath(hint.show))}"><datalist id="${px}showList"></datalist></label>
+    <div class="pubto">
+      <label for="${px}shot">Publish to</label>
+      <div class="inrow">
+        <div class="kinds" id="${px}kinds" role="group" aria-label="List in Publish to">
+          ${KINDS.map(k => `<button type="button" data-kind="${k}" aria-pressed="true" title="List the show's ${k}s">${kindIcon(k)}${KIND_LABEL[k]}</button>`).join("")}
+        </div>
+        <div class="combo"><span class="lead" id="${px}toIcon">${kindIcon(kind) || SEARCH_SVG}</span>
+          <input id="${px}shot" value="${esc(name)}" data-kind="${esc(kind)}" ${v.from ? `data-from="${esc(v.from)}"` : ""} autocomplete="off" role="combobox"
+            aria-autocomplete="list" aria-expanded="false" aria-controls="${px}toList"
+            placeholder="${esc(fromHint ? `${fromHint} (from the input path)` : "Type an asset, sequence or shot")}">
+          <div class="pop" id="${px}toList" role="listbox" aria-label="The show's assets, sequences and shots" hidden></div></div>
+        <button type="button" class="small" id="${px}sgRefresh" hidden title="Reload the shows, assets, sequences and shots from ShotGrid (one was just created)" aria-label="Reload from ShotGrid">↻</button>
+      </div>
+      <span class="help" id="${px}toKind"></span><span class="help" id="${px}sgNote"></span>
+    </div>`;
+}
+// What the Show and Publish to fields hold: {show, shot, kind}; the kind only with a name.
+function destValues(px) {
+  const v = id => $("#" + px + id)?.value.trim() || null, shot = v("shot");
+  return { show: v("show"), shot, kind: shot ? $("#" + px + "shot")?.dataset.kind || null : null };
 }
 
-// The fields of a publish, their ids prefixed: show, sequence (narrows the shot list) and
-// shot (empty = read from the input path), step, template, description, dry run. `v`:
+// The fields of a publish, their ids prefixed: show, Publish to (empty = read from the input
+// path; decision 0242), step, template, description, dry run. `v`:
 // values to start from; `hint`: what the input path names.
 function publishFields(o, px, v = {}, hint = {}) {
   const opts = (list, cur) => list.map(x => `<option ${x === cur ? "selected" : ""}>${esc(x)}</option>`).join("");
@@ -2102,9 +2244,7 @@ function publishFields(o, px, v = {}, hint = {}) {
   // Templates that can't be used: named, why in the tooltip.
   const tplHelp = unusable.length ? `Not usable: ${unusable.map(([n]) => tplLabel(n, o.workflow)).join(", ")} (hover for why)` : "";
   const tplTip = unusable.length ? unusable.map(([n, w]) => `${tplLabel(n, o.workflow)}: ${w}`).join("\n") : "";
-  return `<label>Show<input id="${px}show" list="${px}showList" autocomplete="off" value="${esc(v.show || "")}" placeholder="${esc(fromPath(hint.show))}"><datalist id="${px}showList"></datalist></label>
-    <label id="${px}seqBox" hidden>Sequence<input id="${px}seq" list="${px}seqList" autocomplete="off" placeholder="all"><datalist id="${px}seqList"></datalist><span class="help">narrows the shot list</span></label>
-    <label>Shot<span class="inrow"><input id="${px}shot" list="${px}shotList" autocomplete="off" value="${esc(v.shot || "")}" placeholder="${esc(fromPath(hint.shot))}"><button type="button" class="small" id="${px}sgRefresh" hidden title="Reload the shows and shots from ShotGrid (a shot was just created)">↻</button></span><datalist id="${px}shotList"></datalist><span class="help" id="${px}sgNote"></span></label>
+  return `${destFields(px, v, hint)}
     <label>Step<select id="${px}step">${opts(o.steps, v.step || o.step)}</select></label>
     <label>Nuke template<span class="inrow"><select id="${px}template">${tplOpts(o, v.template && o.templates.includes(v.template) ? v.template : o.template)}</select><button type="button" class="small" id="${px}tplRefresh" title="Reload the templates (one was just published)">↻</button></span><span class="help ${unusable.length ? "warn" : ""}" id="${px}tplHelp" title="${esc(tplTip)}">${esc(tplHelp)}</span></label>
     <label class="wide">Description<input id="${px}description" value="${esc(v.description || "")}" placeholder="${esc(o.description)}" maxlength="500"></label>
@@ -2113,10 +2253,15 @@ function publishFields(o, px, v = {}, hint = {}) {
 }
 function publishValues(px) {
   const v = id => $("#" + px + id)?.value.trim() || null;
-  return { show: v("show"), shot: v("shot"), step: v("step"), template: v("template"), description: v("description"),
+  return { ...destValues(px), step: v("step"), template: v("template"), description: v("description"),
            dry_run: !!$("#" + px + "dry")?.checked };
 }
 
+// What Submit's Publish to starts as: the input path's shot or asset, marked as read from it.
+function planDest() {
+  const h = state.planHint || {}, name = h.shot || h.asset;
+  return name ? { show: h.show, shot: name, kind: h.shot ? "shot" : "asset", from: "the input path" } : { show: h.show };
+}
 // Submit form: "Publish when done", for workflows that publish.
 async function loadPublishForm(wf) {
   const slot = $("#pubSlot");
@@ -2126,7 +2271,7 @@ async function loadPublishForm(wf) {
   if (o.why) { state.wantPublish = false; slot.innerHTML = `<div class="help">Publishing: ${esc(o.why)}</div>`; return; }
   slot.innerHTML = `<label class="check flat"><input type="checkbox" id="pubToggle"> Publish when done
       <span class="help">a Nuke template rendered with the frames on Tractor (Daiquiri), with a daily in Artist Review</span></label>
-    <div class="pubbox" id="pubBox" hidden>${publishFields(o, "sp_", state.planHint || {}, state.planHint || {})}</div>`;
+    <div class="pubbox" id="pubBox" hidden>${publishFields(o, "sp_", planDest(), state.planHint || {})}</div>`;
   $("#pubToggle").onchange = e => { $("#pubBox").hidden = !e.target.checked; };
   if (state.wantPublish) { state.wantPublish = false; $("#pubToggle").checked = true; $("#pubBox").hidden = false; }
   wireShotGrid("sp_");
@@ -2175,7 +2320,8 @@ async function openPublish(j) {
       <div class="help" style="grid-column:1/-1">The template is copied to the staging folder with its
         <code>Placeholder_Output_Comfyui</code> Read on this job's frames${out.first != null ? ` (${out.first}-${out.last})` : ""},
         then Daiquiri's ${esc(wfPublish(j.workflow)?.graph || "update_and_render_nuke")} renders its Writes on Tractor and makes a daily in Artist Review.</div>
-      ${publishFields(o, "dp_", { show: last.show || i.show, shot: last.shot || i.shot, step: last.step, template: last.template,
+      ${publishFields(o, "dp_", { show: last.show || i.show, shot: last.shot || i.shot, kind: last.shot ? last.kind : null,
+                                  from: last.shot ? "" : "the job's input", step: last.step, template: last.template,
                                   description: last.description !== o.description ? last.description : "" }, i)}
       <div class="actions"><button class="primary" type="submit">Publish</button><button type="button" data-close>Cancel</button>
         <span class="msg" id="pubMsg"></span></div></form>`;

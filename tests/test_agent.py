@@ -613,7 +613,7 @@ class AgentTests(unittest.TestCase):
         a = self.ready(self.agent())
         job = submit(step="comp")
         self.assertEqual(job["info"]["publish_request"],
-                         {"show": "xyz", "shot": "abc_0010", "step": "comp", "template": "default",
+                         {"show": "xyz", "shot": "abc_0010", "kind": None, "step": "comp", "template": "default",
                           "description": "Auto Publish", "user": "ann"})
         done = self.finish(a, job["id"], self.dispatched(a, job))
         self.assertEqual(done["status"], "done", done["error"])

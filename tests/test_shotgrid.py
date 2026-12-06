@@ -27,7 +27,10 @@ SHOTS = {11: [{"code": "305046_0020", "sg_sequence": {"type": "Sequence", "id": 
               {"code": "loose_0010", "sg_sequence": None, "sg_status_list": "ip"}],
          12: [{"code": "mis_0040", "sg_sequence": {"type": "Sequence", "id": 3, "name": "mis"}, "sg_status_list": "ip"}]}
 OMITTED = {11: [{"type": "Shot", "id": 99, "code": "305046_0030", "sg_status_list": "omt"}]}
-ASSETS = {11: [{"type": "Asset", "id": 7, "code": "envBriarcliffSchool", "sg_status_list": "ip"}]}
+ASSETS = {11: [{"type": "Asset", "id": 7, "code": "envBriarcliffSchool", "sg_status_list": "ip", "sg_asset_type": "Environment"},
+               {"type": "Asset", "id": 8, "code": "arcBriarcliffDoor", "sg_status_list": "ip", "sg_asset_type": "Prop"}]}
+SEQUENCES = {11: [{"type": "Sequence", "id": 1, "code": "305046", "sg_status_list": "ip"},
+                  {"type": "Sequence", "id": 5, "code": "999000", "sg_status_list": "ip"}]}
 ARCHIVED = [{"type": "Project", "id": 14, "tank_name": "old1"}]
 
 
@@ -48,6 +51,9 @@ class FakeShotGrid:
         if entity == "Shot":
             pid = filters[0][2]["id"]
             return [dict(s) for s in self.shots.get(pid, [])]
+        if entity in ("Asset", "Sequence"):
+            pid = filters[0][2]["id"]
+            return [dict(s) for s in (ASSETS if entity == "Asset" else SEQUENCES).get(pid, [])]
         raise AssertionError(entity)
 
     def find_one(self, entity, filters, fields=None, **kw):
@@ -57,9 +63,9 @@ class FakeShotGrid:
         if entity == "Project":
             code = filters[0][2]
             return next((p for p in ARCHIVED if p["tank_name"] == code), None)
-        if entity in ("Shot", "Asset"):
+        if entity in ("Shot", "Asset", "Sequence"):
             pid, code = filters[0][2]["id"], filters[1][2]
-            rows = OMITTED if entity == "Shot" else ASSETS
+            rows = {"Shot": OMITTED, "Asset": ASSETS, "Sequence": SEQUENCES}[entity]
             return next((s for s in rows.get(pid, []) if s["code"] == code), None)
         raise AssertionError(entity)
 
@@ -217,6 +223,47 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(sg.entity("bri3", "envBriarcliffSchool"), "unknown")    # ShotGrid not answering
         off, _ = lookups(enabled=False)
         self.assertEqual(off.entity("bri3", "305046_0010"), "unknown")
+
+    def test_what_a_publish_can_go_to(self):                         # decision 0242: the Publish to field
+        sg, fake = lookups()
+        got = sg.entities("bri3")
+        self.assertEqual((got["show"], got["why"]), ("bri3", None))
+        self.assertEqual([s["code"] for s in got["shots"]], ["301011_0140", "305046_0010", "305046_0020", "loose_0010"])
+        self.assertEqual(got["assets"], [{"code": "arcBriarcliffDoor", "type": "Prop", "status": "ip"},
+                                         {"code": "envBriarcliffSchool", "type": "Environment", "status": "ip"}])
+        self.assertEqual(got["sequences"], ["301011", "305046", "999000"])     # a Sequence with no shots listed too
+        asked = [c for c in fake.calls if c[1] in ("Asset", "Sequence")]
+        self.assertEqual([c[2][1] for c in asked], [["sg_status_list", "not_in", ["hld", "omt", "hdn", "void"]]] * 2)
+        sg.entities("bri3")
+        self.assertEqual((fake.count("Asset"), fake.count("Sequence")), (1, 1))   # kept, as the shots are
+        self.assertEqual(sg.entities("nope")["assets"], [])
+        # ShotGrid not answering about assets: the shots stay, with why.
+        sg, fake = lookups()
+        sg.shots("bri3")
+        listing = fake.find
+
+        def find(entity, filters, fields=None, **kw):
+            if entity == "Asset":
+                raise ConnectionError("Connection refused")
+            return listing(entity, filters, fields, **kw)
+        fake.find = find
+        got = sg.entities("bri3")
+        self.assertEqual((len(got["shots"]), got["assets"]), (4, []))
+        self.assertIn("ShotGrid didn't answer", got["why"])
+
+    def test_publish_check_of_a_kind(self):                           # decision 0242: the form says which
+        sg, fake = lookups()
+        self.assertIsNone(sg.check("bri3", "305046_0010", "shot"))
+        self.assertIsNone(sg.check("bri3", "envBriarcliffSchool", "asset"))
+        self.assertIsNone(sg.check("bri3", "305046", "sequence"))
+        self.assertEqual(sg.check("bri3", "envBriarcliffSchool", "shot"),
+                         "There's no shot envBriarcliffSchool in bri3 in ShotGrid.")
+        self.assertEqual(sg.check("bri3", "305046_0010", "asset"), "There's no asset 305046_0010 in bri3 in ShotGrid.")
+        self.assertEqual(sg.check("bri3", "nope", "sequence"), "There's no sequence nope in bri3 in ShotGrid.")
+        self.assertEqual((sg.has("bri3", "asset", "arcBriarcliffDoor"), sg.has("old1", "asset", "x")), (True, None))
+        fake.down = True
+        self.assertIsNone(sg.has("bri3", "asset", "nope2"))                    # ShotGrid can't say
+        self.assertIsNone(sg.check("bri3", "nope2", "asset"))                  # Daiquiri decides
 
     def test_a_site_that_refuses_the_asset_question(self):
         class Fault(Exception):                                      # shotgun_api3's: ShotGrid answered with an error

@@ -77,7 +77,7 @@ function bPubAll(wf) {
   if (!wf.publish || !o || o.why) return [];
   return [
     { name: "$publish", type: "bool", label: "Publish", default: false, table: true,
-      help: "Publish it when it's done: a Nuke template rendered with the frames on Tractor (Daiquiri), to the row's own show and shot" },
+      help: "Publish it when it's done: a Nuke template rendered with the frames on Tractor (Daiquiri), to the row's own asset or shot, or the one picked under the workflow" },
     { name: "$step", type: "choice", label: "Step", choices: o.steps, default: o.step },
     { name: "$template", type: "choice", label: "Nuke template", choices: o.templates, default: o.template,
       labels: Object.fromEntries(o.templates.map(k => [k, (o.labels || {})[k] || tplLabel(k, wf.name)])) },
@@ -95,8 +95,19 @@ function bPublish(row) {
   const v = row.values, f = batch.fill;
   if (!v.$publish) return null;
   const own = String(v.$description || "").trim();
-  return { step: f.$step || null, template: f.$template || null, description: own || (row.vals && row.label) || null,
-           dry_run: !!f.$dry };
+  return { ...bDest(row), step: f.$step || null, template: f.$template || null,
+           description: own || (row.vals && row.label) || null, dry_run: !!f.$dry };
+}
+// Where a row publishes to (decision 0242): its own Version's asset, sequence or shot, else the
+// input path's; or, with "Publish all of them to one", the one picked under the workflow.
+function bDest(row) {
+  const f = batch.fill;
+  if (f.$where === "one") return f.$to ? { show: f.$toShow || null, shot: f.$to, kind: f.$toKind || null } : {};
+  const v = row.version || {};
+  if (v.asset) return { shot: v.asset, kind: "asset" };
+  if (v.shot) return { shot: v.shot, kind: "shot" };
+  if (v.entity_type === "Sequence" && v.sequence) return { shot: v.sequence, kind: "sequence" };
+  return {};
 }
 // Whether the workflow can publish, asked of every workflow: "When each job is done" says why not.
 function bLoadPub(wf) {
@@ -1132,9 +1143,16 @@ function bRenderPub() {
     : o.description || "";
   const dry = o.dry_run ? "publish.dry_run is on in the manager's config"
     : "Daiquiri checks it, nothing goes to Tractor";
+  const one = f.$where === "one";
   el.innerHTML = `<div class="bpubon">${head}<label class="check flat">
-      <input type="checkbox" data-pub="$publish" ${on ? "checked" : ""}> Publish it to its shot</label></div>`
-    + (!on ? "" : `<label class="field">Step<select data-pub="$step">${opt(o.steps, f.$step)}</select></label>
+      <input type="checkbox" data-pub="$publish" ${on ? "checked" : ""}> Publish when done</label></div>`
+    + (!on ? "" : `<div class="bpubwhere" role="radiogroup" aria-label="Publish to">
+        <label class="check flat"><input type="radio" name="bWhere" data-pub="$where" value="own" ${one ? "" : "checked"}>
+          Publish each to its Version's own asset or shot</label>
+        <label class="check flat"><input type="radio" name="bWhere" data-pub="$where" value="one" ${one ? "checked" : ""}>
+          Publish all of them to one</label></div>`
+      + (one ? `<div class="bpubto">${destFields("bp_", { show: f.$toShow || "", shot: f.$to || "", kind: f.$toKind || "" })}</div>` : "")
+      + `<label class="field">Step<select data-pub="$step">${opt(o.steps, f.$step)}</select></label>
       <label class="field">Nuke template<select data-pub="$template">${opt(o.templates, f.$template, tpl)}</select>
       </label>
       <label class="field bpubdesc">Description<input data-pub="$description" value="${esc(f.$description || "")}"
@@ -1142,10 +1160,23 @@ function bRenderPub() {
       <label class="check flat" title="${esc(dry)}">
         <input type="checkbox" data-pub="$dry" ${f.$dry ? "checked" : ""} ${o.dry_run ? "disabled" : ""}>
         Dry run</label>`)
-    + `<span class="help">${on ? "A Nuke template rendered with the frames on Tractor (Daiquiri), to each row's own"
-                                 + " show and shot. " : "Publishing can also be ticked row by row in the table. "}
+    + `<span class="help">${on ? "A Nuke template rendered with the frames on Tractor (Daiquiri), to "
+                                 + (one ? "the one picked above. " : "each row's own asset or shot (its Version's, else its input path's). ")
+                               : "Publishing can also be ticked row by row in the table. "}
       Publish and Description are set here for the ticked rows, as the fill row sets them; a row can still differ in
       the table.</span>`;
+  if (on && one) {                 // the one they all go to: kept in the fill, every publishing row checked again
+    wireShotGrid("bp_");
+    const keep = () => {
+      const d = destValues("bp_");
+      if (d.show === (f.$toShow || null) && d.shot === (f.$to || null) && d.kind === (f.$toKind || null)) return;
+      Object.assign(batch.fill, { $toShow: d.show || "", $to: d.shot || "", $toKind: d.kind || "" });
+      batch.fillSet.$to = true;
+      batchSave();
+      batch.rows.filter(r => r.values.$publish).forEach(bCheckSoon);
+    };
+    for (const id of ["bp_show", "bp_shot"]) { $("#" + id).addEventListener("change", keep); $("#" + id).addEventListener("blur", keep); }
+  }
 }
 function batchRender() {
   const wf = bWf(), pl = batch.playlist, sg = batch.sg;
@@ -1286,7 +1317,7 @@ function bindPub() {
     const name = e.target.dataset?.pub;
     if (!name || !bWf()) return;
     bFillSet(name, e.target.type === "checkbox" ? e.target.checked : e.target.value);
-    if (e.target.type === "checkbox") { e.target.blur(); bRenderPub(); }
+    if (e.target.type === "checkbox" || e.target.type === "radio") { e.target.blur(); bRenderPub(); }
   });
 }
 function bindTable() {

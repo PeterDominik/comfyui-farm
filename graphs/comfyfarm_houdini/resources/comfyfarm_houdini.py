@@ -67,7 +67,7 @@ except NameError:
 SHARE = os.environ.get("COMFYFARM_SHARE", "/rdo/bank/comfy_farm")   # holds manager.json
 PLACEHOLDER = "REQUIRED"                                           # the graph's default for what must be given
 TIMEOUT = 30                                                       # seconds, per request
-PUBLISH_KEYS = ("show", "shot", "step", "template", "description", "dry_run")   # the farm's `publish` object
+PUBLISH_KEYS = ("show", "shot", "kind", "step", "template", "description", "dry_run")   # the farm's `publish` object
 LATEST = "latest:"
 ERROR = "error:"                                                   # the node's input row: why it has none
 RANGE = re.compile(r"^(.*\S)\s+(-?\d+(?:-\d+)?)$")                 # 'path first-last' or 'path frame'
@@ -553,7 +553,8 @@ def _context_name(value):
 
 
 def _publish_request(data):
-    """The farm's `publish` object, or None. Show and shot: publishParams', else the ROP's context."""
+    """The farm's `publish` object, or None. Show, shot and its kind: publishParams' when they name a shot, an
+    asset or a sequence, else the ROP's context (the farm asks ShotGrid what its entity is)."""
     changes = _dict(data.get("publishParams"), "publishParams")
     unknown = sorted(set(changes) - set(PUBLISH_KEYS))
     if unknown:
@@ -568,6 +569,10 @@ def _publish_request(data):
         name = _context_name(given)
         if name:
             request[key] = name
+    if not changes.get("shot"):
+        # The node's Context (decision 0246): its show goes with its entity, never a show of the node's own.
+        changes.pop("show", None)
+        changes.pop("kind", None)
     request.update(changes)
     return request
 

@@ -457,16 +457,23 @@ class PanelLogic(unittest.TestCase):
                "RDO_CURRENT_STEP": "roto"}
         ctx = PM.rdo_context(env)
         self.assertEqual(ctx, {"show": "bc1", "sequence": "mis", "shot": "mis_0040", "step": "roto"})
+        self.assertEqual(PM.rdo_context({"RDO_CURRENT_ASSET": "envSchool"}), {"asset": "envSchool"})
         self.assertEqual(PM.rdo_context({"RDO_CURRENT_SEQUENCE": "305046", "RDO_CURRENT_SHOT": "305046_0010",
                                          "RDO_CURRENT_STEP": " "}), {"sequence": "305046", "shot": "305046_0010"})
         self.assertEqual(PM.rdo_context({}), {})
         opts = {"steps": ["comp", "lay", "roto"], "step": "lay", "description": "Auto Publish"}
         # The input path wins; the session fills what it doesn't name; its step when the studio has it.
         self.assertEqual(PM.publish_prefill({"show": "bri3", "shot": "305046_0010"}, ctx, opts),
-                         {"show": "bri3", "shot": "305046_0010", "sequence": "", "step": "roto", "template": "",
+                         {"show": "bri3", "shot": "305046_0010", "kind": "shot", "step": "roto", "template": "",
                           "description": ""})
         self.assertEqual(PM.publish_prefill({}, ctx, opts)["shot"], "mis_0040")
-        self.assertEqual(PM.publish_prefill({}, ctx, opts)["sequence"], "mis")    # the session's shot: its sequence
+        # What it goes to (decision 0242): the path's shot, else its asset, else the ShotGrid Version's asset,
+        # else the session's shot or asset.
+        pick = lambda plan, c=ctx: (lambda o: (o["shot"], o["kind"]))(PM.publish_prefill(plan, c, opts))   # noqa: E731
+        self.assertEqual(pick({"show": "bri3", "asset": "envSchool"}), ("envSchool", "asset"))
+        self.assertEqual(pick({"sources": {"input": {"asset": "envSchool", "shot": None}}}), ("envSchool", "asset"))
+        self.assertEqual(pick({}, {"asset": "envSchool"}), ("envSchool", "asset"))
+        self.assertEqual(pick({}, {}), ("", ""))
         self.assertEqual(PM.publish_prefill({}, {"step": "nope"}, opts)["step"], "lay")
         # A finished job: its earlier publish first.
         last = {"show": "bri3", "shot": "305046_0020", "step": "comp", "template": "with_plate",
@@ -474,10 +481,15 @@ class PanelLogic(unittest.TestCase):
         got = PM.publish_prefill({"show": "bri3", "shot": "305046_0010"}, ctx, opts, last)
         self.assertEqual((got["shot"], got["step"], got["template"], got["description"]),
                          ("305046_0020", "comp", "with_plate", ""))
+        got = PM.publish_prefill({}, ctx, opts, {"shot": "305046", "kind": "sequence"})
+        self.assertEqual((got["shot"], got["kind"]), ("305046", "sequence"))
         self.assertEqual(PM.publish_request({"show": " bri3 ", "shot": "", "step": "lay", "description": "  ",
                                              "dry_run": 1}),
-                         {"show": "bri3", "shot": None, "step": "lay", "template": None, "description": None,
-                          "dry_run": True})
+                         {"show": "bri3", "shot": None, "kind": None, "step": "lay", "template": None,
+                          "description": None, "dry_run": True})
+        self.assertEqual(PM.publish_request({"shot": "envSchool", "kind": "Asset"})["kind"], "asset")
+        self.assertIsNone(PM.publish_request({"shot": "", "kind": "asset"})["kind"])     # a kind needs a name
+        self.assertIsNone(PM.publish_request({"shot": "x", "kind": "project"})["kind"])
 
     def test_publish_fields_follow_the_input(self):
         PM = self.panel.PanelModel
@@ -485,14 +497,13 @@ class PanelLogic(unittest.TestCase):
         target, touched = PM.follow_input(bc1, None, set())
         self.assertEqual(target, ("bc1", "mis_0040"))
         # Typed in, then the same shot again (another frame range, a resubmit): kept.
-        self.assertEqual(PM.follow_input(bc1, target, {"shot", "sequence"})[1], {"shot", "sequence"})
-        # A path naming another shot: show, sequence and shot follow it again.
-        target, touched = PM.follow_input({"show": "bri3", "shot": "305046_0030"}, target, {"shot", "sequence", "x"})
+        self.assertEqual(PM.follow_input(bc1, target, {"shot"})[1], {"shot"})
+        # A path naming another shot: show and Publish to follow it again.
+        target, touched = PM.follow_input({"show": "bri3", "shot": "305046_0030"}, target, {"shot", "x"})
         self.assertEqual((target, touched), (("bri3", "305046_0030"), {"x"}))
+        target, touched = PM.follow_input({"show": "bri3", "asset": "envSchool"}, target, {"shot"})   # or an asset
+        self.assertEqual((target, touched), (("bri3", "envSchool"), set()))
         self.assertEqual(PM.follow_input(None, target, {"shot"}), (("", ""), set()))   # no shot in the path
-        self.assertEqual(PM.sequence_from_shot("mis_0040"), "mis")
-        self.assertEqual(PM.sequence_from_shot(" 301029a_0010 "), "301029a")
-        self.assertEqual(PM.sequence_from_shot("nounderscore"), "")
 
     def test_publish_when_done_and_states(self):
         PM = self.panel.PanelModel
@@ -522,20 +533,33 @@ class PanelLogic(unittest.TestCase):
         asked = []
         self.client.shotgrid_projects = lambda refresh=False: asked.append(("p", refresh)) or {
             "projects": [{"code": "bri3", "name": "bri3"}], "why": None, "set_up": True}
-        self.client.shotgrid_shots = lambda show, refresh=False: asked.append((show, refresh)) or {
+        self.client.shotgrid_entities = lambda show, refresh=False: asked.append((show, refresh)) or {
             "show": show, "shots": [{"code": "305046_0010", "sequence": "305046"},
-                                    {"code": "301011_0140", "sequence": "301011"}], "why": None, "fetched_at": 1.0}
+                                    {"code": "301011_0140", "sequence": "301011"}],
+            "sequences": ["301011", "305046"], "assets": [{"code": "envSchool", "type": "Environment"},
+                                                         {"code": "305046", "type": None}],
+            "why": None, "fetched_at": 1.0}
         self.m.sg_projects()
         self.m.sg_projects()
         self.m.sg_projects(refresh=True)
-        self.m.sg_shots("bri3")
-        self.m.sg_shots("BRI3 ")
-        self.m.sg_shots("bri3", refresh=True)
+        self.m.sg_entities("bri3")
+        self.m.sg_entities("BRI3 ")
+        self.m.sg_entities("bri3", refresh=True)
         self.assertEqual(asked, [("p", False), ("p", True), ("bri3", False), ("bri3", True)])   # kept, until ↻
-        shots = self.m.sg_shots("bri3")["shots"]
-        self.assertEqual(PM.shot_codes(shots), ["305046_0010", "301011_0140"])
-        self.assertEqual(PM.shot_codes(shots, " 301011"), ["301011_0140"])
-        self.assertEqual(PM.sequence_of(shots, "305046_0010"), "305046")
+        data = self.m.sg_entities("bri3")
+        shots = data["shots"]
+        # Publish to's list (decision 0242): assets, sequences, shots, as Rodeo's context field orders them.
+        items = PM.entity_items(data)
+        self.assertEqual([(x["code"], x["kind"]) for x in items],
+                         [("envSchool", "asset"), ("305046", "asset"), ("301011", "sequence"), ("305046", "sequence"),
+                          ("305046_0010", "shot"), ("301011_0140", "shot")])
+        self.assertEqual((items[0]["what"], items[1]["what"], items[4]["what"]), ("Environment", "asset", "shot · 305046"))
+        on = {"asset": False, "sequence": True, "shot": True}
+        self.assertEqual([x["code"] for x in PM.filter_items(items, on, "3050")], ["305046", "305046_0010"])
+        self.assertEqual(PM.kind_of(items, "305046", on=on), "sequence")           # the filters' first
+        self.assertEqual(PM.kind_of(items, " 305046 ", "asset", on), "asset")     # the one picked
+        self.assertEqual(PM.kind_of(items, "ENVSCHOOL", on=on), "asset")          # filtered out, still known
+        self.assertEqual(PM.kind_of(items, "new_0010"), "")                       # not listed: the farm asks
         self.assertEqual(PM.sg_warning({"show": "bri3", "shots": shots, "fetched_at": 100.0}), "")   # loaded: nothing said
         self.assertEqual(PM.sg_warning({"why": "ShotGrid didn't answer", "set_up": True}), "ShotGrid didn't answer")
         self.assertEqual(PM.sg_warning({"why": "off", "set_up": False}), "")      # not set up: plain fields

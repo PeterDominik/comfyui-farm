@@ -53,6 +53,7 @@ import getpass
 import json
 import os
 import re
+import time
 
 import comfyfarm_client as farm
 import comfyfarm_houdini as H
@@ -99,8 +100,14 @@ USER_DATA = "comfyfarm"
 PARM_PREFIX = "cf_p_"             # parm names of the workflow's settings
 KINDS = {"string": "string", "text": "string", "int": "int", "float": "float", "bool": "bool", "choice": "choice",
          "output_folder": "folder"}
-PUB_PARMS = {"show": "cf_pub_show", "shot": "cf_pub_shot", "step": "cf_pub_step", "template": "cf_pub_template",
-             "description": "cf_pub_desc", "dry_run": "cf_pub_dry"}      # the farm's publish keys, as parms
+PUB_PARMS = {"show": "cf_pub_show", "shot": "cf_pub_shot", "kind": "cf_pub_kind", "step": "cf_pub_step",
+             "template": "cf_pub_template", "description": "cf_pub_desc",
+             "dry_run": "cf_pub_dry"}      # the farm's publish keys, as parms
+# Publish to, when it isn't the node's Context: the Type menu, as Rodeo's own nodes order it (decision 0246).
+PUB_KINDS = (("asset", "Asset"), ("sequence", "Sequence"), ("shot", "Shot"))
+HERE_PARM = "cf_pub_here"         # Publish to the node's Context: the one context, the Context folder's
+ENTITY_KEEP = 60                  # seconds a show's ShotGrid entities are kept for the Name menu
+_entities: dict = {}
 # tractorSubmit runs this user data's Python on each node before it submits (its locals: node, errors), and
 # shows a NodeError in the submitting node's Errors. Anything else raised there would stop the submit with a
 # traceback, so the hook raises nothing, and a Houdini without the client gets a sentence too.
@@ -720,7 +727,19 @@ def form_values(node, state: dict | None = None) -> tuple[dict, bool, dict]:
         value = bool(parm.eval()) if key == "dry_run" else _eval(node, name)
         if value:
             pub[key] = value
-    return params, True, pub
+    here = node.parm(HERE_PARM)
+    return params, True, publish_params(pub, here=here is not None and bool(here.eval()))
+
+
+def publish_params(values: dict, here: bool = False) -> dict:
+    """The publish fields as the farm's publishParams. `here` (Publish to the node's Context): no show,
+    name or kind, the graph takes the node's Context. A show and a kind go only with a name: an empty
+    name is the node's Context, and a show typed beside it would name another show's entity."""
+    out = {k: v for k, v in values.items() if v not in (None, "", False)}
+    if here or not str(out.get("shot") or "").strip():
+        for key in ("show", "shot", "kind"):
+            out.pop(key, None)
+    return out
 
 
 def write_rows(node, pairs: list) -> None:
@@ -752,7 +771,8 @@ def refresh(node) -> list[str]:
         asked["dry_run"] = True
     try:
         got = farm.dispatch_options(state["workflow"], params, publish=publish_on, publish_params=pub,
-                                    dry_run=plan_only, show=pub.get("show"))
+                                    dry_run=plan_only, show=pub.get("show") or _eval(node, "cf_pub_show")
+                                    or PanelModel.rdo_context().get("show"))
     except farm.FarmError as e:
         if state.get("asked") == asked and not state.get("problems"):
             return []
@@ -844,9 +864,21 @@ def _field(hou, spec: dict, value):
     return hou.StringParmTemplate(name, label, 1, default_value=(v,), help=tip)
 
 
-def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool) -> list:
+def names_elsewhere(values: dict, context: dict) -> bool:
+    """The panel's publish fields name a destination of their own: a name other than the session's shot
+    or asset, or another show. Else the new node publishes to its Context (the session's, as it starts)."""
+    name = str(values.get("shot") or "").strip()
+    if not name:
+        return False
+    show = str(values.get("show") or "").strip()
+    return name not in (context.get("shot"), context.get("asset")) or bool(show and show != context.get("show"))
+
+
+def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool, here: bool = True) -> list:
     """Publish when done and its fields, as the panel's form has them (the farm's publish keys).
-    A workflow the farm can't publish says so in their place."""
+    Where it publishes: the node's Context (ticked, the Context folder's one context), else a Type
+    (asset, sequence, shot) and a name of a show (decision 0246). A workflow the farm can't publish
+    says so in their place."""
     why = options.get("why") if wf.get("publish") else "the farm has no publish for this workflow's result"
     if why:
         return [hou.LabelParmTemplate("cf_pub_why", "Publish when done", column_labels=(f"Not available: {why}",))]
@@ -857,12 +889,28 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool) -> lis
     keys = [str(k) for k in options.get("templates") or []]
     labels = [(options.get("labels") or {}).get(k) or PanelModel.template_label(k) for k in keys]
     want = values.get("template") if values.get("template") in keys else options.get("template")
-    fields = [
+    kinds = [k for k, _ in PUB_KINDS]
+    kind = str(values.get("kind") or "shot")
+    python = hou.scriptLanguage.Python
+    where = [
+        hou.ToggleParmTemplate(HERE_PARM, "Publish to the node's Context", default_value=bool(here),
+                               help="The asset or shot of the Context folder at the bottom of this node, the one "
+                                    "the job runs in. Untick to publish to another asset, sequence or shot."),
         hou.StringParmTemplate("cf_pub_show", "Show", 1, default_value=(str(values.get("show") or ""),),
-                               help="Empty: the show of this node's Context."),
-        hou.StringParmTemplate("cf_pub_shot", "Shot", 1, default_value=(str(values.get("shot") or ""),),
-                               help="Empty: the shot or the asset of this node's Context. The result is published "
-                                    "to either."),
+                               help="The show of the name below. Empty: the show of this node's Context."),
+        hou.MenuParmTemplate("cf_pub_kind", "Type", kinds, [label for _, label in PUB_KINDS],
+                             default_value=kinds.index(kind) if kind in kinds else kinds.index("shot"),
+                             help="What the name below is: a sequence gets one Version, linked to the sequence."),
+        hou.StringParmTemplate("cf_pub_shot", "Name", 1, default_value=(str(values.get("shot") or ""),),
+                               item_generator_script=MENU_SCRIPT.format("entity_menu"),
+                               item_generator_script_language=python, menu_type=hou.menuType.StringReplace,
+                               help="The asset, sequence or shot the result is published to, of the type above. "
+                                    "Empty: this node's Context."),
+    ]
+    where[0].setConditional(hou.parmCondType.HideWhen, "{ cf_publish == 0 }")
+    for t in where[1:]:
+        t.setConditional(hou.parmCondType.HideWhen, "{ cf_publish == 0 } { %s == 1 }" % HERE_PARM)
+    fields = [
         hou.StringParmTemplate("cf_pub_step", "Step", 1, default_value=(str(values.get("step") or ""),),
                                menu_items=steps, menu_labels=steps, menu_type=hou.menuType.StringReplace,
                                help="Empty: the workflow's own step."),
@@ -878,7 +926,36 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool) -> lis
     ]
     for t in fields:
         t.setConditional(hou.parmCondType.HideWhen, "{ cf_publish == 0 }")
-    return [toggle] + fields
+    return [toggle] + where + fields
+
+
+def entity_names(show: str, kind: str) -> list[str]:
+    """The show's assets, sequences or shots, as the farm's ShotGrid lookups have them, kept a minute.
+    [] when the farm or ShotGrid can't say: the Name field still takes what is typed."""
+    key, now = show.lower(), time.time()
+    had = _entities.get(key)
+    if had is None or now - had[0] > ENTITY_KEEP:
+        try:
+            data = farm.shotgrid_entities(show)
+        except farm.FarmError:
+            data = {}
+        had = _entities[key] = (now, data)
+    return [x["code"] for x in PanelModel.entity_items(had[1]) if x["kind"] == kind]
+
+
+def entity_menu(node) -> list[str]:
+    """The Name field's menu: the show's entities of the Type picked. The show: the Show field, else the
+    node's Context's project. Never raises."""
+    current = _eval(node, "cf_pub_shot")
+    try:
+        show = _eval(node, "cf_pub_show")
+        if not show:
+            pipe = pipeline()
+            show = pipe.words(pipe.context(node)).get("project", "")
+        names = entity_names(show, _eval(node, "cf_pub_kind") or "shot") if show else []
+        return _menu(sorted(names, key=str.lower), current)
+    except Exception:  # noqa: BLE001  no pipeline, no farm: the field still takes what is typed
+        return _menu([], current)
 
 
 def _publish_rows(hou, one_image: bool) -> list:
@@ -1061,8 +1138,10 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     raw = dict(raw or {})
     pub = dict(pub_values or {})
     params = {k: v for k, v in raw.items() if k != input_param}
-    got = farm.dispatch_options(wf["name"], params, publish=publish_on, publish_params=pub if publish_on else {},
-                                show=pub.get("show") if publish_on else None)
+    here = not names_elsewhere(pub, PanelModel.rdo_context())
+    sent = publish_params(pub, here=here) if publish_on else {}
+    got = farm.dispatch_options(wf["name"], params, publish=publish_on, publish_params=sent,
+                                show=(pub.get("show") or PanelModel.rdo_context().get("show")) if publish_on else None)
     if not got.get("workflow") or not got.get("graph"):
         raise ValueError(" ".join(p["text"] for p in got.get("problems") or []) or "The farm refused the options.")
     label = (got.get("workflow") or {}).get("label") or wf.get("label") or wf["name"]
@@ -1086,7 +1165,8 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     group = node.parmTemplateGroup()
     _arrange(group, _folder(hou, label, mode or "publish", path,
                             settings=tuple(_field(hou, s, raw.get(s["param"])) for s in specs),
-                            publish=tuple(_publish_fields(hou, wf, options, pub, publish_on)), one_image=one))
+                            publish=tuple(_publish_fields(hou, wf, options, pub, publish_on, here=here)),
+                            one_image=one))
     node.setParmTemplateGroup(group)
     _save(node, {"workflow": wf["name"], "label": label,
                  "form": [{k: s[k] for k in ("param", "parm", "kind")} for s in specs]})

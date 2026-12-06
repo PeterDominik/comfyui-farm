@@ -13,9 +13,10 @@ prerender the plate to a PNG sequence (or use a movhistory .mov), then, on the S
 
 Publishing (workflows that publish, when the farm has it switched on): "Publish when done"
 on the Submit tab, or Publish… on a finished job in the Queue (right-click). The show and
-shot start as the input path's, else the session's (RDO_CURRENT_SHOW / _SEQUENCE /
-_SHOT), the step as the session's RDO_CURRENT_STEP; all can be changed. Show and shot
-suggest from ShotGrid (through the farm; ↻ reloads), the sequence narrows the shots down.
+Publish to start as the input path's, else the session's (RDO_CURRENT_SHOW, RDO_CURRENT_SHOT
+or RDO_CURRENT_ASSET), the step as the session's RDO_CURRENT_STEP; all can be changed. Publish
+to takes an asset, a sequence or a shot (decision 0242): three filter buttons and one field
+whose list is the show's, from ShotGrid through the farm (↻ reloads).
 
 Layout of this file:
   PanelModel      everything the panel does, without Qt or a DCC (unit-tested)
@@ -45,8 +46,13 @@ MACHINE_STATUS_COL = 2
 ACTIVE = ("queued", "preparing", "dispatched", "running", "postprocessing")
 ON_MACHINE = ("preparing", "dispatched", "running", "postprocessing")
 # The Nuke session's pipeline context: where a publish goes when the input path doesn't say.
+# RDO_CURRENT_ASSET in an asset's session is the pipeline's naming as read, not yet seen in one.
 RDO_ENV = {"show": "RDO_CURRENT_SHOW", "sequence": "RDO_CURRENT_SEQUENCE", "shot": "RDO_CURRENT_SHOT",
-           "step": "RDO_CURRENT_STEP"}
+           "asset": "RDO_CURRENT_ASSET", "step": "RDO_CURRENT_STEP"}
+# What a publish goes to (decision 0242), in the order and colours of Rodeo's own context field.
+KINDS = ("asset", "sequence", "shot")
+KIND_LABELS = {"asset": "Asset", "sequence": "Sequence", "shot": "Shot"}
+KIND_COLORS = {"asset": "#F2A33A", "sequence": "#B48CF0", "shot": "#6FCF8F"}
 PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("dispatching…", "#ecc98a"),
                   "dispatched": ("sent to Tractor", "#93d6a6"), "dry_run": ("dry run passed", "#93d6a6"),
                   "failed": ("publish failed", "#f0a59c")}
@@ -131,7 +137,7 @@ class PanelModel:
         self._pub_options: dict[str, dict] = {}  # workflow -> its publish options
         self._thumbs: dict[str, bytes | None] = {}   # workflow -> its picture (thumb)
         self._sg_projects: tuple[float, dict] | None = None
-        self._sg_shots: dict[str, tuple[float, dict]] = {}
+        self._sg_entities: dict[str, tuple[float, dict]] = {}
 
     # ------------------------------------------------------------ workflows / form
     def load_workflows(self) -> list[dict]:
@@ -404,16 +410,17 @@ class PanelModel:
 
     @staticmethod
     def publish_prefill(plan: dict | None, context: dict, options: dict, last: dict | None = None) -> dict:
-        """What the publish fields start with. Show and shot: the input path's (the frames
-        are that shot's), else the Nuke session's; `last`: a finished job's earlier publish
-        or request, first. Sequence: the session's, when the shot is the session's. Step:
-        the earlier one, else the session's when the studio has it, else the workflow's."""
+        """What the publish fields start with. Show, and what it goes to (shot, with its kind): the input
+        path's shot or asset (the frames are its), else the Nuke session's; `last`: a finished job's
+        earlier publish or request, first. Step: the earlier one, else the session's when the studio has
+        it, else the workflow's."""
         plan, last = plan or {}, last or {}
         steps = options.get("steps") or []
-        out = {"show": last.get("show") or plan.get("show") or context.get("show") or "",
-               "shot": last.get("shot") or plan.get("shot") or context.get("shot") or ""}
-        same = out["shot"] and out["shot"] == context.get("shot")
-        out["sequence"] = context.get("sequence", "") if same else ""
+        out = {"show": last.get("show") or plan.get("show") or context.get("show") or ""}
+        plan = PanelModel.plan_target(plan)
+        out["shot"], out["kind"] = next(((name, kind) for name, kind in (
+            (last.get("shot"), last.get("kind") or ""), (plan.get("shot"), "shot"), (plan.get("asset"), "asset"),
+            (context.get("shot"), "shot"), (context.get("asset"), "asset")) if name), ("", ""))
         out["step"] = next((s for s in (last.get("step"), context.get("step")) if s and s in steps),
                            options.get("step") or (steps[0] if steps else ""))
         out["template"] = last.get("template") or ""
@@ -424,8 +431,11 @@ class PanelModel:
     @staticmethod
     def publish_request(values: dict) -> dict:
         """Field values -> the farm's publish request. Empty fields are the farm's to fill:
-        the input path's show and shot, the workflow's step, its first template, Auto Publish."""
+        the input path's show and shot, the workflow's step, its first template, Auto Publish. The kind
+        (shot, asset or sequence) goes only with a name; without one the farm asks ShotGrid."""
         out = {k: (str(values.get(k) or "").strip() or None) for k in ("show", "shot", "step", "template", "description")}
+        kind = str(values.get("kind") or "").strip().lower()
+        out["kind"] = kind if out["shot"] and kind in KINDS else None
         out["dry_run"] = bool(values.get("dry_run"))
         return out
 
@@ -433,7 +443,7 @@ class PanelModel:
         """Publish a finished job: the publish record, queued (the Queue follows it)."""
         r = self.publish_request(values)
         return self.client.publish(job_id, step=r["step"], show=r["show"], shot=r["shot"], template=r["template"],
-                                   description=r["description"], dry_run=r["dry_run"])
+                                   description=r["description"], dry_run=r["dry_run"], kind=r["kind"])
 
     def publishes(self, job_id: str) -> list:
         return self.client.publishes(job_id)
@@ -491,28 +501,51 @@ class PanelModel:
             self._sg_projects = (now, data)
         return self._sg_projects[1]
 
-    def sg_shots(self, show: str, refresh: bool = False) -> dict:
-        """A show's shots to suggest: {"shots": [{code, sequence, status}], "sequences", "why", "set_up"}."""
+    def sg_entities(self, show: str, refresh: bool = False) -> dict:
+        """What a show's publishes can go to: {"shots": [{code, sequence, status}], "sequences",
+        "assets": [{code, type, status}], "why", "set_up"} (decision 0242)."""
         key, now = show.strip().lower(), time.time()
-        had = self._sg_shots.get(key)
+        had = self._sg_entities.get(key)
         if refresh or had is None or now - had[0] > SG_KEEP:
             try:
-                data = self.client.shotgrid_shots(show.strip(), refresh=refresh)
+                data = self.client.shotgrid_entities(show.strip(), refresh=refresh)
             except farm.FarmError as e:
-                data = {"show": show, "shots": [], "sequences": [], "why": str(e), "set_up": True}
-            had = self._sg_shots[key] = (now, data)
+                data = {"show": show, "shots": [], "sequences": [], "assets": [], "why": str(e), "set_up": True}
+            had = self._sg_entities[key] = (now, data)
         return had[1]
 
     @staticmethod
-    def shot_codes(shots: list[dict], sequence: str = "") -> list[str]:
-        """The shot codes to suggest, narrowed to a sequence when one is given."""
-        s = (sequence or "").strip().lower()
-        return [x["code"] for x in shots if not s or (x.get("sequence") or "").lower() == s]
+    def plan_target(plan: dict | None) -> dict:
+        """The input's show, and its shot, else its asset: the path's, or the asset of the ShotGrid
+        Version given as the input."""
+        plan = dict(plan or {})
+        if not plan.get("shot") and not plan.get("asset"):
+            plan["asset"] = next((x.get("asset") for x in (plan.get("sources") or {}).values() if x.get("asset")), None)
+        return plan
 
     @staticmethod
-    def sequence_of(shots: list[dict], shot: str) -> str | None:
-        want = (shot or "").strip().lower()
-        return next((x.get("sequence") for x in shots if x["code"].lower() == want), None)
+    def entity_items(data: dict) -> list[dict]:
+        """Publish to's list: [{code, kind, what}], the assets, then the sequences, then the shots."""
+        return ([{"code": a["code"], "kind": "asset", "what": a.get("type") or "asset"} for a in data.get("assets") or []]
+                + [{"code": q, "kind": "sequence", "what": "sequence"} for q in data.get("sequences") or []]
+                + [{"code": x["code"], "kind": "shot", "what": f"shot · {x['sequence']}" if x.get("sequence") else "shot"}
+                   for x in data.get("shots") or []])
+
+    @staticmethod
+    def filter_items(items: list[dict], on: dict, text: str = "") -> list[dict]:
+        """The entries the filter buttons let through, holding what's typed (any case, anywhere)."""
+        t = (text or "").strip().lower()
+        return [x for x in items if on.get(x["kind"], True) and (not t or t in x["code"].lower())]
+
+    @staticmethod
+    def kind_of(items: list[dict], name: str, prefer: str = "", on: dict | None = None) -> str:
+        """The kind of a name typed in Publish to: the one picked when it has that name, else the first
+        the filters let through, else any; "" when the lists don't hold it (the farm asks ShotGrid)."""
+        want = (name or "").strip().lower()
+        same = [x for x in items if x["code"].lower() == want] if want else []
+        pick = next((x for x in same if x["kind"] == prefer), None) \
+            or next((x for x in same if (on or {}).get(x["kind"], True)), None) or (same[0] if same else None)
+        return pick["kind"] if pick else ""
 
     @staticmethod
     def template_label(key: str | None) -> str:
@@ -525,24 +558,19 @@ class PanelModel:
         return key
 
     @staticmethod
-    def sequence_from_shot(shot: str) -> str:
-        """The sequence a shot name holds: the pipeline names shots <sequence>_<number>."""
-        shot = (shot or "").strip()
-        return shot.rsplit("_", 1)[0] if "_" in shot else ""
-
-    @staticmethod
     def follow_input(plan: dict | None, last: tuple | None, touched: set) -> tuple[tuple, set]:
-        """(the input path's show and shot, the fields still typed in). A path naming
-        another show or shot than the last one fills show, sequence and shot again, typed
-        in or not; the same shot again (the frame range changed, a resubmit) keeps them."""
-        target = ((plan or {}).get("show") or "", (plan or {}).get("shot") or "")
+        """(the input path's show and shot or asset, the fields still typed in). A path naming
+        another show, shot or asset than the last one fills show and Publish to again, typed
+        in or not; the same one again (the frame range changed, a resubmit) keeps them."""
+        plan = plan or {}
+        target = (plan.get("show") or "", plan.get("shot") or plan.get("asset") or "")
         if target != last:
-            touched = set(touched) - {"show", "sequence", "shot"}
+            touched = set(touched) - {"show", "shot"}
         return target, set(touched)
 
     @staticmethod
     def sg_warning(data: dict) -> str:
-        """What to say under the shot field: only why ShotGrid's lists couldn't be loaded
+        """What to say under Publish to: only why ShotGrid's lists couldn't be loaded
         (nothing when they could, or when the farm has no ShotGrid)."""
         if not data or data.get("set_up") is False:
             return ""
@@ -800,41 +828,90 @@ if QtWidgets is not None:
         combo.setEditText(text)
         combo.blockSignals(False)
 
+    def _kind_icon(kind: str, size: int = 16):
+        """An asset's, a sequence's or a shot's icon, drawn as the dashboard's, in Rodeo's colours."""
+        pix = QtGui.QPixmap(size, size)
+        pix.fill(QtCore.Qt.transparent)
+        paint = QtGui.QPainter(pix)
+        paint.setRenderHint(QtGui.QPainter.Antialiasing)
+        pen = QtGui.QPen(QtGui.QColor(KIND_COLORS.get(kind, "#8a8a8a")))
+        pen.setWidthF(size / 24 * 2.2)
+        pen.setCapStyle(QtCore.Qt.RoundCap)
+        paint.setPen(pen)
+        paint.scale(size / 24, size / 24)
+        if kind == "asset":
+            paint.drawEllipse(QtCore.QPointF(12, 4.5), 2.2, 2.2)
+            for a, b in (((12, 8), (12, 15)), ((7, 10.5), (12, 9)), ((12, 9), (17, 10.5)), ((12, 15), (8.5, 21)),
+                         ((12, 15), (15.5, 21))):
+                paint.drawLine(QtCore.QPointF(*a), QtCore.QPointF(*b))
+        elif kind == "sequence":
+            paint.drawRect(QtCore.QRectF(3, 7, 12, 12))
+            paint.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(7, 7), QtCore.QPointF(7, 4), QtCore.QPointF(20, 4),
+                                                QtCore.QPointF(20, 16), QtCore.QPointF(15, 16)]))
+        elif kind == "shot":
+            paint.drawRect(QtCore.QRectF(3, 4, 18, 16))
+            for x in (7, 17):
+                paint.drawLine(QtCore.QPointF(x, 4), QtCore.QPointF(x, 20))
+            for x0, x1 in ((3, 7), (17, 21)):
+                for y in (9, 15):
+                    paint.drawLine(QtCore.QPointF(x0, y), QtCore.QPointF(x1, y))
+        paint.end()
+        return QtGui.QIcon(pix)
+
     class PublishFields(QtWidgets.QWidget):
-        """Where a publish goes and how: show, sequence (narrows the shots down), shot (↻
-        reloads the lists), step, template, description, dry run. Show and shot suggest
-        from ShotGrid, through the farm; without it they're plain text."""
+        """Where a publish goes and how: show; Publish to, an asset, a sequence or a shot (three filter
+        buttons and one field, as Rodeo's own context field; ↻ reloads the lists; decision 0242); step,
+        template, description, dry run. Show and Publish to suggest from ShotGrid, through the farm;
+        without it they're plain text, and the farm asks ShotGrid what the name is."""
 
         def __init__(self, panel, options: dict, values: dict, parent=None):
             super().__init__(parent)
             self.panel, self.model, self.options = panel, panel.model, options
             self.touched: set[str] = set()     # typed in: no longer follows the input path
-            self._shots: list[dict] = []
+            self._items: list[dict] = []       # the show's assets, sequences and shots
             self._n = 0
-            self._target: tuple | None = None   # the show and shot the input path last named
+            self._target: tuple | None = None   # the show and name the input path last named
+            self.kind = values.get("kind") or ""
+            settings = QtCore.QSettings("ComfyFarm", "NukePanel")
+            try:
+                self.on = {k: str(settings.value(f"pubto_{k}", "true")).lower() != "false" for k in KINDS}
+            except Exception:  # noqa: BLE001  settings that can't be read: every kind listed
+                self.on = {k: True for k in KINDS}
             form = QtWidgets.QFormLayout(self)
             form.setContentsMargins(0, 0, 0, 0)
-            # Show, sequence and shot: one width (about 20 characters), not the window's.
             self.show_box = _suggesting(QtWidgets.QComboBox())
             self.show_box.setEditText(values.get("show") or "")
             self.show_box.lineEdit().setPlaceholderText("from the input path")
-            self.seq_box = _suggesting(QtWidgets.QComboBox())
-            self.seq_box.setEditText(values.get("sequence") or "")
-            self.seq_box.lineEdit().setPlaceholderText("all (narrows the shot list)")
+            self.show_box.setMinimumContentsLength(20)
+            self.show_box.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            self.kind_btns = {}
+            to_row = QtWidgets.QHBoxLayout()
+            to_row.setContentsMargins(0, 0, 0, 0)
+            to_row.setSpacing(2)
+            for k in KINDS:
+                b = QtWidgets.QToolButton()
+                b.setCheckable(True)
+                b.setChecked(self.on[k])
+                b.setIcon(_kind_icon(k))
+                b.setToolTip(f"List the show's {k}s")
+                b.setAccessibleName(f"List {KIND_LABELS[k].lower()}s")
+                b.toggled.connect(lambda on, k=k: self._filter(k, on))
+                self.kind_btns[k] = b
+                to_row.addWidget(b)
             self.shot_box = _suggesting(QtWidgets.QComboBox())
             self.shot_box.setEditText(values.get("shot") or "")
-            self.shot_box.lineEdit().setPlaceholderText("from the input path")
+            self.shot_box.lineEdit().setPlaceholderText("an asset, sequence or shot (from the input path)")
+            self.shot_box.setMinimumContentsLength(28)
+            self.shot_box.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            self.shot_box.setAccessibleName("Publish to")
+            to_row.addSpacing(4)
+            to_row.addWidget(self.shot_box)
             self.refresh_btn = QtWidgets.QToolButton()
             self.refresh_btn.setText("↻")
-            self.refresh_btn.setToolTip("Reload the shows and shots from ShotGrid (a shot was just created)")
-            for box in (self.show_box, self.seq_box, self.shot_box):
-                box.setMinimumContentsLength(20)
-                box.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            shot_row = QtWidgets.QHBoxLayout()
-            shot_row.setContentsMargins(0, 0, 0, 0)
-            shot_row.addWidget(self.shot_box)
-            shot_row.addWidget(self.refresh_btn)
-            shot_row.addStretch(1)
+            self.refresh_btn.setToolTip("Reload the shows, assets, sequences and shots from ShotGrid (one was just created)")
+            to_row.addWidget(self.refresh_btn)
+            to_row.addStretch(1)
+            self.kind_label = QtWidgets.QLabel("")    # what the field holds: "Asset of bri3"
             self.note = QtWidgets.QLabel("")     # only when ShotGrid's lists couldn't be loaded
             self.note.setWordWrap(True)
             self.note.setVisible(False)
@@ -862,10 +939,9 @@ if QtWidgets is not None:
             self.dry_check.setEnabled(not forced)
             if forced:
                 self.dry_check.setToolTip("publish.dry_run is on in the farm's config")
-            self.seq_label = QtWidgets.QLabel("Sequence")
             form.addRow("Show", self.show_box)
-            form.addRow(self.seq_label, self.seq_box)
-            form.addRow("Shot", shot_row)
+            form.addRow("Publish to", to_row)
+            form.addRow("", self.kind_label)
             form.addRow("", self.note)
             form.addRow("Step", self.step_box)
             form.addRow("Nuke template", tpl_row)
@@ -877,11 +953,11 @@ if QtWidgets is not None:
             self.show_timer.timeout.connect(lambda: self.load_shots(False))
             self.show_box.lineEdit().textEdited.connect(self._show_typed)
             self.show_box.activated.connect(lambda *_: (self.touched.add("show"), self.load_shots(False)))
-            self.seq_box.editTextChanged.connect(lambda *_: self._fill_shots())
-            self.shot_box.lineEdit().textEdited.connect(lambda *_: (self.touched.add("shot"), self._seq_of_shot()))
-            self.shot_box.activated.connect(lambda *_: (self.touched.add("shot"), self._seq_of_shot()))
+            self.shot_box.lineEdit().textEdited.connect(self._typed)
+            self.shot_box.activated.connect(self._picked)
             self.refresh_btn.clicked.connect(lambda *_: self.reload(True))
             self.tpl_refresh.clicked.connect(lambda *_: self.reload_templates())
+            self._say_kind()
             self.reload(False)
 
         def _fill_templates(self, options: dict, pick: str | None = None):
@@ -918,15 +994,47 @@ if QtWidgets is not None:
             self.panel._async(lambda: self.model.publish_options(self.options.get("workflow"), refresh=True), done)
 
         def _set_up(self, on: bool):
-            for w in (self.seq_label, self.seq_box, self.refresh_btn):
+            for w in (self.refresh_btn, *self.kind_btns.values()):
                 w.setVisible(on)
+
+        def _filter(self, kind: str, on: bool):
+            self.on[kind] = on
+            try:
+                QtCore.QSettings("ComfyFarm", "NukePanel").setValue(f"pubto_{kind}", "true" if on else "false")
+            except Exception:  # noqa: BLE001  not kept: no harm
+                pass
+            self._fill_items()
+
+        def _typed(self, *_):
+            self.touched.add("shot")
+            self.kind = PanelModel.kind_of(self._items, self.shot_box.currentText(), self.kind, self.on)
+            self._say_kind()
+
+        def _picked(self, index: int):
+            self.touched.add("shot")
+            self.kind = self.shot_box.itemData(index) or PanelModel.kind_of(self._items, self.shot_box.currentText())
+            self._say_kind()
+
+        def _say_kind(self):
+            """Under the field: what it holds, or that the farm will ask ShotGrid."""
+            name, show = self.shot_box.currentText().strip(), self.show_box.currentText().strip()
+            if name and self.kind:
+                text = f"{KIND_LABELS[self.kind]} of {show or 'the show'}"
+                if "shot" not in self.touched:
+                    text += " (from the input path)"
+            elif name and self._items:
+                text = "Not in ShotGrid's lists: the farm asks ShotGrid what it is when it publishes"
+            else:
+                text = ""
+            self.kind_label.setText(text)
+            self.kind_label.setVisible(bool(text))
 
         def _show_typed(self, *_):
             self.touched.add("show")
             self.show_timer.start(500)
 
         def values(self) -> dict:
-            return {"show": self.show_box.currentText(), "shot": self.shot_box.currentText(),
+            return {"show": self.show_box.currentText(), "shot": self.shot_box.currentText(), "kind": self.kind,
                     "step": self.step_box.currentText(),
                     "template": self.template_box.currentData() or self.template_box.currentText(),
                     "description": self.desc_edit.text(), "dry_run": self.dry_check.isChecked()}
@@ -934,15 +1042,18 @@ if QtWidgets is not None:
         def prefill(self, plan: dict):
             """The input path's show and shot (and so the sequence), into the fields not
             typed in; a path naming another shot fills them all again."""
+            plan = PanelModel.plan_target(plan)
             self._target, self.touched = PanelModel.follow_input(plan, self._target, self.touched)
+            name = plan.get("shot") or plan.get("asset") or ""
             changed = False
-            for key, box in (("show", self.show_box), ("shot", self.shot_box)):
-                if key not in self.touched and plan.get(key) and box.currentText() != plan[key]:
-                    box.setEditText(plan[key])
+            for key, box, want in (("show", self.show_box, plan.get("show")), ("shot", self.shot_box, name)):
+                if key not in self.touched and want and box.currentText() != want:
+                    box.setEditText(want)
                     changed = True
+            if "shot" not in self.touched and name:
+                self.kind = "shot" if plan.get("shot") else "asset"
+            self._say_kind()
             if changed:
-                # The shot's sequence: by the naming rule now, ShotGrid's once its shots are in.
-                self.seq_box.setEditText(PanelModel.sequence_from_shot(self.shot_box.currentText()))
                 self.load_shots(False)
 
         # ShotGrid, through the farm (in the background)
@@ -963,8 +1074,8 @@ if QtWidgets is not None:
             self._n += 1
             n = self._n
             if not show:
-                self._shots = []
-                self._fill_shots()
+                self._items = []
+                self._fill_items()
                 self._warn("")
                 self.refresh_btn.setEnabled(True)
                 return
@@ -978,23 +1089,28 @@ if QtWidgets is not None:
                 self._warn(PanelModel.sg_warning(data))
                 if data.get("set_up") is False:
                     return
-                self._shots = data.get("shots") or []
-                _set_items(self.seq_box, data.get("sequences") or [])
-                self._fill_shots()
-                self._seq_of_shot()
-            self.panel._async(lambda: self.model.sg_shots(show, refresh), done)
+                self._items = PanelModel.entity_items(data)
+                self._fill_items()
+                if self.shot_box.currentText().strip():
+                    self.kind = PanelModel.kind_of(self._items, self.shot_box.currentText(), self.kind, self.on) \
+                        or self.kind
+                self._say_kind()
+            self.panel._async(lambda: self.model.sg_entities(show, refresh), done)
 
         def _warn(self, text: str):
             self.note.setText(f"<span style='color:#e0a24a'>{html.escape(text)}</span>" if text else "")
             self.note.setVisible(bool(text))
 
-        def _fill_shots(self):
-            _set_items(self.shot_box, PanelModel.shot_codes(self._shots, self.seq_box.currentText()))
-
-        def _seq_of_shot(self):
-            seq = PanelModel.sequence_of(self._shots, self.shot_box.currentText())
-            if seq and self.seq_box.currentText().strip().lower() != seq.lower():
-                self.seq_box.setEditText(seq)
+        def _fill_items(self):
+            """The list the filter buttons let through, each with its icon; what's typed stays."""
+            text = self.shot_box.currentText()
+            self.shot_box.blockSignals(True)
+            self.shot_box.clear()
+            for x in PanelModel.filter_items(self._items, self.on):
+                self.shot_box.addItem(_kind_icon(x["kind"]), x["code"], x["kind"])
+                self.shot_box.setItemData(self.shot_box.count() - 1, x["what"], QtCore.Qt.ToolTipRole)
+            self.shot_box.setEditText(text)
+            self.shot_box.blockSignals(False)
 
     class ComfyFarmPanel(QtWidgets.QWidget):
         instances: list = []

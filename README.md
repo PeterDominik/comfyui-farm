@@ -974,7 +974,7 @@ option rows) is hidden, because the farm writes those from the form.
 | Workflow | the workflow's name |
 | Input | where the frames come from (the table below) |
 | Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs |
-| Publish | **Publish when done** and its Show, Shot, Step, Nuke template, Description and Dry run, as in the panel: the result is published through Daiquiri once the AI job is done. Show and Shot left empty are the node's Context, and that can be an asset (decision 0239). A workflow the farm can't publish says so there |
+| Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there |
 | Plan only | the graph's `--dryRun` (decision 0236): the graph job looks up its input, asks the farm whether it would take the job and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still run. For the first submit of a new set-up |
 | Check | what Tractor's submit would refuse in this node, said now |
 
@@ -1102,7 +1102,8 @@ renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 b
 and 3, like `comfyfarm_trigger`'s). It takes `--workflow`, `--input` (frames, or `latest:` and
 frames: the newest `vN` folder beside the one in the path, when it runs), `--params`,
 `--publish`, `--publishParams` and `--dryRun`; a publish's show and shot come from the node's
-ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` gives them. Installing
+ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` names a shot, an asset or
+a sequence (`shot`, with its `kind`; a `show` or `kind` without `shot` is left out, decision 0246). Installing
 it is a step on Rodeo's network: copy the folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
 **An input can name a publish** instead of a path (decision 0230), the way a PlaceholderRdo
@@ -1163,13 +1164,16 @@ Install: *Deploying → Artists (Houdini)*.
 
 **Publishing from Nuke** (workflows that publish, when the farm has publishing on): tick
 *Publish when done* under the form, or right-click a finished job, *Publish…*. The fields are
-the dashboard's. Show and shot start as the input path's; when it names none, as the Nuke
-session's `RDO_CURRENT_SHOW` / `RDO_CURRENT_SHOT` (with `RDO_CURRENT_SEQUENCE`), and the step
-as `RDO_CURRENT_STEP` when it's one of the studio's. Everything can be changed. A field you've
-typed in stays as it is while the input path names the same shot; a path naming another show
-or shot fills show, sequence and shot again. With ShotGrid lookups on, show and shot suggest as you type, *Sequence* narrows the
-shots down and **↻** reloads them. *Publish log* (right-click) shows every publish of the job
-with the command and Daiquiri's output.
+the dashboard's. Show and *Publish to* start as the input path's shot or asset (or the asset of
+the ShotGrid Version given as input); when it names none, as the Nuke session's
+`RDO_CURRENT_SHOW` and `RDO_CURRENT_SHOT`, else `RDO_CURRENT_ASSET` (an asset session's, as
+read, not yet seen in one), and the step as `RDO_CURRENT_STEP` when it's one of the studio's.
+Everything can be changed. A field you've typed in stays as it is while the input path names
+the same shot; a path naming another show, shot or asset fills them again. *Publish to* has three
+filter buttons, asset, sequence and shot, and one field whose list is the show's, each entry with
+its icon (decision 0242); **↻** reloads it. The AI Farm node's Publish knobs have the same as a
+menu, *Publish to* Asset / Sequence / Shot, with the name beside it. *Publish log* (right-click)
+shows every publish of the job with the command and Daiquiri's output.
 
 Movies: a Read of a `movhistory` `.mov` sends the whole movie. The farm numbers its frames
 from the timecode and drops the slate, as it does from the dashboard.
@@ -2093,6 +2097,7 @@ retention:
 | GET | `/api/v1/shotgrid` | Whether the ShotGrid lookups work (`enabled`, `set_up`), or `why` not |
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
+| GET | `/api/v1/shotgrid/projects/{show}/entities?refresh=` | What a publish can go to: the shots, `sequences` (ShotGrid's and the shots') and `assets` `[{code, type, status}]` |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
@@ -2154,12 +2159,11 @@ Two ways to ask for it:
   `submit(..., publish={})`, CLI `submit … --publish`). It's checked with the job: a step, template or shot that won't work
   refuses the submit. It runs once the job is done, and again for *Run again*.
 - **Publish…** on a finished job, in its details (Nuke panel: right-click it; client `publish(job_id, …)`, CLI
-  `publish <job id> [step=…] [shot=…] [show=…] [template=…] [description=…] [--dry-run]`).
+  `publish <job id> [step=…] [shot=…] [kind=…] [show=…] [template=…] [description=…] [--dry-run]`).
 
 | Field | |
 |---|---|
-| Show, shot | Filled in from the input path until you type in them, and again (with the sequence) when a new input path names another show or shot (in Nuke, the session's `RDO_CURRENT_*` when the path names none); empty: the ones the input path names. With ShotGrid lookups on, both suggest from ShotGrid. The shot is Daiquiri's `--entities`, and it can be an asset of the show (`envBriarcliffSchool`, decision 0239): the suggestions are shots only, so an asset is typed, or comes from the input path or the Houdini node's Context. Only shows with a folder on disk (`publish.show_folder`, `/rdo/shows/<show>`) are published to |
-| Sequence | With ShotGrid lookups on: narrows the shot suggestions down (not sent to Daiquiri) |
+| Show, Publish to | Filled in from the input path until you type in them, and again when a new input path names another show, shot or asset (in Nuke, the session's `RDO_CURRENT_*` when the path names none); empty: the ones the input path names. *Publish to* is an asset, a sequence or a shot of the show (decision 0242): its filter buttons choose what its list holds, and the kind of the one picked goes with the publish (`kind`). A shot or an asset is Daiquiri's `--entities` (an asset with `--batch-assets`, 0241); a sequence gets one Version linked to it (`publish.sequence_flag`). Only shows with a folder on disk (`publish.show_folder`, `/rdo/shows/<show>`) are published to |
 | Step | One of the studio's steps (`publish.steps`, `ai` among them); the default is the manifest's `publish.step`, else `publish.default_step` (`ai`) |
 | Nuke template | The workflow's own templates, then the global ones, each named where it comes from (`LTX 2.5 alpha generation / default`, `global / default`); it starts on the workflow's `default`, else its first, else the global `default`. **↻** reloads the list after a template is published |
 | Description | Default `Auto Publish`; ` (AI Farm <job>, <user>)` is added to it |
@@ -2182,12 +2186,23 @@ command; the publish's notes and its command in the Publish log say so. When Sho
 asked, the name goes as a shot: an asset then sends nothing, and the failed publish says to publish
 it again. `asset_flag: ""` never adds it and never asks.
 
+**Publish to: a shot, an asset or a sequence** (decision 0242). The forms say which the name is
+(`kind`: `shot`, `asset` or `sequence`); then ShotGrid is not asked at dispatch, and the check at
+submit looks for that kind alone. A client that sends no kind is asked about as above. A sequence
+gets one Version, linked to the Sequence in ShotGrid, not one per shot: `--entities` in the command
+is replaced by `publish.sequence_flag` (for example `--sequences`). It is empty by default, and a
+sequence is refused with why until it is set; it has not been seen working on Rodeo's network yet.
+
 ### ShotGrid lookups
 
 With them on, the show field suggests ShotGrid's active shows that have a show folder
-(`publish.show_folder`), and the shot field that
-show's shots (without on-hold, omitted, hidden and void ones), narrowed by the sequence
-field. **↻** next to the shot reloads both from ShotGrid, for a shot created since. A
+(`publish.show_folder`), and **Publish to** lists that show's assets, sequences and shots
+(without on-hold, omitted, hidden and void ones), each with its icon (decisions 0242, 0243). Its three
+filter buttons, Asset, Sequence and Shot, choose what the list holds, and typing narrows it; the
+filters stay as last left. Picking one, or typing one of them, sends its kind with the publish;
+a name the lists don't hold goes without one, and the farm asks ShotGrid what it is. Batch
+Submit publishes each row to its own Version's asset or shot, or all of them to one picked the
+same way. **↻** next to the field reloads the lists from ShotGrid, for one created since. A
 publish to a name that is neither a shot nor an asset of the show is refused at submit (after
 reloading the show's shots once, and asking ShotGrid for that one shot and that one asset). When ShotGrid isn't set up the fields are plain text; when it doesn't answer
 they say so and keep the last lists. Publishing never waits on ShotGrid. The same set-up lets
@@ -2295,7 +2310,8 @@ env -i HOME=$HOME USER=$USER LOGNAME=$USER /bin/bash -lc \
 ```
 
 The Tractor job id comes from its output (`Dispatched engine, #ID: …`, `publish.job_id_pattern`).
-For an asset, ` --batch-assets` (`publish.asset_flag`) is added at the end, before `--dry-run`.
+For an asset, ` --batch-assets` (`publish.asset_flag`) is added at the end, before `--dry-run`. For a
+sequence, `--entities` becomes `publish.sequence_flag`.
 
 ## Texture workflows
 

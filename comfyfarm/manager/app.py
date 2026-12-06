@@ -146,6 +146,7 @@ class TemplateRestore(BaseModel):
 class PublishRequest(BaseModel):
     show: str | None = None
     shot: str | None = None
+    kind: str | None = None   # what `shot` names: shot, asset or sequence (decision 0242); None: ShotGrid says
     step: str | None = None
     template: str | None = None
     description: str | None = None
@@ -653,6 +654,11 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def shotgrid_shots(show: str, refresh: bool = False, ident: Identity = Depends(identity)):
         """A show's shots [{code, sequence, status}] and sequences; `refresh` reloads them."""
         return farm.shotgrid.shots(show, refresh)
+
+    @app.get("/api/v1/shotgrid/projects/{show}/entities")
+    def shotgrid_entities(show: str, refresh: bool = False, ident: Identity = Depends(identity)):
+        """What a publish can go to: the show's shots, sequences and assets (the Publish to field, 0242)."""
+        return farm.shotgrid.entities(show, refresh)
 
     @app.post("/api/v1/jobs/{job_id}/publish", status_code=201)
     def publish_job(job_id: str, req: PublishRequest, ident: Identity = Depends(identity)):

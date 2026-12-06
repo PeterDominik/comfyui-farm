@@ -101,7 +101,7 @@ class Options(unittest.TestCase):
             A.graph_options("w", {"n": float("inf")})
         with self.assertRaises(ValueError) as e:
             A.graph_options("w", publish=True, publish_params={"stepp": "comp"})
-        self.assertIn("show, shot, step, template, description, dry_run", str(e.exception))
+        self.assertIn("show, shot, kind, step, template, description, dry_run", str(e.exception))
         with self.assertRaises(ValueError):
             A.graph_options("w", publish=False, publish_params={"step": "comp"})
 
@@ -503,6 +503,23 @@ class Manager(ManagerSetup):
         self.assertEqual(sorted(p["field"] for p in bad["problems"]),
                          ["params.prompt", "publish.colour", "publish.step"])
         self.assertEqual(bad["pairs"], [])
+        # What the name is: an asset, a sequence or a shot, with the name (decision 0246).
+        asset = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,
+                                              "publish_params": {"show": "bri3", "shot": "envSchool", "kind": "asset"}})
+        self.assertEqual(asset["pairs"][-1],
+                         ["publishParams", "{'show': 'bri3', 'shot': 'envSchool', 'kind': 'asset'}"])
+        for pp, why in (({"shot": "x", "kind": "facility"}, "isn't what a publish goes to"),
+                        ({"kind": "asset"}, "needs a name"),
+                        ({"shot": "301011", "kind": "sequence"}, "publish.sequence_flag")):
+            with self.subTest(pp=pp):
+                bad = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"},
+                                                    "publish": True, "publish_params": pp})
+                self.assertEqual([p["field"] for p in bad["problems"]], ["publish.kind"])
+                self.assertIn(why, bad["problems"][0]["text"])
+        self.farm.cfg.publish.sequence_flag = "--sequences"
+        seq = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,
+                                            "publish_params": {"shot": "301011", "kind": "sequence"}})
+        self.assertEqual(seq["publish_params"], {"shot": "301011", "kind": "sequence"})
         # The panel's output folder goes through; empty, the farm picks it (decision 0209).
         out = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {
             "prompt": "people", "output_path": "/rdo/shows/bri3/_project_ref/_cg/comfyui/renders/test3"}})
