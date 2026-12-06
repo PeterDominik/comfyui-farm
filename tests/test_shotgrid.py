@@ -27,6 +27,7 @@ SHOTS = {11: [{"code": "305046_0020", "sg_sequence": {"type": "Sequence", "id": 
               {"code": "loose_0010", "sg_sequence": None, "sg_status_list": "ip"}],
          12: [{"code": "mis_0040", "sg_sequence": {"type": "Sequence", "id": 3, "name": "mis"}, "sg_status_list": "ip"}]}
 OMITTED = {11: [{"type": "Shot", "id": 99, "code": "305046_0030", "sg_status_list": "omt"}]}
+ASSETS = {11: [{"type": "Asset", "id": 7, "code": "envBriarcliffSchool", "sg_status_list": "ip"}]}
 ARCHIVED = [{"type": "Project", "id": 14, "tank_name": "old1"}]
 
 
@@ -56,9 +57,10 @@ class FakeShotGrid:
         if entity == "Project":
             code = filters[0][2]
             return next((p for p in ARCHIVED if p["tank_name"] == code), None)
-        if entity == "Shot":
+        if entity in ("Shot", "Asset"):
             pid, code = filters[0][2]["id"], filters[1][2]
-            return next((s for s in OMITTED.get(pid, []) if s["code"] == code), None)
+            rows = OMITTED if entity == "Shot" else ASSETS
+            return next((s for s in rows.get(pid, []) if s["code"] == code), None)
         raise AssertionError(entity)
 
     def count(self, entity):
@@ -184,7 +186,8 @@ class LookupTests(unittest.TestCase):
         sg, fake = lookups()
         self.assertIsNone(sg.check("bri3", "305046_0010"))
         self.assertIsNone(sg.check("bri3", "305046_0030"))          # omitted, but there: typed on purpose
-        self.assertEqual(sg.check("bri3", "305046_0099"), "There's no shot 305046_0099 in bri3 in ShotGrid.")
+        self.assertEqual(sg.check("bri3", "305046_0099"),
+                         "There's no shot or asset 305046_0099 in bri3 in ShotGrid.")
         self.assertIsNone(sg.check("old1", "x_0010"))                # in ShotGrid, not active: Daiquiri decides
         self.assertEqual(sg.check("zzz9", "x_0010"), "There's no show zzz9 in ShotGrid.")
         # A shot made since the list was loaded is found by reloading it once.
@@ -194,9 +197,33 @@ class LookupTests(unittest.TestCase):
         self.assertIsNone(sg.check("bc1", "mis_0050"))
         self.assertEqual(fake.count("Shot"), n + 1)
 
+    def test_publish_check_takes_an_asset(self):                    # decision 0239
+        sg, fake = lookups()
+        self.assertIsNone(sg.check("bri3", "envBriarcliffSchool"))   # a Houdini file's context is often an asset
+        self.assertEqual([c[1] for c in fake.calls if c[0] == "find_one"], ["Shot", "Asset"])   # a shot first
+        self.assertEqual(sg.check("bc1", "envBriarcliffSchool"),     # another show's asset is not this show's
+                         "There's no shot or asset envBriarcliffSchool in bc1 in ShotGrid.")
+        n = fake.count("Asset")
+        self.assertIsNone(sg.check("bri3", "305046_0010"))           # a shot of the list asks nothing more
+        self.assertEqual(fake.count("Asset"), n)
+
+    def test_a_site_that_refuses_the_asset_question(self):
+        class Fault(Exception):                                      # shotgun_api3's: ShotGrid answered with an error
+            pass
+        sg, fake = lookups()
+        shots = fake.find_one
+
+        def find_one(entity, filters, fields=None, **kw):
+            if entity == "Asset":
+                raise Fault("API read() invalid/missing string entity 'type'")
+            return shots(entity, filters, fields, **kw)
+        fake.find_one = find_one
+        self.assertIsNone(sg.check("bri3", "envBriarcliffSchool"))   # not checked: Daiquiri decides
+        self.assertIsNone(sg.why())                                  # and ShotGrid isn't left alone for it
+
 
 class PublishCheckTests(unittest.TestCase):
-    """The publisher refuses a shot ShotGrid doesn't have, before anything is staged."""
+    """The publisher refuses a shot or asset ShotGrid doesn't have, before anything is staged."""
 
     def test_check_refuses_unknown_shot(self):
         from comfyfarm.fileio.ocio import REPO
@@ -221,7 +248,9 @@ class PublishCheckTests(unittest.TestCase):
                          "305046_0010")
         with self.assertRaises(ParamError) as e:
             farm.publisher.check("ltx25_alpha_gen", {"shot": "305046_0099"}, show="bri3", shot="305046_0010")
-        self.assertIn("no shot 305046_0099 in bri3", str(e.exception))
+        self.assertIn("no shot or asset 305046_0099 in bri3", str(e.exception))
+        self.assertEqual(farm.publisher.check("ltx25_alpha_gen", {"shot": "envBriarcliffSchool"}, show="bri3")["shot"],
+                         "envBriarcliffSchool")                      # an asset is published to as a shot is
 
 
 if __name__ == "__main__":

@@ -859,9 +859,10 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool) -> lis
     want = values.get("template") if values.get("template") in keys else options.get("template")
     fields = [
         hou.StringParmTemplate("cf_pub_show", "Show", 1, default_value=(str(values.get("show") or ""),),
-                               help="Empty: the show of the input's path."),
+                               help="Empty: the show of this node's Context."),
         hou.StringParmTemplate("cf_pub_shot", "Shot", 1, default_value=(str(values.get("shot") or ""),),
-                               help="Empty: the shot of the input's path."),
+                               help="Empty: the shot or the asset of this node's Context. The result is published "
+                                    "to either."),
         hou.StringParmTemplate("cf_pub_step", "Step", 1, default_value=(str(values.get("step") or ""),),
                                menu_items=steps, menu_labels=steps, menu_type=hou.menuType.StringReplace,
                                help="Empty: the workflow's own step."),

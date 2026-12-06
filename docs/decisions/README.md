@@ -135,3 +135,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0236](0236-plan-only-on-the-comfyfarm-node.md) | Plan only on the ComfyFarm node | accepted |
 | [0237](0237-the-nodes-input-is-a-placeholder-or-a-path.md) | The node's Input is a placeholder or a path, and nothing is read off the nodes above | accepted |
 | [0238](0238-an-exrs-colour-can-be-in-a-layer.md) | An EXR's colour can be in a layer | accepted |
+| [0239](0239-a-publish-can-go-to-an-asset.md) | A publish can go to an asset | accepted |

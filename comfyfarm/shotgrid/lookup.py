@@ -276,7 +276,8 @@ class ShotGrid:
     # ---------------------------------------------------------------- publishing
     def check(self, show: str, shot: str) -> str | None:
         """Why a publish can't go to this shot, or None (also when ShotGrid can't be asked:
-        Daiquiri has the last word)."""
+        Daiquiri has the last word). An asset of the show is published to as a shot is: Daiquiri's
+        --entities names either (decision 0239)."""
         if self.why():
             return None
         data = self.shots(show)
@@ -295,13 +296,15 @@ class ShotGrid:
         data = self.shots(show, refresh=True)          # created since the list was loaded?
         if data["why"] or any(s["code"].lower() == want for s in data["shots"]):
             return None
-        project = self._project(show)
-        try:                                             # there, with a status the lists leave out
-            found = self._ask("find_one", "Shot", [["project", "is", {"type": "Project", "id": project["id"]}],
-                                                   ["code", "is", shot]], ["sg_status_list"])
+        named = [["project", "is", {"type": "Project", "id": self._project(show)["id"]}], ["code", "is", shot]]
+        try:
+            # A shot with a status the lists leave out, or an asset: the lists hold shots only, and a
+            # Houdini file is as often in an asset (envBriarcliffSchool) as in a shot.
+            found = (self._ask("find_one", "Shot", named, ["sg_status_list"])
+                     or self._ask("find_one", "Asset", named, ["sg_status_list"]))
         except Unavailable:
             return None
-        return None if found else f"There's no shot {shot} in {data['show']} in ShotGrid."
+        return None if found else f"There's no shot or asset {shot} in {data['show']} in ShotGrid."
 
     # ---------------------------------------------------------------- Versions (job inputs)
     def version(self, vid: int) -> dict:
