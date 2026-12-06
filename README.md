@@ -944,13 +944,14 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 - **Create node** makes a ComfyFarm dispatch node in the ROP network, wired from the selected
   node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
-  Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below).
+  Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below). A path in
+  the form's input field, typed or taken with From selected, becomes the node's **A path** as it
+  stands; with the field empty the node starts as **A placeholder** (below).
 - **Right-click in a ROP network ▸ ComfyFarm ▸ Provider ▸ Task ▸ Workflow** does the same
   without the panel, as Nuke's node graph does (decision 0232). It is Houdini's Tab menu, so
   typing a workflow's name finds it too. Opened on a node's output, the node is wired after that
   node; opened on empty space, after the selected ROP, else left where the menu was opened.
-  Nothing is asked: the node is the form, and says what it still needs. A workflow that takes one
-  image gets the render's frame at the playbar's.
+  Nothing is asked: the node is the form, and says what it still needs.
   The menu's entries are shelf tools the client writes from the farm's menus (for the session's
   show) into your Houdini preferences, `toolbar/comfyfarm_workflows.shelf`, so they are there when
   Houdini starts. They are written again when the panel connects, from **ComfyFarm ▸ Refresh the
@@ -985,23 +986,39 @@ node. With the farm away, a form that hasn't changed since the farm last wrote i
 submitted as it is; a changed one is refused until the farm answers. Nodes made before this
 keep their rows in sight and are left alone: make them again to get the form.
 
-The input is worked out when Tractor submits:
+The node has two inputs (decision 0237), and reads nothing off the nodes above it: a wire only
+says which jobs run first.
 
 | Input | What the farm gets |
 |---|---|
-| Auto | the slapcomp above it if there is one, else the render's frames |
-| The slapcomp's newest render | `latest:` and its Previous Renders path: the graph takes the newest `vN` when it runs |
-| The render ROP's frames | the Render ROP picked, else the first render above it (Fetches followed) |
-| A publish | a published file by name, as a PlaceholderRdo names one in Nuke (below) |
-| A path | as typed: `/path/x.%04d.exr 1001-1100` |
+| A placeholder | a published file, as a PlaceholderRdo names one in Nuke (below): by name, or whatever the slapcomp above publishes in this submit. The version is found when the job runs |
+| A path | as typed, for a file that is not published: `/path/x.%04d.exr 1001-1100` |
 
-**A publish as the input** (decision 0233). The input is a placeholder for a published file, and
+**What a new node starts as** (decision 0237). A placeholder, Type `precomp`, the Publish left
+empty, Version From the job above. After a slapcomp that is all: the job takes whatever precomp
+that slapcomp publishes in this submit, and nothing is set by hand. No publish is named on the
+node, so nothing has to follow the slapcomp's template: a template that writes another precomp
+than the last one is read all the same. With only renders above it (beside the slapcomp), or not
+wired yet, the node starts the same and its Check says no slapcomp is above it: pick the Type and
+the Publish it reads (the render's, say), with Version Latest or From the job above. A path the
+panel's form gave (typed, or From selected) is kept as A path. A workflow of one image takes the
+frame at the playbar, as a frame number of the publish.
+
+Three inputs the node had are gone, and a node made before that still says one of them is
+refused by the check, which says why and what to set:
+
+| Input | Why it went |
+|---|---|
+| Auto, The slapcomp's newest render | both read the precomp named in the slapcomp's Previous Renders, the newest version folder of it. That field names what the artist last looked at, not what the template writes: with the template switched, the job read an older precomp of the other template and said nothing |
+| The render ROP's frames | it read the image path off the first render node above, which not every render node carries (a Fetch to a USD render ROP gave none). A placeholder reads the same render once it is published |
+
+**A placeholder as the input** (decisions 0233 and 0237). The input stands for a published file, and
 a wire only says which jobs run first. The rows:
 
 | Row | What it is |
 |---|---|
 | Type | the publish's type as ShotGrid has it (`precomp` for a slapcomp's result). Its menu lists the types the node's Context has |
-| Publish | the publish's name. Its menu lists the ones of that type in the node's Context; one that doesn't exist yet can be typed |
+| Publish | the publish's name. Its menu lists the ones of that type in the node's Context; one that doesn't exist yet can be typed. Left empty with Version From the job above: whatever the slapcomp above publishes of that type in this submit (below) |
 | Version | **Latest** (versions still in progress, omitted or deleted are left out), **Latest Approved** (approved, pushed or final), **Manual** and a number, or **From the job above** (the version the job the node is wired after makes in this submit, below) |
 | Frame | for a workflow of one image: the first, middle or last frame, or a frame number |
 | Only files named | for a publish with several file sequences: part of the name of the one to read |
@@ -1033,7 +1050,23 @@ the graph job two things about the submit, and the job tells the version apart b
 A version that names another submit's workfile is never taken. When the submit made no version
 (the job above failed, or it publishes under another name), the AI job fails and says which
 versions there are. The rule needs a job above the node: with none, the check refuses it. Reads
-says which job that is and what the publish has now.
+says which job that is and what the publish has now. A render wired into the node itself counts:
+the node submits it as its own, before its job.
+
+**With the Publish left empty** (decision 0237), From the job above takes whatever publish of the
+Type the slapcomp above made in this submit. The node says only the submit's workfile
+(`type=precomp version=job job=env.houdini.untitled:v4`), and the graph job asks ShotGrid once for
+the entity's publishes of that type and takes the one whose newest versions name that workfile.
+It is how a new node after a slapcomp starts. What stops it, and where:
+
+| What | Where it is said |
+|---|---|
+| no slapcomp above the node | the check, at Check and at submit |
+| the slapcomp is in Asset Review Mode: its job is not handed the workfile, so nothing marks its precomp | the check: pick the Publish, and the named rule's other marks apply |
+| the slapcomp published two publishes of the type | the AI job fails and names both: pick one as the Publish and submit again |
+| nothing of the type names the workfile (the job above failed, or publishes another type) | the AI job fails and says so, with the publishes that name no workfile at all |
+
+The job's log and the job itself (`info.published_inputs`) name the publish it turned out to be.
 
 **The job keeps which publish it read** (decision 0235). The graph job sends the farm frames,
 and with them what it read them from: the publish's type and name, the version, its status,
@@ -1044,18 +1077,19 @@ publish. The farm asks ShotGrid nothing for it and plans nothing from it.
 
 **A render wired in twice is refused.** A render wired into the ComfyFarm node and into a
 dispatch node above it (the slapcomp) would get a version for each in one submit. The check says
-which wire to take away: the node runs after the slapcomp anyway, and can read that render with
-Input set to The render ROP's frames, which needs no wire.
+which wire to take away: the node runs after the slapcomp anyway, and can read that render as a
+placeholder (its Type and its Publish), which needs no wire.
 
-A workflow that takes one image (Flux 2 Klein 4B edit) runs too: the node gets the panel's
-input, which names the frame (`/path/x.%04d.exr 1050`). Given a range instead, the farm refuses
-the job when it plans it and says which frame to name (decision 0208). The panel's Output
-folder goes to the node too; left empty, the farm picks it as for any job (decision 0209).
+A workflow that takes one image (Flux 2 Klein 4B edit) runs too. A placeholder has a Frame row
+for it. A path names the frame (`/path/x.%04d.exr 1050`), as the panel's input does: given a
+range instead, the farm refuses the job when it plans it and says which frame to name (decision
+0208). The panel's Output folder goes to the node too; left empty, the farm picks it as for any
+job (decision 0209).
 
 A node submitted without its check (a Houdini without the pipeline's submit hook) still says
-why it can't run: its `input` row says `error:` and the reason (no render above it, an empty
-path, a form the farm refused, the client not loaded in that Houdini), and the graph's job fails
-with that sentence in its Tractor log (decision 0214).
+why it can't run: its `input` row says `error:` and the reason (an empty path, a placeholder
+with nothing to find it by, a form the farm refused, the client not loaded in that Houdini), and
+the graph's job fails with that sentence in its Tractor log (decision 0214).
 
 ```
 renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
@@ -1081,7 +1115,7 @@ does in Nuke:
 | Word | What it says |
 |---|---|
 | `project=`, then `asset=`, or `sequence=` and `shot=` | whose publish it is (a sequence alone, or the show alone, work too) |
-| `type=`, `name=` | the publish, as ShotGrid names it |
+| `type=`, `name=` | the publish, as ShotGrid names it. `name=` can be left out with `version=job` and `job=`: whatever publish of the type that submit made (decision 0237) |
 | `version=` | `latest` (when left out), `approved`, a number, or `job`: the version the jobs above made in this submit |
 | `job=`, `after=`, `by=` | with `version=job`, which submit: its Houdini workfile (`job=env.houdini.untitled:v4`), the newest finished version there was at the submit (`after=12`), and the artist. One of the first two is needed |
 | `frame=` | `first`, `middle`, `last` or a number: one frame, for a workflow of one image |

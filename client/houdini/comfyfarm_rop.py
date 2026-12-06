@@ -17,17 +17,22 @@ folder (the graph's path and its option rows) is hidden: the farm writes those r
 node is made, when its Check button is pressed, and when Tractor submits (tractorSubmit runs the
 node's `tractorSubmitValidate` user data first, and shows what it refuses in the node's Errors).
 Plan only gives the graph its --dryRun: the job looks up its input, asks the farm, and queues nothing.
-One row, `input`, stays a Python expression evaluated as Tractor submits: the slapcomp's newest
-render (`latest:` and the path its Previous Renders shows; the graph takes the newest vN when it
-runs), the render ROP's frames, a typed path, or a publish.
+One row, `input`, stays a Python expression evaluated as Tractor submits: a placeholder for a
+publish, or a typed path.
 
-A publish as the input (decision 0233) is a placeholder, as a PlaceholderRdo is in Nuke: its
+The Input "A placeholder" (decision 0233) stands for a publish, as a PlaceholderRdo does in Nuke: its
 type and name in the node's own context, and a version rule (Latest, Latest Approved, Manual).
 The node writes the graph a reference in words, and the graph job looks the version up when it
 starts (graphs/comfyfarm_houdini, decision 0230). A wire then only says which jobs run first.
 A fourth rule, From the job above (decision 0234), is the version those jobs make in this very
 submit: the node tells the graph the submit's Houdini workfile, which the pipeline publishes anew
 for each submit and hands to the slapcomp's job, and the newest version there was at the submit.
+A node made after a slapcomp starts that way with its Publish left empty (decision 0237): the job
+takes whatever precomp that slapcomp publishes in this submit, found by the workfile alone, so
+nothing on the node has to be kept in step with the slapcomp's template. The node reads nothing
+off the nodes above it any more: not the slapcomp's Previous Renders (the Auto input did, and it
+names what the artist last looked at), not a render node's image path (The render ROP's frames
+did, and Rodeo's USD render nodes carry none). A wire only says which jobs run first.
 
 The ROP network's right-click menu (the Tab menu) has ComfyFarm > Provider > Task > Workflow, as
 Nuke's node graph has it (decision 0232): shelf tools the client writes from the farm's menus
@@ -55,12 +60,26 @@ from comfyfarm_panel import PanelModel
 
 GRAPH_TYPE = "rdo::dispatch_graph_rdo"
 SLAPCOMP, TRACTOR = "dispatch_nuke_rdo", "tractor_rdo"
+PRECOMP = "precomp"                             # the type a slapcomp publishes its result as
+# A slapcomp in asset review hands its job the files to review and not the submit's Houdini workfile
+# (tractorSubmit.hda.DispatchNuke.getPublishedFilesToApprove), so its precomp carries no mark of the submit.
+ASSET_REVIEW = "assetReviewModePublishedFilesToApprove"
+ANY_LABEL = "(whatever the slapcomp above publishes)"          # the Publish field left empty, in its menu
 SUBMITTERS = ("tractor_rdo", "dispatch_graph_rdo", "dispatch_nuke_rdo", "dispatch_houdini_rdo", "dispatch_daily_rdo")
 PASS_THROUGH = ("merge", "null", "switch", "subnet", "output")     # tractorSubmit's connection nodes, but Fetch
-LATEST = "latest:"
-INPUT_MODES = ("auto", "slapcomp", "render", "publish", "path")
-INPUT_LABELS = ("Auto (the slapcomp above, else the render)", "The slapcomp's newest render",
-                "The render ROP's frames", "A publish", "A path")
+INPUT_MODES = ("publish", "path")
+# "A placeholder", as a PlaceholderRdo is in Nuke: it stands for a publish, and the version is found when the
+# job runs. Its token stays `publish`, which nodes already made and the graph's reference say.
+INPUT_LABELS = ("A placeholder", "A path")
+# Inputs a node made before decision 0237 can still say, each with why it went. All three read something off
+# the nodes above. Two read the precomp named in the slapcomp's Previous Renders, the newest version folder of
+# it: a slapcomp whose template writes another name was read as an older precomp of another template, without
+# a word. The third read a render node's image path, which Rodeo's USD render nodes don't carry.
+PREVIOUS_RENDERS = "it read the precomp named in the slapcomp's Previous Renders, which can be another template's"
+REMOVED = {"auto": ("Auto", PREVIOUS_RENDERS), "slapcomp": ("The slapcomp's newest render", PREVIOUS_RENDERS),
+           "render": ("The render ROP's frames", "it read the image path off the render node, which not every "
+                                                 "render node carries, and a placeholder reads the same render "
+                                                 "once it is published")}
 # A publish as the input (decision 0233): which one, and which of its versions the job reads when it starts.
 # From the job above (decision 0234) is the version the jobs this node is wired after make in this submit.
 RULES = ("latest", "approved", "manual", "job")
@@ -101,6 +120,15 @@ class InputError(ValueError):
     """Why the node has no input to give the farm, as the artist reads it."""
 
 
+class NoMark(InputError):
+    """The Publish is left empty and no submit is running: the submit's Houdini workfile, which is
+    what finds the publish, is only there while Tractor submits. `reference` is the row without it."""
+
+    def __init__(self, text: str, reference: str = ""):
+        super().__init__(text)
+        self.reference = reference
+
+
 # ============================================================== the core
 def kind(node) -> str:
     """A node type's name without its namespace and version: rdo::tractor_rdo::2.0 -> tractor_rdo."""
@@ -113,35 +141,6 @@ def kind(node) -> str:
 
 def _inputs(node) -> list:
     return [n for n in node.inputs() if n is not None]
-
-
-def upstream(node, kinds) -> object | None:
-    """The first node of one of these kinds above `node`, depth first along its inputs."""
-    seen, todo = set(), list(reversed(_inputs(node)))
-    while todo:
-        n = todo.pop()
-        if n.path() in seen:
-            continue
-        seen.add(n.path())
-        if kind(n) in kinds:
-            return n
-        todo.extend(reversed(_inputs(n)))
-    return None
-
-
-def render_rop(node) -> object | None:
-    """The first render above `node` with an image the farm can read: through merges, nulls
-    and dispatch nodes (a slapcomp's own renders), a Fetch followed to its ROP."""
-    seen, todo = set(), list(reversed(_inputs(node)))
-    while todo:
-        n = todo.pop()
-        if n.path() in seen:
-            continue
-        seen.add(n.path())
-        if kind(n) not in PASS_THROUGH + SUBMITTERS and H.node_sequence(n):
-            return n
-        todo.extend(reversed(_inputs(n)))
-    return None
 
 
 def check(value: str, node_path: str) -> str:
@@ -160,44 +159,21 @@ def check(value: str, node_path: str) -> str:
     return value
 
 
-def slapcomp_input(slap) -> str:
-    """`latest:` and the frames the slapcomp's Previous Renders shows: the graph takes the
-    newest vN of them when it runs, after the slapcomp's job."""
-    parm = slap.parm("image_filename")
-    first, last = H._frame_range(slap)
-    path = parm.evalAtFrame(first) if parm is not None else ""
-    if not path:
-        raise InputError(f"{slap.path()} shows no previous render, so the farm can't tell where its frames go. "
-                         f"Render the slapcomp once (or press Refresh in its Previous Renders), or set the "
-                         f"ComfyFarm node's Input to the render ROP's frames.")
-    pattern = H.frame_pattern(path, parm.evalAtFrame(first + 1), first, first + 1) or path
-    return LATEST + H.farm_input(pattern.replace("\\", "/"), first, last)
-
-
 def input_value(node) -> str:
     """The `input` row, when Tractor submits: as the node's ComfyFarm folder says."""
-    mode = _eval(node, "cf_input") or "auto"
-    if mode == "publish":
-        return check(publish_reference(node), node.path())
+    mode = _eval(node, "cf_input") or "publish"
+    if mode in REMOVED:
+        label, why = REMOVED[mode]
+        raise InputError(f"{node.path()}: its Input is {label}, which the farm no longer has: {why}. Set Input to "
+                         f"A placeholder. After a slapcomp, Version From the job above with the Publish left empty "
+                         f"takes whatever that slapcomp publishes. For a render, pick its Type and its Publish.")
     if mode == "path":
         value = _eval(node, "cf_path")
         if not value:
             raise InputError(f"{node.path()}: Input is A path, and the path is empty. Type the frames "
-                             f"(path.%04d.exr 1001-1100) or pick another Input.")
+                             f"(path.%04d.exr 1001-1100) or set Input to A placeholder.")
         return check(value, node.path())
-    slap = upstream(node, (SLAPCOMP,)) if mode in ("auto", "slapcomp") else None
-    if mode == "slapcomp" and slap is None:
-        raise InputError(f"{node.path()}: Input is the slapcomp's render, and there is no dispatch_nuke_rdo above it. "
-                         f"Wire it after the slapcomp, or pick another Input.")
-    if slap is not None:
-        return check(slapcomp_input(slap), node.path())
-    rop_path = _eval(node, "cf_rop")
-    rop = node.node(rop_path) if rop_path else render_rop(node)
-    value = H.node_sequence(rop) if rop is not None else None
-    if not value:
-        raise InputError(f"{node.path()}: no render above it writes an image the farm can read. Wire it below the "
-                         f"renders' merge, pick the Render ROP in its ComfyFarm folder, or type a path.")
-    return check(value, node.path())
+    return check(publish_reference(node), node.path())
 
 
 def _row_error(why: str) -> str:
@@ -228,15 +204,12 @@ def node_name(workflow: str) -> str:
     return "comfyfarm_" + (re.sub(r"[^A-Za-z0-9_]", "_", workflow or "") or "ai")
 
 
-def mode_for(raw: dict, source: dict | None, input_param: str | None,
-             one_image: bool = False) -> tuple[str, str, str]:
-    """(Input, Render ROP, path) for a new node, from the panel's form: the node the input came
-    from (From selected) is the render; a typed path is the path; else Auto. A workflow that takes
-    one image keeps the form's path, which names the frame: the render's would be all its frames."""
+def mode_for(raw: dict, input_param: str | None) -> tuple[str, str]:
+    """(Input, path) for a new node, from the panel's form: a path in its input field, typed or
+    taken From selected, is A path as it stands. With none the node has no Input yet, and starts
+    as a placeholder (`start`)."""
     typed = str(raw.get(input_param) or "").strip() if input_param else ""
-    if source and input_param in source and not (one_image and typed):
-        return "render", source[input_param], ""
-    return ("path", "", typed) if typed else ("auto", "", "")
+    return ("path", typed) if typed else ("", "")
 
 
 # ============================================================== a publish as the input (decision 0233)
@@ -305,7 +278,7 @@ def pipeline():
         try:
             _pipeline["it"] = Pipeline()
         except Exception as e:  # noqa: BLE001  whatever the packages raise as they load
-            raise InputError(f"Input is A publish, and this Houdini can't load the pipeline's lookup "
+            raise InputError(f"Input is A placeholder, and this Houdini can't load the pipeline's lookup "
                              f"({type(e).__name__}: {e}). Start Houdini from the pipeline, or pick another "
                              f"Input.") from None
     return _pipeline["it"]
@@ -313,15 +286,23 @@ def pipeline():
 
 def publish_words(node) -> dict:
     """What the node's form says of its publish: {type, name, version, frame, file}, with the
-    version 'latest', 'approved' or a number. InputError for what is missing."""
+    version 'latest', 'approved', 'job' or a number, and no name when the Publish is left empty
+    for the job above to say. InputError for what is missing."""
     kind, name = _eval(node, "cf_in_type"), _eval(node, "cf_in_name")
+    rule = _eval(node, "cf_in_version") or "latest"
     for value, label in ((kind, "Type"), (name, "Publish")):
+        if not value and label == "Publish" and rule == "job":
+            continue                  # whatever the slapcomp above publishes of that type (decision 0237)
         if not value:
-            raise InputError(f"{node.path()}: Input is A publish, and its {label} is empty. Pick one from its "
-                             f"menu, or type it as ShotGrid has it.")
+            raise InputError(f"{node.path()}: Input is A placeholder, and its {label} is empty. Pick one from its "
+                             f"menu, or type it as ShotGrid has it."
+                             + (" Only Version From the job above can leave it empty: the job then takes whatever "
+                                "the slapcomp above publishes." if label == "Publish" else ""))
         if len(value.split()) != 1:
             raise InputError(f"{node.path()}: the publish's {label} is {value}: it is one word, as ShotGrid has it.")
-    words = {"type": kind, "name": name, "version": _eval(node, "cf_in_version") or "latest"}
+    words = {"type": kind, "version": rule}
+    if name:
+        words["name"] = name
     if words["version"] == "manual":
         number = node.parm("cf_in_number")
         words["version"] = int(number.eval()) if number is not None else 0
@@ -349,12 +330,12 @@ def publish_reference(node, pipe=None) -> str:
     pipe = pipe or pipeline()
     where = pipe.words(pipe.context(node))
     if not where.get("project") or not (where.get("asset") or where.get("sequence")):
-        raise InputError(f"{node.path()}: Input is A publish, and the node's Context names no asset or shot. "
+        raise InputError(f"{node.path()}: Input is A placeholder, and the node's Context names no asset or shot. "
                          f"Set it in the node's Context rows.")
     parts = [f"{k}={where[k]}" for k in ("project", "sequence", "shot", "asset") if where.get(k)]
     parts += [f"{k}={words[k]}" for k in ("type", "name", "version", "frame", "file") if k in words]
     if words["version"] == "job":
-        parts += submit_words(node, words, where, pipe)
+        parts += submit_words(node, words, where, pipe, "publish: " + " ".join(parts))
     return "publish: " + " ".join(parts)
 
 
@@ -371,14 +352,21 @@ def newest_done(versions: list | None) -> int:
     return max([n for n, status in versions or [] if status not in UNFINISHED], default=0)
 
 
-def submit_words(node, words: dict, where: dict, pipe) -> list[str]:
+def submit_words(node, words: dict, where: dict, pipe, so_far: str = "") -> list[str]:
     """How the graph job tells this submit's version from any other (From the job above):
     `job=` the submit's Houdini workfile, the exact mark when the slapcomp's job was handed it;
-    `after=` the newest version there was when the submit was checked; `by=` the artist."""
+    `after=` the newest version there was when the submit was checked; `by=` the artist. With the
+    Publish left empty the workfile is the only mark there can be: the other two are of one publish."""
     out = []
     mark = pipe.workfile()
     if mark and PLAIN.match(mark[0]):
         out.append(f"job={mark[0]}:v{mark[1]}")
+    if "name" not in words:
+        if not out:
+            raise NoMark(f"{node.path()}: the Publish is left empty, for whatever {words['type']} the slapcomp above "
+                         f"publishes, and no job above has published this submit's Houdini workfile, which is how "
+                         f"the farm finds it. Pick the Publish from its menu, and tell the farm's admins.", so_far)
+        return out
     before = _state(node).get("before") or {}
     if before.get("of") == _of(words, where):
         out.append(f"after={int(before['n'])}")
@@ -437,6 +425,12 @@ def submitters_above(node) -> list:
     return out
 
 
+def jobs_above(node) -> list:
+    """The jobs Tractor runs before this node's: the dispatch nodes above it, then what is wired
+    into the node itself (renders, through merges and Fetches), which it submits as its own."""
+    return submitters_above(node) + [n for n in _feeds(node) if kind(n) not in PASS_THROUGH]
+
+
 def wired_twice(node) -> list[str]:
     """Renders wired into this node that a dispatch node above it submits too: tractorSubmit gives
     such a render a version for each of the two (and, with several renders merged above, can
@@ -449,9 +443,39 @@ def wired_twice(node) -> list[str]:
                 out.append(f"{n.path()} is wired into {node.path()} and into {above.path()} above it: Tractor "
                            f"would give it two versions in one submit. Take the wire from {n.name()} to "
                            f"{node.name()} away: the node runs after {above.name()} anyway. To read that render, "
-                           f"set Input to The render ROP's frames and pick it as the Render ROP.")
+                           f"pick its publish as the placeholder (its Type and its Publish).")
                 mine.pop(n.path())
     return out
+
+
+def _on(node, name: str) -> bool:
+    parm = node.parm(name)
+    try:
+        return bool(parm.eval()) if parm is not None else False
+    except Exception:  # noqa: BLE001  a field of another kind: read as off
+        return False
+
+
+def unnamed_state(node, kind_: str, above: list) -> tuple[str, list[str]]:
+    """The Publish left empty with From the job above (decision 0237): the job takes whatever
+    publish of that type the slapcomp above makes in this submit, found by the submit's Houdini
+    workfile. So nothing names it on the node, and a template that writes under another name than
+    the artist expects is still read. Said from the wiring alone: nothing is asked of ShotGrid.
+    It needs a slapcomp above that is not in asset review, whose job is not handed the workfile."""
+    slaps = [n for n in above if kind(n) == SLAPCOMP]
+    if not slaps:
+        return "No slapcomp is above this node.", [
+            f"{node.path()}: the Publish is left empty, which takes whatever {kind_} the slapcomp above publishes "
+            f"in this submit, and no slapcomp (Dispatch Nuke) is above this node. Wire the node after the "
+            f"slapcomp, or pick the Type and the Publish it reads from their menus (a render's, say)."]
+    marked = [n for n in slaps if not _on(n, ASSET_REVIEW)]
+    if not marked:
+        return f"{slaps[0].name()} is in Asset Review Mode: pick the Publish.", [
+            f"{node.path()}: the Publish is left empty, and {slaps[0].path()} is in Asset Review Mode. Its job is "
+            f"then not handed this submit's Houdini workfile, which is how the farm tells the {kind_} it publishes "
+            f"from any other. Pick the Publish from its menu: the job takes the version made since the submit."]
+    return (f"Whatever {kind_} {marked[0].name()} publishes in this submit. The job finds it when it starts, by the "
+            f"submit's Houdini workfile."), []
 
 
 def publish_state(node, fresh: bool = False, pipe=None) -> tuple[str, list[str]]:
@@ -459,16 +483,19 @@ def publish_state(node, fresh: bool = False, pipe=None) -> tuple[str, list[str]]
     again when it starts, so a version the jobs above still have to make is no problem here:
     only a publish or a version that nothing in this submit could make is."""
     words = publish_words(node)
+    above = jobs_above(node)
+    if "name" not in words:
+        return unnamed_state(node, words["type"], above)
     pipe = pipe or pipeline()
     context = pipe.context(node)
     where = " ".join(pipe.words(context).values())
     label, rule = f"{words['type']} {words['name']}", words["version"]
-    above = submitters_above(node)
     after = f"the job above ({above[0].name()})" if above else ""
     if rule == "job" and not above:               # said without ShotGrid: the wiring alone decides it
         return "No job is above this node.", [
             f"{node.path()}: Version is From the job above, and no job is above this node to make {label}. "
-            f"Wire the node after the job that publishes it (the slapcomp), or set Version to Latest."]
+            f"Wire the node after the job that publishes it (the slapcomp, or the render), or set Version to "
+            f"Latest."]
     versions = pipe.versions(context, words["type"], fresh=fresh).get(words["name"])
     said = f"v{rule}" if isinstance(rule, int) else RULE_LABELS[RULES.index(rule)]
     if rule == "job":
@@ -539,12 +566,26 @@ def show_reads(node, fresh: bool = False) -> list[str]:
     return problems
 
 
+def start(node) -> None:
+    """What a new node reads when the form gave it no path (decision 0237): the placeholder for
+    what the slapcomp above publishes in this submit. A placeholder, Type precomp, the Publish
+    left empty, Version From the job above. After a slapcomp nothing is left to set. Anywhere
+    else its Check says what it waits for, and the artist picks the Type and the Publish it reads
+    (a render's, say). A workflow of one image takes the frame at the playbar."""
+    values = {"cf_input": "publish", "cf_in_type": PRECOMP, "cf_in_name": "", "cf_in_version": "job"}
+    if node.parm("cf_in_frame") is not None:            # one image: the frame the artist is looking at
+        values.update(cf_in_frame="number", cf_in_frame_number=int(H._hou().frame()))
+    for name, value in values.items():
+        node.parm(name).set(value)
+    show_reads(node)
+
+
 def submit_start(node, pipe=None) -> dict | None:
     """For From the job above: the newest version the publish has now, noted as the submit is
     checked (ShotGrid was just asked), for the graph job to take a newer one. None for the other
-    rules."""
+    rules, and for a Publish left empty (the submit's workfile alone finds that one)."""
     words = publish_words(node)
-    if words["version"] != "job":
+    if words["version"] != "job" or "name" not in words:
         return None
     pipe = pipe or pipeline()
     context = pipe.context(node)
@@ -571,13 +612,14 @@ def type_menu(node) -> list[str]:
 
 
 def name_menu(node) -> list[str]:
-    """The Publish field's menu: the publishes of that type in the node's context. Never raises."""
+    """The Publish field's menu: left empty (with From the job above, whatever the slapcomp above
+    publishes), then the publishes of that type in the node's context. Never raises."""
     try:
         pipe, kind_ = pipeline(), _eval(node, "cf_in_type")
         names = sorted(pipe.versions(pipe.context(node), kind_), key=str.lower) if kind_ else []
-        return _menu(names, _eval(node, "cf_in_name"))
+        return ["", ANY_LABEL] + _menu(names, _eval(node, "cf_in_name"))
     except Exception:  # noqa: BLE001
-        return _menu([], _eval(node, "cf_in_name"))
+        return ["", ANY_LABEL] + _menu([], _eval(node, "cf_in_name"))
 
 
 # ============================================================== the form (decision 0231)
@@ -736,6 +778,8 @@ def submit_problems(node) -> list[str]:
     publish = show_reads(node, fresh=True)            # a publish: what ShotGrid has of it now
     try:
         input_value(node)
+    except NoMark:
+        pass                                          # only a submit has it: the row says so should it lack one
     except InputError as e:
         if not publish:                               # else the publish's own problem says it already
             problems.append(str(e))
@@ -837,7 +881,7 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool) -> lis
 
 
 def _publish_rows(hou, one_image: bool) -> list:
-    """The Input's rows for A publish, as a PlaceholderRdo has them: which publish (its type and
+    """The Input's rows for A placeholder, as a PlaceholderRdo has them: which publish (its type and
     name, with the pipeline's menus, or typed), which version, and what that reads now. The entity
     is the node's own Context. A workflow of one image also picks its frame."""
     python = hou.scriptLanguage.Python
@@ -855,7 +899,8 @@ def _publish_rows(hou, one_image: bool) -> list:
         named("cf_in_type", "Type", "type_menu", "The publish's type, as ShotGrid has it (precomp for a slapcomp's "
               "result). The menu lists the types the node's Context has."),
         named("cf_in_name", "Publish", "name_menu", "The publish's name, as ShotGrid has it. The menu lists the "
-              "ones of that type in the node's Context. One that doesn't exist yet can be typed."),
+              "ones of that type in the node's Context. One that doesn't exist yet can be typed. Left empty, with "
+              "Version From the job above: whatever the slapcomp above publishes of that type in this submit."),
         hou.MenuParmTemplate("cf_in_version", "Version", RULES, RULE_LABELS, default_value=0,
                              script_callback=READS_CALL, script_callback_language=python,
                              help="Which version the job reads, looked up when the job starts. Latest leaves out "
@@ -879,7 +924,7 @@ def _publish_rows(hou, one_image: bool) -> list:
     return rows
 
 
-def _folder(hou, workflow_label: str, mode: str, rop: str, path: str, settings: tuple = (), publish: tuple = (),
+def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = (), publish: tuple = (),
             one_image: bool = False):
     """The ComfyFarm folder, top to bottom as the panel's form: the workflow, its input, its
     settings, Publish when done, and Check."""
@@ -889,16 +934,12 @@ def _folder(hou, workflow_label: str, mode: str, rop: str, path: str, settings: 
         kw = {"folder_type": simple} if simple is not None else {}
         return hou.FolderParmTemplate(name, label, parm_templates=tuple(items), **kw)
     menu = hou.MenuParmTemplate("cf_input", "Input", INPUT_MODES, INPUT_LABELS, default_value=INPUT_MODES.index(mode))
-    rop_t = hou.StringParmTemplate("cf_rop", "Render ROP", 1, default_value=(rop,),
-                                   string_type=hou.stringParmType.NodeReference,
-                                   help="Empty: the first render above this node with an image.")
     path_t = hou.StringParmTemplate("cf_path", "Path", 1, default_value=(path,),
                                     string_type=hou.stringParmType.FileReference,
                                     help="The frames, as the farm takes them: /path/x.%04d.exr 1001-1100")
     wf_t = hou.LabelParmTemplate("cf_workflow", "Workflow", column_labels=(workflow_label,))
-    rop_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "render" }')
     path_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "path" }')
-    parts = [wf_t, section("cf_f_input", "Input", [menu, rop_t, path_t] + _publish_rows(hou, one_image))]
+    parts = [wf_t, section("cf_f_input", "Input", [menu, path_t] + _publish_rows(hou, one_image))]
     if settings:
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
@@ -937,8 +978,12 @@ def summary(node) -> str:
     """What the Check button says when nothing stops the node."""
     state = _state(node)
     _params, publish_on, pub = form_values(node, state)
+    try:
+        given = input_value(node)
+    except NoMark as e:                               # the Check button: no submit is running
+        given = f"{e.reference} and this submit's Houdini workfile, added when Tractor submits"
     lines = [f"{state.get('label') or state.get('workflow')} is ready: Tractor submits it with the renders.",
-             f"Input: {input_value(node)}"]
+             f"Input: {given}"]
     if plans_only(node):
         lines.insert(1, "Plan only: the graph job says what it would do in its Tractor log, and queues nothing.")
     if _eval(node, "cf_input") == "publish" and node.parm("cf_in_reads") is not None:
@@ -1004,11 +1049,13 @@ def wire(node, anchor) -> str:
 
 
 def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_values: dict | None = None,
-           source: dict | None = None, input_param: str | None = None, anchor=None, parent=None):
+           input_param: str | None = None, anchor=None, parent=None):
     """A ComfyFarm dispatch node for the workflow: its form filled from `raw` (the panel's form),
     its rows written by the farm, wired from `anchor` (or the selected node). Returns (node, how
     it is wired, and what its form still needs). ValueError when the workflow can't run from the
-    farm's graph at all: no node then."""
+    farm's graph at all: no node then. A path in the form's input field is A path as it stands.
+    A form that gives none leaves it to the node (`start`): a placeholder for what the slapcomp
+    above publishes in this submit."""
     hou = H._hou()
     raw = dict(raw or {})
     pub = dict(pub_values or {})
@@ -1033,10 +1080,10 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     node = parent.createNode(GRAPH_TYPE, _unique(parent, node_name(wf["name"])))
     node.parm("graphName").set(got["graph"])
     one = any(p.get("name") == input_param and p.get("takes") == "image" for p in wf.get("params") or [])
-    mode, rop, path = mode_for(raw, source, input_param, one_image=one)
+    mode, path = mode_for(raw, input_param)
     specs = form_specs(wf)
     group = node.parmTemplateGroup()
-    _arrange(group, _folder(hou, label, mode, rop, path,
+    _arrange(group, _folder(hou, label, mode or "publish", path,
                             settings=tuple(_field(hou, s, raw.get(s["param"])) for s in specs),
                             publish=tuple(_publish_fields(hou, wf, options, pub, publish_on)), one_image=one))
     node.setParmTemplateGroup(group)
@@ -1048,6 +1095,8 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     problems = refresh(node)                    # the rows, from the form as the node has it
     node.setComment(f"ComfyFarm: {label}")
     how = wire(node, anchor) if anchor is not None else "not wired: connect it between the renders and Tractor"
+    if not mode:
+        start(node)
     if problems:
         how += ". Its form still needs: " + " ".join(problems)
     node.moveToGoodPosition()
@@ -1084,10 +1133,6 @@ def asks(wf: dict) -> list[dict]:
     the farm's defaults."""
     return [p for p in wf.get("params") or [] if p.get("required") and p.get("default") in (None, "")
             and p.get("type") not in INPUT_TYPES + ("output_folder", "bool") and not p.get("takes")]
-
-
-def takes_one_image(wf: dict, name: str = "input") -> bool:
-    return any(p.get("name") == name and p.get("takes") == "image" for p in wf.get("params") or [])
 
 
 # ---- the ROP network's own right-click menu (the Tab menu), as Nuke's node graph has it (decision 0232)
@@ -1245,14 +1290,8 @@ def add_from_tab(name: str, kwargs: dict | None = None):
     wf = next((w for w in workflows if w["name"] == name), None)
     if wf is None:
         return _warn(f"The farm has no workflow {name} any more. It leaves this menu when Houdini restarts.")
-    raw = {}
-    if anchor is not None and takes_one_image(wf):         # one image: the render's frame at the playbar's
-        rop = anchor if kind(anchor) not in PASS_THROUGH + SUBMITTERS else render_rop(anchor)
-        frames = H.node_sequence(rop, int(hou.frame())) if rop is not None else None
-        if frames:
-            raw["input"] = frames
     try:
-        made, how = create(wf, raw=raw, input_param="input", anchor=anchor, parent=parent)
+        made, how = create(wf, raw={}, input_param="input", anchor=anchor, parent=parent)
     except ValueError as e:
         return _warn(f"Couldn't create the node: {e}")
     try:
@@ -1303,11 +1342,6 @@ def add_from_menu(node):
         if button != 0:
             return None
         raw = {p["name"]: v.strip() for p, v in zip(needed, values)}
-    if takes_one_image(wf):                     # one image: the render's frame at the playbar's
-        rop = node if kind(node) not in PASS_THROUGH + SUBMITTERS else render_rop(node)
-        frames = H.node_sequence(rop, int(hou.frame())) if rop is not None else None
-        if frames:
-            raw["input"] = frames
     try:
         made, how = create(wf, raw=raw, input_param="input", anchor=node)
     except ValueError as e:

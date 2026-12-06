@@ -23,6 +23,9 @@ twin for frames instead of a ShotGrid Version; comfyfarm_trigger, which Daiquiri
                                           jobs above made in this submit (decision 0234): the one whose
                                           stream names the submit's Houdini workfile, else the newest
                                           finished since the submit (it had v<after> then)
+                                      type=precomp version=job job=<workfile>:v<N>   with no name=: whatever
+                                          publish of that type the jobs above made in this submit, found by
+                                          the submit's Houdini workfile alone (decision 0237)
                                       frame=first | middle | last | <number>        (a workflow of one image)
                                       file=<part of a file's name>      (a publish of several file sequences)
                                   A value of --params that starts with 'publish: project=' is looked up
@@ -77,6 +80,7 @@ WORD = re.compile(r"^([A-Za-z]+)=(\S+)$")                          # one key=val
 RULES = ("latest", "approved", "job")                              # or a version number
 STREAM = "user/publishedFilesToApprove"     # a precomp's metadata: what the Houdini submit sent its job to approve
 FRAMES = ("first", "middle", "last")                               # or a frame number
+NEWEST = 2                              # versions of each publish looked at for an unnamed publish: its newest
 UNFINISHED = ("ip",)                    # ShotGrid's status of a version registered before its files are done
 GONE = ("omt", "del", "void")
 SIDECARS = (".json", ".ndjson")                                    # as the pipeline's own path helper skips
@@ -204,7 +208,9 @@ def reference(text):
             raise PublishError("The input '%s' has '%s': a publish is named with %s." % (
                 text, word, ", ".join("%s=" % k for k in REFERENCE_KEYS)))
         ref[m.group(1)] = m.group(2)
-    missing = [k for k in ("project", "type", "name") if k not in ref]
+    # Without a name it is whatever the jobs above made of that type in this submit, told by its workfile.
+    unnamed = "name" not in ref and ref.get("version") == "job" and "job" in ref
+    missing = [k for k in ("project", "type", "name") if k not in ref and not (k == "name" and unnamed)]
     if missing:
         raise PublishError("The input '%s' doesn't say which publish: %s missing." % (
             text, " and ".join("%s=" % k for k in missing)))
@@ -400,6 +406,60 @@ def _no_version(label, where, rule, statuses):
     return "%s in %s has no v%d (%s). Change Version on the ComfyFarm node." % (label, where, rule, have)
 
 
+def _marks(job):
+    """What a stream's entry says when it is this workfile: its name and its version, each in quotes,
+    escaped or not."""
+    name, number = job
+    quote = r"""[\\'"]"""
+    return (re.compile("publishName=%s*%s%s" % (quote, re.escape(name), quote)),
+            re.compile("version=%s*v?%d%s" % (quote, number, quote)))
+
+
+def _names(workfiles, marks):
+    return any(all(mark.search(item) for mark in marks) for item in workfiles)
+
+
+def of_the_submit(ref, pipeline, context, where):
+    """With no publish named: the one of this type the jobs above made in this submit -> (the publish, the
+    published file, how it was told). The submit's Houdini workfile is the only mark: the pipeline publishes
+    it anew for every submit and hands it to the slapcomp's job, which keeps it in what it publishes. So the
+    node needs no name, and a template that writes under another name than the artist expects is still
+    found. Each publish's newest versions are looked at; one that names no workfile (asset review) is not
+    this rule's to guess."""
+    kind, marks = ref["type"], _marks(ref["job"])
+    workfile = "%s v%d" % ref["job"]
+    publishes = [p for p in pipeline.publishes(context, kind)]
+    made, unmarked = [], []
+    for publish in publishes:
+        newest = [n for n, status in pipeline.statuses(publish) if status not in GONE][-NEWEST:]
+        for n in reversed(newest):
+            published = pipeline.version(publish, n)
+            workfiles = [item for item in pipeline.stream(published) if "workfile" in item] if published else []
+            if _names(workfiles, marks):
+                made.append((publish, published))
+                break
+            if published is not None and not workfiles and n == newest[-1]:
+                unmarked.append("%s v%d" % (_text(getattr(publish, "name", "")), n))
+    if len(made) == 1:
+        return made[0][0], made[0][1], "it is the %s whose stream names this submit's workfile, %s" % (kind, workfile)
+    if made:
+        raise PublishError("The jobs above published %d %ss in %s in this submit (workfile %s): %s. Pick the one "
+                           "to read as the Publish on the ComfyFarm node, and submit again." % (
+                               len(made), kind, where, workfile, ", ".join(sorted(
+                                   "%s v%d" % (_text(getattr(p, "name", "")), int(f.versionNumber)) for p, f in made))))
+    if not publishes:
+        raise PublishError("%s has no %s publish at all, so the jobs above published none in this submit "
+                           "(workfile %s). Did the job above fail, or does it publish another type? Look at its "
+                           "job, and at the Type on the ComfyFarm node." % (where, kind, workfile))
+    review = ""
+    if unmarked:
+        review = (" %s name%s no workfile at all, as a slapcomp in asset review leaves it: if that is this "
+                  "submit's, pick it as the Publish on the ComfyFarm node." % (
+                      ", ".join(unmarked[:6]), "s" if len(unmarked) == 1 else ""))
+    raise PublishError("No %s in %s was published by this submit (workfile %s; %d looked at). Did the job above "
+                       "fail? Look at its job.%s" % (kind, where, workfile, len(publishes), review))
+
+
 def from_the_job(publish, ref, pipeline, label, where):
     """The version the jobs above made in this submit -> (the published file, how it was told apart).
     First the one whose stream names the submit's Houdini workfile: the pipeline publishes that workfile
@@ -416,11 +476,9 @@ def from_the_job(publish, ref, pipeline, label, where):
     others = []
     if "job" in ref:
         name, number = ref["job"]
-        quote = r"""[\\'"]"""                # each value sits in quotes, escaped or not
-        marks = (re.compile("publishName=%s*%s%s" % (quote, re.escape(name), quote)),
-                 re.compile("version=%s*v?%d%s" % (quote, number, quote)))
+        marks = _marks(ref["job"])
         for n, status, published, workfiles in reversed(files):
-            if any(all(mark.search(item) for mark in marks) for item in workfiles):
+            if _names(workfiles, marks):
                 return published, "its stream names this submit's workfile, %s v%d" % (name, number)
         others = [n for n, status, published, workfiles in files if workfiles]
         files = [found for found in files if not found[3]]
@@ -444,8 +502,12 @@ def from_the_job(publish, ref, pipeline, label, where):
 def resolve(ref, pipeline):
     """A publish reference -> what the farm reads and which version that is: {'frames', 'type', 'name',
     'version', 'status', 'where'}. One lookup, now: nothing waits for a version to appear."""
-    where, label = _where(ref), "%s %s" % (ref["type"], ref["name"])
-    context = pipeline.context(ref)
+    where, context = _where(ref), pipeline.context(ref)
+    if "name" not in ref:
+        publish, published, how = of_the_submit(ref, pipeline, context, where)
+        ref = dict(ref, name=_text(getattr(publish, "name", "")))
+        return _source(ref, published, where, how)
+    label = "%s %s" % (ref["type"], ref["name"])
     found = [p for p in pipeline.publishes(context, ref["type"], ref["name"])
              if _text(getattr(p, "name", "")) == ref["name"]]
     if not found:
@@ -461,8 +523,13 @@ def resolve(ref, pipeline):
         published = pipeline.version(found[0], rule)
     if published is None:
         raise PublishError(_no_version(label, where, rule, pipeline.statuses(found[0])))
+    return _source(ref, published, where, how)
+
+
+def _source(ref, published, where, how=None):
+    """What the farm reads of a published file, once it is one that can be read."""
     number, status = int(published.versionNumber), _text(getattr(published, "status", ""))
-    label = "%s v%d" % (label, number)
+    label = "%s %s v%d" % (ref["type"], ref["name"], number)
     if status in UNFINISHED:
         raise PublishError("%s in %s is still in progress: its files aren't all written. Submit again when its "
                            "job is done, or wire the ComfyFarm node after that job." % (label, where))

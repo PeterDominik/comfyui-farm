@@ -278,11 +278,13 @@ CREATED_TIP = "Tractor runs it with the renders"
 def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_on: bool = False,
                 pub_values: dict | None = None, source: dict | None = None, provider: str = "") -> str:
     """Create node: a ComfyFarm dispatch node in the ROP network (comfyfarm_rop, decision 0092),
-    wired from the selected node: after a slapcomp, or below the renders beside it."""
+    wired from the selected node: after a slapcomp, or below the renders beside it. A path in the
+    form's input field, typed or taken From selected, is the node's A path as it stands: `source`
+    (the node From selected read it off) is not followed, the node reads nothing off the nodes
+    above it (decision 0237)."""
     import comfyfarm_rop
     # The farm's graph gives a workflow its frames as `input`: only those workflows run from it.
-    node, how = comfyfarm_rop.create(wf, raw=raw, publish_on=publish_on, pub_values=pub_values, source=source,
-                                     input_param="input")
+    node, how = comfyfarm_rop.create(wf, raw=raw, publish_on=publish_on, pub_values=pub_values, input_param="input")
     return f"{node.name()} ({how})"
 
 

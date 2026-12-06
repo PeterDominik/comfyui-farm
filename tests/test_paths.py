@@ -178,6 +178,12 @@ class SequenceTests(unittest.TestCase):
         with self.assertRaisesRegex(SequenceError, "Missing frames.*1003"):
             resolve_sequence(f"{self.shot_dir}/abc_0010.plate.v1.%04d.exr", self.cfg)
 
+    def test_an_exr_sequence_with_no_range_is_the_frames_it_has(self):
+        # A sequence given with no range: the frames the version has, whatever a timeline holds.
+        touch(self.shot_dir, *[f"abc_0010.precomp.v7.{f}.exr" for f in range(1001, 1018)])
+        s = resolve_sequence(f"{self.shot_dir}/abc_0010.precomp.v7.%04d.exr", self.cfg)
+        self.assertEqual((s.kind, s.first, s.last, s.frame_count), ("exr", 1001, 1017, 17))
+
     def test_missing_folder(self):
         with self.assertRaisesRegex(SequenceError, "can't open the input folder"):
             resolve_sequence(f"{self.root}/nope/a.%04d.png 1-2", self.cfg)

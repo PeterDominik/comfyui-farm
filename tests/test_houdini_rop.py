@@ -1,6 +1,6 @@
 """Houdini's ComfyFarm dispatch node (client/houdini/comfyfarm_rop.py, decision 0092) with a
 stand-in `hou`: the rows the farm writes on a dispatch_graph_rdo, the input it works out when
-Tractor submits (the slapcomp's newest render, the render's frames, a path), and where it is
+Tractor submits (what the slapcomp above publishes, the render's frames, a path), and where it is
 wired in Peter's ROP networks: after the slapcomp, or beside it below the renders.
 
     python -m unittest tests.test_houdini_rop -v
@@ -263,6 +263,9 @@ OPTIONS = {"ok": True, "graph": GRAPH, "workflow": {"name": "sam3_mask", "label"
            "options": "--workflow sam3_mask --params \"{'prompt': 'people'}\"",
            "pairs": [["workflow", "sam3_mask"], ["params", "{'prompt': 'people'}"]], "problems": []}
 WF = {"name": "sam3_mask", "params": [{"name": "input", "type": "image_sequence"}, {"name": "prompt"}]}
+WORKFILE = "env.houdini.untitled"
+# What a node made after a slapcomp writes (decision 0237): no name, and the submit's workfile once there is one.
+TAKES = "publish: project=bri3 asset=envBriarcliffSchool type=precomp version=job"
 
 
 class Base(unittest.TestCase):
@@ -273,6 +276,11 @@ class Base(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.merge, self.slap, self.tractor = network(self.h)
         self.asked = []
+        # The pipeline as the node reads it: a node made after the slapcomp is a publish placeholder.
+        self.pipe = FakePipeline(ASSET, HAVE)
+        patch = mock.patch.dict(R._pipeline, {"it": self.pipe})
+        patch.start()
+        self.addCleanup(patch.stop)
 
         def options(*a, **kw):
             self.asked.append((a, kw))
@@ -284,6 +292,10 @@ class Base(unittest.TestCase):
     def create(self, select, **kw):
         select.setSelected(True)
         return R.create(WF, raw={"input": "", "prompt": "people"}, input_param="input", **kw)
+
+    def submitting(self, version=4):
+        """Tractor is submitting: the slapcomp's dispatch has published the Houdini workfile."""
+        self.pipe.published = (WORKFILE, version)
 
     def rows(self, node):
         n = node.parm("graphOptions").eval()
@@ -302,8 +314,11 @@ class Wiring(Base):
         self.assertEqual(self.rows(node), [["input", ""], ["workflow", "sam3_mask"],
                                            ["params", "{'prompt': 'people'}"]])
         self.assertEqual(node.parm("graphOptionValue_0").expression, (R.INPUT_EXPR, "python"))
-        self.assertEqual(R.input_value(node),
-                         "latest:/rdo/shows/bri3/.published/precomp/lay.primary.main/v4/x.%04d.exr 1001-1010")
+        # Whatever precomp the slapcomp publishes in this submit: nothing is read from its Previous Renders.
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_in_type", "cf_in_name",
+                                                                "cf_in_version")], ["publish", "precomp", "", "job"])
+        self.submitting()
+        self.assertEqual(R.input_value(node), TAKES + " job=env.houdini.untitled:v4")
         self.assertEqual(self.asked[0][0][:2], ("sam3_mask", {"prompt": "people"}))   # the input isn't the farm's
 
     def test_beside_the_slapcomp(self):
@@ -313,13 +328,19 @@ class Wiring(Base):
         joined = self.tractor.inputs()[0]
         self.assertEqual(joined.type().name(), "merge")
         self.assertEqual(joined.inputs(), [self.slap, node])                 # renders -> (slapcomp || AI) -> Tractor
-        self.assertEqual(R.input_value(node), "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001-1010")
+        # Only renders above it: nothing is read off them. It is a placeholder, and says what it still needs.
+        self.assertEqual((node.parm("cf_input").evalAsString(), node.parm("cf_in_reads").eval()),
+                         ("publish", "No slapcomp is above this node."))
+        self.assertIn("pick the Type and the Publish it reads from their menus", R.submit_problems(node)[0])
 
     def test_nothing_selected(self):
         node, how = R.create(WF, raw={"prompt": "people"}, input_param="input")
         self.assertEqual(node.parent().path(), "/out")
         self.assertEqual(node.inputs(), [])
         self.assertIn("not wired", how)
+        # Not wired yet: it waits for a slapcomp above it, and its check says so.
+        self.assertEqual((node.parm("cf_input").evalAsString(), node.parm("cf_in_reads").eval()),
+                         ("publish", "No slapcomp is above this node."))
 
     def test_names_dont_collide(self):
         a, _ = self.create(self.slap)
@@ -346,42 +367,62 @@ class Wiring(Base):
 
 class Input(Base):
     def test_modes(self):
+        """A placeholder or a path (decision 0237): the node has no other Input."""
+        self.assertEqual((R.INPUT_MODES, R.INPUT_LABELS), (("publish", "path"), ("A placeholder", "A path")))
         node, _ = self.create(self.slap)
-        node.parm("cf_input").set("render")
-        self.assertEqual(R.input_value(node), "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001-1010")
-        node.parm("cf_rop").set("/out/fetch_fx")
-        self.assertEqual(R.input_value(node), "/r/fx.%04d.exr 1001-1010")
+        self.assertEqual(node.parm("cf_input").items, ["publish", "path"])
+        self.assertIsNone(node.parm("cf_rop"))                               # no Render ROP field: nothing is read
+        self.submitting()                                                    # off the nodes above
+        self.assertEqual(R.input_value(node), TAKES + " job=env.houdini.untitled:v4")
         node.parm("cf_input").set("path")
-        with self.assertRaises(R.InputError):
+        with self.assertRaises(R.InputError) as e:
             R.input_value(node)
+        self.assertIn("Input is A path, and the path is empty. Type the frames (path.%04d.exr 1001-1100) or set "
+                      "Input to A placeholder.", str(e.exception))
         node.parm("cf_path").set("/r/plate.%04d.exr 1-5")
         self.assertEqual(R.input_value(node), "/r/plate.%04d.exr 1-5")
 
     def test_from_the_panels_form(self):
+        """A path in the panel's input field is A path as it stands, typed or taken From selected:
+        the node the panel read it off is not followed."""
         node, _ = R.create(WF, raw={"input": "/r/plate.%04d.exr 1-5"}, input_param="input", anchor=self.merge)
         self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)), ("path", "/r/plate.%04d.exr 1-5"))
-        node, _ = R.create(WF, raw={"input": "/r/fx.%04d.exr 1001-1010"}, source={"input": "/out/fetch_fx"},
-                           input_param="input", anchor=self.merge)
-        self.assertEqual((node.parm("cf_input").evalAsString(), node.parm("cf_rop").eval()),
-                         ("render", "/out/fetch_fx"))
+        self.merge.setSelected(True)
+        name = H.create_node(WF, raw={"input": "/r/fx.%04d.exr 1001-1010"}, source={"input": "/out/fetch_fx"})
+        node = self.h.node("/out/" + name.split()[0])
+        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)),
+                         ("path", "/r/fx.%04d.exr 1001-1010"))
         one = {"name": "flux2_klein_edit", "params": [{"name": "input", "type": "sequence", "takes": "image"}]}
-        node, _ = R.create(one, raw={"input": "/r/fx.%04d.exr 1050"}, source={"input": "/out/fetch_fx"},
-                           input_param="input", anchor=self.merge)
+        node, _ = R.create(one, raw={"input": "/r/fx.%04d.exr 1050"}, input_param="input", anchor=self.merge)
         self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)), ("path", "/r/fx.%04d.exr 1050"))
 
-    def test_a_slapcomp_never_rendered(self):
+    def test_the_inputs_that_read_the_nodes_above_are_gone(self):
+        """Auto, The slapcomp's newest render and The render ROP's frames (decision 0237): a node made
+        before still says one, and is told what to set instead."""
         node, _ = self.create(self.slap)
-        self.slap.parm("image_filename").set("")
-        with self.assertRaises(R.InputError) as e:
-            R.input_value(node)
-        self.assertIn("Render the slapcomp once", str(e.exception))
-        node.parm("cf_input").set("render")                                    # the renders still work
-        self.assertTrue(R.input_value(node).startswith("/rdo/shows/bri3/render/beauty/"))
+        node.parm("cf_input").items = ["auto", "slapcomp", "render", "publish", "path"]     # as that node has it
+        for old, label in (("auto", "Auto"), ("slapcomp", "The slapcomp's newest render"),
+                           ("render", "The render ROP's frames")):
+            node.parm("cf_input").set(old)
+            with self.subTest(old=old), self.assertRaises(R.InputError) as e:
+                R.input_value(node)
+            self.assertIn(f"its Input is {label}, which the farm no longer has", str(e.exception))
+            self.assertIn("Set Input to A placeholder. After a slapcomp, Version From the job above with the Publish "
+                          "left empty takes whatever that slapcomp publishes. For a render, pick its Type and its "
+                          "Publish.", str(e.exception))
+            self.assertEqual(R.submit_problems(node), [str(e.exception)])     # the submit's check refuses it
+            self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: its Input is "))
+        self.slap.parm("image_filename").set("")                               # what its Previous Renders shows
+        node.parm("cf_input").set("publish")                                   # is nothing to the node any more
+        self.assertEqual(R.submit_problems(node), [])
 
     def test_the_row_is_never_empty(self):
         """Tractor's submit reads a failed expression as empty, which the graph rejects without a word of
         why: the row gives `error:` and the reason instead (decision 0214)."""
         node, _ = self.create(self.slap)
+        self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: the Publish is left empty"),
+                        R.input_row(node))                                   # no submit: no workfile to find it by
+        self.submitting()
         self.assertEqual(R.input_row(node), R.input_value(node))
         node.parm("cf_input").set("path")
         row = R.input_row(node)
@@ -396,16 +437,20 @@ class Input(Base):
         space = {}
         exec(body, space)                                                    # noqa: S102  our own text
         node, _ = self.create(self.slap)
+        self.submitting()
         self.h.pwd = lambda: node
         self.assertEqual(space["expr"](self.h), R.input_value(node))
         with mock.patch.dict(sys.modules, {"comfyfarm_rop": None}):
             self.assertEqual(space["expr"](self.h), "error:" + R.NOT_LOADED)
 
     def test_no_slapcomp_above(self):
-        node, _ = self.create(self.merge)
-        node.parm("cf_input").set("slapcomp")
-        with self.assertRaises(R.InputError):
-            R.input_value(node)
+        node, _ = self.create(self.merge)                                    # beside the slapcomp: the renders
+        line, problems = R.publish_state(node)
+        self.assertEqual(line, "No slapcomp is above this node.")
+        self.assertIn("the Publish is left empty, which takes whatever precomp the slapcomp above publishes in this "
+                      "submit, and no slapcomp (Dispatch Nuke) is above this node. Wire the node after the slapcomp, "
+                      "or pick the Type and the Publish it reads from their menus (a render's, say).", problems[0])
+        self.assertEqual(R.submit_problems(node), problems)
 
     def test_paths_the_graph_refuses(self):
         for bad in ("/r/it's.%04d.exr 1-2", "/r/a;b.exr", "-x", "/r/café.exr"):
@@ -523,7 +568,8 @@ class Form(FormBase):
         node.parm("cf_p_prompt").set("people")
         self.assertEqual(R.on_submit(node, []), [])
         self.assertEqual(len(self.rows(node)), 3)
-        self.assertTrue(R.input_row(node).startswith("latest:"))
+        self.submitting()
+        self.assertEqual(R.input_row(node), TAKES + " job=env.houdini.untitled:v4")
 
     def test_an_input_it_cant_work_out_stops_the_submit(self):
         node, _ = self.make()
@@ -659,8 +705,10 @@ class Form(FormBase):
         node.parm("cf_publish").set(True)
         self.assertEqual(R.check_node(node), [])
         self.assertIn("SAM3 mask is ready", self.said[-1])
-        self.assertIn("Input: latest:/rdo/shows/bri3/.published/precomp/lay.primary.main/v4/x.%04d.exr 1001-1010",
-                      self.said[-1])
+        # The button is pressed outside a submit: the workfile that finds the precomp is not published yet.
+        self.assertIn(f"Input: {TAKES} and this submit's Houdini workfile, added when Tractor submits", self.said[-1])
+        self.assertIn("Reads: Whatever precomp slapcomp publishes in this submit. The job finds it when it starts, "
+                      "by the submit's Houdini workfile.", self.said[-1])
         self.assertIn("Publish when done: yes, step comp", self.said[-1])
 
     def test_a_houdini_that_wont_arrange_it(self):
@@ -708,18 +756,15 @@ def graph_script():
 
 
 class PublishBase(FormBase):
-    """A node whose pipeline is the stand-in, and a publish picked on it."""
-
-    def setUp(self):
-        super().setUp()
-        self.pipe = FakePipeline(ASSET, HAVE)
-        patch = mock.patch.dict(R._pipeline, {"it": self.pipe})
-        patch.start()
-        self.addCleanup(patch.stop)
+    """A publish picked on a node."""
 
     def publish(self, node=None, name="env.primary.main.defPart", **parms):
-        node = node or self.make()[0]
-        for key, value in dict({"cf_input": "publish", "cf_in_type": "precomp", "cf_in_name": name}, **parms).items():
+        """A publish picked on a node. One made here is set to Latest, as these tests read it: made
+        after the slapcomp, it starts on From the job above (decision 0237)."""
+        picked = {"cf_input": "publish", "cf_in_type": "precomp", "cf_in_name": name}
+        if node is None:
+            node, picked["cf_in_version"] = self.make()[0], "latest"
+        for key, value in dict(picked, **parms).items():
             node.parm(key).set(value)
         return node
 
@@ -755,7 +800,7 @@ class APublish(PublishBase):
     def test_one_image_picks_its_frame(self):
         one = dict(SAM3, params=[{"name": "input", "type": "sequence", "takes": "image"}] + SAM3["params"][1:])
         node, _ = R.create(one, raw={"prompt": "people"}, input_param="input", anchor=self.slap)
-        self.publish(node)
+        self.publish(node, cf_in_version="latest", cf_in_frame="first")
         self.assertTrue(R.input_value(node).endswith("version=latest frame=first"))
         self.publish(node, cf_in_frame="number", cf_in_frame_number=1050)
         self.assertTrue(R.input_value(node).endswith("version=latest frame=1050"))
@@ -766,8 +811,15 @@ class APublish(PublishBase):
         node = self.publish(name="")
         with self.assertRaises(R.InputError) as e:
             R.input_value(node)
-        self.assertIn("Input is A publish, and its Publish is empty", str(e.exception))
-        self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: Input is A publish"))
+        self.assertIn("Input is A placeholder, and its Publish is empty", str(e.exception))
+        self.assertIn("Only Version From the job above can leave it empty", str(e.exception))
+        self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: Input is A placeholder"))
+        node.parm("cf_in_type").set("")
+        with self.assertRaises(R.InputError) as e:
+            R.input_value(node)
+        self.assertTrue(str(e.exception).endswith("its Type is empty. Pick one from its menu, or type it as ShotGrid "
+                                                  "has it."))
+        node.parm("cf_in_type").set("precomp")
         for parms, said in (({"cf_in_name": "two words"}, "it is one word"),
                             ({"cf_in_version": "manual", "cf_in_number": 0}, "Version is Manual, and its number is 0"),
                             ({"cf_in_file": "a b"}, "give one part of a file's name")):
@@ -813,7 +865,7 @@ class APublish(PublishBase):
         self.assertEqual(problems, [])
         self.assertIn("is not in bri3 envBriarcliffSchool yet: the job above (slapcomp) has to publish it", line)
         alone, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", parent=self.h.node("/out"))
-        self.publish(alone, name="env.primary.new.defPart")
+        self.publish(alone, name="env.primary.new.defPart", cf_in_version="latest")
         line, problems = R.publish_state(alone)
         self.assertIn("no job above this node that could publish it", problems[0])
         self.publish(alone, name="env.primary.fog.defPart", cf_in_version="approved")
@@ -823,7 +875,7 @@ class APublish(PublishBase):
 
     def test_the_submit_looks_again(self):
         alone, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", parent=self.h.node("/out"))
-        self.publish(alone)
+        self.publish(alone, cf_in_version="latest")
         self.assertEqual(R.on_submit(alone, []), [])
         self.assertEqual(self.pipe.asked[-1], ("precomp", True))               # not the session's cached list
         self.assertIn("Latest is v12 (new) now", alone.parm("cf_in_reads").eval())
@@ -845,8 +897,11 @@ class APublish(PublishBase):
     def test_the_fields_menus(self):
         node = self.publish(name="typed.by.hand")
         self.assertEqual(R.type_menu(node), ["precomp", "precomp", "render", "render"])
-        self.assertEqual(R.name_menu(node), ["env.primary.fog.defPart"] * 2 + ["env.primary.main.defPart"] * 2
+        self.assertEqual(R.name_menu(node), ["", "(whatever the slapcomp above publishes)"]    # left empty
+                         + ["env.primary.fog.defPart"] * 2 + ["env.primary.main.defPart"] * 2
                          + ["typed.by.hand"] * 2)                              # what was typed stays
+        with mock.patch.object(self.pipe, "versions", side_effect=RuntimeError("no ShotGrid")):
+            self.assertEqual(R.name_menu(node), ["", "(whatever the slapcomp above publishes)"] + ["typed.by.hand"] * 2)
         self.pipe.types = mock.Mock(side_effect=RuntimeError("no ShotGrid"))
         self.assertEqual(R.type_menu(node), ["precomp", "precomp"])
         script = R.MENU_SCRIPT.format("name_menu")
@@ -864,10 +919,12 @@ class APublish(PublishBase):
                          {'{ cf_input != "publish" }', '{ cf_input != "publish" } { cf_in_version != "manual" }'})
         self.assertEqual(rows["cf_in_reads"].when[2], '{ cf_input != "" }')    # the node writes it, not the artist
         self.assertEqual(node.parm("cf_input").items, list(R.INPUT_MODES))
-        self.assertEqual(node.parm("cf_input").evalAsString(), "auto")        # as before, until it is picked
+        self.assertEqual(node.parm("cf_input").evalAsString(), "publish")     # after a slapcomp (decision 0237)
+        beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
+        self.assertEqual(beside.parm("cf_input").evalAsString(), "publish")   # and with only renders above it
 
     def test_a_render_wired_in_twice(self):
-        node, _ = self.make()                                                # after the slapcomp
+        node = self.publish()                                                # after the slapcomp
         self.assertEqual(R.wired_twice(node), [])
         node.setInput(1, self.h.node("/out/fetch_beauty"))                   # and straight from a render above it
         errors = []
@@ -876,6 +933,8 @@ class APublish(PublishBase):
         self.assertIn("/out/fetch_beauty is wired into /out/comfyfarm_sam3_mask and into /out/slapcomp above it",
                       errors[0].shortMessage)
         self.assertIn("Take the wire from fetch_beauty to comfyfarm_sam3_mask away", errors[0].shortMessage)
+        self.assertIn("To read that render, pick its publish as the placeholder (its Type and its Publish).",
+                      errors[0].shortMessage)
         beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
         self.assertEqual(R.wired_twice(beside), [])                          # beside the slapcomp: not above it
 
@@ -942,6 +1001,97 @@ class APublish(PublishBase):
             self.assertEqual(pipe.workfile(), ("env.houdini.untitled", 4))
 
 
+class AfterASlapcomp(PublishBase):
+    """A node made after a slapcomp is the placeholder for whatever that slapcomp publishes in this
+    submit (decision 0237): no publish is named, so nothing has to follow the slapcomp's template."""
+
+    def test_it_takes_whatever_the_slapcomp_publishes(self):
+        node, how = self.make()
+        self.assertEqual(how, "after the slapcomp")
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_in_type", "cf_in_name",
+                                                                "cf_in_version")], ["publish", "precomp", "", "job"])
+        self.assertEqual(node.parm("cf_in_reads").eval(), "Whatever precomp slapcomp publishes in this submit. The job "
+                                                          "finds it when it starts, by the submit's Houdini workfile.")
+        self.assertEqual(R.submit_problems(node), [])                         # ready as it is made
+        self.assertEqual(self.pipe.asked, [])                                 # and ShotGrid was asked nothing
+        self.assertNotIn("before", {k: v for k, v in R._state(node).items() if v})    # no version to count from
+        self.submitting()
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(R.input_row(node), TAKES + " job=env.houdini.untitled:v4")
+        ref = graph_script().reference(R.input_row(node))                    # as the graph reads it
+        self.assertEqual((ref["type"], ref["version"], ref["job"], "name" in ref),
+                         ("precomp", "job", (WORKFILE, 4), False))
+
+    def test_the_slapcomps_previous_renders_is_not_read(self):
+        # Peter's scene: its Previous Renders named main, its template wrote shotsCloseup.
+        self.slap._parms.update({"rdoPublishType": Parm("precomp"), "rdoPublishFlowToken_name": Parm("main")})
+        node, _ = self.make()
+        self.assertEqual(node.parm("cf_in_name").eval(), "")
+        self.slap.parm("image_filename").set("")                              # and one that never rendered
+        self.submitting()
+        self.assertEqual(R.input_row(node), TAKES + " job=env.houdini.untitled:v4")
+
+    def test_a_slapcomp_in_asset_review(self):
+        """Its job is not handed the workfile: nothing would mark the precomp as this submit's."""
+        node, _ = self.make()
+        self.slap._parms[R.ASSET_REVIEW] = Parm(1)
+        errors = []
+        R.on_submit(node, errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("the Publish is left empty, and /out/slapcomp is in Asset Review Mode", errors[0].shortMessage)
+        self.assertIn("Pick the Publish from its menu: the job takes the version made since the submit",
+                      errors[0].shortMessage)
+        self.assertEqual(node.parm("cf_in_reads").eval(), "slapcomp is in Asset Review Mode: pick the Publish.")
+        self.publish(node)                                                    # named: the rule's other marks
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertTrue(R.input_value(node).endswith("name=env.primary.main.defPart version=job after=12 by=%s"
+                                                     % R.getpass.getuser()))
+
+    def test_only_the_job_above_can_say_which(self):
+        node, _ = self.make()
+        node.parm("cf_in_version").set("latest")                              # Latest of what
+        problems = R.submit_problems(node)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("its Publish is empty. Pick one from its menu", problems[0])
+        node.parm("cf_in_version").set("job")
+        node.setInput(0, self.merge)                                          # no slapcomp above any more
+        self.assertIn("no slapcomp (Dispatch Nuke) is above this node", R.submit_problems(node)[0])
+
+    def test_a_submit_without_the_workfile_says_so_in_the_jobs_log(self):
+        node, _ = self.make()
+        self.assertEqual(R.on_submit(node, []), [])                           # the check can't know: it runs first
+        row = R.input_row(node)                                               # what the graph job would fail with
+        self.assertTrue(row.startswith("error:/out/comfyfarm_sam3_mask: the Publish is left empty, for whatever "
+                                       "precomp the slapcomp above publishes, and no job above has published this "
+                                       "submit s Houdini workfile"), row)
+        self.pipe.published = ("a workfile", 4)                               # no word for the row
+        self.assertTrue(R.input_row(node).startswith("error:"))
+
+    def test_only_when_the_form_gave_no_input(self):
+        beside, how = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
+        self.assertEqual(how, "beside the slapcomp, after the renders")       # only renders above it: the same
+        self.assertEqual([beside.parm(k).evalAsString() for k in ("cf_input", "cf_in_version")], ["publish", "job"])
+        self.assertIn("no slapcomp (Dispatch Nuke) is above this node", R.submit_problems(beside)[0])
+        typed, _ = self.make(raw={"input": "/r/plate.%04d.exr 1-5", "prompt": "people"})
+        self.assertEqual(typed.parm("cf_input").evalAsString(), "path")       # the panel's form said which
+        alone, how = R.create(SAM3, raw={"prompt": "people"}, input_param="input", parent=self.h.node("/out"))
+        self.assertEqual([alone.parm(k).evalAsString() for k in ("cf_input", "cf_in_version")], ["publish", "job"])
+        self.assertIn("no slapcomp (Dispatch Nuke) is above this node", R.submit_problems(alone)[0])
+
+    def test_one_image_takes_the_frame_at_the_playbar(self):
+        one = {"name": "flux2_klein_edit", "label": "Flux 2 Klein 4B edit",
+               "params": [{"name": "input", "type": "sequence", "takes": "image", "required": True}]}
+        node, _ = R.create(one, raw={}, input_param="input", anchor=self.slap)
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_in_version", "cf_in_frame")],
+                         ["publish", "job", "number"])
+        self.assertEqual(node.parm("cf_in_frame_number").eval(), 1001)        # the playbar's, of the precomp
+        self.submitting()
+        self.assertEqual(R.input_value(node), TAKES + " frame=1001 job=env.houdini.untitled:v4")
+        beside, _ = R.create(one, raw={}, input_param="input", anchor=self.merge)
+        self.assertEqual([beside.parm(k).evalAsString() for k in ("cf_input", "cf_path", "cf_in_frame")],
+                         ["publish", "", "number"])                           # no render's frame is looked for
+
+
 class FromTheJobAbove(PublishBase):
     """Version: From the job above (decision 0234). The version the jobs above make in this submit,
     told apart by the submit's Houdini workfile and by the newest version there was at the submit."""
@@ -996,9 +1146,20 @@ class FromTheJobAbove(PublishBase):
         R.on_submit(alone, errors)
         self.assertEqual(len(errors), 1)
         self.assertIn("Version is From the job above, and no job is above this node to make precomp "
-                      "env.primary.main.defPart. Wire the node after the job that publishes it (the slapcomp), or "
-                      "set Version to Latest.", errors[0].shortMessage)
+                      "env.primary.main.defPart. Wire the node after the job that publishes it (the slapcomp, or "
+                      "the render), or set Version to Latest.", errors[0].shortMessage)
         self.assertEqual(alone.parm("cf_in_reads").eval(), "No job is above this node.")
+
+    def test_a_render_wired_into_the_node_is_a_job_above(self):
+        """Renders wired into the node (through a merge, as Fetches) are submitted as its own, before
+        it: From the job above can name what one of them publishes."""
+        beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
+        self.assertEqual([n.path() for n in R.jobs_above(beside)], ["/out/fetch_fx", "/out/fetch_beauty"])
+        self.publish(beside, cf_in_type="render", cf_in_name="env.primary.beauty.defPart", cf_in_version="job")
+        self.assertEqual(R.submit_problems(beside), [])
+        self.assertEqual(beside.parm("cf_in_reads").eval(),
+                         "render env.primary.beauty.defPart in bri3 envBriarcliffSchool: the version the job above "
+                         "(fetch_fx) makes in this submit. It has no finished version yet.")
 
     def test_the_note_is_of_one_publish_and_one_submit(self):
         node = self.publish(cf_in_version="job")
@@ -1090,14 +1251,17 @@ class Menu(Base):
         self.assertIs(node.inputs()[0], self.slap)
         self.assertIs(self.tractor.inputs()[0], node)
         self.assertEqual(self.asked[0][0][:2], ("sam3_mask", {"prompt": "people"}))
-        self.assertEqual(node.parm("cf_input").evalAsString(), "auto")
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_in_name", "cf_in_version")],
+                         ["publish", "", "job"])                              # what the slapcomp publishes
         self.assertIn("after the slapcomp", self.said[-1])
 
-    def test_one_image_takes_the_renders_frame(self):
+    def test_one_image_is_a_placeholder_too(self):
+        """No render's frame is looked for (decision 0237): the placeholder, its frame the playbar's."""
         self.picked = ["ComfyUI Local/Image/Flux 2 Klein 4B edit"]
         node = R.add_from_menu(self.merge)
-        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)),
-                         ("path", "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"))
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_path", "cf_in_frame")],
+                         ["publish", "", "number"])
+        self.assertEqual(node.parm("cf_in_frame_number").eval(), 1001)
 
     def test_what_makes_no_node(self):
         self.picked = ["fal.ai  (off-site)/Video/Kling O3 - edit  (not on this show)"]
@@ -1215,8 +1379,9 @@ class TabMenu(Menu):
 
     def test_one_image_takes_the_frame_at_the_playbar(self):
         node = R.add_from_tab("flux2_klein_edit", {"pane": self.pane, "inputs": [(self.merge, 0)]})
-        self.assertEqual((node.parm("cf_input").evalAsString(), R.input_value(node)),
-                         ("path", "/rdo/shows/bri3/render/beauty/v003/beauty.%04d.exr 1001"))
+        self.assertEqual([node.parm(k).evalAsString() for k in ("cf_input", "cf_path", "cf_in_frame")],
+                         ["publish", "", "number"])
+        self.assertEqual(node.parm("cf_in_frame_number").eval(), 1001)
 
     def test_what_makes_no_node(self):
         self.assertIsNone(R.add_from_tab("kling", {"pane": self.pane}))
@@ -1244,13 +1409,11 @@ class Core(unittest.TestCase):
 
     def test_node_names(self):
         self.assertEqual(R.node_name("ltx2.5-alpha"), "comfyfarm_ltx2_5_alpha")
-        self.assertEqual(R.mode_for({}, None, "input"), ("auto", "", ""))
 
-    def test_one_image_keeps_the_forms_frame(self):
-        raw, source = {"input": "/r/fx.%04d.exr 1050"}, {"input": "/out/fetch_fx"}
-        self.assertEqual(R.mode_for(raw, source, "input"), ("render", "/out/fetch_fx", ""))
-        self.assertEqual(R.mode_for(raw, source, "input", one_image=True), ("path", "", "/r/fx.%04d.exr 1050"))
-        self.assertEqual(R.mode_for({}, source, "input", one_image=True), ("render", "/out/fetch_fx", ""))
+    def test_the_forms_path_is_a_path(self):
+        self.assertEqual(R.mode_for({}, "input"), ("", ""))                   # the node starts itself
+        self.assertEqual(R.mode_for({"input": " /r/fx.%04d.exr 1050 "}, "input"), ("path", "/r/fx.%04d.exr 1050"))
+        self.assertEqual(R.mode_for({"input": "/r/fx.%04d.exr 1050"}, None), ("", ""))
 
 
 if __name__ == "__main__":
