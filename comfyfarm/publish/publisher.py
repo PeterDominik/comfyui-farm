@@ -33,6 +33,10 @@ __all__ = ["Publisher", "PublishError"]
 # Show and shot codes as Daiquiri takes them.
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
+# What a publish's name can be, as the forms send it (decision 0242); None: not said, ShotGrid is asked.
+KINDS = (None, "shot", "asset", "sequence")
+ENTITIES = "--entities"                 # in publish.command, replaced by publish.sequence_flag for a sequence
+
 # dispatchGraph ends without an error when it finds nothing to dispatch for: it did for an asset given as
 # --entities, which it looks for among shots. No Tractor job was made, so nothing will be published (decision 0240).
 NOTHING_SENT = ("dispatchGraph sent nothing to Tractor: it ended without an error, but its output names no Tractor "
@@ -199,8 +203,10 @@ class Publisher:
         return keys[0] if keys else None
 
     def check(self, workflow: str, req: dict, show: str | None = None, shot: str | None = None) -> dict:
-        """A publish request, completed with the defaults and checked: {show, shot, step,
-        template, description}. ParamError says what's wrong."""
+        """A publish request, completed with the defaults and checked: {show, shot, kind, step,
+        template, description}. `shot` is the name of what it goes to, and `kind` says whether that is a
+        shot, an asset or a sequence (decision 0242); a kind is kept only with a name given in the request,
+        else ShotGrid is asked at dispatch (0241). ParamError says what's wrong."""
         opts = self.options(workflow)
         if opts["why"]:
             raise ParamError(opts["why"])
@@ -218,22 +224,33 @@ class Publisher:
                              f"({', '.join(label(k, own) for k in opts['templates'])}).")
         show_ = str(req.get("show") or show or "").strip()
         shot_ = str(req.get("shot") or shot or "").strip()
+        kind = (str(req.get("kind") or "").strip().lower() or None) if req.get("shot") else None
+        if kind not in KINDS:
+            raise ParamError(f"Publish to: {kind!r} isn't a shot, an asset or a sequence.")
+        if kind == "sequence" and not self.cfg.sequence_flag:
+            raise ParamError("Publishing to a sequence isn't switched on in the farm (publish.sequence_flag in the "
+                             "manager's config.yaml). Pick a shot or an asset.")
+        if kind == "sequence" and ENTITIES not in self.cfg.command:
+            raise ParamError(f"Publishing to a sequence needs {ENTITIES} in publish.command, to be replaced by "
+                             f"{self.cfg.sequence_flag}.")
         if not show_ or not _CODE.fullmatch(show_):
             raise ParamError("Publishing needs the show: the input path doesn't name one, so enter it." if not show_
                              else f"Show {show_!r} isn't a show code.")
         if not shot_ or not _CODE.fullmatch(shot_):
-            raise ParamError("Publishing needs the shot: the input path doesn't name one, so enter it." if not shot_
-                             else f"Shot {shot_!r} isn't a shot code.")
+            raise ParamError("Publishing needs a shot, an asset or a sequence to go to: the input path doesn't name "
+                             "one, so pick it in Publish to." if not shot_
+                             else f"{(kind or 'shot').capitalize()} {shot_!r} isn't a{'n' if kind == 'asset' else ''} "
+                                  f"{kind or 'shot'} code.")
         folder = show_folder(self.cfg, show_)
         if folder is not None and not folder.is_dir():
             raise ParamError(f"Show {show_} has no folder on disk ({folder}), so it isn't published to.")
-        why = self.farm.shotgrid.check(show_, shot_)      # None when ShotGrid can't be asked
+        why = self.farm.shotgrid.check(show_, shot_, kind)      # None when ShotGrid can't be asked
         if why:
             raise ParamError(why)
         desc = str(req.get("description") or "").strip() or self.cfg.description
         if len(desc) > 500:
             raise ParamError("The description is too long (500 characters at most).")
-        return {"show": show_, "shot": shot_, "step": step, "template": template, "description": desc}
+        return {"show": show_, "shot": shot_, "kind": kind, "step": step, "template": template, "description": desc}
 
     # ================================================================ publishing
     def start_publish(self, job_id: str, req: dict, user: str, dry_run: bool = False, wait: bool = False) -> dict:
@@ -274,7 +291,7 @@ class Publisher:
                 # Recorded, so it isn't tried again and the artist sees why.
                 self.store.insert_publish({"id": str(uuid.uuid4()), "job_id": job["id"], "created_at": now(),
                                            "user": user, "state": "failed", "error": str(e), "finished_at": now(),
-                                           **{k: req.get(k) for k in ("show", "shot", "step", "template",
+                                           **{k: req.get(k) for k in ("show", "shot", "kind", "step", "template",
                                                                      "description")}})
                 self._changed(job["id"])
                 log.warning("job %s: publishing it as asked at submit failed: %s", job["id"][:8], e)
@@ -300,20 +317,30 @@ class Publisher:
                   "show": rec["show"], "shot": rec["shot"], "step": rec["step"], "description": desc,
                   "workfile": str(dest), "frames": rec["frames"] or "forceInput", "first": outputs.get("first") or "",
                   "last": outputs.get("last") or "", "job": job["id"], "user": rec["user"] or job["user"]}
-        # dispatchGraph looks for --entities among shots unless it is told to process assets (decision 0241).
-        what = self.farm.shotgrid.entity(rec["show"], rec["shot"]) if self.cfg.asset_flag else "shot"
-        flags = (f" {self.cfg.asset_flag}" if what == "asset" else "") + (" --dry-run" if dry else "")
+        # dispatchGraph looks for --entities among shots unless it is told to process assets (decision 0241). The
+        # form says which it is (0242); a client that doesn't has ShotGrid asked. A sequence's name goes with
+        # publish.sequence_flag in place of --entities: one Version, linked to the Sequence.
+        what = rec.get("kind") or (self.farm.shotgrid.entity(rec["show"], rec["shot"]) if self.cfg.asset_flag
+                                   else "shot")
+        command = self.cfg.command
+        if what == "sequence":
+            command = command.replace(ENTITIES, self.cfg.sequence_flag, 1)
+        flags = (f" {self.cfg.asset_flag}" if what == "asset" and self.cfg.asset_flag else "") \
+            + (" --dry-run" if dry else "")
         try:
-            argv = D.command(self.cfg.shell, self.cfg.command + flags, values)
+            argv = D.command(self.cfg.shell, command + flags, values)
         except ValueError as e:
             return self._finish(rec, state="failed", error=str(e), workfile=str(dest))
-        said = [f"{rec['shot']} is an asset of {rec['show']}: dispatched with {self.cfg.asset_flag}"]
-        said = said if what == "asset" else []
+        said = []
+        if what == "asset" and self.cfg.asset_flag:
+            said = [f"{rec['shot']} is an asset of {rec['show']}: dispatched with {self.cfg.asset_flag}"]
+        elif what == "sequence":
+            said = [f"{rec['shot']} is a sequence of {rec['show']}: dispatched with {self.cfg.sequence_flag}"]
         self.store.update_publish(pid, state="dispatching", workfile=str(dest), command=argv[-1],
                                   notes=list(rec.get("notes") or []) + staged["notes"] + said)
         self._changed(job["id"])
         log.info("job %s: publishing to %s %s %s with %s%s%s", job["id"][:8], rec["show"], rec["shot"], rec["step"],
-                 rec["template"], " (an asset)" if what == "asset" else "", " (dry run)" if dry else "")
+                 rec["template"], f" (a {what})" if what in ("asset", "sequence") else "", " (dry run)" if dry else "")
         code, out = D.run(argv, self.cfg.timeout)
         found = D.parse(out, self.cfg.job_id_pattern)
         if code != 0:
@@ -325,7 +352,8 @@ class Publisher:
             # Never "sent to Tractor" without a Tractor job: the artist would wait for a daily that isn't coming.
             then = ASK_AGAIN.format(shot=rec["shot"]) if what == "unknown" else CHECK_THE_NAME
             return self._finish(rec, state="failed", output=out[-20000:], notes=notes,
-                                error=NOTHING_SENT.format(nothing="no asset" if what == "asset" else "nothing",
+                                error=NOTHING_SENT.format(nothing={"asset": "no asset", "sequence": "no sequence"}
+                                                          .get(what, "nothing"),
                                                           shot=rec["shot"], show=rec["show"], then=then))
         return self._finish(rec, state="dry_run" if dry else "dispatched", output=out[-20000:], notes=notes,
                             tractor_id=found.get("tractor_id"), title=found.get("title"))

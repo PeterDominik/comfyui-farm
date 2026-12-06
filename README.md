@@ -2093,6 +2093,7 @@ retention:
 | GET | `/api/v1/shotgrid` | Whether the ShotGrid lookups work (`enabled`, `set_up`), or `why` not |
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
+| GET | `/api/v1/shotgrid/projects/{show}/entities?refresh=` | What a publish can go to: the shots, `sequences` (ShotGrid's and the shots') and `assets` `[{code, type, status}]` |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/dispatch` | Houdini's ComfyFarm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
@@ -2154,7 +2155,7 @@ Two ways to ask for it:
   `submit(..., publish={})`, CLI `submit … --publish`). It's checked with the job: a step, template or shot that won't work
   refuses the submit. It runs once the job is done, and again for *Run again*.
 - **Publish…** on a finished job, in its details (Nuke panel: right-click it; client `publish(job_id, …)`, CLI
-  `publish <job id> [step=…] [shot=…] [show=…] [template=…] [description=…] [--dry-run]`).
+  `publish <job id> [step=…] [shot=…] [kind=…] [show=…] [template=…] [description=…] [--dry-run]`).
 
 | Field | |
 |---|---|
@@ -2181,6 +2182,13 @@ the show when it dispatches, and for an asset adds `publish.asset_flag` (`--batc
 command; the publish's notes and its command in the Publish log say so. When ShotGrid can't be
 asked, the name goes as a shot: an asset then sends nothing, and the failed publish says to publish
 it again. `asset_flag: ""` never adds it and never asks.
+
+**Publish to: a shot, an asset or a sequence** (decision 0242). The forms say which the name is
+(`kind`: `shot`, `asset` or `sequence`); then ShotGrid is not asked at dispatch, and the check at
+submit looks for that kind alone. A client that sends no kind is asked about as above. A sequence
+gets one Version, linked to the Sequence in ShotGrid, not one per shot: `--entities` in the command
+is replaced by `publish.sequence_flag` (for example `--sequences`). It is empty by default, and a
+sequence is refused with why until it is set; it has not been seen working on Rodeo's network yet.
 
 ### ShotGrid lookups
 
@@ -2295,7 +2303,8 @@ env -i HOME=$HOME USER=$USER LOGNAME=$USER /bin/bash -lc \
 ```
 
 The Tractor job id comes from its output (`Dispatched engine, #ID: …`, `publish.job_id_pattern`).
-For an asset, ` --batch-assets` (`publish.asset_flag`) is added at the end, before `--dry-run`.
+For an asset, ` --batch-assets` (`publish.asset_flag`) is added at the end, before `--dry-run`. For a
+sequence, `--entities` becomes `publish.sequence_flag`.
 
 ## Texture workflows
 

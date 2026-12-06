@@ -34,7 +34,7 @@ From a shell:
 
 Publishing a finished job through Daiquiri (update_and_render_nuke: the workflow's Nuke
 template rendered on Tractor, a daily in Artist Review):
-    python comfyfarm_client.py publish <job id> [step=lay] [shot=305046_0010] [show=bri3]
+    python comfyfarm_client.py publish <job id> [step=lay] [shot=305046_0010] [kind=shot|asset|sequence] [show=bri3]
                                        [template=default] [description="..."] [--dry-run]
     python comfyfarm_client.py publishes <job id>      # each one: Tractor job, command, output
     python comfyfarm_client.py submit ltx25_alpha_gen input=... --publish   # when it's done
@@ -289,13 +289,14 @@ def dispatch_options(workflow: str, params: dict | None = None, publish: bool = 
 
 def publish(job_id: str, step: str | None = None, show: str | None = None, shot: str | None = None,
             template: str | None = None, description: str | None = None, dry_run: bool = False,
-            wait: bool = False) -> dict:
+            wait: bool = False, kind: str | None = None) -> dict:
     """Publish a finished job through Daiquiri: the template staged with its frames and
     update_and_render_nuke dispatched to Tractor. Left out: the workflow's step, the first
     template, the show and shot of the input path, "Auto Publish". dry_run: dispatchGraph
     --dry-run (Daiquiri checks it, sends nothing). wait: return once it's dispatched (or
-    failed) rather than queued. Returns the publish record (state, tractor_id, error)."""
-    body = {"step": step, "show": show, "shot": shot, "template": template, "description": description,
+    failed) rather than queued. kind: what `shot` names, "shot", "asset" or "sequence" (None: the
+    farm asks ShotGrid). Returns the publish record (state, tractor_id, error)."""
+    body = {"step": step, "show": show, "shot": shot, "kind": kind, "template": template, "description": description,
             "dry_run": dry_run, "wait": wait, "user": getpass.getuser()}
     return _request("POST", f"/api/v1/jobs/{urllib.parse.quote(job_id)}/publish", body,
                     timeout=900 if wait else 60)
@@ -310,6 +311,13 @@ def shotgrid_projects(refresh: bool = False) -> dict:
 def shotgrid_shots(show: str, refresh: bool = False) -> dict:
     """A show's shots and sequences: {"shots": [{code, sequence, status}], "sequences", "why"}."""
     return _request("GET", f"/api/v1/shotgrid/projects/{urllib.parse.quote(show)}/shots"
+                    + ("?refresh=true" if refresh else ""))
+
+
+def shotgrid_entities(show: str, refresh: bool = False) -> dict:
+    """What a publish can go to in a show: {"shots": [{code, sequence, status}], "sequences",
+    "assets": [{code, type, status}], "why"}."""
+    return _request("GET", f"/api/v1/shotgrid/projects/{urllib.parse.quote(show)}/entities"
                     + ("?refresh=true" if refresh else ""))
 
 
@@ -489,9 +497,10 @@ def main(argv: list[str]) -> int:
             print(describe(retry_failed(args[0])))
         elif cmd == "publish":
             fields = dict(a.split("=", 1) for a in args[1:] if "=" in a and not a.startswith("--"))
-            unknown = set(fields) - {"step", "show", "shot", "template", "description"}
+            unknown = set(fields) - {"step", "show", "shot", "kind", "template", "description"}
             if unknown:
-                raise FarmError(f"publish takes step= show= shot= template= description=, not {', '.join(sorted(unknown))}")
+                raise FarmError("publish takes step= show= shot= kind= template= description=, "
+                                f"not {', '.join(sorted(unknown))}")
             print("Dispatching (this takes a minute)…", file=sys.stderr)
             rec = publish(args[0], dry_run="--dry-run" in args, wait=True, **fields)
             print(describe_publish(rec))

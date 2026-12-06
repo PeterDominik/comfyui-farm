@@ -157,7 +157,7 @@ class Lookup(unittest.TestCase):
         self.assertEqual(v, {"id": 4865327, "code": "abc_0010.pre.v1", "url": f"{SITE}detail/Version/4865327",
                              "frames": f"{HI}/abc_0010.pre.v1.#.png", "movie": MOVIE, "first": 1001, "last": 1003,
                              "status": "rev", "entity_type": "Shot", "entity": "abc_0010", "show": "xyz",
-                             "sequence": "abc", "shot": "abc_0010"})
+                             "sequence": "abc", "shot": "abc_0010", "asset": None})
         n = len(fake.calls)
         self.assertEqual(sg.version(4865327)["code"], "abc_0010.pre.v1")       # cached
         self.assertEqual(len(fake.calls), n)

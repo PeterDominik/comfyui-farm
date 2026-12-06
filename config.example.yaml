@@ -272,6 +272,9 @@ publish:
   # is): dispatchGraph looks for --entities among shots unless it is told to process assets.
   # Empty: never added, and ShotGrid is not asked.
   # asset_flag: "--batch-assets"
+  # A publish to a sequence makes ONE Version linked to the Sequence: --entities in the command
+  # is replaced by this, with the sequence's name. Empty (the default): a sequence is refused.
+  # sequence_flag: "--sequences"
 
 # ShotGrid lookups for the publish fields (README, ShotGrid lookups): the active shows and
 # each show's sequences and shots as suggestions, and a check that a publish goes to a shot
