@@ -957,7 +957,9 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   Houdini starts. They are written again when the panel connects, from **AI Farm ▸ Refresh the
   workflows menu**, and from the menu's own **Refresh this menu from the farm**, which is all a
   new install has until it is picked once. A workflow the farm dropped stays listed until Houdini
-  restarts, and says so when picked.
+  restarts, and says so when picked. When the menu Houdini had lacked any of the farm's workflows,
+  or still lacks one after loading the file, **Refresh** says which, and what Houdini has instead
+  (not loaded, loaded from another file, another label or submenu).
 - **Right-click a ROP ▸ AI Farm: add an AI node after this…** shows the same tree in a dialog
   (decision 0210): a node's own right-click menu can't nest entries that change with the farm.
 
