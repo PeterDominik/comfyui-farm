@@ -490,6 +490,8 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((ran["machine"], ran["gpu"], ran["farm"]), ("gpu1", {"name": "fake", "driver": None}, build()))
         self.assertEqual((ran["runner"]["backend"], ran["runner"]["version"]), ("ComfyUI", "test"))
         self.assertLessEqual(ran["started"], ran["finished"])
+        self.assertTrue(ran["dispatched"], ran)                 # when this agent gave it to the runner
+        self.assertLessEqual(ran["dispatched"], ran["started"])
         self.assertGreaterEqual(ran["seconds"], 0)
         self.assertEqual((doc["inputs"]["input"], doc["inputs"]["range"]), (SEQ, [1001, 1003]))
         self.assertTrue(doc["params"]["input"].startswith("/rdo/shows/"), doc["params"])

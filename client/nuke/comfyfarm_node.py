@@ -44,9 +44,15 @@ from comfyfarm_panel import PanelModel
 NODE_TAG = "cf_workflow"          # the knob that makes a Group an AI Farm node
 PARAM_PREFIX = "p_"               # knob names of the workflow's parameters
 PATH_SUFFIX = "_path"             # an image input's path knob: p_<name>_path
-PUB_KNOBS = ("cf_pub_show", "cf_pub_kind", "cf_pub_shot", "cf_pub_step", "cf_pub_template", "cf_pub_desc", "cf_pub_dry")
+PUB_KNOBS = ("cf_pub_show", "cf_pub_kind", "cf_pub_pick", "cf_pub_shot", "cf_pub_step", "cf_pub_template", "cf_pub_desc",
+             "cf_pub_dry")
 # Publish to's kinds, as the knob's menu has them (decision 0242): Rodeo's order.
 PUB_KINDS = ("Asset", "Sequence", "Shot")
+# Publish to's name is picked from the show's assets, sequences or shots (decision 0251): the first item is
+# none, the input path's. The name itself stays in cf_pub_shot, typed only when ShotGrid's lists can't be had.
+NO_PICK = "(the input path's)"
+ENTITY_KEEP = 60                    # seconds a show's ShotGrid lists are kept in the session
+_entities: dict = {}
 NO_VERSION = "(none yet)"
 POLL_SECONDS = 3.0
 STATUS_TILES = {"queued": 0x8F7FB5FF, "preparing": 0xB59A5AFF, "dispatched": 0x7F8FA5FF, "running": 0x5A8FB5FF,
@@ -512,9 +518,16 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
                       else "Shot")
         kind.setTooltip("What the name is in ShotGrid: an asset, a sequence (one Version, linked to the sequence) "
                         "or a shot")
+        pick = add(nuke.Enumeration_Knob("cf_pub_pick", "", [NO_PICK]))
+        pick.clearFlag(nuke.STARTLINE)
+        if getattr(nuke, "SAVE_MENU", None) is not None:
+            pick.setFlag(nuke.SAVE_MENU)         # the list is kept in the script, as it was last filled
+        pick.setTooltip("The show's assets, sequences or shots, as the Type says. The first item: the input "
+                        "path's shot")
         named = add(nuke.String_Knob("cf_pub_shot", "", pv.get("shot") or ""))
         named.clearFlag(nuke.STARTLINE)
-        named.setTooltip("The asset's, sequence's or shot's name. Empty: the input path's shot")
+        named.setTooltip("The asset's, sequence's or shot's name, typed: ShotGrid's lists couldn't be loaded. "
+                         "Empty: the input path's shot")
         steps = options.get("steps") or [""]
         step = add(nuke.Enumeration_Knob("cf_pub_step", "Step", steps))
         if pv.get("step") in steps:
@@ -526,6 +539,7 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
         if want in keys:
             tpl.setValue(labels[keys.index(want)])
         add(_hidden("cf_pub_keys", json.dumps(keys)))
+        add(_hidden("cf_pub_listed"))
         add(nuke.String_Knob("cf_pub_desc", "Description", pv.get("description") or ""))
         node["cf_pub_desc"].setTooltip(options.get("description") or "Auto Publish")
         dry = add(nuke.Boolean_Knob("cf_pub_dry", "Dry run"))
@@ -535,8 +549,8 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
         if why:
             add(nuke.Text_Knob("cf_pub_why", "",
                                f"<font color='#e0a24a'>Publishing isn't available: {_html(why)}</font>"))
-        for name in PUB_KNOBS:
-            node[name].setVisible(bool(on.value()))
+        fill_pick(node)
+        pub_visible(node, bool(on.value()))
 
     add(_divider("cf_div_actions"))
     add(_button("cf_submit", "Submit", "submit", startline=True))
@@ -797,9 +811,66 @@ def knob_changed(node, knob) -> None:
     if name in ("cf_version", "cf_map"):
         show(node)
     elif name == "cf_publish":
-        for k in PUB_KNOBS:
-            if k in node.knobs():
-                node[k].setVisible(bool(knob.value()))
+        pub_visible(node, bool(knob.value()))
+    elif name == "cf_pub_pick":
+        picked = knob.value()
+        node["cf_pub_shot"].setValue("" if picked == NO_PICK else picked)
+    elif name in ("cf_pub_kind", "cf_pub_show"):
+        fill_pick(node, kind_changed=name == "cf_pub_kind")
+        pub_visible(node, bool(node["cf_publish"].value()))
+    elif name == "showPanel" and "cf_pub_pick" in node.knobs():
+        fill_pick(node)                    # ShotGrid's lists as they are now (one may have been added)
+        pub_visible(node, bool(node["cf_publish"].value()))
+
+
+def entity_names(show: str, kind: str) -> list[str] | None:
+    """The show's assets, sequences or shots, as the farm's ShotGrid lookups have them, kept a minute in the
+    session. None when the farm or ShotGrid can't say: the name is typed then."""
+    key, now = show.lower(), time.time()
+    had = _entities.get(key)
+    if had is None or now - had[0] > ENTITY_KEEP:
+        try:
+            data = farm.shotgrid_entities(show)
+        except farm.FarmError:
+            data = None
+        if data is not None and (data.get("why") or data.get("set_up") is False):
+            data = None
+        had = _entities[key] = (now, data)
+    if had[1] is None:
+        return None
+    return sorted((x["code"] for x in PanelModel.entity_items(had[1]) if x["kind"] == kind), key=str.lower)
+
+
+def fill_pick(node, kind_changed: bool = False) -> None:
+    """Publish to's list: the show's entities of the Type, the name picked in it. A name the list doesn't
+    hold stays as an item of its own, unless the Type was just changed (it was another type's)."""
+    if "cf_pub_pick" not in node.knobs():
+        return                             # a node made before the list: its name is typed
+    show = node["cf_pub_show"].value().strip() or PanelModel.rdo_context().get("show", "")
+    names = entity_names(show, node["cf_pub_kind"].value().lower()) if show else None
+    current = node["cf_pub_shot"].value().strip()
+    pick = node["cf_pub_pick"]
+    if names is None:
+        pick.setValues([NO_PICK])
+        node["cf_pub_listed"].setValue("")
+        return
+    if current and current not in names and kind_changed:
+        node["cf_pub_shot"].setValue("")
+        current = ""
+    items = [NO_PICK] + names + ([current] if current and current not in names else [])
+    pick.setValues(items)
+    pick.setValue(current or NO_PICK)
+    node["cf_pub_listed"].setValue("1")
+
+
+def pub_visible(node, on: bool) -> None:
+    """The publish knobs shown with Publish when done; the name as a list when ShotGrid's lists were had,
+    else typed."""
+    listed = "cf_pub_listed" in node.knobs() and bool(node["cf_pub_listed"].value())
+    for k in PUB_KNOBS:
+        if k in node.knobs():
+            node[k].setVisible(on and not (k == "cf_pub_pick" and not listed)
+                               and not (k == "cf_pub_shot" and listed))
 
 
 # ------------------------------------------------------------ talking to the farm

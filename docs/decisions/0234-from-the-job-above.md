@@ -58,5 +58,7 @@ from the metadata of one of Peter's precomps:
 - Two more things in the pipeline are relied on: `Publisher._publishedWorkfile` and the text of a
   published file. Both are read in one place each (`Pipeline.workfile()` on the node,
   `Pipeline.stream()` in the graph). Neither ran from here: the tests use stand-ins written from
-  the sources and from the metadata Peter pasted.
+  the sources and from the metadata Peter pasted. **Both ran on Rodeo's network on 5 December**
+  (Tractor job 6809492): the node's row carried `job=env.houdini.test:v9`, and the graph job took
+  the precomp whose metadata names that workfile.
 - Nodes made before this record keep their three rules: make the node again to get the fourth.

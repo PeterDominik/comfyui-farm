@@ -54,11 +54,12 @@ def _when(t: float | None) -> str | None:
     return datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds") if t else None
 
 
-def document(job: dict, *, machine: str, gpu: dict | None, farm: str, runner: dict, started: float,
-             finished: float, outputs: dict, wrote: list[str], warnings: list[str]) -> dict:
+def document(job: dict, *, machine: str, gpu: dict | None, farm: str, runner: dict, dispatched: float | None,
+             started: float, finished: float, outputs: dict, wrote: list[str], warnings: list[str]) -> dict:
     """The provenance of one finished run, from the job as the agent holds it (its frozen
     info and stored request) and what the agent knows of the run. Paths are this machine's:
-    the caller makes them portable."""
+    the caller makes them portable. `dispatched` is the agent's own note of when it gave the job
+    to the runner: the job as the manager sent it was sent before that, and has no such time."""
     info = job.get("info") or {}
     request = job.get("request") or {}
     inp = info.get("input") or {}
@@ -69,7 +70,7 @@ def document(job: dict, *, machine: str, gpu: dict | None, farm: str, runner: di
         "definition": {"name": job.get("workflow"), "fingerprint": request.get("definition")},
         "shot": {k: info.get(k) for k in ("show", "seq", "shot", "source", "tag", "version")},
         "ran": {"machine": machine, "gpu": gpu, "farm": farm, "runner": runner,
-                "dispatched": _when(job.get("dispatched_at")), "started": _when(started),
+                "dispatched": _when(dispatched), "started": _when(started),
                 "finished": _when(finished), "seconds": round(finished - started, 1)},
         "inputs": {
             "input": info.get("input_posix"),

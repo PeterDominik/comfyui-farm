@@ -23,6 +23,13 @@ class ThePage(unittest.TestCase):
         self.assertNotIn('id="${px}seq"', self.html)          # the Sequence field that narrowed the shots is gone
         self.assertIn("comfyfarm.pubto.kinds", self.html)     # the filters as last left
 
+    def test_the_text_starts_after_the_icon(self):
+        """The fields' own padding rule is input:not([type=checkbox]):not([type=radio]); the combo's padding
+        must be more specific, or the text runs under the icon (Peter, 2026-12-06)."""
+        rule = ".combo input:not([type=checkbox]):not([type=radio]) {"
+        self.assertIn(rule, self.html)
+        self.assertIn("padding-left: 38px", self.html[self.html.index(rule):self.html.index("}", self.html.index(rule))])
+
     def test_the_kind_is_sent(self):
         self.assertIn('return { show: v("show"), shot, kind: shot ? $("#" + px + "shot")?.dataset.kind || null : null };',
                       self.html)

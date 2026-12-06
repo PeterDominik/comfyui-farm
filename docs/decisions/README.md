@@ -143,3 +143,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0244](0244-artists-see-ai-farm-the-code-keeps-comfyfarm.md) | Artists see AI Farm; the code keeps comfyfarm | accepted |
 | [0245](0245-publish-to-in-nuke.md) | Publish to in Nuke: the panel and the ComfyFarm node | accepted |
 | [0246](0246-publish-to-in-houdini.md) | Publish to in Houdini: the node's Context, or an asset, sequence or shot | accepted |
+| [0251](0251-publish-to-picked-in-the-nuke-node.md) | The Nuke node's Publish to name is picked from a list | accepted |
