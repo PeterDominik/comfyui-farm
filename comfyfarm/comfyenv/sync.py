@@ -93,7 +93,7 @@ def has_commit(folder, commit: str) -> bool:
 
 
 # A folder copied from a Windows share, or a chmod -R, flips the executable bit on every file, and git (core.fileMode
-# on, Linux's default) calls each one modified. None of that is an edit, so sync looks past file modes (decision 0245).
+# on, Linux's default) calls each one modified. None of that is an edit, so sync looks past file modes (decision 0252).
 NO_MODES = ("-c", "core.fileMode=false")
 
 

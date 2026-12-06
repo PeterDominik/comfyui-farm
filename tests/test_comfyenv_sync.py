@@ -212,7 +212,7 @@ class SyncTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "Windows has no executable bit")
     def test_a_change_of_file_mode_alone_isnt_a_local_change(self):
         """A folder copied from a Windows share, or a chmod -R, marks every file executable: git calls
-        them modified, but nothing was edited, so the checkout goes ahead without --force (decision 0245)."""
+        them modified, but nothing was edited, so the checkout goes ahead without --force (decision 0252)."""
         for f in (self.farm.comfy / "comfyui_version.py", *self.farm.comfy.glob("*.py")):
             f.chmod(0o755)
         self.assertIn("comfyui_version.py", Y.git(self.farm.comfy, "status", "--porcelain"))
