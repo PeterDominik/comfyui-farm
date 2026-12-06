@@ -544,7 +544,7 @@ class Manager(ManagerSetup):
 
     def test_dispatch_checks_where_it_publishes(self):
         """The node's submit asks what the graph's job would be refused when it asks for the job, after the
-        renders: where the publish goes, its Context or the name in Publish to (decision 0252)."""
+        renders: where the publish goes, its Context or the name in Publish to (decision 0255)."""
         def node(pp=None, context=None):
             spec = {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,
                     "publish_params": pp or {}}

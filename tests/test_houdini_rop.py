@@ -785,7 +785,7 @@ class Form(FormBase):
 
     def test_the_submit_checks_where_it_publishes(self):
         """The farm checks the publish's destination at the node's submit, before the renders, as it would when
-        the graph's job asks for the job after them (decision 0252): the node sends its Context."""
+        the graph's job asks for the job after them (decision 0255): the node sends its Context."""
         node, _ = self.make(raw={"input": "", "prompt": "people"})
         node.parm("cf_publish").set(False)
         R.on_submit(node, [])
