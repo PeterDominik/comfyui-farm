@@ -197,7 +197,7 @@ class LookupTests(unittest.TestCase):
         self.assertIsNone(sg.check("bc1", "mis_0050"))
         self.assertEqual(fake.count("Shot"), n + 1)
 
-    def test_publish_check_takes_an_asset(self):
+    def test_publish_check_takes_an_asset(self):                    # decision 0239
         sg, fake = lookups()
         self.assertIsNone(sg.check("bri3", "envBriarcliffSchool"))   # a Houdini file's context is often an asset
         self.assertEqual([c[1] for c in fake.calls if c[0] == "find_one"], ["Shot", "Asset"])   # a shot first

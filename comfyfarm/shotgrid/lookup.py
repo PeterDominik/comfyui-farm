@@ -277,7 +277,7 @@ class ShotGrid:
     def check(self, show: str, shot: str) -> str | None:
         """Why a publish can't go to this shot, or None (also when ShotGrid can't be asked:
         Daiquiri has the last word). An asset of the show is published to as a shot is: Daiquiri's
-        --entities names either."""
+        --entities names either (decision 0239)."""
         if self.why():
             return None
         data = self.shots(show)

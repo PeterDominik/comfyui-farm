@@ -974,7 +974,7 @@ option rows) is hidden, because the farm writes those from the form.
 | Workflow | the workflow's name |
 | Input | where the frames come from (the table below) |
 | Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs |
-| Publish | **Publish when done** and its Show, Shot, Step, Nuke template, Description and Dry run, as in the panel: the result is published through Daiquiri once the AI job is done. A workflow the farm can't publish says so there |
+| Publish | **Publish when done** and its Show, Shot, Step, Nuke template, Description and Dry run, as in the panel: the result is published through Daiquiri once the AI job is done. Show and Shot left empty are the node's Context, and that can be an asset (decision 0239). A workflow the farm can't publish says so there |
 | Plan only | the graph's `--dryRun` (decision 0236): the graph job looks up its input, asks the farm whether it would take the job and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still run. For the first submit of a new set-up |
 | Check | what Tractor's submit would refuse in this node, said now |
 
@@ -2158,7 +2158,7 @@ Two ways to ask for it:
 
 | Field | |
 |---|---|
-| Show, shot | Filled in from the input path until you type in them, and again (with the sequence) when a new input path names another show or shot (in Nuke, the session's `RDO_CURRENT_*` when the path names none); empty: the ones the input path names. With ShotGrid lookups on, both suggest from ShotGrid. The shot is Daiquiri's `--entities`. Only shows with a folder on disk (`publish.show_folder`, `/rdo/shows/<show>`) are published to |
+| Show, shot | Filled in from the input path until you type in them, and again (with the sequence) when a new input path names another show or shot (in Nuke, the session's `RDO_CURRENT_*` when the path names none); empty: the ones the input path names. With ShotGrid lookups on, both suggest from ShotGrid. The shot is Daiquiri's `--entities`, and it can be an asset of the show (`envBriarcliffSchool`, decision 0239): the suggestions are shots only, so an asset is typed, or comes from the input path or the Houdini node's Context. Only shows with a folder on disk (`publish.show_folder`, `/rdo/shows/<show>`) are published to |
 | Sequence | With ShotGrid lookups on: narrows the shot suggestions down (not sent to Daiquiri) |
 | Step | One of the studio's steps (`publish.steps`, `ai` among them); the default is the manifest's `publish.step`, else `publish.default_step` (`ai`) |
 | Nuke template | The workflow's own templates, then the global ones, each named where it comes from (`LTX 2.5 alpha generation / default`, `global / default`); it starts on the workflow's `default`, else its first, else the global `default`. **↻** reloads the list after a template is published |
@@ -2176,8 +2176,8 @@ With them on, the show field suggests ShotGrid's active shows that have a show f
 (`publish.show_folder`), and the shot field that
 show's shots (without on-hold, omitted, hidden and void ones), narrowed by the sequence
 field. **↻** next to the shot reloads both from ShotGrid, for a shot created since. A
-publish to a shot that isn't in the show is refused at submit (after reloading the show's
-shots once). When ShotGrid isn't set up the fields are plain text; when it doesn't answer
+publish to a name that is neither a shot nor an asset of the show is refused at submit (after
+reloading the show's shots once, and asking ShotGrid for that one shot and that one asset). When ShotGrid isn't set up the fields are plain text; when it doesn't answer
 they say so and keep the last lists. Publishing never waits on ShotGrid. The same set-up lets
 a job's input be a ShotGrid Version link (see *ShotGrid Version links*).
 
