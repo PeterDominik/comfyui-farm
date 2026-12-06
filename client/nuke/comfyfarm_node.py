@@ -44,7 +44,9 @@ from comfyfarm_panel import PanelModel
 NODE_TAG = "cf_workflow"          # the knob that makes a Group a ComfyFarm node
 PARAM_PREFIX = "p_"               # knob names of the workflow's parameters
 PATH_SUFFIX = "_path"             # an image input's path knob: p_<name>_path
-PUB_KNOBS = ("cf_pub_show", "cf_pub_shot", "cf_pub_step", "cf_pub_template", "cf_pub_desc", "cf_pub_dry")
+PUB_KNOBS = ("cf_pub_show", "cf_pub_kind", "cf_pub_shot", "cf_pub_step", "cf_pub_template", "cf_pub_desc", "cf_pub_dry")
+# Publish to's kinds, as the knob's menu has them (decision 0242): Rodeo's order.
+PUB_KINDS = ("Asset", "Sequence", "Shot")
 NO_VERSION = "(none yet)"
 POLL_SECONDS = 3.0
 STATUS_TILES = {"queued": 0x8F7FB5FF, "preparing": 0xB59A5AFF, "dispatched": 0x7F8FA5FF, "running": 0x5A8FB5FF,
@@ -505,7 +507,14 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
                              "Artist Review. Also: 'Publish version' publishes the picked version now.")
         pv = pub_values or PanelModel.publish_prefill(None, PanelModel.rdo_context(), options)
         add(nuke.String_Knob("cf_pub_show", "Show", pv.get("show") or ""))
-        add(nuke.String_Knob("cf_pub_shot", "Shot", pv.get("shot") or ""))
+        kind = add(nuke.Enumeration_Knob("cf_pub_kind", "Publish to", list(PUB_KINDS)))
+        kind.setValue((pv.get("kind") or "shot").capitalize() if (pv.get("kind") or "shot").capitalize() in PUB_KINDS
+                      else "Shot")
+        kind.setTooltip("What the name is in ShotGrid: an asset, a sequence (one Version, linked to the sequence) "
+                        "or a shot")
+        named = add(nuke.String_Knob("cf_pub_shot", "", pv.get("shot") or ""))
+        named.clearFlag(nuke.STARTLINE)
+        named.setTooltip("The asset's, sequence's or shot's name. Empty: the input path's shot")
         steps = options.get("steps") or [""]
         step = add(nuke.Enumeration_Knob("cf_pub_step", "Step", steps))
         if pv.get("step") in steps:
@@ -726,7 +735,8 @@ def publish_values(node) -> dict | None:
         return None
     keys = json.loads(node["cf_pub_keys"].value() or "[]")
     idx = int(node["cf_pub_template"].getValue()) if keys else -1
-    return {"show": node["cf_pub_show"].value(), "shot": node["cf_pub_shot"].value(),
+    kind = node["cf_pub_kind"].value().lower() if "cf_pub_kind" in node.knobs() else ""
+    return {"show": node["cf_pub_show"].value(), "shot": node["cf_pub_shot"].value(), "kind": kind,
             "step": node["cf_pub_step"].value(), "template": keys[idx] if 0 <= idx < len(keys) else "",
             "description": node["cf_pub_desc"].value(), "dry_run": bool(node["cf_pub_dry"].value())}
 

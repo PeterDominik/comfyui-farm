@@ -1163,13 +1163,16 @@ Install: *Deploying → Artists (Houdini)*.
 
 **Publishing from Nuke** (workflows that publish, when the farm has publishing on): tick
 *Publish when done* under the form, or right-click a finished job, *Publish…*. The fields are
-the dashboard's. Show and shot start as the input path's; when it names none, as the Nuke
-session's `RDO_CURRENT_SHOW` / `RDO_CURRENT_SHOT` (with `RDO_CURRENT_SEQUENCE`), and the step
-as `RDO_CURRENT_STEP` when it's one of the studio's. Everything can be changed. A field you've
-typed in stays as it is while the input path names the same shot; a path naming another show
-or shot fills show, sequence and shot again. With ShotGrid lookups on, show and shot suggest as you type, *Sequence* narrows the
-shots down and **↻** reloads them. *Publish log* (right-click) shows every publish of the job
-with the command and Daiquiri's output.
+the dashboard's. Show and *Publish to* start as the input path's shot or asset (or the asset of
+the ShotGrid Version given as input); when it names none, as the Nuke session's
+`RDO_CURRENT_SHOW` and `RDO_CURRENT_SHOT`, else `RDO_CURRENT_ASSET` (an asset session's, as
+read, not yet seen in one), and the step as `RDO_CURRENT_STEP` when it's one of the studio's.
+Everything can be changed. A field you've typed in stays as it is while the input path names
+the same shot; a path naming another show, shot or asset fills them again. *Publish to* has three
+filter buttons, asset, sequence and shot, and one field whose list is the show's, each entry with
+its icon (decision 0242); **↻** reloads it. The ComfyFarm node's Publish knobs have the same as a
+menu, *Publish to* Asset / Sequence / Shot, with the name beside it. *Publish log* (right-click)
+shows every publish of the job with the command and Daiquiri's output.
 
 Movies: a Read of a `movhistory` `.mov` sends the whole movie. The farm numbers its frames
 from the timecode and drops the slate, as it does from the dashboard.
@@ -2159,8 +2162,7 @@ Two ways to ask for it:
 
 | Field | |
 |---|---|
-| Show, shot | Filled in from the input path until you type in them, and again (with the sequence) when a new input path names another show or shot (in Nuke, the session's `RDO_CURRENT_*` when the path names none); empty: the ones the input path names. With ShotGrid lookups on, both suggest from ShotGrid. The shot is Daiquiri's `--entities`, and it can be an asset of the show (`envBriarcliffSchool`, decision 0239): the suggestions are shots only, so an asset is typed, or comes from the input path or the Houdini node's Context. Only shows with a folder on disk (`publish.show_folder`, `/rdo/shows/<show>`) are published to |
-| Sequence | With ShotGrid lookups on: narrows the shot suggestions down (not sent to Daiquiri) |
+| Show, Publish to | Filled in from the input path until you type in them, and again when a new input path names another show, shot or asset (in Nuke, the session's `RDO_CURRENT_*` when the path names none); empty: the ones the input path names. *Publish to* is an asset, a sequence or a shot of the show (decision 0242): its filter buttons choose what its list holds, and the kind of the one picked goes with the publish (`kind`). A shot or an asset is Daiquiri's `--entities` (an asset with `--batch-assets`, 0241); a sequence gets one Version linked to it (`publish.sequence_flag`). Only shows with a folder on disk (`publish.show_folder`, `/rdo/shows/<show>`) are published to |
 | Step | One of the studio's steps (`publish.steps`, `ai` among them); the default is the manifest's `publish.step`, else `publish.default_step` (`ai`) |
 | Nuke template | The workflow's own templates, then the global ones, each named where it comes from (`LTX 2.5 alpha generation / default`, `global / default`); it starts on the workflow's `default`, else its first, else the global `default`. **↻** reloads the list after a template is published |
 | Description | Default `Auto Publish`; ` (ComfyFarm <job>, <user>)` is added to it |

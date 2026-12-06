@@ -79,6 +79,9 @@ class Knob:
     def setFlag(self, f):  # noqa: N802
         self.flags.add(f)
 
+    def clearFlag(self, f):  # noqa: N802
+        self.flags.discard(f)
+
     def setTooltip(self, t):  # noqa: N802
         self.tooltip = t
 
@@ -695,6 +698,23 @@ class TheNode(Base):
         jid, kw = self.farm.published[-1]
         self.assertEqual((jid, kw["step"], kw["shot"]), ("job00001-xxxx", "comp", "abc_0010"))
         self.assertIn("publish queued", node["cf_status"].value())
+
+    def test_publish_to_an_asset(self):                                         # decision 0242
+        node = self.m.create_node(LAYOUT, raw={"input": SEQ}, publish_on=True,
+                                  pub_values={"show": "xyz", "shot": "envSchool", "kind": "asset", "step": "ai"})
+        self.assertEqual((node["cf_pub_kind"].value(), node["cf_pub_kind"].values), ("Asset", ["Asset", "Sequence", "Shot"]))
+        self.assertNotIn(1, node["cf_pub_shot"].flags)                         # the name sits beside the kind
+        self.m.submit(node)
+        self.assertEqual((self.farm.submitted[-1]["publish"]["shot"], self.farm.submitted[-1]["publish"]["kind"]),
+                         ("envSchool", "asset"))
+        node["cf_pub_kind"].setValue("Sequence")
+        node["cf_pub_shot"].setValue("abc")
+        self.m.apply_jobs([self.farm.finish("job00001-xxxx", 1)])
+        self.m.publish_version(node)
+        self.assertEqual((self.farm.published[-1][1]["shot"], self.farm.published[-1][1]["kind"]), ("abc", "sequence"))
+        # A node made before Publish to: no kind knob, so the farm asks ShotGrid.
+        plain = self.m.create_node(LAYOUT, raw={"input": SEQ}, publish_on=True, pub_values={"shot": "abc_0010"})
+        self.assertEqual(plain["cf_pub_kind"].value(), "Shot")
 
     def test_cancel(self):
         node = self.m.create_node(LAYOUT, raw={"input": SEQ})
