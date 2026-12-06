@@ -370,10 +370,14 @@ class FakeShotGrid:
         if entity == "Project":
             return [{"type": "Project", "id": 11, "name": "Bridgerton 3", "tank_name": "bri3"}]
         if entity == "Shot":
+            named = [f[2] for f in filters if f[0] == "code"]
             return [{"type": "Shot", "id": i, "code": c, "sg_sequence": None, "sg_status_list": "ip"}
-                    for i, c in enumerate(["301011_0070", "301011_0080", "302065_0010"], 1)]
+                    for i, c in enumerate(["301011_0070", "301011_0080", "302065_0010"], 1) if c in named or not named]
         if entity == "Step":
             return [{"type": "Step", **s} for s in STEPS]
+        if entity == "Asset":
+            return [{"type": "Asset", "id": 7, "code": "envSchool"}] \
+                if any(f[0] == "code" and f[2] == "envSchool" for f in filters) else []
         if entity == "Version":
             if any(f[0] == "id" and f[2] != self.version["id"] for f in filters):
                 return []
@@ -535,6 +539,46 @@ class Manager(ManagerSetup):
         one = AUT.dispatch_node(self.farm, {"workflow": "flux2_klein_edit", "params": {"prompt": "dusk"}})
         self.assertEqual((one["ok"], one["problems"]), (True, []))
         self.assertIn("one image", AUT._why_not(self.farm, self.farm.registry.workflows["flux2_klein_edit"], None))
+        no = AUT.dispatch_node(self.farm, {"workflow": "no_such_workflow"})
+        self.assertIn("no such workflow", no["problems"][0]["text"])
+
+    def test_dispatch_checks_where_it_publishes(self):
+        """The node's submit asks what the graph's job would be refused when it asks for the job, after the
+        renders: where the publish goes, its Context or the name in Publish to (decision 0252)."""
+        def node(pp=None, context=None):
+            spec = {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,
+                    "publish_params": pp or {}}
+            if context is not None:
+                spec["context"] = context
+            return AUT.dispatch_node(self.farm, spec)
+
+        ok = node(context={"show": "bri3", "shot": "301011_0070"})            # the node's Context, a shot
+        self.assertEqual((ok["ok"], ok["publish_params"]), (True, {}))          # the options don't name it
+        self.assertTrue(node(context={"show": "bri3", "shot": "envSchool"})["ok"])     # an asset (0239)
+        gone = node(context={"show": "bri3", "shot": "301011_9999"})
+        self.assertEqual([p["field"] for p in gone["problems"]], ["publish.destination"])
+        self.assertIn("goes to 301011_9999 of bri3 (the node's Context)", gone["problems"][0]["text"])
+        self.assertIn("There's no shot or asset 301011_9999 in bri3 in ShotGrid.", gone["problems"][0]["text"])
+        self.assertEqual(gone["pairs"], [])
+        # Publish to names it: that, not the Context. A show typed beside it is that show's.
+        typed = node({"shot": "envSchol", "kind": "asset"}, {"show": "bri3", "shot": "301011_0070"})
+        self.assertIn("goes to envSchol of bri3 (Publish to)", typed["problems"][0]["text"])
+        self.assertIn("There's no asset envSchol", typed["problems"][0]["text"])
+        self.assertTrue(node({"shot": "envSchool", "kind": "asset"}, {"show": "bri3", "shot": "301011_9999"})["ok"])
+        other = node({"show": "nowhere3", "shot": "301011_0070"}, {"show": "bri3", "shot": "301011_0070"})
+        self.assertIn("nowhere3", other["problems"][0]["text"])                # no folder on disk for it
+        # A show without a name is the Context's, as the graph reads it.
+        self.assertTrue(node({"show": "nowhere3"}, {"show": "bri3", "shot": "301011_0070"})["ok"])
+        # Nothing to go on: the graph's job says what's missing, as before.
+        self.assertTrue(node()["ok"])
+        self.assertTrue(node(context={"show": "bri3"})["ok"])
+        # ShotGrid away refuses nothing (decision 0239): Daiquiri has the last word.
+        self.farm.shotgrid = ShotGrid(self.farm.cfg.shotgrid, connect=lambda: (_ for _ in ()).throw(OSError("down")))
+        self.assertTrue(node(context={"show": "bri3", "shot": "301011_9999"})["ok"])
+        self.assertEqual(AUT.destination({"shot": "a", "kind": "asset", "dry_run": True}, {"show": "s", "shot": "b"}),
+                         {"show": "s", "shot": "a", "kind": "asset"})
+
+    def test_no_such_workflow_from_the_node(self):
         no = AUT.dispatch_node(self.farm, {"workflow": "no_such_workflow"})
         self.assertIn("no such workflow", no["problems"][0]["text"])
         with self.assertRaises(FarmError):

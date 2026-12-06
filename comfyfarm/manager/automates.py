@@ -268,6 +268,8 @@ def dispatch_node(farm, spec: dict) -> dict:
                                                                          "characters, the farm's limit."})
             elif (key, value) not in (("step", o.get("step")), ("template", o.get("template"))):
                 pp[key] = value               # the workflow's own step and template go without saying
+    if publishes and not problems:
+        problems += _destination_problems(farm, wf, pp, spec.get("context"))
     options, words, pairs = "", [], []
     if not problems:
         try:
@@ -281,6 +283,38 @@ def dispatch_node(farm, spec: dict) -> dict:
             "workflow": {"name": wf.name, "label": wf.label or wf.name},
             "options": options, "words": words, "pairs": pairs, "params": params,
             "publish_params": pp if publishes else None, "problems": problems, "ok": not problems}
+
+
+def destination(pp: dict, context: dict | None) -> dict | None:
+    """Where the graph will publish, as it writes the farm's `publish` object (graphs/comfyfarm_houdini,
+    _publish_request): the node's Context (show, entity), with the publish fields over it; a show and a
+    kind only with a name. None when that names no show and no entity: the graph's job says what's missing."""
+    ctx = context if isinstance(context, dict) else {}
+    req = {k: str(ctx.get(k) or "").strip() for k in ("show", "shot")}
+    changes = {k: v for k, v in pp.items() if k not in ("dry_run",)}
+    if not str(changes.get("shot") or "").strip():
+        changes.pop("show", None)
+        changes.pop("kind", None)
+    req.update(changes)
+    return req if req.get("show") and req.get("shot") else None
+
+
+def _destination_problems(farm, wf, pp: dict, context) -> list[dict]:
+    """The publish checked at the node's submit, as the farm checks it when the graph's job asks for the
+    job: the step, the template, the show's folder and its entity in ShotGrid. ShotGrid away refuses
+    nothing (decision 0239): Daiquiri still has the last word. Nothing is said without a destination."""
+    req = destination(pp, context)
+    if req is None:
+        return []
+    try:
+        farm.publisher.check(wf.name, req)
+    except (ParamError, PublishError) as e:
+        where = "the node's Context" if not str(pp.get("shot") or "").strip() else "Publish to"
+        return [{"field": "publish.destination",
+                 "text": f"Publish when done goes to {req['shot']} of {req['show']} ({where}), and the farm "
+                         f"would refuse it: {e} "
+                         f"Fix {where}, or untick Publish when done."}]
+    return []
 
 
 def _version_step(farm, vid: int) -> tuple[dict | None, bool]:

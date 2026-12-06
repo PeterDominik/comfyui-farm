@@ -279,12 +279,17 @@ def publish_options(workflow: str) -> dict:
 
 
 def dispatch_options(workflow: str, params: dict | None = None, publish: bool = False,
-                     publish_params: dict | None = None, dry_run: bool = False, show: str | None = None) -> dict:
+                     publish_params: dict | None = None, dry_run: bool = False, show: str | None = None,
+                     context: dict | None = None) -> dict:
     """The options for Houdini's AI Farm dispatch node (the farm's graph, after the renders):
-    {graph, workflow, options, pairs: [[name, value]], problems: [{field, text}], ok}."""
-    return _request("POST", "/api/v1/automates/dispatch",
-                    {"workflow": workflow, "params": params or {}, "publish": publish,
-                     "publish_params": publish_params or {}, "dry_run": dry_run, "show": show or ""})
+    {graph, workflow, options, pairs: [[name, value]], problems: [{field, text}], ok}. `context`: the
+    node's Context, {show, shot}, where it publishes when the publish fields name nothing; the farm
+    checks that destination as it will when the job is asked for (sent only when there is one)."""
+    body = {"workflow": workflow, "params": params or {}, "publish": publish,
+            "publish_params": publish_params or {}, "dry_run": dry_run, "show": show or ""}
+    if context:
+        body["context"] = context
+    return _request("POST", "/api/v1/automates/dispatch", body)
 
 
 def publish(job_id: str, step: str | None = None, show: str | None = None, shot: str | None = None,

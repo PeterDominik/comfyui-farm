@@ -773,10 +773,14 @@ def refresh(node) -> list[str]:
     plan_only = plans_only(node)
     if plan_only:              # only when on: a node asked before this field existed still matches its form
         asked["dry_run"] = True
+    context = node_destination(node) if publish_on else None
+    if context:                # only with one: a node asked before this existed still matches its form
+        asked["context"] = context
     try:
         got = farm.dispatch_options(state["workflow"], params, publish=publish_on, publish_params=pub,
                                     dry_run=plan_only, show=pub.get("show") or _eval(node, "cf_pub_show")
-                                    or PanelModel.rdo_context().get("show"))
+                                    or PanelModel.rdo_context().get("show"),
+                                    **({"context": context} if context else {}))
     except farm.FarmError as e:
         if state.get("asked") == asked and not state.get("problems"):
             return []
@@ -791,6 +795,19 @@ def refresh(node) -> list[str]:
     state.update(asked=asked, problems=problems, options=got.get("options") or "")
     _save(node, state)
     return problems
+
+
+def node_destination(node, pipe=None) -> dict | None:
+    """The node's Context as the graph publishes to it: {show, shot}, the shot being its shot, asset or
+    sequence, as dispatchGraph names its project and entity. None where the pipeline can't say: the
+    farm then checks the publish only when the graph's job asks for the job, as before."""
+    try:
+        pipe = pipe or pipeline()
+        where = pipe.words(pipe.context(node))
+    except Exception:  # noqa: BLE001  no pipeline here, a Context the pipeline can't read
+        return None
+    entity = where.get("shot") or where.get("asset") or where.get("sequence")
+    return {"show": where["project"], "shot": entity} if where.get("project") and entity else None
 
 
 def submit_problems(node) -> list[str]:
