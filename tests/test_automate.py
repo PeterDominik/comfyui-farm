@@ -218,7 +218,7 @@ class Built(unittest.TestCase):
         self.assertEqual(b["problems"], [])
         self.assertTrue(b["ok"])
         self.assertEqual(b["fields"], {
-            "code": "ComfyFarm - SAM3 mask - people", "description": "", "project": "bri3", "sg_status_list": "apr",
+            "code": "AI Farm - SAM3 mask - people", "description": "", "project": "bri3", "sg_status_list": "apr",
             "sg_trigger_status": "apr,psh", "sg_trigger_steps": [{"type": "Step", "id": 1, "name": "Ingest"}],
             "sg_publish_type": "plate", "sg_trigger_context": "301011_", "sg_context_type": "",
             "sg_publishflow_tokens": "", "sg_process": GRAPH,
@@ -262,7 +262,7 @@ class Built(unittest.TestCase):
         self.assertNotIn("$", b["options"])
         b = build(params={"prompt": "people", "threshold": "2"})            # above its max
         self.assertEqual(fields_with_problems(b), ["params.threshold"])
-        b = build(name='ComfyFarm "x"', description="two\nlines")
+        b = build(name='AI Farm "x"', description="two\nlines")
         self.assertEqual(fields_with_problems(b), ["name", "description"])
         b = build(why_not="it takes one image")
         self.assertEqual(fields_with_problems(b), ["workflow"])

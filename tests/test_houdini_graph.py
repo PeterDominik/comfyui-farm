@@ -149,7 +149,7 @@ class Execute(unittest.TestCase):
     def test_the_nodes_error_reaches_the_log(self):
         with self.assertRaises(ValueError) as e:
             self.run_graph(workflow="w", input="error:/out/n: Input is A path, and the path is empty.")
-        self.assertEqual(str(e.exception), "The ComfyFarm node had no input when it was submitted: "
+        self.assertEqual(str(e.exception), "The AI Farm node had no input when it was submitted: "
                                            "/out/n: Input is A path, and the path is empty.")
 
 
@@ -539,7 +539,7 @@ class OfTheSubmit(unittest.TestCase):
         with self.assertRaises(G.PublishError) as e:
             self.resolve(4)
         self.assertIn("The jobs above published 2 precomps in bri3 envSchool in this submit (workfile %s v4): "
-                      "%s v8, %s v1. Pick the one to read as the Publish on the ComfyFarm node, and submit again."
+                      "%s v8, %s v1. Pick the one to read as the Publish on the AI Farm node, and submit again."
                       % (WORKFILE, NAME, CLOSEUP), str(e.exception))
 
     def test_its_version_still_in_progress(self):

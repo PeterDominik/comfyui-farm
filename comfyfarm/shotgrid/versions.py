@@ -105,7 +105,7 @@ def picked(form: dict, site_url: str) -> dict:
         raise ValueError(f"That came from {posted}; this farm uses {site_url.rstrip('/')}.")
     kind = get("entity_type")
     if kind not in ("Version", "Playlist"):
-        raise ValueError(f"ComfyFarm takes Versions and Playlists; that was {'a ' + kind if kind else 'something else'}.")
+        raise ValueError(f"AI Farm takes Versions and Playlists; that was {'a ' + kind if kind else 'something else'}.")
     ids = get("selected_ids") or get("ids")
     if not ids:
         raise ValueError(f"Nothing was selected: select a {kind}, then right-click it.")

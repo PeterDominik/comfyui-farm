@@ -2,19 +2,19 @@
 
 Install: add this folder to NUKE_PATH from the farm's shared folder (each artist once:
 `python3 <share>/client/nuke/install_for_me.py`); the farm's address comes from the
-manager.json next to it, or $COMFYFARM_URL. menu.py adds a ComfyFarm menu
-and the ComfyFarm panel (also under Windows > Custom, and it can be saved in a
+manager.json next to it, or $COMFYFARM_URL. menu.py adds an AI Farm menu
+and the AI Farm panel (also under Windows > Custom, and it can be saved in a
 workspace layout like any other panel).
 
-Artist workflow: open the panel (ComfyFarm > Open panel) and fill in the form on its
+Artist workflow: open the panel (AI Farm > Open panel) and fill in the form on its
 Submit tab: each input's path (typed, browsed, or "From selected" for a Read/Write node:
 an image sequence, EXRs included, a still or a movie), check where the frames will go,
 Submit. Jobs
 are always submitted from the form. A Read node for the result appears next to the
 source when the job is done. Nuke stays usable while jobs run.
 
-Publish templates (the scripts publishing renders): ComfyFarm > Save as Nuke Publish
-Template publishes the saved script for a workflow or for every workflow (global); ComfyFarm >
+Publish templates (the scripts publishing renders): AI Farm > Save as Nuke Publish
+Template publishes the saved script for a workflow or for every workflow (global); AI Farm >
 Open Nuke Publish Template opens a copy of one to edit, which saves back to the same template.
 Every version is kept, and any can be restored (README, Publishing).
 """
@@ -96,12 +96,12 @@ def selection_hint(label: str) -> str:
 
 def browse_sequence() -> str | None:
     """Nuke's file browser (shows sequences as 'name.####.png 1001-1100')."""
-    value = nuke.getClipname("ComfyFarm input (image sequence, image or movie)", multiple=False)
+    value = nuke.getClipname("AI Farm input (image sequence, image or movie)", multiple=False)
     return value.replace("\\", "/") if value else None
 
 
 def browse_folder() -> str | None:
-    value = nuke.getFilename("ComfyFarm output folder", "*/")
+    value = nuke.getFilename("AI Farm output folder", "*/")
     return value.replace("\\", "/").rstrip("/") if value else None
 
 
@@ -170,7 +170,7 @@ def create_read(job: dict, near: str | None = None):
         reads = create_map_reads(job, near)
         return reads[0] if reads else None
     if job.get("status") != "done" or not pattern:
-        nuke.message(f"ComfyFarm: job {job.get('short_id')} has no finished frames ({job.get('status')}).")
+        nuke.message(f"AI Farm: job {job.get('short_id')} has no finished frames ({job.get('status')}).")
         return None
     pattern = pattern.replace("\\", "/")
     for n in nuke.allNodes("Read", recurseGroups=False):
@@ -195,17 +195,17 @@ def _select_only(node) -> None:
 
 # ---------------------------------------------------------------- panel
 def register_panel() -> None:
-    """Windows > Custom > ComfyFarm, and restoring the panel from saved workspaces."""
+    """Windows > Custom > AI Farm, and restoring the panel from saved workspaces."""
     from nukescripts import panels
-    panels.registerWidgetAsPanel(PANEL_WIDGET, "ComfyFarm", PANEL_ID)
+    panels.registerWidgetAsPanel(PANEL_WIDGET, "AI Farm", PANEL_ID)
 
 
 def show_panel():
-    """Open the ComfyFarm panel (or bring it to the front) next to the Properties bin."""
+    """Open the AI Farm panel (or bring it to the front) next to the Properties bin."""
     global _panel
     from nukescripts import panels
     if _panel is None:
-        _panel = panels.registerWidgetAsPanel(PANEL_WIDGET, "ComfyFarm", PANEL_ID, True)
+        _panel = panels.registerWidgetAsPanel(PANEL_WIDGET, "AI Farm", PANEL_ID, True)
     pane = nuke.getPaneFor("Properties.1") or nuke.getPaneFor("DAG.1")
     _panel.addToPane(pane)
     return _panel
@@ -281,10 +281,10 @@ def save_as_template() -> None:
     try:
         overview = farm.publish_templates()
     except farm.FarmError as e:
-        nuke.message(f"ComfyFarm: {e}")
+        nuke.message(f"AI Farm: {e}")
         return
     if overview.get("why"):
-        nuke.message(f"ComfyFarm: {overview['why']}")
+        nuke.message(f"AI Farm: {overview['why']}")
         return
     scopes = [s["scope"] for s in overview.get("scopes") or []]
     scope, name = template_target(scopes, path, read["label"].value())
@@ -306,7 +306,7 @@ def save_as_template() -> None:
     try:
         r = farm.save_template(scope, name, text)
     except farm.FarmError as e:
-        nuke.message(f"ComfyFarm: {e}")
+        nuke.message(f"AI Farm: {e}")
         return
     nuke.message(f"Published as {name} ({scope_label(scope)}).\nVersion {r.get('version')}; publishing uses it "
                  "from now on (↻ next to the template list reloads an open form).")
@@ -318,15 +318,15 @@ def open_template() -> None:
     try:
         overview = farm.publish_templates()
     except farm.FarmError as e:
-        nuke.message(f"ComfyFarm: {e}")
+        nuke.message(f"AI Farm: {e}")
         return
     if overview.get("why"):
-        nuke.message(f"ComfyFarm: {overview['why']}")
+        nuke.message(f"AI Farm: {overview['why']}")
         return
     choices = [f"{scope_label(s['scope'])}/{t['name']}" for s in overview.get("scopes") or []
                for t in s.get("templates") or []]
     if not choices:
-        nuke.message("ComfyFarm: there are no publish templates yet (ComfyFarm > Save as Nuke Publish Template).")
+        nuke.message("AI Farm: there are no publish templates yet (AI Farm > Save as Nuke Publish Template).")
         return
     p = nuke.Panel("Open Nuke Publish Template")
     p.addEnumerationPulldown("Template", " ".join(choices))
@@ -337,7 +337,7 @@ def open_template() -> None:
     try:
         text = farm.template_text(scope, name)
     except farm.FarmError as e:
-        nuke.message(f"ComfyFarm: {e}")
+        nuke.message(f"AI Farm: {e}")
         return
     os.makedirs(TEMPLATE_COPIES, exist_ok=True)
     dest = os.path.join(TEMPLATE_COPIES, f"{scope}__{name}.nk")
@@ -351,7 +351,7 @@ INPUT_READ = "Placeholder_Input_"     # + the input's name, e.g. Placeholder_Inp
 PLACEHOLDERS_LABEL = "Create placeholders"
 PLACEHOLDERS_TIP = ("Read nodes named as publishing expects for this workflow: "
                     f"{INPUT_READ}<input> for each input and {OUTPUT_READ} for the result. Build the slapcomp "
-                    "on them, then ComfyFarm > Save as Nuke Publish Template")
+                    "on them, then AI Farm > Save as Nuke Publish Template")
 
 
 def placeholder_names(wf: dict) -> list[tuple[str, str | None]]:
@@ -427,7 +427,7 @@ def placeholders_text(wf: dict, result: dict) -> str:
         parts.append("Created " + ", ".join(result["created"]))
     if result["kept"]:
         parts.append(("kept " if parts else "Kept ") + ", ".join(result["kept"]) + " (already in the script)")
-    return "; ".join(parts) + (f". Build the slapcomp on them, then ComfyFarm > Save as Nuke Publish Template "
+    return "; ".join(parts) + (f". Build the slapcomp on them, then AI Farm > Save as Nuke Publish Template "
                                f"for {wf['name']}.")
 
 
@@ -436,11 +436,11 @@ def create_placeholders_for_workflow() -> None:
     try:
         flows = farm.workflows()
     except farm.FarmError as e:
-        nuke.message(f"ComfyFarm: {e}")
+        nuke.message(f"AI Farm: {e}")
         return
     names = sorted(w["name"] for w in flows)
     if not names:
-        nuke.message("ComfyFarm: the farm has no workflows.")
+        nuke.message("AI Farm: the farm has no workflows.")
         return
     p = nuke.Panel("Create placeholders")
     p.addEnumerationPulldown("Workflow", " ".join(names))
@@ -452,7 +452,7 @@ def create_placeholders_for_workflow() -> None:
 
 def load_job() -> None:
     """Menu command: Read node for a finished job, by its id."""
-    job_id = nuke.getInput("ComfyFarm job id")
+    job_id = nuke.getInput("AI Farm job id")
     if not job_id:
         return
     try:
@@ -478,7 +478,7 @@ def log(text: str) -> None:
 
 def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_on: bool = False,
                 pub_values: dict | None = None, source: dict | None = None, provider: str = "") -> str:
-    """Create node: a ComfyFarm node for the workflow, wired to the node each input came from
+    """Create node: an AI Farm node for the workflow, wired to the node each input came from
     (`source`: param -> node name). Returns the new node's name."""
     import comfyfarm_node   # imports the panel's model: only once the panel exists
     connect = {k: nuke.toNode(v) for k, v in (source or {}).items()}

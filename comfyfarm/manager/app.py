@@ -43,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 
 
-def _ami_page(message: str, link: tuple[str, str] = ("/", "Open the farm's dashboard"), title: str = "ComfyFarm") -> str:
+def _ami_page(message: str, link: tuple[str, str] = ("/", "Open the farm's dashboard"), title: str = "AI Farm") -> str:
     """The small page ShotGrid's right-click shows when it doesn't go straight to the
     dashboard: why, and a link on (`message` is HTML)."""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -196,7 +196,7 @@ class AutomateTry(AutomateSpec):
 
 
 class DispatchSpec(BaseModel):
-    """Houdini's ComfyFarm dispatch node (comfyfarm.manager.automates.dispatch): the panel's
+    """Houdini's AI Farm dispatch node (comfyfarm.manager.automates.dispatch): the panel's
     form, never the options themselves, which the farm writes."""
     workflow: str = Field("", max_length=200)
     params: dict = Field(default_factory=dict)
@@ -568,7 +568,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
 
     @app.post("/api/v1/automates/dispatch")
     def automates_dispatch(req: DispatchSpec, ident: Identity = Depends(identity)):
-        """The options for Houdini's ComfyFarm dispatch node: the farm's graph, run by Tractor
+        """The options for Houdini's AI Farm dispatch node: the farm's graph, run by Tractor
         after the renders (decision 0092). Nothing is queued or written."""
         return AUT.dispatch_node(farm, req.model_dump())
 
@@ -620,7 +620,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
             form.update({k: v for k, v in SV.form_fields(request.headers.get("content-type", ""), body).items()
                          if k not in ("workflow", "action")})       # those are the menu item's own
         if not (form.get("entity_type") or form.get("selected_ids")):
-            return HTMLResponse(_ami_page("This is where ShotGrid's <b>ComfyFarm</b> right-click menu sends the Versions "
+            return HTMLResponse(_ami_page("This is where ShotGrid's <b>AI Farm</b> right-click menu sends the Versions "
                                           "or Playlist you picked: it submits them, or opens them in the farm's dashboard."))
         try:
             p = SV.picked(form, cfg.shotgrid.url)
@@ -645,7 +645,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         except (ParamError, SequenceError, FarmError, PublishError) as e:
             why = str(e) if str(e).startswith(wf.label) else f"{wf.label} wasn't submitted: {e}"
             return HTMLResponse(_ami_page(html.escape(why),
-                                          (open_link, "Open it in the dashboard"), "ComfyFarm: not submitted"),
+                                          (open_link, "Open it in the dashboard"), "AI Farm: not submitted"),
                                 status_code=400)
         return RedirectResponse(f"/#queue?job={job['id']}", status_code=303)
 

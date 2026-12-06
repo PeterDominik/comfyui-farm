@@ -21,7 +21,7 @@ every_hours anyway (an item changed by hand in ShotGrid). POST
 with no items while it names shows (the workflows didn't load?) isn't synced: the
 status says why. A failed run is tried again at the next check.
 
-A menu.yaml that names no shows takes every ComfyFarm item off ShotGrid (decision 0067).
+A menu.yaml that names no shows takes every AI Farm item off ShotGrid (decision 0067).
 The pipeline's context still needs a show: shotgrid.menu_sync.show, else the one the last
 good sync used, which the manager keeps in its data folder (shotgrid_menu_sync.json)."""
 
@@ -131,11 +131,11 @@ class MenuSync:
         shows = list(menu.get("shows") or {})
         show = self.cfg.show or (shows[0] if shows else self._last_show())
         if not show and "{show}" in self.cfg.command:
-            return self._skip(reason, "menu.yaml names no shows, so every ComfyFarm item would come off ShotGrid, but "
+            return self._skip(reason, "menu.yaml names no shows, so every AI Farm item would come off ShotGrid, but "
                                       "the pipeline's context needs a show and none has been synced with here yet: "
                                       "set shotgrid.menu_sync.show")
         if not shows:
-            log.info("ShotGrid menu: deploy/shotgrid/menu.yaml names no shows, so every ComfyFarm item comes off "
+            log.info("ShotGrid menu: deploy/shotgrid/menu.yaml names no shows, so every AI Farm item comes off "
                      "ShotGrid (the pipeline's context: %s)", show or "none")
         return await self._sync(menu, h, reason, show)
 

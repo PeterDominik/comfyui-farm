@@ -1,4 +1,4 @@
-"""Houdini's ComfyFarm dispatch node (decision 0092): a farm workflow in a ROP network, run by
+"""Houdini's AI Farm dispatch node (decision 0092): a farm workflow in a ROP network, run by
 Tractor after the renders, through the farm's Houdini graph (graphs/comfyfarm_houdini, decision
 0198; Daiquiri's comfyfarm_trigger is left as it is).
 
@@ -6,11 +6,11 @@ The node is Rodeo's own dispatch_graph_rdo: tractorSubmit only submits nodes of 
 and gives each dispatch node a Tractor job that waits (--afterjids) for the jobs of the nodes
 above it. So where the node is wired decides when the AI job runs:
 
-  renders -> merge -> dispatch_nuke_rdo -> ComfyFarm -> tractor_rdo     after the slapcomp
+  renders -> merge -> dispatch_nuke_rdo -> AI Farm -> tractor_rdo     after the slapcomp
   renders -> merge -> dispatch_nuke_rdo -\\
-                  \\-> ComfyFarm ---------+-> merge -> tractor_rdo       beside it, after the renders
+                  \\-> AI Farm ---------+-> merge -> tractor_rdo       beside it, after the renders
 
-The node is a form (decision 0231): its ComfyFarm folder has the input, the workflow's settings
+The node is a form (decision 0231): its AI Farm folder has the input, the workflow's settings
 as fields, and Publish when done, as the panel's submission form has them. The pipeline's Graph
 folder (the graph's path and its option rows) is hidden: the farm writes those rows from the form
 (POST /api/v1/automates/dispatch, the same rules and writer as a Daiquiri Automate's) when the
@@ -34,7 +34,7 @@ off the nodes above it any more: not the slapcomp's Previous Renders (the Auto i
 names what the artist last looked at), not a render node's image path (The render ROP's frames
 did, and Rodeo's USD render nodes carry none). A wire only says which jobs run first.
 
-The ROP network's right-click menu (the Tab menu) has ComfyFarm > Provider > Task > Workflow, as
+The ROP network's right-click menu (the Tab menu) has AI Farm > Provider > Task > Workflow, as
 Nuke's node graph has it (decision 0232): shelf tools the client writes from the farm's menus
 into the artist's Houdini preferences. A ROP's own right-click menu has one entry (OPmenu.xml
 beside this file, decision 0210), which shows the same tree in a dialog.
@@ -43,7 +43,7 @@ Layout of this file:
   the core     the input and the rows, and which nodes are which (unit-tested with a fake hou)
   a publish    the input as a publish: the pipeline's lookups, the reference, what it reads now
   the form     the workflow's settings as fields, the rows the farm writes from them, the submit check
-  the node     creating it, its ComfyFarm folder, and wiring it into the network
+  the node     creating it, its AI Farm folder, and wiring it into the network
   the menu     the right-click menus: pick a workflow, and its node is made
 """
 
@@ -90,7 +90,7 @@ FRAME_LABELS = ("The first frame", "The middle frame", "The last frame", "A fram
 UNFINISHED, GONE, APPROVED = ("ip",), ("omt", "del", "void"), ("apr", "psh", "fin")    # ShotGrid's statuses
 # The input row's expression. Whatever goes wrong in it reaches the graph as `error:` and why: Tractor's
 # submit reads a failed expression as an empty value, which the graph's parser rejects with no word of why.
-NOT_LOADED = "the ComfyFarm client is not loaded in this Houdini. Run install_for_me.py and restart Houdini"
+NOT_LOADED = "the AI Farm client is not loaded in this Houdini. Run install_for_me.py and restart Houdini"
 INPUT_EXPR = ("try:\n    import comfyfarm_rop\nexcept Exception:\n    return 'error:" + NOT_LOADED + "'\n"
               "return comfyfarm_rop.input_row(hou.pwd())")
 ERROR = "error:"
@@ -160,7 +160,7 @@ def check(value: str, node_path: str) -> str:
 
 
 def input_value(node) -> str:
-    """The `input` row, when Tractor submits: as the node's ComfyFarm folder says."""
+    """The `input` row, when Tractor submits: as the node's AI Farm folder says."""
     mode = _eval(node, "cf_input") or "publish"
     if mode in REMOVED:
         label, why = REMOVED[mode]
@@ -201,7 +201,7 @@ def _eval(node, name: str) -> str:
 
 
 def node_name(workflow: str) -> str:
-    return "comfyfarm_" + (re.sub(r"[^A-Za-z0-9_]", "_", workflow or "") or "ai")
+    return "aifarm_" + (re.sub(r"[^A-Za-z0-9_]", "_", workflow or "") or "ai")
 
 
 def mode_for(raw: dict, input_param: str | None) -> tuple[str, str]:
@@ -814,7 +814,7 @@ def on_submit(node, errors: list | None = None) -> list[str]:
     try:
         problems = submit_problems(node)
     except Exception as e:  # noqa: BLE001
-        problems = [f"{node.path()}: ComfyFarm couldn't check this node ({type(e).__name__}: {e}). "
+        problems = [f"{node.path()}: AI Farm couldn't check this node ({type(e).__name__}: {e}). "
                     f"Tell the farm's admins."]
     if errors is not None:
         errors.extend(node_error(node, text) for text in problems)
@@ -927,7 +927,7 @@ def _publish_rows(hou, one_image: bool) -> list:
 
 def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = (), publish: tuple = (),
             one_image: bool = False):
-    """The ComfyFarm folder, top to bottom as the panel's form: the workflow, its input, its
+    """The AI Farm folder, top to bottom as the panel's form: the workflow, its input, its
     settings, Publish when done, and Check."""
     simple = getattr(getattr(hou, "folderType", None), "Simple", None)
 
@@ -954,7 +954,7 @@ def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = ()
     parts.append(hou.ButtonParmTemplate(
         "cf_check", "Check", script_callback=CHECK_CALL, script_callback_language=hou.scriptLanguage.Python,
         help="What Tractor's submit would refuse in this node, said now: its settings, its input, its publish."))
-    return section("comfyfarm", "ComfyFarm", parts)
+    return section("comfyfarm", "AI Farm", parts)
 
 
 def _arrange(group, form) -> None:
@@ -1002,9 +1002,9 @@ def check_node(node) -> list[str]:
     hou = H._hou()
     problems = on_submit(node)
     if problems:
-        hou.ui.displayMessage("\n\n".join(problems), title="ComfyFarm", severity=hou.severityType.Warning)
+        hou.ui.displayMessage("\n\n".join(problems), title="AI Farm", severity=hou.severityType.Warning)
     else:
-        hou.ui.displayMessage(summary(node), title="ComfyFarm")
+        hou.ui.displayMessage(summary(node), title="AI Farm")
     return problems
 
 
@@ -1039,7 +1039,7 @@ def wire(node, anchor) -> str:
     joined = False
     for s in (o for o in below if kind(o) in SUBMITTERS and kind(o) != TRACTOR):
         for t in [o for o in s.outputs() if kind(o) == TRACTOR]:
-            merge = parent.createNode("merge", _unique(parent, "comfyfarm_merge"))
+            merge = parent.createNode("merge", _unique(parent, "aifarm_merge"))
             merge.setInput(0, s)
             merge.setInput(1, node)
             _rewire(t, s, merge)
@@ -1051,7 +1051,7 @@ def wire(node, anchor) -> str:
 
 def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_values: dict | None = None,
            input_param: str | None = None, anchor=None, parent=None):
-    """A ComfyFarm dispatch node for the workflow: its form filled from `raw` (the panel's form),
+    """An AI Farm dispatch node for the workflow: its form filled from `raw` (the panel's form),
     its rows written by the farm, wired from `anchor` (or the selected node). Returns (node, how
     it is wired, and what its form still needs). ValueError when the workflow can't run from the
     farm's graph at all: no node then. A path in the form's input field is A path as it stands.
@@ -1094,7 +1094,7 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     write_rows(node, [["workflow", wf["name"]]])
     node.parm("graphOptionValue_0").setExpression(INPUT_EXPR, hou.exprLanguage.Python)
     problems = refresh(node)                    # the rows, from the form as the node has it
-    node.setComment(f"ComfyFarm: {label}")
+    node.setComment(f"AI Farm: {label}")
     how = wire(node, anchor) if anchor is not None else "not wired: connect it between the renders and Tractor"
     if not mode:
         start(node)
@@ -1139,14 +1139,14 @@ def asks(wf: dict) -> list[dict]:
 # ---- the ROP network's own right-click menu (the Tab menu), as Nuke's node graph has it (decision 0232)
 TOOLS_FILE = "comfyfarm_workflows.shelf"
 TOOL_PREFIX = "comfyfarm_wf_"
-MENU = "ComfyFarm"
+MENU = "AI Farm"
 _WORKFLOW = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")       # a workflow's name, as the farm writes them
 _menu_written: dict = {}
 
 
 def menu_tools(tree: list | None, workflows: list[dict]) -> list[dict]:
     """One Tab-menu tool for each workflow the farm offers, in the menus' order: {name, label,
-    submenu, workflow}, the submenu ComfyFarm/Provider/Task as Nuke's. One the show may not use
+    submenu, workflow}, the submenu AI Farm/Provider/Task as Nuke's. One the show may not use
     is listed and says why when picked. Without the farm's menus (an older farm): by name."""
     def part(text) -> str:
         return " ".join(str(text).replace("/", "-").split())           # a / would open another level
@@ -1175,7 +1175,7 @@ def tools_xml(tools: list[dict]) -> str:
     """The tools as a .shelf file: each in the Tab menu of ROP networks, under its submenu."""
     from xml.sax.saxutils import escape, quoteattr
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
-             "<!-- Written by ComfyFarm from the farm's menus, and written again when they change: "
+             "<!-- Written by AI Farm from the farm's menus, and written again when they change: "
              "edits here are lost. -->",
              "<shelfDocument>"]
     for t in tools:
@@ -1219,11 +1219,11 @@ def write_menu(tree: list | None, workflows: list[dict], folder: str | None = No
 
 def _warn(text: str):
     hou = H._hou()
-    hou.ui.displayMessage(text, title="ComfyFarm", severity=hou.severityType.Warning)
+    hou.ui.displayMessage(text, title="AI Farm", severity=hou.severityType.Warning)
 
 
 def refresh_menu(kwargs: dict | None = None):
-    """ComfyFarm > Refresh the workflows menu, and the menu's own first entry: ask the farm for
+    """AI Farm > Refresh the workflows menu, and the menu's own first entry: ask the farm for
     its menus for the session's show, and write them as the ROP network's right-click menu."""
     hou = H._hou()
     try:
@@ -1234,7 +1234,7 @@ def refresh_menu(kwargs: dict | None = None):
         return _warn(f"The farm can't be reached: {e}")
     except OSError as e:
         return _warn(f"The menu couldn't be written into your Houdini preferences: {e}")
-    hou.ui.setStatusMessage(f"ComfyFarm: {count} workflows in the ROP network's right-click menu, under {MENU}.")
+    hou.ui.setStatusMessage(f"AI Farm: {count} workflows in the ROP network's right-click menu, under {MENU}.")
     return count
 
 
@@ -1264,7 +1264,7 @@ def _tab_anchor(kwargs: dict, parent):
 
 
 def add_from_tab(name: str, kwargs: dict | None = None):
-    """A workflow picked in the ROP network's right-click menu (ComfyFarm > Provider > Task >
+    """A workflow picked in the ROP network's right-click menu (AI Farm > Provider > Task >
     Workflow): its node, wired after the node the menu was opened from (or the selected ROP), else
     left where the menu was opened. Nothing is asked: the node is the form (decision 0231), and
     says what it still needs."""
@@ -1301,17 +1301,17 @@ def add_from_tab(name: str, kwargs: dict | None = None):
         made.setSelected(True, clear_all_selected=True)   # its form shows in the parameters
     except Exception:  # noqa: BLE001  where it stands is a nicety
         pass
-    hou.ui.setStatusMessage(f"ComfyFarm: {made.name()} ({how})")
+    hou.ui.setStatusMessage(f"AI Farm: {made.name()} ({how})")
     return made
 
 
 def add_from_menu(node):
-    """Right-click a ROP > ComfyFarm: pick a workflow, fill in what it needs, and get its node
+    """Right-click a ROP > AI Farm: pick a workflow, fill in what it needs, and get its node
     wired after that ROP (after a slapcomp, or below the renders beside it), as Create node does."""
     hou = H._hou()
 
     def say(text: str):
-        hou.ui.displayMessage(text, title="ComfyFarm", severity=hou.severityType.Warning)
+        hou.ui.displayMessage(text, title="AI Farm", severity=hou.severityType.Warning)
     if kind(node) == TRACTOR:
         return say("Right-click the slapcomp (dispatch_nuke_rdo) or the renders' merge: the AI node goes "
                    "between it and the Tractor node.")
@@ -1323,7 +1323,7 @@ def add_from_menu(node):
     choices = menu_choices(tree, workflows)
     if not choices:
         return say("The farm has no workflows to offer.")
-    picked = hou.ui.selectFromTree(sorted(choices, key=str.lower), exclusive=True, title="ComfyFarm",
+    picked = hou.ui.selectFromTree(sorted(choices, key=str.lower), exclusive=True, title="AI Farm",
                                    message=f"The workflow to run after {node.name()}:")
     if not picked or picked[0] not in choices:              # cancelled, or a folder picked
         return None
@@ -1339,7 +1339,7 @@ def add_from_menu(node):
         button, values = hou.ui.readMultiInput(
             f"{wf.get('label') or name} needs these. The rest are the farm's defaults.",
             [p.get("label") or p["name"] for p in needed], buttons=("Create", "Cancel"), default_choice=0,
-            close_choice=1, title="ComfyFarm")
+            close_choice=1, title="AI Farm")
         if button != 0:
             return None
         raw = {p["name"]: v.strip() for p, v in zip(needed, values)}
@@ -1347,5 +1347,5 @@ def add_from_menu(node):
         made, how = create(wf, raw=raw, input_param="input", anchor=node)
     except ValueError as e:
         return say(f"Couldn't create the node: {e}")
-    hou.ui.setStatusMessage(f"ComfyFarm: {made.name()} ({how})")
+    hou.ui.setStatusMessage(f"AI Farm: {made.name()} ({how})")
     return made

@@ -232,7 +232,7 @@ convert:
         self.assertFalse([n for n in names if "_raw" in n], "raw frames should be renamed")
         prompt = farm._request("GET", f"/api/v1/jobs/{job['id']}/prompt")
         self.assertEqual(prompt["5516:4832"]["inputs"]["noise_seed"], 42)   # not on the form: as exported
-        self.assertEqual(prompt["9104"]["inputs"]["frames"], "1003-1010")    # ComfyFarm Load Images: exact frames
+        self.assertEqual(prompt["9104"]["inputs"]["frames"], "1003-1010")    # AI Farm Load Images: exact frames
         self.assertTrue(prompt["9104"]["inputs"]["path"].endswith("/abc_0010.pre.v1.%04d.png"))
         self.assertEqual(done["progress"], 1.0)
 
@@ -310,7 +310,7 @@ convert:
         self.assertTrue(p["output_path"]["placeholder"].endswith("/comfyui/renders/{shot}"))
 
     def test_0455_one_image_workflow(self):
-        """Wan I2I: one frame of a sequence, through ComfyFarm Load Image, numbered like it."""
+        """Wan I2I: one frame of a sequence, through AI Farm Load Image, numbered like it."""
         with self.assertRaisesRegex(farm.FarmError, "takes one image.*Put the frame to use after it"):
             farm.submit("wan22_i2i", {"input": SEQ})
         job = farm.submit("wan22_i2i", {"input": f"{SEQ} 1007", "prompt": "fog", "noise": 0.25})
@@ -945,22 +945,22 @@ convert:
         self.assertEqual((status, urllib.parse.unquote(where)), (303, f"/#batch?playlist={site}/detail/Playlist/265346"))
         status, where, page = ami(b"entity_type=Shot&selected_ids=258776")
         self.assertEqual((status, where), (400, None))
-        self.assertIn("ComfyFarm takes Versions and Playlists; that was a Shot.", page)
+        self.assertIn("AI Farm takes Versions and Playlists; that was a Shot.", page)
         self.assertIn('href="/"', page)
         status, _, page = ami(b"entity_type=Version&selected_ids=1&server_hostname=evil.example.com")
         self.assertIn("came from evil.example.com", page)
         self.assertEqual(status, 400)
         status, _, page = ami(None)                                         # opened by hand: what it's for
         self.assertEqual(status, 200)
-        self.assertIn("<b>ComfyFarm</b> right-click menu", page)
+        self.assertIn("<b>AI Farm</b> right-click menu", page)
         self.assertEqual(ami(None, "?entity_type=Version&selected_ids=7")[:2], (303, "/#submit?input=" + urllib.parse.quote(
             f"{site}/detail/Version/7", safe="")))
-        # The menu (chunk 13c): deploy/shotgrid/menu.yaml's shows, ComfyFarm Open ▸ with every
+        # The menu (chunk 13c): deploy/shotgrid/menu.yaml's shows, AI Farm Open ▸ with every
         # workflow that has an image input (the Submit folders are off there).
         with urllib.request.urlopen(f"{base}/api/v1/shotgrid/menu") as r:
             menu = json.loads(r.read())
         self.assertEqual((menu["farm_url"], menu["folders"], menu["publish"]),
-                         ("http://wrk1125l.rodeofx.com:9090", ["ComfyFarm Open"], True))
+                         ("http://wrk1125l.rodeofx.com:9090", ["AI Farm Open"], True))
         self.assertEqual(sorted({(i["entity_type"], i["workflow"]) for i in menu["items"]}),
                          [(t, w) for t in ("Playlist", "Version")
                           for w in ("birefnet_comfy", "birefnet_ll", "chord_pbr", "depth_anything3_normalized",

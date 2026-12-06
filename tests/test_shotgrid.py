@@ -169,7 +169,7 @@ class LookupTests(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         f = tmp / "shotgrid.env"
-        f.write_text("# ComfyFarm's ShotGrid script\nexport CF_TEST_SG_NAME=comfyfarm\nCF_TEST_SG_KEY='s3cr=t'\n\nnoise\n")
+        f.write_text("# AI Farm's ShotGrid script\nexport CF_TEST_SG_NAME=comfyfarm\nCF_TEST_SG_KEY='s3cr=t'\n\nnoise\n")
         if os.name != "nt":
             os.chmod(f, 0o600)
         self.assertEqual(read_env_file(f), {"CF_TEST_SG_NAME": "comfyfarm", "CF_TEST_SG_KEY": "s3cr=t"})

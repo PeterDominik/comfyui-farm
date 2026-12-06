@@ -31,12 +31,12 @@ NODE_CLASS_MAPPINGS = {"ComfyFarmLoadImage": ComfyFarmLoadImage, "ComfyFarmLoadI
                        "ComfyFarmSaveImage": ComfyFarmSaveImage, "ComfyFarmProAlpha": ComfyFarmProAlpha,
                        "ComfyFarmProAlphaPick": ComfyFarmProAlphaPick, "ComfyFarmSaveCamera": ComfyFarmSaveCamera,
                        "ComfyFarmDA3HeadChunks": ComfyFarmDA3HeadChunks}
-NODE_DISPLAY_NAME_MAPPINGS = {"ComfyFarmLoadImage": "ComfyFarm Load Image", "ComfyFarmLoadImages": "ComfyFarm Load Images",
-                              "ComfyFarmSaveImage": "ComfyFarm Save Image",
-                              "ComfyFarmProAlpha": "ComfyFarm Pro Alpha (SAM3 subject)",
-                              "ComfyFarmProAlphaPick": "ComfyFarm Pro Alpha: pick (internal)",
-                              "ComfyFarmSaveCamera": "ComfyFarm Save Camera (Nuke)",
-                              "ComfyFarmDA3HeadChunks": "ComfyFarm DA3 Head Chunks"}
+NODE_DISPLAY_NAME_MAPPINGS = {"ComfyFarmLoadImage": "AI Farm Load Image", "ComfyFarmLoadImages": "AI Farm Load Images",
+                              "ComfyFarmSaveImage": "AI Farm Save Image",
+                              "ComfyFarmProAlpha": "AI Farm Pro Alpha (SAM3 subject)",
+                              "ComfyFarmProAlphaPick": "AI Farm Pro Alpha: pick (internal)",
+                              "ComfyFarmSaveCamera": "AI Farm Save Camera (Nuke)",
+                              "ComfyFarmDA3HeadChunks": "AI Farm DA3 Head Chunks"}
 for _cls in NODE_CLASS_MAPPINGS.values():
     _cls.DESCRIPTION = f"{(_cls.DESCRIPTION or '').strip()} {MARKER}".strip()
 

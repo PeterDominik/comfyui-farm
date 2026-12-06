@@ -248,7 +248,7 @@ class GoogleChat(unittest.TestCase):
             asyncio.run(rules.alerts.post(*rules.check()))
             [(_, _, body)] = Chat.got
             lines = body["text"].splitlines()
-            self.assertEqual(lines[0], "*ComfyFarm* (wrk1125l.rodeofx.com:9090)")
+            self.assertEqual(lines[0], "*AI Farm* (wrk1125l.rodeofx.com:9090)")
             self.assertTrue(lines[1].startswith("⚠️ tor-flame02-a6000 hasn't checked in since"), lines)
             self.assertTrue(lines[2].startswith("⚠️ wrk59467w-5090"), lines)
             self.assertEqual(lines[-1], "<http://wrk1125l.rodeofx.com:9090/#alerts|Admin › Alerts>")
@@ -283,7 +283,7 @@ class TestCommand(unittest.TestCase):
                                      "alerts": {"google_chat": url}})
         code, [(to, text)], out = self.run_it(cfg, None)
         self.assertEqual((code, to), (0, url))
-        self.assertTrue(text.startswith("*ComfyFarm* (farm.test:9090)\nA test message"), text)
+        self.assertTrue(text.startswith("*AI Farm* (farm.test:9090)\nA test message"), text)
         self.assertIn("alerts.enabled is off", out)
         code, _, out = self.run_it(cfg, "Google Chat answered 404 Not Found")
         self.assertEqual(code, 1)

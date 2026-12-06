@@ -24,7 +24,7 @@ GRAPH = "/rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger"
 
 
 def built(**kw):
-    fields = {"code": "ComfyFarm - SAM3 mask - people", "project": "bri3", "sg_trigger_status": "apr,psh",
+    fields = {"code": "AI Farm - SAM3 mask - people", "project": "bri3", "sg_trigger_status": "apr,psh",
               "sg_trigger_steps": [{"type": "Step", "id": 7, "name": "Roto"}], "sg_publish_type": "precomp",
               "sg_trigger_context": "301011_ 302065_", "sg_context_type": "", "sg_publishflow_tokens": "",
               "sg_process": GRAPH, "sg_options": "--workflow sam3_mask --params \"{'prompt': 'people'}\"",
