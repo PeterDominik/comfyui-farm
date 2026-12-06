@@ -49,7 +49,7 @@ class FakeSite:
         self.users = [{"type": "HumanUser", "id": 301, "login": "jdoe", "name": "Jo Doe"},
                       {"type": "HumanUser", "id": 302, "login": "pdominik", "name": "Peter D"}]
         self.rows = [  # one of the farm's, and one of the pipeline's own
-            {"type": D.ENTITY, "id": 901, "code": "ComfyFarm - SAM3 mask - people", "description": "",
+            {"type": D.ENTITY, "id": 901, "code": "AI Farm - SAM3 mask - people", "description": "",
              "project": {"type": "Project", "id": 11, "name": "Bridgerton 3"}, "sg_status_list": "apr",
              "sg_process": GRAPH, "sg_options": OPTIONS, "sg_trigger_status": "apr,psh",
              "sg_trigger_steps": [{"type": "Step", "id": 3, "name": "Roto"}], "sg_publish_type": "precomp",
@@ -132,7 +132,7 @@ class FakeSite:
 
 
 def fields(**kw):
-    return {"code": "ComfyFarm - BiRefNet - plates", "description": "Mattes of every new plate",
+    return {"code": "AI Farm - BiRefNet - plates", "description": "Mattes of every new plate",
             "sg_process": GRAPH, "sg_options": "--workflow birefnet_comfy", "sg_trigger_status": "apr",
             "sg_trigger_steps": [{"type": "Step", "id": 1, "name": "Ingest"}], "sg_publish_type": "plate",
             "sg_trigger_context": "301011_", "sg_context_type": "", "sg_publishflow_tokens": "", **kw}
@@ -194,7 +194,7 @@ class Tool(unittest.TestCase):
             "no step": ({"f": {"sg_trigger_steps": []}}, "no step"),
             "status": ({"status": "live"}, "can't be live on this site: it takes apr, hld, old, rdy"),
             "show": ({"show": "nope"}, "No ShotGrid project has tank_name nope"),
-            "taken": ({"f": {"code": "ComfyFarm - SAM3 mask - people"}}, "already has an Automate named"),
+            "taken": ({"f": {"code": "AI Farm - SAM3 mask - people"}}, "already has an Automate named"),
         }
         for name, (kw, said) in cases.items():
             with self.subTest(name):
@@ -204,7 +204,7 @@ class Tool(unittest.TestCase):
         self.assertEqual(self.site.writes, [])
 
     def test_changes_one_of_the_farms_in_place(self):
-        code, result, _ = self.publish(id=901, f={"code": "ComfyFarm - SAM3 mask - people",
+        code, result, _ = self.publish(id=901, f={"code": "AI Farm - SAM3 mask - people",
                                                    "sg_options": "--workflow sam3_mask --dryRun"})
         self.assertEqual((code, result["action"], result["id"]), (0, "changed", 901))
         (kind, entity, eid, data), = self.site.writes

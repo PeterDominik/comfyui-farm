@@ -127,7 +127,7 @@ class ProcessYamlTests(unittest.TestCase):
         self.assertEqual(p["runner"]["outputs"], {"frames": frames})
         self.assertNotIn("outputs", p)
         self.assertNotIn("output_path", p["runner"]["params"])      # it drives no node
-        self.assertNotIn("own_folder", p["params"]["input"])        # ComfyFarm Load Image gets its files
+        self.assertNotIn("own_folder", p["params"]["input"])        # AI Farm Load Image gets its files
         back, head = D.from_process(p)
         self.assertEqual((back, head), (m, {}))
 

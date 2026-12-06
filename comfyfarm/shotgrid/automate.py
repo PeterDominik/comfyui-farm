@@ -30,7 +30,7 @@ What is here, none of which writes to ShotGrid:
   options_of()        the farm's options read back, and spec_of() the form that wrote an
                       Automate, to edit it or copy it to another show (decision 0085)
   dispatch_pairs()    the same options as a dispatch_graph_rdo's name/value rows, for
-                      Houdini's ComfyFarm dispatch node (decision 0092)
+                      Houdini's AI Farm dispatch node (decision 0092)
 
 The manager's side (comfyfarm.manager.automates) asks ShotGrid and the farm for the rest."""
 
@@ -419,7 +419,7 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
 
     # ------------------------------------------------------------ the entity's own text
     first_text = next((v for v in params.values() if isinstance(v, str) and v.strip()), "")
-    default_name = f"ComfyFarm - {label}" + (f" - {first_text[:40]}" if first_text else "")
+    default_name = f"AI Farm - {label}" + (f" - {first_text[:40]}" if first_text else "")
     name = str(spec.get("name") or "").strip() or "".join(c for c in default_name if c not in FORBIDDEN)
     why = unsafe(name, "The name")
     if why:

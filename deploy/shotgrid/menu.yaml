@@ -1,6 +1,6 @@
 # The farm in ShotGrid's right-click menu (README: ShotGrid right-click): which shows have it.
 #
-#   ComfyFarm Open ▸ <workflow>
+#   AI Farm Open ▸ <workflow>
 #
 # Its workflows are those with an image input (worked out from their manifests). After
 # changing this file (or adding a workflow), deploy the manager: with shotgrid.menu_sync on,
@@ -13,7 +13,7 @@ farm_url: http://wrk1125l.rodeofx.com:9090
 
 # The shows (their tank_name) whose Versions and Playlists have the menu: `all` the
 # workflows that fit, or a list of them. None (every line commented out): the manager takes
-# every ComfyFarm item off ShotGrid at its next sync (decision 0067).
+# every AI Farm item off ShotGrid at its next sync (decision 0067).
 shows:
   raa: all
   bri3: all
@@ -23,8 +23,8 @@ shows:
 # Open ticks "Publish when done" for a workflow that publishes (the form and Batch Submit).
 publish: true
 
-# The folders. open: the dashboard, filled in. submit / publish (ComfyFarm Submit ▸,
-# ComfyFarm Submit + Publish ▸) send a Version straight to the farm; kept off while every
+# The folders. open: the dashboard, filled in. submit / publish (AI Farm Submit ▸,
+# AI Farm Submit + Publish ▸) send a Version straight to the farm; kept off while every
 # click opens a new tab anyway (until the manager has https and ShotGrid can show the
 # result over its own page, chunk 16).
 menus: [open]

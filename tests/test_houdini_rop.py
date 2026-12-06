@@ -1,4 +1,4 @@
-"""Houdini's ComfyFarm dispatch node (client/houdini/comfyfarm_rop.py, decision 0092) with a
+"""Houdini's AI Farm dispatch node (client/houdini/comfyfarm_rop.py, decision 0092) with a
 stand-in `hou`: the rows the farm writes on a dispatch_graph_rdo, the input it works out when
 Tractor submits (what the slapcomp above publishes, the render's frames, a path), and where it is
 wired in Peter's ROP networks: after the slapcomp, or beside it below the renders.
@@ -345,7 +345,7 @@ class Wiring(Base):
     def test_names_dont_collide(self):
         a, _ = self.create(self.slap)
         b, _ = R.create(WF, raw={}, input_param="input", anchor=self.merge)
-        self.assertEqual((a.name(), b.name()), ("comfyfarm_sam3_mask", "comfyfarm_sam3_mask2"))
+        self.assertEqual((a.name(), b.name()), ("aifarm_sam3_mask", "aifarm_sam3_mask2"))
 
     def test_the_farm_refuses(self):
         refused = {"ok": False, "problems": [{"field": "params.prompt", "text": "Prompt has ;, which ..."}]}
@@ -359,7 +359,7 @@ class Wiring(Base):
         self.slap.setSelected(True)
         name = H.create_node(WF, raw={"input": "", "prompt": "people"}, publish_on=True,
                              pub_values={"show": "bri3", "step": "comp", "dry_run": True})
-        self.assertEqual(name, "comfyfarm_sam3_mask (after the slapcomp)")
+        self.assertEqual(name, "aifarm_sam3_mask (after the slapcomp)")
         a, kw = self.asked[0]
         # No name: the node's Context, so the show goes as the Context's (decision 0246), never as typed.
         self.assertEqual(kw["publish_params"], {"step": "comp", "dry_run": True})
@@ -411,7 +411,7 @@ class Input(Base):
                           "left empty takes whatever that slapcomp publishes. For a render, pick its Type and its "
                           "Publish.", str(e.exception))
             self.assertEqual(R.submit_problems(node), [str(e.exception)])     # the submit's check refuses it
-            self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: its Input is "))
+            self.assertTrue(R.input_row(node).startswith("error:/out/aifarm_sam3_mask: its Input is "))
         self.slap.parm("image_filename").set("")                               # what its Previous Renders shows
         node.parm("cf_input").set("publish")                                   # is nothing to the node any more
         self.assertEqual(R.submit_problems(node), [])
@@ -420,16 +420,16 @@ class Input(Base):
         """Tractor's submit reads a failed expression as empty, which the graph rejects without a word of
         why: the row gives `error:` and the reason instead (decision 0214)."""
         node, _ = self.create(self.slap)
-        self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: the Publish is left empty"),
+        self.assertTrue(R.input_row(node).startswith("error:/out/aifarm_sam3_mask: the Publish is left empty"),
                         R.input_row(node))                                   # no submit: no workfile to find it by
         self.submitting()
         self.assertEqual(R.input_row(node), R.input_value(node))
         node.parm("cf_input").set("path")
         row = R.input_row(node)
-        self.assertTrue(row.startswith("error:/out/comfyfarm_sam3_mask: Input is A path"), row)
+        self.assertTrue(row.startswith("error:/out/aifarm_sam3_mask: Input is A path"), row)
         self.assertFalse(set(row) & set(R.FORBIDDEN), row)
         with mock.patch.object(R, "input_value", side_effect=KeyError("it's gone")):
-            self.assertEqual(R.input_row(node), "error:/out/comfyfarm_sam3_mask: KeyError: it s gone")
+            self.assertEqual(R.input_row(node), "error:/out/aifarm_sam3_mask: KeyError: it s gone")
 
     def test_the_expression(self):
         """A Python expression's text is a function's body: it imports the client, or says it can't."""
@@ -564,7 +564,7 @@ class Form(FormBase):
         self.assertEqual([(e.node, e.shortMessage) for e in errors],
                          [(node, "Prompt is required: SAM3 mask needs it.")])
         self.assertEqual(self.rows(node), [["input", ""], ["workflow", "sam3_mask"]])
-        self.assertEqual(R.input_row(node), "error:/out/comfyfarm_sam3_mask: Prompt is required: SAM3 mask needs it.")
+        self.assertEqual(R.input_row(node), "error:/out/aifarm_sam3_mask: Prompt is required: SAM3 mask needs it.")
         node.parm("cf_p_prompt").set("people")
         self.assertEqual(R.on_submit(node, []), [])
         self.assertEqual(len(self.rows(node)), 3)
@@ -714,7 +714,7 @@ class Form(FormBase):
         errors = []
         with mock.patch.object(R, "refresh", side_effect=KeyError("gone")):
             R.on_submit(node, errors)
-        self.assertIn("ComfyFarm couldn't check this node (KeyError", errors[0].shortMessage)
+        self.assertIn("AI Farm couldn't check this node (KeyError", errors[0].shortMessage)
 
     def test_a_node_made_before_the_form_is_left_alone(self):
         old = self.slap.parent().createNode(R.GRAPH_TYPE, "comfyfarm_old")
@@ -781,7 +781,7 @@ class Form(FormBase):
 
     def test_a_houdini_that_wont_arrange_it(self):
         group = Group()                                                      # no Context, no Graph
-        R._arrange(group, self.h.FolderParmTemplate("comfyfarm", "ComfyFarm"))
+        R._arrange(group, self.h.FolderParmTemplate("comfyfarm", "AI Farm"))
         self.assertEqual(group.names(), ["comfyfarm"])
 
 
@@ -881,7 +881,7 @@ class APublish(PublishBase):
             R.input_value(node)
         self.assertIn("Input is A placeholder, and its Publish is empty", str(e.exception))
         self.assertIn("Only Version From the job above can leave it empty", str(e.exception))
-        self.assertTrue(R.input_row(node).startswith("error:/out/comfyfarm_sam3_mask: Input is A placeholder"))
+        self.assertTrue(R.input_row(node).startswith("error:/out/aifarm_sam3_mask: Input is A placeholder"))
         node.parm("cf_in_type").set("")
         with self.assertRaises(R.InputError) as e:
             R.input_value(node)
@@ -999,8 +999,8 @@ class APublish(PublishBase):
         problems = R.on_submit(node, errors)
         self.assertEqual(len(errors), 1)
         said = " ".join(errors[0].shortMessage.split())                      # whatever lines it is on
-        self.assertIn("/out/fetch_beauty is wired into /out/comfyfarm_sam3_mask and into /out/slapcomp above it", said)
-        self.assertIn("Take the wire from fetch_beauty to comfyfarm_sam3_mask away", said)
+        self.assertIn("/out/fetch_beauty is wired into /out/aifarm_sam3_mask and into /out/slapcomp above it", said)
+        self.assertIn("Take the wire from fetch_beauty to aifarm_sam3_mask away", said)
         self.assertIn("To read that render, pick its publish as the placeholder (its Type and its Publish).", said)
         # Rodeo's submit dialog doesn't wrap: on Rodeo's network this refusal ran off its edge on one line, with
         # what to do about it out of sight. tractorSubmit gets it on lines; Check gets it as written.
@@ -1136,7 +1136,7 @@ class AfterASlapcomp(PublishBase):
         node, _ = self.make()
         self.assertEqual(R.on_submit(node, []), [])                           # the check can't know: it runs first
         row = R.input_row(node)                                               # what the graph job would fail with
-        self.assertTrue(row.startswith("error:/out/comfyfarm_sam3_mask: the Publish is left empty, for whatever "
+        self.assertTrue(row.startswith("error:/out/aifarm_sam3_mask: the Publish is left empty, for whatever "
                                        "precomp the slapcomp above publishes, and no job above has published this "
                                        "submit s Houdini workfile"), row)
         self.pipe.published = ("a workfile", 4)                               # no word for the row
@@ -1288,7 +1288,7 @@ FORMS = [{"name": "sam3_mask", "label": "SAM3 mask", "params": [
 
 
 class Menu(Base):
-    """Right-click a ROP > ComfyFarm (decision 0210)."""
+    """Right-click a ROP > AI Farm (decision 0210)."""
 
     def setUp(self):
         super().setUp()
@@ -1359,7 +1359,7 @@ class Menu(Base):
 
 
 class TabMenu(Menu):
-    """The ROP network's own right-click menu: ComfyFarm > Provider > Task > Workflow, as Nuke's node
+    """The ROP network's own right-click menu: AI Farm > Provider > Task > Workflow, as Nuke's node
     graph has it (decision 0232), from shelf tools the client writes out of the farm's menus."""
 
     def setUp(self):
@@ -1383,30 +1383,30 @@ class TabMenu(Menu):
     def test_a_tool_for_each_workflow(self):
         tools = R.menu_tools(TREE, FORMS)
         self.assertEqual([(t["name"], t["label"], t["submenu"]) for t in tools], [
-            ("comfyfarm_wf_sam3_mask", "SAM3 mask", "ComfyFarm/ComfyUI Local/Masking"),
-            ("comfyfarm_wf_flux2_klein_edit", "Flux 2 Klein 4B edit", "ComfyFarm/ComfyUI Local/Image"),   # not Old
-            ("comfyfarm_wf_kling", "Kling O3 - edit (not on this show)", "ComfyFarm/fal.ai (off-site)/Video")])
+            ("comfyfarm_wf_sam3_mask", "SAM3 mask", "AI Farm/ComfyUI Local/Masking"),
+            ("comfyfarm_wf_flux2_klein_edit", "Flux 2 Klein 4B edit", "AI Farm/ComfyUI Local/Image"),   # not Old
+            ("comfyfarm_wf_kling", "Kling O3 - edit (not on this show)", "AI Farm/fal.ai (off-site)/Video")])
         twice = [{"label": "A/B", "tasks": [{"label": "One", "workflows": [{"name": "x.1", "label": "X"}]},
                                             {"label": "Two", "workflows": [{"name": "x.1", "label": "X"},
                                                                            {"name": "it's; rm", "label": "Bad"}]}]}]
         self.assertEqual([(t["name"], t["submenu"]) for t in R.menu_tools(twice, [])],
-                         [("comfyfarm_wf_x_1", "ComfyFarm/A-B/One"), ("comfyfarm_wf_x_1_", "ComfyFarm/A-B/Two")])
-        self.assertEqual([t["submenu"] for t in R.menu_tools(None, FORMS)], ["ComfyFarm", "ComfyFarm"])   # older farm
+                         [("comfyfarm_wf_x_1", "AI Farm/A-B/One"), ("comfyfarm_wf_x_1_", "AI Farm/A-B/Two")])
+        self.assertEqual([t["submenu"] for t in R.menu_tools(None, FORMS)], ["AI Farm", "AI Farm"])   # older farm
 
     def test_the_tools_file(self):
         import xml.etree.ElementTree as ET
         tools = R.menu_tools(TREE, FORMS) + [{"name": "comfyfarm_wf_q", "label": 'Cut & "paste" <1>', "workflow": "q",
-                                              "submenu": "ComfyFarm/R&D"}]
+                                              "submenu": "AI Farm/R&D"}]
         root = ET.fromstring(R.tools_xml(tools))
         self.assertEqual(root.tag, "shelfDocument")
         first, last = root.findall("tool")[0], root.findall("tool")[-1]
         self.assertEqual((first.get("name"), first.get("label")), ("comfyfarm_wf_sam3_mask", "SAM3 mask"))
         self.assertEqual(first.find("toolMenuContext").get("name"), "network")
         self.assertEqual(first.find("toolMenuContext/contextNetType").text, "ROP")
-        self.assertEqual(first.find("toolSubmenu").text, "ComfyFarm/ComfyUI Local/Masking")
+        self.assertEqual(first.find("toolSubmenu").text, "AI Farm/ComfyUI Local/Masking")
         self.assertEqual((first.find("script").get("scriptType"), first.find("script").text),
                          ("python", 'import comfyfarm_rop\ncomfyfarm_rop.add_from_tab("sam3_mask", kwargs)'))
-        self.assertEqual((last.get("label"), last.find("toolSubmenu").text), ('Cut & "paste" <1>', "ComfyFarm/R&D"))
+        self.assertEqual((last.get("label"), last.find("toolSubmenu").text), ('Cut & "paste" <1>', "AI Farm/R&D"))
 
     def test_written_into_the_artists_preferences(self):
         path, count = R.write_menu(TREE, FORMS)
@@ -1483,7 +1483,7 @@ class Core(unittest.TestCase):
         self.assertEqual(R.kind(types.SimpleNamespace(type=lambda: NodeType("merge"))), "merge")
 
     def test_node_names(self):
-        self.assertEqual(R.node_name("ltx2.5-alpha"), "comfyfarm_ltx2_5_alpha")
+        self.assertEqual(R.node_name("ltx2.5-alpha"), "aifarm_ltx2_5_alpha")
 
     def test_the_forms_path_is_a_path(self):
         self.assertEqual(R.mode_for({}, "input"), ("", ""))                   # the node starts itself

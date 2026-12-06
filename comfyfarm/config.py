@@ -343,7 +343,7 @@ class PublishConfig(BaseModel):
     description: str = "Auto Publish"
     # Added to every description: the dailies are made by the manager's account, so they
     # say who asked and which job it was. {job} {user} {workflow}
-    description_suffix: str = " (ComfyFarm {job}, {user})"
+    description_suffix: str = " (AI Farm {job}, {user})"
     # The colorspace each placeholder Read gets, by file extension.
     read_colorspace: dict[str, str] = Field(default_factory=lambda: {"png": "color_picking", "exr": "rdo"})
     # A clean login shell: the pipeline's environment, not the farm's. {home} {user}
@@ -412,7 +412,7 @@ class AutomateConfig(BaseModel):
     # What Daiquiri dispatches (sg_process): the farm's graph in the bank folder, by its path
     # without .json (README: Automates).
     graph: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_trigger/comfyfarm_trigger"
-    # What Houdini's ComfyFarm dispatch node runs (decision 0198): the farm's graph for a ROP
+    # What Houdini's AI Farm dispatch node runs (decision 0198): the farm's graph for a ROP
     # network's frames, graphs/comfyfarm_houdini in the repository, copied to the bank folder.
     houdini_graph: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/comfyfarm_houdini"
     # The publish types the form offers first (sg_publish_type: a path through the published

@@ -280,7 +280,7 @@ def publish_options(workflow: str) -> dict:
 
 def dispatch_options(workflow: str, params: dict | None = None, publish: bool = False,
                      publish_params: dict | None = None, dry_run: bool = False, show: str | None = None) -> dict:
-    """The options for Houdini's ComfyFarm dispatch node (the farm's graph, after the renders):
+    """The options for Houdini's AI Farm dispatch node (the farm's graph, after the renders):
     {graph, workflow, options, pairs: [[name, value]], problems: [{field, text}], ok}."""
     return _request("POST", "/api/v1/automates/dispatch",
                     {"workflow": workflow, "params": params or {}, "publish": publish,

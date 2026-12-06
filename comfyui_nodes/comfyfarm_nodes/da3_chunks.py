@@ -1,4 +1,4 @@
-"""ComfyFarm DA3 Head Chunks: Depth Anything 3's depth head, a few frames at a time.
+"""AI Farm DA3 Head Chunks: Depth Anything 3's depth head, a few frames at a time.
 
 In multi-view mode Run Depth Anything 3 sends every frame of a shot through DA3 in one pass.
 Its backbone has to: every frame attends to every other, which is what makes the depth one
@@ -65,7 +65,7 @@ class ComfyFarmDA3HeadChunks:
     RETURN_TYPES = ("DA3_MODEL",)
     RETURN_NAMES = ("da3_model",)
     FUNCTION = "patch"
-    CATEGORY = "ComfyFarm"
+    CATEGORY = "AI Farm"
     DESCRIPTION = __doc__
 
     def patch(self, da3_model, frames_at_once=8):

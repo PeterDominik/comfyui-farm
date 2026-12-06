@@ -224,7 +224,7 @@ function batchJobs() {                          // jobs changed (live events): t
   if (!$("#tab-batch").hidden && batch.rows.some(r => r.job)) bRenderRows();
 }
 // /#batch?playlist=<link or id>&workflow=<name>, or ?versions=<id>,<id>,…: opened from
-// ShotGrid (its right-click, the ComfyFarm button, a link dropped on the page) or a message.
+// ShotGrid (its right-click, the AI Farm button, a link dropped on the page) or a message.
 // publish=1 ticks Publish on every row; send=1 (ShotGrid's Submit on several Versions)
 // asks to send the ready rows as soon as they're checked.
 function batchDeepLink() {

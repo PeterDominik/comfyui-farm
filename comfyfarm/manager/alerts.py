@@ -206,7 +206,7 @@ class Alerts:
     def text(self, raised: list[dict], cleared: list[dict]) -> str:
         """One Google Chat message for a check's changes, with the way to the Alerts tab."""
         url = share.manager_url(self.desk.cfg)
-        lines = [f"*ComfyFarm* ({url.split('://')[-1]})"]
+        lines = [f"*AI Farm* ({url.split('://')[-1]})"]
         lines += [f"⚠️ {a['message']}" for a in raised]
         lines += [f"✅ Cleared after {_minutes(round((a['cleared_at'] - a['raised_at']) / 60))}: {a['message']}"
                   for a in cleared]

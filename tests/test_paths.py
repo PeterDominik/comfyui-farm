@@ -144,7 +144,7 @@ class SequenceTests(unittest.TestCase):
             resolve_sequence(f"{self.shot_dir}/abc_0010.pre.v1.%04d.png 1001-1005", self.cfg)
 
     def test_the_farm_loader_reads_exact_files(self):
-        """ComfyFarm Load Images reads the pattern's files, so what else is in the folder
+        """AI Farm Load Images reads the pattern's files, so what else is in the folder
         doesn't matter (VHS would load it too)."""
         self.frames(1001, 1005)
         touch(self.shot_dir, "abc_0010.pre.v1.1002_alt.png", "aaa_thumb.png")

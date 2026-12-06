@@ -1,9 +1,9 @@
-"""ComfyFarm Save Camera: the camera Depth Anything 3 solves from a shot, as a Nuke script.
+"""AI Farm Save Camera: the camera Depth Anything 3 solves from a shot, as a Nuke script.
 
 Run Depth Anything 3 in multi-view mode (DA3-Small or -Base) gives each frame a world-to-camera
 matrix and the camera's intrinsics (DA3_GEOMETRY's extrinsics and intrinsics). This node
 writes them as one animated Camera2 node in a .nk file, keyed on the shot's frame numbers
-(ComfyFarm Load Images' frame_numbers), which Nuke opens with File > Import Script or by
+(AI Farm Load Images' frame_numbers), which Nuke opens with File > Import Script or by
 pasting it (decision 0078).
 
 - Axes: DA3's are OpenCV's (x right, y down, the camera looking down +z). Nuke's world is
@@ -78,7 +78,7 @@ def nuke_cameras(extrinsics, intrinsics) -> list[dict]:
 
 
 def parse_frames(text: str, count: int) -> list[int]:
-    """ComfyFarm Load Images' frame_numbers ("1001,1002,..." or one a line), else 1..count."""
+    """AI Farm Load Images' frame_numbers ("1001,1002,..." or one a line), else 1..count."""
     nums = [int(x) for x in str(text or "").replace(",", " ").split() if x.lstrip("-").isdigit()]
     return nums if len(nums) == count else list(range(1, count + 1))
 
@@ -127,7 +127,7 @@ def _peak_gpu() -> str | None:
 def save_camera(geometry: dict, frame_numbers: str, folder: str, prefix: str) -> str:
     """Write <folder>/<prefix>.nk from a multi-view DA3_GEOMETRY; the path written."""
     if geometry.get("mode") != "multiview" or "extrinsics" not in geometry:
-        raise ValueError("ComfyFarm Save Camera needs Run Depth Anything 3 in multiview mode (DA3-Small or "
+        raise ValueError("AI Farm Save Camera needs Run Depth Anything 3 in multiview mode (DA3-Small or "
                          "-Base): mono mode solves no camera.")
     e, k = _array(geometry["extrinsics"])[0], _array(geometry["intrinsics"])[0]
     if not np.isfinite(e).all():
@@ -166,14 +166,14 @@ class ComfyFarmSaveCamera:
             "optional": {
                 "frame_numbers": ("STRING", {
                     "forceInput": True,
-                    "tooltip": "ComfyFarm Load Images' frame_numbers: the camera is keyed on them (else 1, 2, ...)."}),
+                    "tooltip": "AI Farm Load Images' frame_numbers: the camera is keyed on them (else 1, 2, ...)."}),
             },
         }
 
     RETURN_TYPES = ()
     FUNCTION = "save"
     OUTPUT_NODE = True
-    CATEGORY = "ComfyFarm"
+    CATEGORY = "AI Farm"
     DESCRIPTION = __doc__
 
     def save(self, da3_geometry, filename_prefix, frame_numbers=""):

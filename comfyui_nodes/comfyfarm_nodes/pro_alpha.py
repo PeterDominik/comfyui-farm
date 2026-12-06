@@ -1,4 +1,4 @@
-"""ComfyFarm Pro Alpha: the Comfy Pro Alpha Generator run from one word instead of a click.
+"""AI Farm Pro Alpha: the Comfy Pro Alpha Generator run from one word instead of a click.
 
 The generator (ComfyUI-Comfy-Pro-Alpha-Generator, Rikin Patel) mattes one subject of a
 plate: SAM3 tracks the subject and everything else, LTX-2.5 alpha-gen draws the edges.
@@ -59,7 +59,7 @@ class ProAlphaError(ValueError):
 # ------------------------------------------------------------------ pure helpers (tested without ComfyUI)
 
 def parse_frame_numbers(text: str | None) -> list[int]:
-    """'1001,1002,1011' (ComfyFarm Load Images' frame_numbers) as numbers; [] when unknown."""
+    """'1001,1002,1011' (AI Farm Load Images' frame_numbers) as numbers; [] when unknown."""
     out = []
     for part in (text or "").replace("\n", ",").split(","):
         part = part.strip()
@@ -239,7 +239,7 @@ class ComfyFarmProAlpha:
             },
             "optional": {
                 "frame_numbers": ("STRING", {"forceInput": True, "tooltip": (
-                    "ComfyFarm Load Images' frame_numbers: makes pick_frame a frame number.")}),
+                    "AI Farm Load Images' frame_numbers: makes pick_frame a frame number.")}),
             },
             "hidden": {"unique_id": "UNIQUE_ID", "dynprompt": "DYNPROMPT"},
         }
@@ -247,7 +247,7 @@ class ComfyFarmProAlpha:
     RETURN_TYPES = ("MASK", "STRING")
     RETURN_NAMES = ("alpha", "picks")
     FUNCTION = "run"
-    CATEGORY = "ComfyFarm"
+    CATEGORY = "AI Farm"
     DESCRIPTION = ("Mattes one subject named by a word: SAM3 finds it on the pick frame (the highest score wins, "
                    "the others are painted out), the Comfy Pro Alpha Generator draws its edges with LTX-2.5 "
                    "alpha-gen over the whole shot. Needs ComfyUI-Comfy-Pro-Alpha-Generator and ComfyUI-SAM3.")
@@ -280,7 +280,7 @@ class ComfyFarmProAlpha:
 
 
 class ComfyFarmProAlphaPick:
-    """ComfyFarm Pro Alpha's second step (added by it, not placed by hand): SAM3's
+    """AI Farm Pro Alpha's second step (added by it, not placed by hand): SAM3's
     detections on the pick frame become the generator's picks, and the generator runs."""
 
     @classmethod
@@ -301,8 +301,8 @@ class ComfyFarmProAlphaPick:
     RETURN_TYPES = ("MASK", "STRING")
     RETURN_NAMES = ("alpha", "picks")
     FUNCTION = "run"
-    CATEGORY = "ComfyFarm/internal"
-    DESCRIPTION = "Used by ComfyFarm Pro Alpha: turns SAM3's detections into the generator's picks."
+    CATEGORY = "AI Farm/internal"
+    DESCRIPTION = "Used by AI Farm Pro Alpha: turns SAM3's detections into the generator's picks."
 
     def run(self, images, masks, scores, subject, frame, frame_label, settings, unique_id=None, dynprompt=None):
         from comfy_execution.graph_utils import GraphBuilder
@@ -317,7 +317,7 @@ class ComfyFarmProAlphaPick:
         target, others = choose(dets, parse_scores(scores), len(m))
         picks = make_picks(target, others, frame, subject)
         score = "" if target["score"] is None else f", score {target['score']:.2f}"
-        print(f"[ComfyFarm Pro Alpha] '{subject}' on {where}: {len(dets)} found; matting the best{score}, "
+        print(f"[AI Farm Pro Alpha] '{subject}' on {where}: {len(dets)} found; matting the best{score}, "
               f"excluding {len(others)}", flush=True)
         g = GraphBuilder()
         gen = g.node(GENERATOR, images=_images_link(dynprompt, unique_id), picks=json.dumps(picks),

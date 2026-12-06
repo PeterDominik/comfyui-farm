@@ -1,7 +1,7 @@
 """The farm in ShotGrid's right-click menu: a submission form, like the Nuke panel's, shaped
 by what a menu can do. A folder of Action Menu Items, a workflow each:
 
-  ComfyFarm Open ▸        on Versions and Playlists: the dashboard with the workflow, and the
+  AI Farm Open ▸        on Versions and Playlists: the dashboard with the workflow, and the
                           Version (the Submit form) or the rows (Batch Submit) loaded, Publish
                           when done ticked for a workflow that publishes (menu.yaml publish:)
 
@@ -9,10 +9,10 @@ Two more folders can be switched on (menu.yaml menus:), for when ShotGrid can sh
 over its own page (the manager on https, its modal overlay; until then every click opens a
 new tab, so Open is enough):
 
-  ComfyFarm Submit ▸              on Versions: one is submitted at once (the tab then shows
+  AI Farm Submit ▸              on Versions: one is submitted at once (the tab then shows
                                   the job in the dashboard); several open Batch Submit, which
                                   asks to send them
-  ComfyFarm Submit + Publish ▸    the same, published when done (Daiquiri)
+  AI Farm Submit + Publish ▸    the same, published when done (Daiquiri)
 
 Where a workflow goes (fit), from its manifest:
   Open        it has an image input (a Version's link fills it)
@@ -37,7 +37,7 @@ import yaml
 
 __all__ = ["FOLDERS", "fit", "load", "build"]
 
-FOLDERS = (("submit", "ComfyFarm Submit"), ("publish", "ComfyFarm Submit + Publish"), ("open", "ComfyFarm Open"))
+FOLDERS = (("submit", "AI Farm Submit"), ("publish", "AI Farm Submit + Publish"), ("open", "AI Farm Open"))
 _SHOW = re.compile(r"^[A-Za-z0-9_]+$")
 
 

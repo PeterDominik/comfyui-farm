@@ -3,7 +3,7 @@
 Install: each artist runs `python3 <share>/client/houdini/install_for_me.py` once, which adds a
 Houdini package (comfyfarm.json) putting this folder on HOUDINI_PATH and the shared client on
 PYTHONPATH. The farm's address comes from the manager.json in the shared folder, or
-$COMFYFARM_URL. A ComfyFarm menu opens the panel (also a Python Panel tab, "ComfyFarm").
+$COMFYFARM_URL. An AI Farm menu opens the panel (also a Python Panel tab, "AI Farm").
 
 Artist workflow: the same form as in Nuke. "From selected" takes the selected render ROP's
 output (Karma, Mantra, RenderMan, USD Render ...), a Fetch's source ROP, or a File COP, with
@@ -177,14 +177,14 @@ def _expand(path: str) -> str:
 def browse_sequence() -> str | None:
     """Houdini's file browser (shows sequences as name.$F4.exr)."""
     hou = _hou()
-    value = hou.ui.selectFile(title="ComfyFarm input (image sequence, image or movie)", collapse_sequences=True,
+    value = hou.ui.selectFile(title="AI Farm input (image sequence, image or movie)", collapse_sequences=True,
                               file_type=hou.fileType.Image)
     return _expand(value).replace("\\", "/") if value else None
 
 
 def browse_folder() -> str | None:
     hou = _hou()
-    value = hou.ui.selectFile(title="ComfyFarm output folder", file_type=hou.fileType.Directory)
+    value = hou.ui.selectFile(title="AI Farm output folder", file_type=hou.fileType.Directory)
     return _expand(value).replace("\\", "/").rstrip("/") if value else None
 
 
@@ -217,7 +217,7 @@ def load_result(job: dict, near: str | None = None):
     hou = _hou()
     out = job.get("outputs") or {}
     if job.get("status") != "done":
-        hou.ui.displayMessage(f"ComfyFarm: job {job.get('short_id')} has no finished frames ({job.get('status')}).")
+        hou.ui.displayMessage(f"AI Farm: job {job.get('short_id')} has no finished frames ({job.get('status')}).")
         return None
     posix = farm.POSIX
     if out.get("maps"):
@@ -226,7 +226,7 @@ def load_result(job: dict, near: str | None = None):
     else:
         pattern = farm.output_pattern(job)
         if not pattern:
-            hou.ui.displayMessage(f"ComfyFarm: job {job.get('short_id')} has no frames.")
+            hou.ui.displayMessage(f"AI Farm: job {job.get('short_id')} has no frames.")
             return None
         items = [(f"job_{job['short_id']}", pattern, job.get("workflow", ""))]
     net = _cop_network()
@@ -277,7 +277,7 @@ CREATED_TIP = "Tractor runs it with the renders"
 
 def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_on: bool = False,
                 pub_values: dict | None = None, source: dict | None = None, provider: str = "") -> str:
-    """Create node: a ComfyFarm dispatch node in the ROP network (comfyfarm_rop, decision 0092),
+    """Create node: an AI Farm dispatch node in the ROP network (comfyfarm_rop, decision 0092),
     wired from the selected node: after a slapcomp, or below the renders beside it. A path in the
     form's input field, typed or taken From selected, is the node's A path as it stands: `source`
     (the node From selected read it off) is not followed, the node reads nothing off the nodes
@@ -299,7 +299,7 @@ PANEL_INTERFACE = "comfyfarm"   # python_panels/comfyfarm.pypanel
 
 
 def show_panel():
-    """Open the ComfyFarm panel in a floating pane (it can be docked like any Python Panel)."""
+    """Open the AI Farm panel in a floating pane (it can be docked like any Python Panel)."""
     hou = _hou()
     tab = hou.ui.curDesktop().createFloatingPaneTab(hou.paneTabType.PythonPanel, size=(900, 800))
     tab.setActiveInterface(hou.pypanel.interfaceByName(PANEL_INTERFACE))
@@ -310,7 +310,7 @@ def show_panel():
 def load_job() -> None:
     """Menu command: a File COP for a finished job, by its id."""
     hou = _hou()
-    button, job_id = hou.ui.readInput("ComfyFarm job id", buttons=("OK", "Cancel"), close_choice=1)
+    button, job_id = hou.ui.readInput("AI Farm job id", buttons=("OK", "Cancel"), close_choice=1)
     if button != 0 or not job_id.strip():
         return
     try:

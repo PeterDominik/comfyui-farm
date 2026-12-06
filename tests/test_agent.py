@@ -354,7 +354,7 @@ class AgentTests(unittest.TestCase):
         pid = j["prompt_id"]
         self.assertEqual(j["attempts"], 1)
         prompt = a.runner.client.prompts[pid]
-        self.assertEqual(prompt["9104"]["inputs"],     # ComfyFarm Load Images: the exact frames
+        self.assertEqual(prompt["9104"]["inputs"],     # AI Farm Load Images: the exact frames
                          {"path": f"{self.root}/shows/xyz/.published/abc/abc_0010/render.comp/pre/v1/main/hi/"
                                   f"abc_0010.pre.v1.%04d.png", "frames": "1001-1003"})
         self.msg(a, "execution_start", prompt_id=pid)
@@ -1331,7 +1331,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((job["info"]["first_frame"], job["info"]["expected_frames"]), (1002, 1))
         pid = self.dispatched(a, job)
         prompt = a.runner.client.prompts[pid]
-        self.assertEqual(prompt["254"]["inputs"]["path"],         # ComfyFarm Load Image finds the frame's file
+        self.assertEqual(prompt["254"]["inputs"]["path"],         # AI Farm Load Image finds the frame's file
                          f"{self.root}/shows/xyz/.published/abc/abc_0010/render.comp/pre/v1/main/hi/"
                          f"abc_0010.pre.v1.%04d.png 1002")
         self.assertEqual(prompt["255"]["inputs"]["value"], "fog")

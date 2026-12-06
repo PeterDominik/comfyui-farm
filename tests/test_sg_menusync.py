@@ -101,7 +101,7 @@ class When(unittest.TestCase):
         self.assertEqual(self.run_.calls, [])
         self.menu = menu({})                                    # no shows: every item goes, but the context needs one,
         r = self.check()                                        # and no sync has run here to say which
-        self.assertEqual(r["why"], "menu.yaml names no shows, so every ComfyFarm item would come off ShotGrid, but the "
+        self.assertEqual(r["why"], "menu.yaml names no shows, so every AI Farm item would come off ShotGrid, but the "
                                    "pipeline's context needs a show and none has been synced with here yet: set "
                                    "shotgrid.menu_sync.show")
         self.sync.cfg = MenuSyncConfig(enabled=True, show="bri3")
@@ -116,7 +116,7 @@ class When(unittest.TestCase):
         with self.assertLogs("comfyfarm.shotgrid.menusync", "INFO") as logs:
             r = self.check()
         self.assertEqual((r["ok"], r["reason"]), (True, "the menu changed"))
-        self.assertIn("names no shows, so every ComfyFarm item comes off ShotGrid (the pipeline's context: raa)",
+        self.assertIn("names no shows, so every AI Farm item comes off ShotGrid (the pipeline's context: raa)",
                       logs.output[0])
         self.assertIn("set_context.sh raa &&", self.run_.calls[-1][0][-1])
         written = json.loads((self.dir / "shotgrid_menu.json").read_text())
@@ -215,7 +215,7 @@ class AllTheWay(unittest.TestCase):
         (d / "pkg" / "rdo_publish_pipeline" / "manager.py").write_text(FAKE_PIPELINE, encoding="utf-8")
         store = d / "sg.json"
         # The 2026-11-08 pair, to be removed.
-        store.write_text(json.dumps({"374": {"title": "Send to ComfyFarm", "url": FARM + "/api/v1/shotgrid/ami",
+        store.write_text(json.dumps({"374": {"title": "Send to AI Farm", "url": FARM + "/api/v1/shotgrid/ami",
                                              "entity_type": "Version"}}), encoding="utf-8")
         cfg = MenuSyncConfig(enabled=True, shell=["/bin/bash", "-c"],
                              command=f"FAKE_SG_STORE={shlex.quote(str(store))} {shlex.quote(sys.executable)} {{tool}} "
@@ -226,7 +226,7 @@ class AllTheWay(unittest.TestCase):
         self.assertEqual((r["created"], r["changed"], r["deleted"]), (26, 0, 1))
         items = json.loads(store.read_text())
         self.assertEqual(len(items), 26)
-        self.assertEqual({v["folder"] for v in items.values()}, {"ComfyFarm Open"})
+        self.assertEqual({v["folder"] for v in items.values()}, {"AI Farm Open"})
         r = asyncio.run(sync.check(force=True))                                  # again: nothing to do
         self.assertEqual((r["ok"], r["created"], r["changed"], r["deleted"]), (True, 0, 0, 0))
         # menu.yaml with no shows (decision 0067): every item posting to the farm comes off.

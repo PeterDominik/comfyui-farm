@@ -119,7 +119,7 @@ class ShareTests(unittest.TestCase):
         self.assertIn("Already installed", run())
         lines = init.read_text().splitlines()
         self.assertEqual(lines[:2], ["import nuke", "nuke.pluginAddPath('/my/own/tools')"])   # theirs kept
-        ours = [ln for ln in lines if "ComfyFarm" in ln]
+        ours = [ln for ln in lines if "AI Farm" in ln]
         self.assertEqual(len(ours), 1)
         self.assertIn(repr((self.dir / "client/nuke").as_posix()), ours[0])
         self.assertIn("Removed", run("--remove"))

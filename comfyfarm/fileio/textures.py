@@ -202,7 +202,7 @@ def name_pattern(template: str, m: dict, tokens: dict, items: list) -> tuple[str
 
 def split_batches(sizes: list, batch: int | None) -> list[tuple[int, int]]:
     """[start, end) ranges of tiles, in order, each run through the workflow on its own:
-    at most `batch` tiles, all the same size: one run's images are one batch (ComfyFarm
+    at most `batch` tiles, all the same size: one run's images are one batch (AI Farm
     Load Images refuses a mix; VHS would crop them to one size).
     `sizes` has one entry per tile (None when unknown: those go together)."""
     out, start = [], 0

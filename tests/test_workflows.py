@@ -210,7 +210,7 @@ class WorkflowTests(unittest.TestCase):
             wf.template["9"] = {"class_type": "VHS_LoadVideoPath", "inputs": {"video": "x.mov"},
                                 "_meta": {"title": "Load plate"}}
             self.assertIn("node 9 'Load plate' loads a movie (VHS_LoadVideoPath): farm workflows only take images. "
-                          "Load frames with ComfyFarm Load Images; the farm extracts a movie's frames itself",
+                          "Load frames with AI Farm Load Images; the farm extracts a movie's frames itself",
                           wf.static_check())
 
     def test_input_ports(self):

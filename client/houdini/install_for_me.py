@@ -1,11 +1,11 @@
-"""Adds the ComfyFarm panel to your own Houdini: a package file (comfyfarm.json) in your
+"""Adds the AI Farm panel to your own Houdini: a package file (comfyfarm.json) in your
 Houdini preferences pointing at this folder. Run it once, from the farm's shared folder:
 
     python3 /rdo/bank/comfy_farm/client/houdini/install_for_me.py            # add
     python3 /rdo/bank/comfy_farm/client/houdini/install_for_me.py --remove   # take it out again
 
 It goes into every Houdini version you have preferences for (start Houdini once first, or
-name one: --version 20.0). Restart Houdini afterwards: ComfyFarm is in the main menu bar.
+name one: --version 20.0). Restart Houdini afterwards: AI Farm is in the main menu bar.
 Safe to run again. Standard library only, and Python 3.6 syntax: the pipeline shell's python3
 is 3.6 (Rocky 8), like the Nuke installer's."""
 
@@ -65,7 +65,7 @@ def main(argv: list) -> int:
         if "--remove" in argv:
             if os.path.exists(path):
                 os.remove(path)
-                print(f"Removed the ComfyFarm panel from {d}. Restart Houdini.")
+                print(f"Removed the AI Farm panel from {d}. Restart Houdini.")
             else:
                 print(f"Nothing to remove in {d}.")
             continue
@@ -73,8 +73,8 @@ def main(argv: list) -> int:
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(package(client_dir), fh, indent=2)
             fh.write("\n")
-        print(f"Added the ComfyFarm panel to {d} ({client_dir}). "
-              "Restart Houdini: it's under ComfyFarm in the menu bar.")
+        print(f"Added the AI Farm panel to {d} ({client_dir}). "
+              "Restart Houdini: it's under AI Farm in the menu bar.")
     return 0
 
 

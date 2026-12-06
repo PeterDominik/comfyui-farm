@@ -776,7 +776,7 @@ def run_alerts_test(cfg: Config) -> int:
     if not cfg.alerts.google_chat:
         print("alerts.google_chat isn't set in config.yaml: alerts go to the log and the dashboard only.")
         return 1
-    error = post_google_chat(cfg.alerts.google_chat, f"*ComfyFarm* ({manager_url(cfg).split('://')[-1]})\n"
+    error = post_google_chat(cfg.alerts.google_chat, f"*AI Farm* ({manager_url(cfg).split('://')[-1]})\n"
                              f"A test message: `comfyfarm alerts test` on {socket.gethostname()}. Alerts will "
                              f"come here.\n<{manager_url(cfg)}/#alerts|Admin › Alerts>")
     if error:
