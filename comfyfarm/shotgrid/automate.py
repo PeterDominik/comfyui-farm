@@ -59,7 +59,10 @@ _PUBLISH_TYPE = re.compile(r"^[A-Za-z0-9_.]+(/[A-Za-z0-9_.]+)*$")
 _TOKENS = re.compile(r"^[A-Za-z0-9_=|.*+?()\[\]\\ -]*$")      # Daiquiri's regex filters; not in the shell
 _GRAPH = re.compile(r"^/[A-Za-z0-9_./-]+$")
 NAME_MAX, DESCRIPTION_MAX = 100, 300
-PUBLISH_KEYS = ("show", "shot", "step", "template", "description", "dry_run")    # what the graph's publishParams takes
+# What the graph's publishParams takes. kind (shot, asset or sequence: what `shot` names, decision 0246) is sent
+# only when set, so Daiquiri's comfyfarm_trigger, which doesn't know it, never gets it from an Automate.
+PUBLISH_KEYS = ("show", "shot", "kind", "step", "template", "description", "dry_run")
+PUBLISH_KINDS = ("shot", "asset", "sequence")
 
 
 def unsafe(text: str, what: str) -> str | None:
@@ -207,7 +210,7 @@ def graph_options(workflow: str, params: dict | None = None, publish: bool = Fal
     `--workflow <name> [--params "<dict>"] [--publish [--publishParams "<dict>"]] [--dryRun]`,
     and the words a shell splits them into. `params` and `publish_params` are plain values
     (text, numbers, true or false), already checked as a submit checks them; publish_params
-    takes the farm's publish keys (show, shot, step, template, description, dry_run).
+    takes the farm's publish keys (show, shot, kind, step, template, description, dry_run).
 
     ValueError when a name or a value can't go into a shell as it is (unsafe), or the result
     wouldn't read back as these words (shell_safe). This is the one place they are written:

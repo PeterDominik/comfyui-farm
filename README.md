@@ -974,7 +974,7 @@ option rows) is hidden, because the farm writes those from the form.
 | Workflow | the workflow's name |
 | Input | where the frames come from (the table below) |
 | Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs |
-| Publish | **Publish when done** and its Show, Shot, Step, Nuke template, Description and Dry run, as in the panel: the result is published through Daiquiri once the AI job is done. Show and Shot left empty are the node's Context, and that can be an asset (decision 0239). A workflow the farm can't publish says so there |
+| Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there |
 | Plan only | the graph's `--dryRun` (decision 0236): the graph job looks up its input, asks the farm whether it would take the job and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still run. For the first submit of a new set-up |
 | Check | what Tractor's submit would refuse in this node, said now |
 
@@ -1102,7 +1102,8 @@ renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 b
 and 3, like `comfyfarm_trigger`'s). It takes `--workflow`, `--input` (frames, or `latest:` and
 frames: the newest `vN` folder beside the one in the path, when it runs), `--params`,
 `--publish`, `--publishParams` and `--dryRun`; a publish's show and shot come from the node's
-ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` gives them. Installing
+ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` names a shot, an asset or
+a sequence (`shot`, with its `kind`; a `show` or `kind` without `shot` is left out, decision 0246). Installing
 it is a step on Rodeo's network: copy the folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
 **An input can name a publish** instead of a path (decision 0230), the way a PlaceholderRdo
