@@ -13,9 +13,11 @@ non-interactive shell doesn't expand, so the default command sources the show's 
 
 --owner makes the publish the artist's who asked for it; without it Daiquiri gives it to
 the account dispatchGraph runs as (the manager's). Every value is shell-quoted before it goes in. A dry run adds dispatchGraph's own
---dry-run: Daiquiri checks the context and the workfile and sends nothing to Tractor.
+--dry-run: Daiquiri reads the command and sends nothing to Tractor.
 dispatchGraph prints the Tractor job it made ("Dispatched engine, #ID: 6501887.") and its
-title ("jobTitle: [Nuke Render] …")."""
+title ("jobTitle: [Nuke Render] …"). It ends without an error, and prints neither, when it finds
+nothing to dispatch for (--entities it does not find among the show's shots): the publisher takes
+a real run that names no Tractor job as failed (decision 0240). A dry run names none either way."""
 
 from __future__ import annotations
 

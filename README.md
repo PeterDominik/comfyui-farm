@@ -2163,12 +2163,19 @@ Two ways to ask for it:
 | Step | One of the studio's steps (`publish.steps`, `ai` among them); the default is the manifest's `publish.step`, else `publish.default_step` (`ai`) |
 | Nuke template | The workflow's own templates, then the global ones, each named where it comes from (`LTX 2.5 alpha generation / default`, `global / default`); it starts on the workflow's `default`, else its first, else the global `default`. **↻** reloads the list after a template is published |
 | Description | Default `Auto Publish`; ` (ComfyFarm <job>, <user>)` is added to it |
-| Dry run | dispatchGraph `--dry-run`: Daiquiri checks the context and the script, nothing goes to Tractor |
+| Dry run | dispatchGraph `--dry-run`: Daiquiri reads the command and sends nothing to Tractor. A dry run that passed does not say the shot was found: a name dispatchGraph does not find passes it too (decision 0240) |
 
 The frame range is the job's (`--frameRange 1001-1084`). The job's details show its latest
 publish: *sent to Tractor* with the Tractor job id and title, *dry run passed*, or *failed* with
 dispatchGraph's last line. *Publish log* has every publish of the job with the command run and
 dispatchGraph's output. The Queue marks published jobs with **pub**.
+
+A publish is *sent to Tractor* only when dispatchGraph's output names the Tractor job it made.
+dispatchGraph ends without an error when it finds nothing to dispatch for (a name it does not
+find among the show's shots, an asset among them): such a publish is *failed*, and says that
+nothing was sent (decision 0240). A publish to an asset is accepted by the farm's check (decision
+0239) and fails this way for now: the command names an asset as it names a shot, and
+dispatchGraph does not find it so.
 
 ### ShotGrid lookups
 
