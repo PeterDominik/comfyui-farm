@@ -44,6 +44,8 @@ same network publishes to that asset through Daiquiri on every submit.
   for shots, and Houdini's own submit gives dispatchGraph its context through the environment
   instead. A dry run (the node's Dry run, dispatchGraph `--dry-run`) says. If Daiquiri wants an
   asset named another way, `publish.command` is where that goes, and this record gets a successor.
+  **Answered the same evening: it does not.** dispatchGraph looks for `--entities` among shots,
+  passes an asset over in silence, and the dry run passes all the same (decision 0240).
 - An asset and a shot of one show with the same name can't be told apart, by this check or by
   `--entities`. None is known.
 - Such a job's own `info.shot` is the asset's name, with `assets` as its sequence, read from the

@@ -33,6 +33,12 @@ __all__ = ["Publisher", "PublishError"]
 # Show and shot codes as Daiquiri takes them.
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
+# dispatchGraph ends without an error when it finds nothing to dispatch for: it did for an asset given as
+# --entities, which it looks for among shots. No Tractor job was made, so nothing will be published (decision 0240).
+NOTHING_SENT = ("dispatchGraph sent nothing to Tractor: it ended without an error, but its output names no Tractor "
+                "job. It does that when it finds nothing called {shot} in {show} to publish to. Check the name, then "
+                "publish the job again (Publish… in its details). Its output is in the Publish log.")
+
 
 class PublishError(Exception):
     def __init__(self, message: str, status: int = 400):
@@ -306,7 +312,9 @@ class Publisher:
                                 error=f"dispatchGraph failed (exit {code}): {last[:300]}")
         notes = list(self.store.publish(pid).get("notes") or [])
         if not dry and not found.get("tractor_id"):
-            notes.append("dispatchGraph ran, but its output names no Tractor job: check it below")
+            # Never "sent to Tractor" without a Tractor job: the artist would wait for a daily that isn't coming.
+            return self._finish(rec, state="failed", output=out[-20000:], notes=notes,
+                                error=NOTHING_SENT.format(shot=rec["shot"], show=rec["show"]))
         return self._finish(rec, state="dry_run" if dry else "dispatched", output=out[-20000:], notes=notes,
                             tractor_id=found.get("tractor_id"), title=found.get("title"))
 
