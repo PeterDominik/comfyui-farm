@@ -189,7 +189,7 @@ class Workflow(Definition):
         for nid, n in self.template.items():
             if n.get("class_type") in L.VIDEO_LOADERS:
                 problems.append(f"node {nid} '{self.title(nid)}' loads a movie ({n['class_type']}): farm workflows "
-                                f"only take images. Load frames with ComfyFarm Load Images; the farm extracts a "
+                                f"only take images. Load frames with AI Farm Load Images; the farm extracts a "
                                 f"movie's frames itself")
         o = self.outputs
         if o.get("root_node"):
@@ -209,7 +209,7 @@ class Workflow(Definition):
         return sorted(set(problems))
 
     def _check_save_format(self, node: str) -> list[str]:
-        """ComfyFarm Save Image writes .exr at bit_depth 32 and .png otherwise: the farm finds the
+        """AI Farm Save Image writes .exr at bit_depth 32 and .png otherwise: the farm finds the
         frames by writes.frames.ext, so a mismatch would end every job with no frames."""
         n = self.template.get(node) or {}
         bits = (n.get("inputs") or {}).get("bit_depth", "8")
@@ -251,7 +251,7 @@ class Workflow(Definition):
             problems.append(f"{where}: its loader {ad.cls} reads every file in the input's folder: say own_folder: "
                             f"true, so the farm gives it a folder of its own")
         if not port.required and port is not self.port and ad.lists_folder:
-            problems.append(f"{where}: an optional input needs a ComfyFarm loader ({ad.cls} can't be left empty)")
+            problems.append(f"{where}: an optional input needs an AI Farm loader ({ad.cls} can't be left empty)")
         for kind in ("empty", "given"):
             sets = getattr(port, kind)
             if sets and port.required:

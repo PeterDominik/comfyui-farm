@@ -1,4 +1,4 @@
-"""The ComfyFarm node (client/nuke/comfyfarm_node.py): its core without Nuke, and the node
+"""The AI Farm node (client/nuke/comfyfarm_node.py): its core without Nuke, and the node
 itself with a stand-in Nuke that has Groups, knobs and inputs. The real Nuke API is only
 there inside Nuke; these pin what the node does with it.
 
@@ -491,7 +491,7 @@ class TheNode(Base):
                "description": "", "dry_run": True}
         node = self.m.create_node(LAYOUT, raw=raw, job_name="mine", publish_on=True, pub_values=pub)
         self.assertEqual(node.Class(), "Group")
-        self.assertEqual(node.name(), "ComfyFarm_ltx25_layout_render_1")
+        self.assertEqual(node.name(), "AIFarm_ltx25_layout_render_1")
         self.assertIs(node.input(0), plate)                    # the panel's input, by its path
         self.assertEqual(node["p_input_path"].value(), "")     # the Read says the same: follow it
         self.assertEqual(node["p_reference_path"].value(), f"{REF} 1020")   # says more than its Read
@@ -564,9 +564,9 @@ class TheNode(Base):
         self.assertIs(node.PanelModel, importlib.import_module("comfyfarm_panel").PanelModel)
 
     def test_the_tab_menu_by_provider_then_task(self):
-        """ComfyFarm > ComfyUI Local > Video > LTX layout render, the farm's menus for the
+        """AI Farm > ComfyUI Local > Video > LTX layout render, the farm's menus for the
         session's show (decision 0054); Reload first; disabled ones left out."""
-        menu = FakeMenu("ComfyFarm")
+        menu = FakeMenu("AI Farm")
         with mock.patch.dict("os.environ", {"RDO_CURRENT_SHOW": "bri3"}):
             self.m.register_menu(menu)
         self.assertEqual(self.farm.catalog_shows, ["bri3"])
@@ -581,23 +581,23 @@ class TheNode(Base):
         self.assertEqual(len(self.farm.catalog_shows), 2)
 
     def test_a_workflow_the_show_may_not_use_says_why(self):
-        self.m.register_menu(FakeMenu("ComfyFarm"))
+        self.m.register_menu(FakeMenu("AI Farm"))
         made = len(self.groups())
         self.assertIsNone(self.m.create_from_menu("chord_pbr"))
         self.assertEqual(self.nuke.messages[-1],
-                         "ComfyFarm: chord_pbr can't run for show bri3: Not cleared. (Policy rule bri3-alpha-only.)")
+                         "AI Farm: chord_pbr can't run for show bri3: Not cleared. (Policy rule bri3-alpha-only.)")
         self.assertEqual(len(self.groups()), made)
 
     def test_an_older_farm_lists_the_workflows_plainly(self):
         self.farm.tree = None
-        menu = FakeMenu("ComfyFarm")
+        menu = FakeMenu("AI Farm")
         self.m.register_menu(menu)
         self.assertEqual(menu.shape(), ["Reload workflows", "-", "LTX layout render", "CHORD PBR"])
         self.assertEqual(self.m.menu_entries(None, [LAYOUT, dict(CHORD, enabled=False)]),
                          [(("LTX layout render",), "ltx25_layout_render", None)])
 
     def test_a_farm_not_reached(self):
-        menu = FakeMenu("ComfyFarm")
+        menu = FakeMenu("AI Farm")
         with mock.patch.object(farm, "workflows", side_effect=farm.FarmError("down")):
             self.m.register_menu(menu)
         self.assertEqual(menu.shape(), ["Reload workflows (farm not reached)"])
@@ -607,7 +607,7 @@ class TheNode(Base):
         self.assertEqual(self.m.node_label("wan22_i2i", None, "ComfyUI Local"), "ComfyUI Local\nwan22_i2i")
         self.assertEqual(self.m.node_label("wan22_i2i", {"version": "v003", "status": "done"}, "fal.ai"),
                          "fal.ai\nwan22_i2i\nv003 done")
-        self.m.register_menu(FakeMenu("ComfyFarm"))                 # the menus, as at Nuke's start
+        self.m.register_menu(FakeMenu("AI Farm"))                 # the menus, as at Nuke's start
         node = self.m.create_node(LAYOUT, connect={"input": self.read("Plate", SEQ)})
         self.assertEqual(node["label"].value(), "ComfyUI Local\nltx25_layout_render")
         self.assertEqual(node["cf_provider"].value(), "ComfyUI Local")
@@ -663,7 +663,7 @@ class TheNode(Base):
         node["p_prompt"].setValue("rain")
         self.nuke.answer = False
         self.m.submit(node)
-        self.assertEqual(self.nuke.asked, ["ComfyFarm: About $6.00 at fal.ai.\n\nSubmit it for about $6.00?"])
+        self.assertEqual(self.nuke.asked, ["AI Farm: About $6.00 at fal.ai.\n\nSubmit it for about $6.00?"])
         self.assertEqual(self.farm.submitted, [])
         self.assertIn("Not submitted: it wasn't confirmed.", node["cf_note"].value())
         self.nuke.answer = True

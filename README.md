@@ -88,7 +88,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `deploy/comfyui/` | The farm's ComfyUI: `environment.yaml` (versions, node packs, models) and `extra_model_paths.yaml` (see *The farm's ComfyUI*) |
 | `deploy/shotgrid/menu.yaml` | Which shows have the farm in ShotGrid's right-click menu, and the address it posts to (see *ShotGrid right-click*) |
 | `tools/mock_comfyui.py` | Fake ComfyUI for testing without a GPU |
-| `tools/sg_probe.py`, `tools/sg_ami.py` | What ShotGrid holds for a Version (read only); ShotGrid's ComfyFarm right-click menu made to match the farm's, with the pipeline's client or an admin script (see *ShotGrid right-click*) |
+| `tools/sg_probe.py`, `tools/sg_ami.py` | What ShotGrid holds for a Version (read only); ShotGrid's AI Farm right-click menu made to match the farm's, with the pipeline's client or an admin script (see *ShotGrid right-click*) |
 | `tests/` | Unit tests + end-to-end tests against the mock |
 
 ## Deploying
@@ -103,8 +103,8 @@ lists them, and `comfyui sync` installs them; see The farm's ComfyUI): WAS Node 
 Easy-Use, KJNodes, RES4LYF and ComfyUI-LTXVideo, plus
 [ComfyUI-Chord](https://github.com/ubisoft/ComfyUI-Chord) with `chord_v1.safetensors` in
 `ComfyUI/models/checkpoints` for `chord_pbr`. CHORD's weights are under Ubisoft's
-research-only licence. The farm's own nodes (`comfyui_nodes/`: *ComfyFarm Load Images*,
-*ComfyFarm Load Image*, *ComfyFarm Save Image*, *ComfyFarm Pro Alpha*, *ComfyFarm Save Camera*, *ComfyFarm DA3 Head Chunks*) come with this repo; the setup scripts link
+research-only licence. The farm's own nodes (`comfyui_nodes/`: *AI Farm Load Images*,
+*AI Farm Load Image*, *AI Farm Save Image*, *AI Farm Pro Alpha*, *AI Farm Save Camera*, *AI Farm DA3 Head Chunks*) come with this repo; the setup scripts link
 them into ComfyUI (`--comfyui` on Linux, `-ComfyUIDir` on Windows). The tools for EXR and movie inputs come with the Python
 requirements: `oiiotool` (OpenImageIO, with OpenColorIO) and `ffmpeg` (imageio-ffmpeg).
 
@@ -311,7 +311,7 @@ python3 /rdo/bank/comfy_farm/client/houdini/install_for_me.py
 ```
 
 It writes a Houdini package, `comfyfarm.json`, into each of their Houdini preference folders
-(`--version 20.0` names one; `--remove` takes it out again). ComfyFarm is then in the main menu
+(`--version 20.0` names one; `--remove` takes it out again). AI Farm is then in the main menu
 bar, and the panel is also a Python Panel tab. A Rez package can set the same instead.
 
 ### One machine (standalone, Windows)
@@ -851,7 +851,7 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
 - **Automate** (while `shotgrid.automate.enabled` is on): a Daiquiri Automate that runs a workflow
   when a Version changes status, built in four steps, tried on a Version and published to
   ShotGrid; *Published* lists the farm's on every show (see *Automates*).
-- **From ShotGrid:** `/#shotgrid` opens the ComfyFarm button for the bookmarks bar, and how to
+- **From ShotGrid:** `/#shotgrid` opens the AI Farm button for the bookmarks bar, and how to
   drag Versions and Playlists here or right-click them in ShotGrid (see *ShotGrid right-click*).
 - **Queue:** everyone's jobs, live, with how many machines are online, where each runs and what: its
   provider (ComfyUI Local, Python Local, fal.ai…, as Submit's Provider menu names it; decision
@@ -898,12 +898,12 @@ farm.output_pattern(job)                    # /rdo/shows/.../<shot>_alpha_v001.%
 
 ### Nuke panel
 
-The ComfyFarm panel is the dashboard inside Nuke, with the same three tabs: *Submit*, *Queue*
+The AI Farm panel is the dashboard inside Nuke, with the same three tabs: *Submit*, *Queue*
 and *Machines*, and publishing (*Publishing* below). The form is built from the farm's workflow list, so it has the same fields as
 the web page and picks up manifest changes without a client update. It shows the same live
 destination line. Nuke stays usable while jobs run, and a Read node for each finished job is
-created next to its source. Jobs are submitted from the form, or from a ComfyFarm node
-(*ComfyFarm node* below).
+created next to its source. Jobs are submitted from the form, or from an AI Farm node
+(*AI Farm node* below).
 
 **Finding a workflow** works as on the dashboard: type in *Find a workflow* (each word is
 looked for in the name, label, description, task and provider) and pick from the list under
@@ -916,7 +916,7 @@ client's `thumbnail(name)`), asked for in the background and kept for the sessio
 without the WebP image plugin shows "no preview yet" instead. With a farm too old for the
 menus, the panel lists the workflows plainly, as before. Houdini's panel is the same.
 
-**Create placeholders** (next to *Create node*, also *ComfyFarm ▸ Create placeholders…*) adds
+**Create placeholders** (next to *Create node*, also *AI Farm ▸ Create placeholders…*) adds
 the Read nodes a publish template is built on, named as publishing expects for the chosen
 workflow: `Placeholder_Input_<input>` for each image input (reading what the form has for it,
 so the slapcomp can be built on the real plate) and `Placeholder_Output_Comfyui` for the
@@ -933,7 +933,7 @@ installed: the client is standard library only.
 
 ### Houdini panel
 
-The same panel in Houdini (ComfyFarm > Open panel, or a ComfyFarm Python Panel tab), from the
+The same panel in Houdini (AI Farm > Open panel, or an AI Farm Python Panel tab), from the
 same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 0091):
 
 - **From selected** takes the selected render ROP's image (Mantra, Karma, USD Render,
@@ -941,35 +941,35 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   `$F4` and other frame expressions become the farm's `%04d`.
 - **A finished job** becomes a File COP in `/img/comfyfarm` (one per map for texture jobs), and
   its menu in the Queue has **Open in RV**.
-- **Create node** makes a ComfyFarm dispatch node in the ROP network, wired from the selected
+- **Create node** makes an AI Farm dispatch node in the ROP network, wired from the selected
   node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
   Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below). A path in
   the form's input field, typed or taken with From selected, becomes the node's **A path** as it
   stands; with the field empty the node starts as **A placeholder** (below).
-- **Right-click in a ROP network ▸ ComfyFarm ▸ Provider ▸ Task ▸ Workflow** does the same
+- **Right-click in a ROP network ▸ AI Farm ▸ Provider ▸ Task ▸ Workflow** does the same
   without the panel, as Nuke's node graph does (decision 0232). It is Houdini's Tab menu, so
   typing a workflow's name finds it too. Opened on a node's output, the node is wired after that
   node; opened on empty space, after the selected ROP, else left where the menu was opened.
   Nothing is asked: the node is the form, and says what it still needs.
   The menu's entries are shelf tools the client writes from the farm's menus (for the session's
   show) into your Houdini preferences, `toolbar/comfyfarm_workflows.shelf`, so they are there when
-  Houdini starts. They are written again when the panel connects, from **ComfyFarm ▸ Refresh the
+  Houdini starts. They are written again when the panel connects, from **AI Farm ▸ Refresh the
   workflows menu**, and from the menu's own **Refresh this menu from the farm**, which is all a
   new install has until it is picked once. A workflow the farm dropped stays listed until Houdini
   restarts, and says so when picked.
-- **Right-click a ROP ▸ ComfyFarm: add an AI node after this…** shows the same tree in a dialog
+- **Right-click a ROP ▸ AI Farm: add an AI node after this…** shows the same tree in a dialog
   (decision 0210): a node's own right-click menu can't nest entries that change with the farm.
 
-#### The ComfyFarm dispatch node
+#### The AI Farm dispatch node
 
-A `dispatch_graph_rdo` named `comfyfarm_<workflow>` running the farm's Houdini graph,
+A `dispatch_graph_rdo` named `aifarm_<workflow>` running the farm's Houdini graph,
 `comfyfarm_houdini` (`shotgrid.automate.houdini_graph`; Daiquiri's `comfyfarm_trigger` is left as
-it is, decision 0198). The node is a form (decision 0231): its ComfyFarm folder comes first and
+it is, decision 0198). The node is a form (decision 0231): its AI Farm folder comes first and
 reads like the panel's submission form, and the pipeline's Graph folder (the graph's path and its
 option rows) is hidden, because the farm writes those from the form.
 
-| In the ComfyFarm folder | What it is |
+| In the AI Farm folder | What it is |
 |---|---|
 | Workflow | the workflow's name |
 | Input | where the frames come from (the table below) |
@@ -1075,7 +1075,7 @@ the job as told (`info.published_inputs` in `GET /api/v1/jobs/{id}`) and writes 
 job's provenance file (`inputs.published`). Run again keeps it: the same frames are the same
 publish. The farm asks ShotGrid nothing for it and plans nothing from it.
 
-**A render wired in twice is refused.** A render wired into the ComfyFarm node and into a
+**A render wired in twice is refused.** A render wired into the AI Farm node and into a
 dispatch node above it (the slapcomp) would get a version for each in one submit. The check says
 which wire to take away: the node runs after the slapcomp anyway, and can read that render as a
 placeholder (its Type and its Publish), which needs no wire.
@@ -1092,9 +1092,9 @@ with nothing to find it by, a form the farm refused, the client not loaded in th
 the graph's job fails with that sentence in its Tractor log (decision 0214).
 
 ```
-renders -> merge -> dispatch_nuke_rdo -> comfyfarm_<wf> -> tractor_rdo         after the slapcomp
+renders -> merge -> dispatch_nuke_rdo -> aifarm_<wf> -> tractor_rdo         after the slapcomp
 renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 beside it
-                \-> comfyfarm_<wf> ---/
+                \-> aifarm_<wf> ---/
 ```
 
 **The graph** is in the repository, `graphs/comfyfarm_houdini/`: the graph file (written by its
@@ -1137,7 +1137,7 @@ Install: *Deploying → Artists (Houdini)*.
 
 1. Prerender the plate to a PNG sequence with a Write node (`…/name.%04d.png`), with the
    colour baked in the way the workflow expects. The farm reads the PNGs exactly as they are.
-2. Open the panel (*ComfyFarm → Open panel*, or *Windows → Custom → ComfyFarm*). On the
+2. Open the panel (*AI Farm → Open panel*, or *Windows → Custom → AI Farm*). On the
    *Submit* tab, pick the *Provider*, the *Task* and the *Workflow* (ComfyUI Local → Masking →
    SAM3; the farm's menus, see *Menus: providers and tasks*). The card under them says what
    it does, where it runs, whether its inputs leave Rodeo (off-site), and why the session's
@@ -1171,30 +1171,30 @@ read, not yet seen in one), and the step as `RDO_CURRENT_STEP` when it's one of 
 Everything can be changed. A field you've typed in stays as it is while the input path names
 the same shot; a path naming another show, shot or asset fills them again. *Publish to* has three
 filter buttons, asset, sequence and shot, and one field whose list is the show's, each entry with
-its icon (decision 0242); **↻** reloads it. The ComfyFarm node's Publish knobs have the same as a
+its icon (decision 0242); **↻** reloads it. The AI Farm node's Publish knobs have the same as a
 menu, *Publish to* Asset / Sequence / Shot, with the name beside it. *Publish log* (right-click)
 shows every publish of the job with the command and Daiquiri's output.
 
 Movies: a Read of a `movhistory` `.mov` sends the whole movie. The farm numbers its frames
 from the timecode and drops the slate, as it does from the dashboard.
 
-### ComfyFarm node
+### AI Farm node
 
 A workflow can also be a node in the script: a Group with the workflow's fields as knobs,
 its image inputs as input arrows, and its result as its output (decision 0051).
 
 - **Make one:** in the panel, fill in the form and click *Create node* (the node gets the
   form's values and is wired to the Read the input came from), or press Tab in the node
-  graph and pick *ComfyFarm → <provider> → <task> → <workflow>*, e.g. *ComfyFarm → ComfyUI
+  graph and pick *AI Farm → <provider> → <task> → <workflow>*, e.g. *AI Farm → ComfyUI
   Local → Masking → SAM3* (the farm's defaults, wired to the selected Read/Write nodes).
   *Reload workflows*, at the top of that menu, asks the farm again.
   - The menus are the farm's for the Nuke session's show. A workflow that show may not use
     is listed *(not on this show)*, and picking it says why instead of making the node.
   - Hidden workflows (the GPU test) aren't listed. A farm without the menus lists the
-    workflows straight under *ComfyFarm*.
+    workflows straight under *AI Farm*.
 - **Its label** names its provider, then its workflow, then the picked version: *ComfyUI
   Local / ltx25_layout_render / v003 done*.
-- **Its picture**, the workflow's (as in the panel), is at the top of its ComfyFarm tab and is
+- **Its picture**, the workflow's (as in the panel), is at the top of its AI Farm tab and is
   its icon in the node graph. Nuke reads them as files: each artist's copy is in
   `~/.nuke/comfyfarm_pictures/` (PNGs made from the farm's `thumbnail.webp`, asked for once a
   session). Nodes made before this get it with *Refresh* (the icon) or *Rebuild* (both).
@@ -1412,11 +1412,11 @@ from frame to frame, and solves the shot's camera.
 | `output_path` | show default | Root folder: `<this>/<shot>/<source>.da3cam_vNNN.<frame>.exr`, and `<source>.da3cam_vNNN.nk` beside them |
 
 - **Depth:** 32-bit float EXRs, one `Y` channel, DA3's raw depth, no preview movie.
-- **Memory:** *ComfyFarm DA3 Head Chunks* makes DA3's depth head turn 8 frames at a time into
+- **Memory:** *AI Farm DA3 Head Chunks* makes DA3's depth head turn 8 frames at a time into
   depth (it did the whole shot at once, which ran a 24 GB card out of memory at 153 frames);
   the backbone and the camera still see every frame. DA3 runs at fp32: ComfyUI's DA3 stops on a
   dtype mismatch at 16 bits in multi-view mode.
-- **Camera:** *ComfyFarm Save Camera* writes one animated Camera2 in a `.nk`, keyed on the
+- **Camera:** *AI Farm Save Camera* writes one animated Camera2 in a `.nk`, keyed on the
   shot's frames: File › Import Script in Nuke, or paste it. DA3's OpenCV axes are turned to
   Nuke's (y up, looking down -z), as ComfyUI's own DA3 mesh is; `rot_order ZXY`; a 36 mm wide
   filmback with the focal length from DA3's field of view. The camera's moves and the depth
@@ -1456,14 +1456,14 @@ nodes. Each machine needs `Flux2/flux-2-klein-base-4b-fp8.safetensors` (diffusio
 | `pick_frame` | first frame | The frame number SAM3 looks for the subject on. Give one where it is clearly visible if it enters later; it is tracked backward as well as forward from there |
 | `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.matte_vNNN.<frame>.png`. Same rules as above |
 
-The alpha comes out as 16-bit grey PNGs (*ComfyFarm Save Image* with `bit_depth` 16), one
+The alpha comes out as 16-bit grey PNGs (*AI Farm Save Image* with `bit_depth` 16), one
 per input frame, at the input's size. Fixed in the workflow: Best quality (two LTX passes,
 the second on a plate with everything but the subject painted out), 24 fps, seed 42,
 SAM3 threshold 0.3. Plates bigger than 1920×1088 are matted at that size (LTX alpha-gen's)
 and the alpha is scaled up to theirs.
 
 It runs [Comfy Pro Alpha Generator](https://github.com/rik-python/ComfyUI-Comfy-Pro-Alpha-Generator)
-(GPL-3.0) without its picker: *ComfyFarm Pro Alpha* (`comfyui_nodes/comfyfarm_nodes/pro_alpha.py`)
+(GPL-3.0) without its picker: *AI Farm Pro Alpha* (`comfyui_nodes/comfyfarm_nodes/pro_alpha.py`)
 asks SAM3 for the subject on the pick frame, writes the picks the picker would, and adds the
 generator to the graph. What each machine needs on top of LTX 2.5:
 
@@ -2099,7 +2099,7 @@ retention:
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
 | GET | `/api/v1/shotgrid/projects/{show}/entities?refresh=` | What a publish can go to: the shots, `sequences` (ShotGrid's and the shots') and `assets` `[{code, type, status}]` |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
-| POST | `/api/v1/automates/dispatch` | Houdini's ComfyFarm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
+| POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
 | GET | `/api/v1/automates?show=` | Every Daiquiri Automate running the farm's graph (or one show's): `automates` `[{id, url, show, name, status, on, held, workflow, owner, mine, spec…}]` (`spec`: the form that wrote it), `can_publish`, `why` |
@@ -2166,7 +2166,7 @@ Two ways to ask for it:
 | Show, Publish to | Filled in from the input path until you type in them, and again when a new input path names another show, shot or asset (in Nuke, the session's `RDO_CURRENT_*` when the path names none); empty: the ones the input path names. *Publish to* is an asset, a sequence or a shot of the show (decision 0242): its filter buttons choose what its list holds, and the kind of the one picked goes with the publish (`kind`). A shot or an asset is Daiquiri's `--entities` (an asset with `--batch-assets`, 0241); a sequence gets one Version linked to it (`publish.sequence_flag`). Only shows with a folder on disk (`publish.show_folder`, `/rdo/shows/<show>`) are published to |
 | Step | One of the studio's steps (`publish.steps`, `ai` among them); the default is the manifest's `publish.step`, else `publish.default_step` (`ai`) |
 | Nuke template | The workflow's own templates, then the global ones, each named where it comes from (`LTX 2.5 alpha generation / default`, `global / default`); it starts on the workflow's `default`, else its first, else the global `default`. **↻** reloads the list after a template is published |
-| Description | Default `Auto Publish`; ` (ComfyFarm <job>, <user>)` is added to it |
+| Description | Default `Auto Publish`; ` (AI Farm <job>, <user>)` is added to it |
 | Dry run | dispatchGraph `--dry-run`: Daiquiri reads the command and sends nothing to Tractor. A dry run that passed does not say the shot was found: a name dispatchGraph does not find passes it too (decision 0240) |
 
 The frame range is the job's (`--frameRange 1001-1084`). The job's details show its latest
@@ -2258,12 +2258,12 @@ it unusable for workflows without that input (listed so, with why).
 **Publishing a template** (anyone can; every version is kept):
 
 - **In Nuke:** start from the panel's *Create placeholders* (the workflow's input and output
-  Reads), or build the comp on a real ComfyFarm output (the panel's Read), save the script,
-  then *ComfyFarm ▸ Save as Nuke Publish Template…*. A selected Read is renamed
+  Reads), or build the comp on a real AI Farm output (the panel's Read), save the script,
+  then *AI Farm ▸ Save as Nuke Publish Template…*. A selected Read is renamed
   `Placeholder_Output_Comfyui` if the script has none (asked first). Pick the workflow (it
   starts on the one the Read came from) or *global*, and a name (`default` is the one
   publishing starts with). The whole saved script is published.
-- *ComfyFarm ▸ Open Nuke Publish Template…* opens a copy of one to edit (in `~/.nuke/comfyfarm_templates`);
+- *AI Farm ▸ Open Nuke Publish Template…* opens a copy of one to edit (in `~/.nuke/comfyfarm_templates`);
   *Save as Nuke Publish Template…* then offers to save it back to the same one.
 - **From the Python client:** `save_template(scope, name, text)` (`client/comfyfarm_client.py`).
 
@@ -2355,17 +2355,17 @@ acescg_map1_noTile_defState_color01.1001.0000.exr
   PNGs, so the farm copies that grey into R, G and B of the EXR. The same goes for
   greyscale EXR inputs. Asked for `R,G,B` it doesn't have, oiiotool writes 0 and only
   warns. That warning now fails the job, so a map can't silently come out black.
-- **Saving the maps.** The workflow saves its maps with *ComfyFarm Save Image*, from
+- **Saving the maps.** The workflow saves its maps with *AI Farm Save Image*, from
   `comfyui_nodes/` in this repo.
   - It's a drop-in for WAS *Image Save*: the same `output_path` and `filename_prefix`
     inputs and the same file names.
   - It skips WAS's history: each WAS save re-checked every file it had ever saved (on the
     show share, one network request each) and rewrote its `was_history.json`. That took
-    about 0.4 s per map. ComfyFarm Save Image also writes uncompressed (`compress_level` 0).
+    about 0.4 s per map. AI Farm Save Image also writes uncompressed (`compress_level` 0).
   - Rounding to 8-bit is done on the GPU.
 - **8-bit in between.** The maps are 8-bit PNGs between ComfyUI and the farm, so they
   carry 8 bits of precision even in the EXRs. Height can show steps when used for
-  displacement. ComfyFarm Save Image can now write 16-bit PNGs (`bit_depth` 16) and float
+  displacement. AI Farm Save Image can now write 16-bit PNGs (`bit_depth` 16) and float
   EXRs (`bit_depth` 32, decision 0076); CHORD's graph still saves 8-bit.
 - **CHORD works at 1024×1024, so textures are scaled to 1024 first.** ComfyUI-Chord
   resizes the texture to 1024² for the model and for Normal to Height anyway, then resizes
@@ -2412,7 +2412,7 @@ tiles than its input's `per_run` (4 for `chord_pbr`) is submitted as a **set**:
   Retry failed can finish the set later.
 - **Tiles of different sizes go in different batches**, even in a set smaller than the
   batch size: one run's images go through the model as one batch, so they must all be the
-  same size (ComfyFarm Load Images refuses a mix; VHS would crop them to one size).
+  same size (AI Farm Load Images refuses a mix; VHS would crop them to one size).
 - **Timing on the farm machine** (4K EXR tiles at `work_resolution` 1024): 1 tile 5 s,
   2 tiles 8 s, 3 tiles 11 s, 4 tiles 15 s, 5 tiles 18 s. That's about 2 s per run plus
   3.3 s per tile, so batches of 4 cost 3.75 s a tile. 591 tiles take roughly 35 minutes.
@@ -2681,7 +2681,7 @@ Three ways to bring a Version or a Playlist from ShotGrid to the farm (the dashb
 can do.
 
 ```
-right-click ▸ ComfyFarm Open ▸   every workflow with an image input
+right-click ▸ AI Farm Open ▸   every workflow with an image input
 ```
 
 | Picked in ShotGrid | Opens |
@@ -2698,7 +2698,7 @@ right-click ▸ ComfyFarm Open ▸   every workflow with an image input
   the Automate tab), `shotgrid: {menu: false}` out of the menu alone (an Automate may run it,
   decision 0090), `shotgrid: {title: …}` names it in the menu.
 - **Submit folders, off for now.** `menus: [open, submit, publish]` in `menu.yaml` adds
-  *ComfyFarm Submit ▸* and *ComfyFarm Submit + Publish ▸*, for the workflows a Version alone
+  *AI Farm Submit ▸* and *AI Farm Submit + Publish ▸*, for the workflows a Version alone
   can run (one required input taking frames, every other field optional: LTX 2.5 alpha
   generation; CHORD's manifest keeps it out with `shotgrid: {submit: false}`, as Versions are
   mostly plates and precomps, not UDIM tiles). One Version is then submitted at once with the
@@ -2711,7 +2711,7 @@ right-click ▸ ComfyFarm Open ▸   every workflow with an image input
 - ShotGrid is on https and the farm on http, so Chrome warns that the form isn't secure
   (*Send anyway*), every time, until the manager has https (planned).
 
-**The ComfyFarm button:** a bookmarklet. Drag it from the *From ShotGrid* dialog onto the
+**The AI Farm button:** a bookmarklet. Drag it from the *From ShotGrid* dialog onto the
 browser's bookmarks bar once; then click it on a ShotGrid page with a Version or a Playlist
 open. It reads the page's address: a Version's or Playlist's own page (`/detail/Version/<id>`),
 one open over a page (`#Version_<id>`), the Media Center (`type=Version&id=…`, or a playlist
@@ -2754,7 +2754,7 @@ PYTHONPATH=. $(cat run/python) tools/sg_ami.py --farm http://wrk1125l.rodeofx.co
 
 - It reads the farm's menu, then creates the items ShotGrid doesn't have, changes those that
   differ (title, folder, order, shows' projects), and deletes any other item posting to the
-  farm (the first *Send to ComfyFarm* pair included). Run again, it changes nothing.
+  farm (the first *Send to AI Farm* pair included). Run again, it changes nothing.
 - It reads ActionMenuItem's fields first, and stops when the menu has problems (a show
   ShotGrid doesn't have, a workflow that isn't on the farm) or the site can't hold folders.
 - `--remove --apply` deletes every item posting to the farm. `--pipeline-path <folder>`
@@ -2781,7 +2781,7 @@ itself, so nobody has to after a change:
   `menu.yaml`'s first show, else the one the last good sync used):
   `source …/rdo_rez_launcher/current/env/set_context.sh raa && /rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez env rdo_publish_pipeline -- python tools/sg_ami.py --pipeline --menu-json <menu> --apply`
 - **No shows in `menu.yaml`** (every line under `shows:` commented out) takes every
-  ComfyFarm item off ShotGrid at the next sync (decision 0067). The pipeline's context still
+  AI Farm item off ShotGrid at the next sync (decision 0067). The pipeline's context still
   needs a show: `menu_sync.show`, else the one the last good sync used, which the manager
   keeps in `<data>/shotgrid_menu_sync.json`. Put the shows back to bring the menu back. To
   hide a few workflows rather than the whole menu, use `disabled_workflows` (*Turning a
@@ -2833,7 +2833,7 @@ its title (decision 0202).
 3. **Try it on a Version:** a Version link or id. The farm says whether the Automate would fire
    for it, for what it can read (the step, the shot; the publish type is Daiquiri's to check),
    and does the dry run of the job the graph would ask for. Nothing is queued.
-4. **Name and publish:** the name (`ComfyFarm - <workflow> - <prompt>` unless changed, one per
+4. **Name and publish:** the name (`AI Farm - <workflow> - <prompt>` unless changed, one per
    show) and a description. *Publish* creates it in ShotGrid as **Approved**, with you as its job
    owner: Daiquiri runs it from the next flip. After that, or when it was opened with *Edit*,
    the button is *Save changes* (*Make a new one instead* starts a new one from the form).
@@ -3498,7 +3498,7 @@ outputs:                       # nodes the gateway points at each job's versione
   - `takes: images`: a batch of frames (a sequence, a movie's frames, a still as a batch
     of one). `frames: {max: N}` refuses longer inputs. In texture workflows, `per_run`
     is the most tiles one run takes (more make a set; see *Large textures*).
-  - `takes: image`: exactly one image, for ComfyFarm Load Image. A sequence or movie must
+  - `takes: image`: exactly one image, for AI Farm Load Image. A sequence or movie must
     name its frame (`…/plate.%04d.png 1050`); without one it's refused with the frames it
     has. The output is numbered like that frame.
   - `takes: video`: a clip sent as one MP4, for an API definition's primary input only
@@ -3530,9 +3530,9 @@ outputs:                       # nodes the gateway points at each job's versione
   them would be overwritten on every job, which is why the output folder is its own type
   rather than a param pointed at `OUTPUT_PATH`.
 - **The loader** (`sequence.loader`) is the node that reads the input:
-  - `ComfyFarmLoadImage` (*ComfyFarm Load Image*): one image, for `takes: image`. It gets
+  - `ComfyFarmLoadImage` (*AI Farm Load Image*): one image, for `takes: image`. It gets
     a file, or a pattern and its frame.
-  - `ComfyFarmLoadImages` (*ComfyFarm Load Images*, from `comfyui_nodes/`): gets the exact
+  - `ComfyFarmLoadImages` (*AI Farm Load Images*, from `comfyui_nodes/`): gets the exact
     files, a frame pattern plus a frame list (`1001-1158`, `1001,1002,1011`). Nothing else in
     the folder matters, a missing frame stops the run, and images of different sizes are
     refused rather than cropped. Its `path` also takes a range as copied from Nuke
@@ -3632,7 +3632,7 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   - Jobs of an agent that stops checking in, or whose ComfyUI stays unreachable, for 5
     minutes are requeued.
 - **Pin WAS Node Suite.** `ltx25_alpha_gen` saves frames with WAS *Image Save* using its
-  `output_path` input (`chord_pbr` uses *ComfyFarm Save Image* instead). The current WAS release replaced that input with a sandboxed
+  `output_path` input (`chord_pbr` uses *AI Farm Save Image* instead). The current WAS release replaced that input with a sandboxed
   `root` setting. Don't update WAS on the farm machine without re-testing; the preflight
   check flags it if it happens.
 - **This workflow's outputs are at the working resolution** (1088 on the shorter side, fixed

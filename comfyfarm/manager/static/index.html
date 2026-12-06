@@ -289,7 +289,7 @@
   #batchTable .b-job .badge { font-size: 10px; padding: 1px 6px; }
   #batchLog { border-top: 1px solid var(--line); font-size: 12px; max-height: 260px; overflow-y: auto; }
   #batchLog:empty { display: none; }
-  /* From ShotGrid (shotgrid.js): the dialog with the ComfyFarm button, the hint while a link is dragged over */
+  /* From ShotGrid (shotgrid.js): the dialog with the AI Farm button, the hint while a link is dragged over */
   #sgDialog { max-width: 620px; }
   .sgbody { padding: 4px 18px 14px; font-size: 13px; }
   .sgbody h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 4px; }
@@ -1249,8 +1249,8 @@
   <div class="sgbody">
     <p>A ShotGrid Version opens the <b>Submit</b> form with it as the input; a Playlist, or several Versions, open
       <b>Batch Submit</b> with a row each. Nothing is sent until you submit.</p>
-    <h3>The ComfyFarm button</h3>
-    <p>Drag this onto your browser's bookmarks bar (once): <a id="sgButton" class="bookmarklet" href="#" title="Drag me onto the bookmarks bar">ComfyFarm</a>
+    <h3>The AI Farm button</h3>
+    <p>Drag this onto your browser's bookmarks bar (once): <a id="sgButton" class="bookmarklet" href="#" title="Drag me onto the bookmarks bar">AI Farm</a>
       <span class="muted" id="sgButtonMsg"></span></p>
     <p>Then on a ShotGrid page with a Version or a Playlist open (its own page, its overlay, the Media Center), click it.
       It reads the page's address, so on a page that lists many, open the Version first, or drag it here instead.
@@ -1260,7 +1260,7 @@
       Dropped on a field, it's pasted there as its link.</p>
     <h3>Right-click in ShotGrid</h3>
     <p>Where your show has it (README: ShotGrid right-click), a Version's or a Playlist's right-click menu has
-      <b>ComfyFarm Open ▸</b> with the workflows: one Version opens the Submit form, several or a Playlist Batch Submit,
+      <b>AI Farm Open ▸</b> with the workflows: one Version opens the Submit form, several or a Playlist Batch Submit,
       the workflow picked and <i>Publish when done</i> ticked (for a workflow that publishes).</p>
   </div>
 </dialog>
@@ -1385,11 +1385,11 @@ window.addEventListener("hashchange", () => { if (!deepLink(location.hash)) show
 // <link or id>&workflow=<name> opens Batch Submit with the playlist loaded, ?versions=<id>,…
 // with those Versions (publish=1: Publish ticked; send=1: asks to send them once checked);
 // /#queue?job=<id> shows a job. user=<login> is the user when none is entered yet.
-// ShotGrid's right-click, the ComfyFarm button and links dropped on the page come this way
+// ShotGrid's right-click, the AI Farm button and links dropped on the page come this way
 // (shotgrid.js), as do links in messages.
 let pendingDeep = null, pendingBatch = null;
 function deepLink(hash) {
-  if (hash === "#shotgrid") {                       // the From ShotGrid dialog (shotgrid.js): the ComfyFarm button
+  if (hash === "#shotgrid") {                       // the From ShotGrid dialog (shotgrid.js): the AI Farm button
     state.sgDialog = true; showTab(store.get("comfyfarm.tab") || "submit"); window.sgOpen?.();
     return true;
   }

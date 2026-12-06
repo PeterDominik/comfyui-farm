@@ -1,4 +1,4 @@
-"""ComfyFarm panel for Nuke and Houdini: submit and track farm jobs without the web browser.
+"""AI Farm panel for Nuke and Houdini: submit and track farm jobs without the web browser.
 
 The panel builds its form from the farm's workflow definitions, so it shows the same
 fields as the web dashboard and stays in sync when a workflow changes. Artists
@@ -1295,7 +1295,7 @@ if QtWidgets is not None:
             self.msg_label.setWordWrap(True)
             self.msg_label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
             self.node_btn = QtWidgets.QPushButton("Create node")
-            self.node_btn.setToolTip("A ComfyFarm node for this workflow in the script, with the form as filled "
+            self.node_btn.setToolTip("An AI Farm node for this workflow in the script, with the form as filled "
                                      "in: submit, version and publish from the node")
             self.node_btn.setEnabled(getattr(host, "create_node", None) is not None)
             self.node_btn.clicked.connect(lambda *_: self._create_node())
@@ -1874,7 +1874,7 @@ if QtWidgets is not None:
                 confirm = getattr(error, "confirm", None)
                 if confirm and yes is None:
                     # It costs the policy's budgets.confirm_above or more: asked, then sent again (0060).
-                    answer = QtWidgets.QMessageBox.question(self, "ComfyFarm", PanelModel.yes_question(confirm))
+                    answer = QtWidgets.QMessageBox.question(self, "AI Farm", PanelModel.yes_question(confirm))
                     if answer != QtWidgets.QMessageBox.Yes:
                         self._message("Not submitted: it wasn't confirmed.", True)
                         return
@@ -1915,7 +1915,7 @@ if QtWidgets is not None:
             except Exception as e:  # noqa: BLE001 - shown in the panel
                 self._message(f"Couldn't create the node: {e}", True)
                 return
-            self._message(f"Created {name}: {getattr(host, 'CREATED_TIP', 'submit from its ComfyFarm tab')}.")
+            self._message(f"Created {name}: {getattr(host, 'CREATED_TIP', 'submit from its AI Farm tab')}.")
 
         def _create_placeholders(self):
             """Create placeholders: Reads named as publishing expects for this workflow's inputs
@@ -2072,7 +2072,7 @@ if QtWidgets is not None:
                                                              lambda _r, e: self._after_action(e)))
             if job.get("error"):
                 err = menu.addAction("Show error")
-                err.triggered.connect(lambda *_: QtWidgets.QMessageBox.warning(self, "ComfyFarm", job["error"]))
+                err.triggered.connect(lambda *_: QtWidgets.QMessageBox.warning(self, "AI Farm", job["error"]))
             run = getattr(menu, "exec", None) or getattr(menu, "exec_")
             run(self.table.viewport().mapToGlobal(pos))
 
@@ -2083,7 +2083,7 @@ if QtWidgets is not None:
             def opened(options, error):
                 why = str(error) if error else options.get("why")
                 if why:
-                    QtWidgets.QMessageBox.warning(self, "ComfyFarm", why)
+                    QtWidgets.QMessageBox.warning(self, "AI Farm", why)
                     return
                 info = job.get("info") or {}
                 last = job.get("publish") or info.get("publish_request")
@@ -2178,7 +2178,7 @@ def main() -> int:
         return 1
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
     w = ComfyFarmPanel()
-    w.setWindowTitle("ComfyFarm")
+    w.setWindowTitle("AI Farm")
     w.resize(900, 700)
     w.show()
     run = getattr(app, "exec", None) or getattr(app, "exec_")

@@ -1,6 +1,6 @@
 """tools/sg_ami.py, which makes ShotGrid's right-click menu match the farm's (chunk 13c): a
 dry run changes nothing; --apply creates, changes and deletes Action Menu Items to match
-GET /api/v1/shotgrid/menu (the old "Send to ComfyFarm" pair included); running it again
+GET /api/v1/shotgrid/menu (the old "Send to AI Farm" pair included); running it again
 changes nothing; --remove takes them all away; the script's key is never printed; with an
 admin script, or the pipeline's own client (--pipeline). Against a stand-in ShotGrid, a
 stand-in rdo_publish_pipeline and the farm's real menu (built here, not fetched)."""
@@ -57,9 +57,9 @@ class FakeShotGrid:
     def __init__(self, schema=None):
         self.schema = dict(SCHEMA if schema is None else schema)
         # The pair made on 2026-11-08 (chunk 13), and somebody else's item.
-        self.items = {374: {"title": "Send to ComfyFarm", "url": AMI, "entity_type": "Version", "selection_required": True,
+        self.items = {374: {"title": "Send to AI Farm", "url": AMI, "entity_type": "Version", "selection_required": True,
                             "projects": [{"type": "Project", "id": 6449, "name": "raa"}]},
-                      375: {"title": "Send to ComfyFarm", "url": AMI, "entity_type": "Playlist", "selection_required": True,
+                      375: {"title": "Send to AI Farm", "url": AMI, "entity_type": "Playlist", "selection_required": True,
                             "projects": [{"type": "Project", "id": 6449, "name": "raa"}]},
                       12: {"title": "Rdo Sync", "url": "http://rdo-sync/ami", "entity_type": "Version"}}
         self.writes: list[tuple] = []
@@ -123,18 +123,18 @@ class Sync(unittest.TestCase):
     def test_a_dry_run_changes_nothing(self):
         code, text = self.run_it()
         self.assertEqual((code, self.sg.writes), (0, []), text)
-        self.assertIn("ComfyFarm Submit ▸\n  BiRefNet background removal  on Version  [raa]: would create\n"
+        self.assertIn("AI Farm Submit ▸\n  BiRefNet background removal  on Version  [raa]: would create\n"
                       "  BiRefNet matte (pick the model)  on Version  [raa]: would create\n"
                       "  Depth Anything 3 depth (normalised)  on Version  [raa]: would create\n"
                       "  Depth Anything 3 depth (raw)  on Version  [raa]: would create\n"
                       "  LTX 2.5 alpha generation  on Version  [raa]: would create\n"
                       "  MultiMatte (soft matte from a prompt)  on Version  [raa]: would create", text)
-        self.assertIn("ComfyFarm Submit + Publish ▸\n  BiRefNet background removal  on Version  [raa]: would create\n"
+        self.assertIn("AI Farm Submit + Publish ▸\n  BiRefNet background removal  on Version  [raa]: would create\n"
                       "  BiRefNet matte (pick the model)  on Version  [raa]: would create\n"
                       "  Depth Anything 3 depth (normalised)  on Version  [raa]: would create\n"
                       "  Depth Anything 3 depth (raw)  on Version  [raa]: would create\n"
                       "  LTX 2.5 alpha generation  on Version  [raa]: would create", text)
-        self.assertIn("'Send to ComfyFarm' on Playlist: would delete ActionMenuItem 375", text)
+        self.assertIn("'Send to AI Farm' on Playlist: would delete ActionMenuItem 375", text)
         self.assertIn("Only in Open: CHORD PBR maps from a diffuse texture (shotgrid: {submit: false} in its manifest); "
                       "Flux 2 Klein 4B edit (it takes one image, so a Version's frame has to be picked; it needs "
                       "Prompt); LTX 2.5 layout to render (it also needs", text)
@@ -147,7 +147,7 @@ class Sync(unittest.TestCase):
         self.assertEqual(len(made), 38)
         self.assertEqual(made[4]["list_order"] // 100, 1)                    # Submit's hundred, then its place
         self.assertEqual(made[4], {"title": "LTX 2.5 alpha generation", "url": AMI + "?action=submit&workflow=ltx25_alpha_gen",
-                                   "entity_type": "Version", "folder": "ComfyFarm Submit",
+                                   "entity_type": "Version", "folder": "AI Farm Submit",
                                    "list_order": made[4]["list_order"],
                                    "selection_required": True, "projects": [{"type": "Project", "id": 6449}]})
         self.assertEqual(sorted(w[1] for w in self.sg.writes if w[0] == "delete"), [374, 375])
@@ -177,10 +177,10 @@ class Sync(unittest.TestCase):
         self.menu = menu(menus=("open",))
         code, text = self.run_it()
         self.assertIn("0 to create, 0 to change, 12 to delete, 26 as they are.", text)
-        self.assertIn("ComfyFarm Submit ▸ 'LTX 2.5 alpha generation' on Version: would delete", text)
+        self.assertIn("AI Farm Submit ▸ 'LTX 2.5 alpha generation' on Version: would delete", text)
         self.assertNotIn("Only in Open", text)                                # no Submit folders to be left out of
         code, text = self.run_it("--apply")
-        self.assertEqual(sorted({i.get("folder") for i in self.sg.items.values()} - {None}), ["ComfyFarm Open"])
+        self.assertEqual(sorted({i.get("folder") for i in self.sg.items.values()} - {None}), ["AI Farm Open"])
         self.assertEqual([w[0] for w in self.sg.writes[n:]], ["delete"] * 12)
 
     def test_refused(self):

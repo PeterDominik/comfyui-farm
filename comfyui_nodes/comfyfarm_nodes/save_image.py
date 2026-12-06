@@ -1,4 +1,4 @@
-"""ComfyFarm Save Image: writes images where the farm gateway picks them up.
+"""AI Farm Save Image: writes images where the farm gateway picks them up.
 
 A drop-in for WAS "Image Save" in farm workflows: the same output_path and
 filename_prefix inputs, the same file names (<prefix>_0001.png, ...) and the same two
@@ -190,7 +190,7 @@ class ComfyFarmSaveImage:
     RETURN_NAMES = ("images", "files")
     FUNCTION = "save"
     OUTPUT_NODE = True
-    CATEGORY = "ComfyFarm"
+    CATEGORY = "AI Farm"
     DESCRIPTION = __doc__
 
     def save(self, images, output_path, filename_prefix, compress_level=0, bit_depth="8"):

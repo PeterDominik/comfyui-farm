@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- ComfyFarm in a ROP's right-click menu (this folder is on HOUDINI_PATH; Houdini adds it to
+<!-- AI Farm in a ROP's right-click menu (this folder is on HOUDINI_PATH; Houdini adds it to
      its own OPmenu.xml): pick a farm workflow, and its node is wired after the ROP. -->
 <menuDocument>
   <menu>
     <separatorItem/>
     <scriptItem id="comfyfarm_add_after">
-      <label>ComfyFarm: add an AI node after this...</label>
+      <label>AI Farm: add an AI node after this...</label>
       <context>
         <expression>kwargs["node"].type().category().name() == "Driver"</expression>
       </context>

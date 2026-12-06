@@ -5,7 +5,7 @@
 //   a Playlist          /#batch?playlist=<its link>      Batch Submit, a row per Version
 //   several Versions    /#batch?versions=<id>,<id>,…     Batch Submit, a row each
 //
-// - The ComfyFarm button: a bookmarklet, dragged once onto the bookmarks bar. Clicked on a
+// - The AI Farm button: a bookmarklet, dragged once onto the bookmarks bar. Clicked on a
 //   ShotGrid page, it reads the page's address for the Version or Playlist open there.
 // - A Version's or Playlist's name (a link) dragged from ShotGrid and dropped on this page.
 // - ShotGrid's own right-click, an Action Menu Item (tools/sg_ami.py) that posts to
@@ -13,7 +13,7 @@
 //
 // Nothing is sent from here: the form or the table opens filled in, checked as ever.
 // Loaded after the dashboard's own script, whose helpers it uses ($, esc, api, deepLink).
-// Its entry point: sgInit() once the dashboard is up. The dialog with the ComfyFarm button
+// Its entry point: sgInit() once the dashboard is up. The dialog with the AI Farm button
 // opens at /#shotgrid (no button for it on the page).
 "use strict";
 
@@ -34,7 +34,7 @@ function sgButton(farm) {
     || pick(q.get("type") || q.get("entity_type"), q.get("id") || q.get("entity_id"))
     || ((m = /.*\/(Version|Playlist)\/(\d+)/.exec(q.get("tree_path") || "")) && pick(m[1], m[2]));
   if (!e) {
-    alert("ComfyFarm: " + (seen ? "this page shows a " + seen + "; the farm takes a Version or a Playlist."
+    alert("AI Farm: " + (seen ? "this page shows a " + seen + "; the farm takes a Version or a Playlist."
                                 : "this page's address doesn't name a Version or a Playlist.")
           + "\n\nOpen the Version (or the Playlist) on its own page, or drag its name onto the farm's page.");
     return;

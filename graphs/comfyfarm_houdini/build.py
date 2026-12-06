@@ -16,8 +16,8 @@ from pathlib import Path
 
 NAME = "comfyfarm_houdini"
 HERE = Path(__file__).resolve().parent
-DESCRIPTION = ("Queue a comfy-farm job for frames a Houdini ROP network made, after its Tractor jobs "
-               "(Houdini's ComfyFarm dispatch node). Options: --workflow <name> --input <frames, "
+DESCRIPTION = ("Queue an AI Farm job for frames a Houdini ROP network made, after its Tractor jobs "
+               "(Houdini's AI Farm dispatch node). Options: --workflow <name> --input <frames, "
                "latest:<frames> or publish: project=.. asset=.. type=.. name=.. version=..> "
                "[--params \"{...}\"] [--publish [--publishParams \"{...}\"]] [--dryRun]. "
                "A publish is looked up with the pipeline when the job starts. "
@@ -53,7 +53,7 @@ def graph() -> dict:
     top.append({"_id": next(ids), "_type": node, "classDefinition": "PythonProcess",
                 "inputParameters": {"processInput": {"_id": merged, "_type": node},
                                     "processScript": {"_id": script_id, "_type": node}},
-                "label": "Queue comfy-farm job", "name": "PythonProcess1",
+                "label": "Queue AI Farm job", "name": "PythonProcess1",
                 "parameters": {"clusterable": False, "processArguments": None, "pythonRequires": None,
                                "rezPackages": None}})
     return {"_id": 1, "_type": "rodeofx.com:rdo_graph_core/Graph", "description": DESCRIPTION,

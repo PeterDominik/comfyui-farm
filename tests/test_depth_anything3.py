@@ -1,6 +1,6 @@
 """Depth Anything 3 under ComfyUI Local > Utility (decision 0076): Peter's two exports with
 nothing to set but the input, the normalised map as 16-bit PNGs and the raw depth as float
-EXRs. And `comfyfarm check` matching ComfyFarm Save Image's bit depth to writes.frames.ext."""
+EXRs. And `comfyfarm check` matching AI Farm Save Image's bit depth to writes.frames.ext."""
 import json
 import shutil
 import tempfile
@@ -59,7 +59,7 @@ class DepthAnything3Tests(unittest.TestCase):
 
 
 class SaveFormatCheckTests(unittest.TestCase):
-    """ComfyFarm Save Image writes .exr at bit_depth 32 and .png otherwise; the farm finds the
+    """AI Farm Save Image writes .exr at bit_depth 32 and .png otherwise; the farm finds the
     frames by writes.frames.ext, so the two have to agree."""
 
     def copy(self, name: str, bits: str | None = None, ext: str | None = None) -> Workflow:

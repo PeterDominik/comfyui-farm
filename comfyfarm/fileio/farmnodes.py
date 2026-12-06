@@ -82,7 +82,7 @@ def stale(object_info: dict, repo: str | os.PathLike) -> str | None:
 
 
 def input_files(path: str, frames: str = "") -> list[tuple[int | None, str]]:
-    """What ComfyFarm Load Image(s) reads, in order: (frame number, file).
+    """What AI Farm Load Image(s) reads, in order: (frame number, file).
 
     `path` is a file, or a frame pattern (plate.%04d.png, ####, $F4) optionally followed by
     a range or one frame, as copied from Nuke or the pipeline: /shows/x/plate.%04d.png

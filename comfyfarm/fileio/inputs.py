@@ -127,7 +127,7 @@ def resolve_sequence(
     *every* image in it, sorted by name, then applies skip_first_images / image_load_cap.
     So for a frame range we list the folder the same way and work out skip/cap, refusing
     anything that would quietly load the wrong frames (gaps, foreign images interleaved,
-    unreadable formats). Without it (ComfyFarm Load Images, which reads the exact files of
+    unreadable formats). Without it (AI Farm Load Images, which reads the exact files of
     a pattern and frame list), every wanted frame must simply be there.
     `allow_gaps` is for UDIM tiles, which skip numbers (1001, 1002, 1011, ...).
     """
@@ -399,7 +399,7 @@ def resolve_input(raw: str, pc: PathsConfig, cc: ConvertConfig, show: str | None
 
     A folder means the one sequence or texture inside it (folder_input). `listing`: the
     workflow's loader lists the folder (VHS Load Images (Path)) rather than reading the
-    exact files (ComfyFarm Load Images); see resolve_sequence.
+    exact files (AI Farm Load Images); see resolve_sequence.
 
     With `texture` (texture workflows such as CHORD): a folder means the texture in it,
     UDIM tiles may skip numbers, and movies are refused. EXRs are converted the same way
@@ -509,7 +509,7 @@ def frame_numbers(seq: Sequence) -> list[int] | None:
 
 
 def load_path(seq: Sequence) -> tuple[str, list[int] | None]:
-    """What a loader that reads exact files (ComfyFarm Load Images) gets for this input:
+    """What a loader that reads exact files (AI Farm Load Images) gets for this input:
     the file or frame pattern, and its frames in order (None for one image read as it is).
     Converted inputs are read from the scratch folder they're converted into."""
     c = seq.convert
@@ -521,7 +521,7 @@ def load_path(seq: Sequence) -> tuple[str, list[int] | None]:
 
 
 def load_file(seq: Sequence) -> str:
-    """The one image a loader that takes one image (ComfyFarm Load Image) reads: a file,
+    """The one image a loader that takes one image (AI Farm Load Image) reads: a file,
     or a pattern with the frame after it (the loader finds that frame's file)."""
     path, frames = load_path(seq)
     if not frames:

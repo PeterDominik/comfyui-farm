@@ -1,4 +1,4 @@
-"""ComfyFarm Pro Alpha (comfyui_nodes/comfyfarm_nodes/pro_alpha.py) without ComfyUI: the
+"""AI Farm Pro Alpha (comfyui_nodes/comfyfarm_nodes/pro_alpha.py) without ComfyUI: the
 picks it makes from SAM3's detections, the graph it adds when it runs (with stand-ins for
 ComfyUI's GraphBuilder and folder_paths), and the sam3_ltx_alpha workflow around it."""
 import json

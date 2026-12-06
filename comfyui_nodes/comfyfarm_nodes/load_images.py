@@ -1,4 +1,4 @@
-"""ComfyFarm Load Images and ComfyFarm Load Image: read exactly the files the farm names.
+"""AI Farm Load Images and AI Farm Load Image: read exactly the files the farm names.
 
 The farm's loaders for its workflows, instead of VHS "Load Images (Path)" and core "Load
 Image":
@@ -12,7 +12,7 @@ Image":
   - Alpha comes out as a MASK the way core Load Image gives it (1 - alpha; 64×64 zeros
     without alpha). The outputs match VHS Load Images (Path): IMAGE, MASK, frame_count,
     plus Load Images' frame_numbers (1001,1002,1011: the frames read, in order) for
-    nodes that work with frame numbers (ComfyFarm Pro Alpha's pick frame).
+    nodes that work with frame numbers (AI Farm Pro Alpha's pick frame).
   - `optional` (set by the farm for an optional input left empty): an empty path gives
     one 64×64 black image instead of an error, so the graph still validates when a
     switch skips that branch. Off, an empty path is an error, as a forgotten input should be.
@@ -137,7 +137,7 @@ def _tensors(images: np.ndarray, masks: np.ndarray):
 
 
 class ComfyFarmLoadImages:
-    """Load a frame sequence: exactly the frames listed, in order (ComfyFarm)."""
+    """Load a frame sequence: exactly the frames listed, in order (AI Farm)."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -150,7 +150,7 @@ class ComfyFarmLoadImages:
     RETURN_TYPES = ("IMAGE", "MASK", "INT", "STRING")
     RETURN_NAMES = ("IMAGE", "MASK", "frame_count", "frame_numbers")
     FUNCTION = "load"
-    CATEGORY = "ComfyFarm"
+    CATEGORY = "AI Farm"
     DESCRIPTION = ("Loads exactly the frames given (a pattern and a frame list), in order. A missing frame "
                    "or images of different sizes stop the run.")
 
@@ -176,7 +176,7 @@ class ComfyFarmLoadImages:
 
 
 class ComfyFarmLoadImage:
-    """Load one image (ComfyFarm)."""
+    """Load one image (AI Farm)."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -188,7 +188,7 @@ class ComfyFarmLoadImage:
     RETURN_TYPES = ("IMAGE", "MASK")
     RETURN_NAMES = ("IMAGE", "MASK")
     FUNCTION = "load"
-    CATEGORY = "ComfyFarm"
+    CATEGORY = "AI Farm"
     DESCRIPTION = "Loads one image: a file, or a frame pattern and one frame number."
 
     @classmethod

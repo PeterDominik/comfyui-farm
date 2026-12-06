@@ -1,4 +1,4 @@
-"""The Depth Anything 3 spike (decision 0078): ComfyFarm Save Camera turns DA3's multi-view
+"""The Depth Anything 3 spike (decision 0078): AI Farm Save Camera turns DA3's multi-view
 camera (OpenCV world-to-camera matrices, pixel intrinsics) into a Nuke Camera2, and the
 definition that runs it on rnd. Numpy stands in for torch."""
 import math
@@ -162,7 +162,7 @@ class TheSpike(unittest.TestCase):
         self.assertEqual((p["108"]["inputs"]["bit_depth"], p["92"]["inputs"]["output.normalization"]), ("32", "raw"))
         # ComfyUI's DA3 camera decoder casts its input to float32, not its weights: fp32 or it stops.
         self.assertEqual(p["94"]["inputs"]["weight_dtype"], "fp32")
-        # Its depth head 8 frames at a time (ComfyFarm DA3 Head Chunks, between the loader and DA3).
+        # Its depth head 8 frames at a time (AI Farm DA3 Head Chunks, between the loader and DA3).
         self.assertEqual((p["93"]["inputs"]["da3_model"], p["111"]["inputs"]), (["111", 0],
                          {"frames_at_once": 8, "da3_model": ["94", 0]}))
         self.assertNotIn("precision", wf.params)
@@ -185,7 +185,7 @@ def CAT(values, dim):                              # torch.cat's call, with nump
 
 
 class HeadChunks(unittest.TestCase):
-    """ComfyFarm DA3 Head Chunks: DA3's depth head on a few frames at a time gives what it gives
+    """AI Farm DA3 Head Chunks: DA3's depth head on a few frames at a time gives what it gives
     on all of them at once, joined back in order; numpy's concatenate stands in for torch.cat."""
 
     class Head:                                     # a DPT head: each frame's depth on its own

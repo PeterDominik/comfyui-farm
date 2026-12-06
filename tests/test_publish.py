@@ -359,7 +359,7 @@ class PublisherTests(unittest.TestCase):
         t = N.Template.read(staged)
         self.assertEqual(t.knob(t.output_reads()[0], "file"), OUT)
         [call] = self.calls_made()
-        want = ["update_and_render_nuke", "--description", f'Looks "good" (ComfyFarm {job["id"][:8]}, jdoe)',
+        want = ["update_and_render_nuke", "--description", f'Looks "good" (AI Farm {job["id"][:8]}, jdoe)',
                 "--step", "ai", "--entities", "305046_0010", "--workfile", str(staged), "--owner", "jdoe",
                 "--frameRange", "1001-1050", "--show", "bri3"]
         self.assertEqual(call, want)

@@ -1,12 +1,12 @@
-"""ComfyFarm node for Nuke: one workflow's submission form as a node in the script.
+"""AI Farm node for Nuke: one workflow's submission form as a node in the script.
 
-A ComfyFarm node is a Group built from the workflow's definition (its card on the farm,
+An AI Farm node is a Group built from the workflow's definition (its card on the farm,
 the same schema the panel builds its Submit form from):
 
   inputs    one input arrow per image input of the workflow, the primary one first. Each
             takes a Read or Write node (through Dots), like the panel's "From selected"; a
             path typed into the input's "path" knob is used instead.
-  knobs     one per parameter, on the ComfyFarm tab, with the farm's labels, defaults,
+  knobs     one per parameter, on the AI Farm tab, with the farm's labels, defaults,
             ranges and help; then the job name and "Publish when done".
   Submit    queues a job from the knobs. Every Submit is a new version (the farm never
             overwrites), listed in "Version": pick one to see its frames.
@@ -18,8 +18,8 @@ the same schema the panel builds its Submit form from):
             values, the connections and the versions.
 
 Made from the panel (Create node: the form as filled in, wired to the node the input came
-from) or from the Tab menu: ComfyFarm > <provider> > <task> > <workflow>, for example
-ComfyFarm > ComfyUI Local > Masking > SAM3 (the defaults, wired to the selected Read/Write
+from) or from the Tab menu: AI Farm > <provider> > <task> > <workflow>, for example
+AI Farm > ComfyUI Local > Masking > SAM3 (the defaults, wired to the selected Read/Write
 nodes). The menus are the farm's (decision 0054) for the session's show: a workflow the show
 may not use is listed "(not on this show)", and picking it says why. The node's label names
 its provider.
@@ -41,7 +41,7 @@ import time
 import comfyfarm_client as farm
 from comfyfarm_panel import PanelModel
 
-NODE_TAG = "cf_workflow"          # the knob that makes a Group a ComfyFarm node
+NODE_TAG = "cf_workflow"          # the knob that makes a Group an AI Farm node
 PARAM_PREFIX = "p_"               # knob names of the workflow's parameters
 PATH_SUFFIX = "_path"             # an image input's path knob: p_<name>_path
 PUB_KNOBS = ("cf_pub_show", "cf_pub_kind", "cf_pub_shot", "cf_pub_step", "cf_pub_template", "cf_pub_desc", "cf_pub_dry")
@@ -269,10 +269,10 @@ def node_label(wf_name: str, rec: dict | None, provider: str = "") -> str:
 
 
 def menu_entries(tree: list | None, workflows: list[dict]) -> list[tuple]:
-    """The Tab menu under ComfyFarm: (path, workflow name, why the show may not use it or
+    """The Tab menu under AI Farm: (path, workflow name, why the show may not use it or
     None) per command, path the submenus then the command's label: (ComfyUI Local, Masking,
     SAM3 ...). Without the farm's menus (an older farm), the workflows straight under
-    ComfyFarm. Disabled workflows aren't listed; ones the show may not use are, marked."""
+    AI Farm. Disabled workflows aren't listed; ones the show may not use are, marked."""
     if tree is None:
         return [((wf.get("label") or wf["name"],), wf["name"], None) for wf in workflows if wf.get("enabled", True)]
     out = []
@@ -469,7 +469,7 @@ def _publish_options(wf_name: str) -> dict:
 
 def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pub_values: dict | None,
                keep: dict | None = None, provider: str = "") -> None:
-    """The ComfyFarm tab, top to bottom: workflow, parameters, job name, publish, actions,
+    """The AI Farm tab, top to bottom: workflow, parameters, job name, publish, actions,
     versions, status. keep: hidden state carried over by Rebuild."""
     keep = keep or {}
     added = []
@@ -479,7 +479,7 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
         added.append(k.name())
         return k
 
-    add(nuke.Tab_Knob("cf_tab", "ComfyFarm"))
+    add(nuke.Tab_Knob("cf_tab", "AI Farm"))
     add(nuke.Text_Knob("cf_picture", "", picture_html((_pictures.get(wf["name"]) or (None,))[0])))
     add(nuke.Text_Knob(NODE_TAG, "Workflow", f"<b>{_html(wf.get('label') or wf['name'])}</b>"))
     if wf.get("description"):
@@ -603,7 +603,7 @@ def _file_nodes() -> list:
 
 def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_on: bool = False,
                 pub_values: dict | None = None, connect: dict | None = None, provider: str | None = None):
-    """A ComfyFarm node for the workflow (its definition from the farm).
+    """An AI Farm node for the workflow (its definition from the farm).
     raw: the form's values ({param: text}, the panel's); missing ones take the farm's defaults.
     connect: {param: node} for the input arrows. Without it, the selected Read/Write nodes
     (top of the DAG first) go to the inputs in order, and a typed input path that a Read or
@@ -636,7 +636,7 @@ def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_o
     for s in knob_specs(wf):
         if s["kind"] == "image":
             values[s["param"]] = raw.get(s["param"]) or ""
-    node = nuke.nodes.Group(name=_unique_name(f"ComfyFarm_{wf['name']}_"))
+    node = nuke.nodes.Group(name=_unique_name(f"AIFarm_{wf['name']}_"))
     _build_inside(node, wf)
     _add_knobs(node, wf, values, job_name, publish_on, pub_values, provider=provider)
     _connect(node, wf, connect)
@@ -665,21 +665,21 @@ def _connect(node, wf: dict, connect: dict) -> None:
 
 
 def create_from_menu(wf_name: str):
-    """Tab menu: ComfyFarm > <provider> > <task> > <workflow>, with the farm's defaults. One
+    """Tab menu: AI Farm > <provider> > <task> > <workflow>, with the farm's defaults. One
     the session's show may not use says why instead."""
     refused = next((why for _, name, why in menu_entries(_catalog, _workflows) if name == wf_name and why), None)
     if refused:
-        nuke.message(f"ComfyFarm: {refused}")
+        nuke.message(f"AI Farm: {refused}")
         return None
     wf = next((w for w in _workflows if w["name"] == wf_name), None)
     if wf is None:
         try:
             wf = next((w for w in farm.workflows() if w["name"] == wf_name), None)
         except farm.FarmError as e:
-            nuke.message(f"ComfyFarm: {e}")
+            nuke.message(f"AI Farm: {e}")
             return None
     if wf is None:
-        nuke.message(f"ComfyFarm: the farm has no workflow {wf_name} any more (ComfyFarm > Reload workflows).")
+        nuke.message(f"AI Farm: the farm has no workflow {wf_name} any more (AI Farm > Reload workflows).")
         return None
     return create_node(wf)
 
@@ -790,7 +790,7 @@ def _note(node, text: str, error: bool = False) -> None:
 
 
 def knob_changed(node, knob) -> None:
-    """knobChanged of a ComfyFarm node: a version or map picked, publishing switched."""
+    """knobChanged of an AI Farm node: a version or map picked, publishing switched."""
     if knob is None or not is_farm_node(node):
         return
     name = knob.name()
@@ -832,7 +832,7 @@ def submit(node) -> None:
         problems.append("Connect a Read or Write (or type a path) for: " + ", ".join(missing))
     if problems:
         _note(node, " ".join(problems), True)
-        nuke.message("ComfyFarm: " + "\n".join(problems))
+        nuke.message("AI Farm: " + "\n".join(problems))
         return
     raw = raw_from_knobs(wf, knob_values(node, wf), inputs)
     model = PanelModel(client=farm)
@@ -851,7 +851,7 @@ def submit(node) -> None:
         confirm = getattr(error, "confirm", None)
         if confirm and yes is None:
             # It costs the policy's budgets.confirm_above or more: asked, then sent again (decision 0060).
-            if not nuke.ask("ComfyFarm: " + PanelModel.yes_question(confirm)):
+            if not nuke.ask("AI Farm: " + PanelModel.yes_question(confirm)):
                 _note(n, "Not submitted: it wasn't confirmed.", True)
                 return
             _in_background(lambda: model.submit(wf["name"], raw, name=name, publish=publish,
@@ -1082,7 +1082,7 @@ def load_menus() -> tuple[list[dict], list | None]:
 
 
 def fill_menu(menu, workflows: list[dict], tree: list | None = None) -> None:
-    """ComfyFarm: Reload workflows, then <provider> > <task> > <workflow> (Tab finds them by
+    """AI Farm: Reload workflows, then <provider> > <task> > <workflow> (Tab finds them by
     name)."""
     menu.clearMenu()
     menu.addCommand("Reload workflows", lambda: register_menu(menu))
@@ -1098,10 +1098,10 @@ def fill_menu(menu, workflows: list[dict], tree: list | None = None) -> None:
 
 
 def register_menu(menu=None) -> None:
-    """Nodes (and so Tab) > ComfyFarm: filled from the farm in the background, so a farm
+    """Nodes (and so Tab) > AI Farm: filled from the farm in the background, so a farm
     that's down doesn't slow Nuke's start (Reload workflows asks again)."""
     if menu is None:
-        menu = nuke.menu("Nodes").addMenu("ComfyFarm")
+        menu = nuke.menu("Nodes").addMenu("AI Farm")
         menu.addCommand("Reload workflows", lambda: register_menu(menu))
 
     def done(result, error):

@@ -160,8 +160,8 @@ class Publishing(unittest.TestCase):
         listed = AUT.listed(self.farm, None, "jdoe")
         self.assertIsNone(listed["why"])
         rows = {r["name"]: r for r in listed["automates"]}
-        self.assertEqual(sorted(rows), ["ComfyFarm - SAM3 mask - people", "Masks"])     # not the pipeline's own
-        mine, theirs = rows["ComfyFarm - SAM3 mask - people"], rows["Masks"]
+        self.assertEqual(sorted(rows), ["AI Farm - SAM3 mask - people", "Masks"])     # not the pipeline's own
+        mine, theirs = rows["AI Farm - SAM3 mask - people"], rows["Masks"]
         self.assertEqual((mine["show"], mine["on"], mine["owner"], mine["owner_login"], mine["mine"]),
                          ("bri3", True, "Jo Doe", "jdoe", True))
         self.assertEqual((theirs["owner_login"], theirs["mine"]), ("pdominik", False))

@@ -1,6 +1,6 @@
 """Makes ShotGrid's right-click menu match the farm's (README: ShotGrid right-click):
 
-    ComfyFarm Open ▸ <workflow>          (and Submit ▸ / Submit + Publish ▸ when menu.yaml has them)
+    AI Farm Open ▸ <workflow>          (and Submit ▸ / Submit + Publish ▸ when menu.yaml has them)
 
 on the Versions and Playlists of the shows in deploy/shotgrid/menu.yaml. The farm says what
 the menu should be (GET <farm>/api/v1/shotgrid/menu: which workflow goes in which folder,
@@ -211,7 +211,7 @@ def run(args, sg, menu: dict | None, out) -> int:
         if missing:
             raise Stop(f"No ShotGrid project has tank_name {', '.join(missing)} (deploy/shotgrid/menu.yaml).")
 
-    say(f"ShotGrid's ComfyFarm menu, posting to {farm_url}{AMI_PATH}")
+    say(f"ShotGrid's AI Farm menu, posting to {farm_url}{AMI_PATH}")
     by_key = {}
     for r in existing:
         by_key.setdefault((r.get("entity_type"), url_of(r)), []).append(r)
@@ -256,7 +256,7 @@ def run(args, sg, menu: dict | None, out) -> int:
         if args.apply:
             sg.delete(ENTITY, r["id"])
     left = [w for w in menu.get("workflows") or [] if not w.get("submit") and w.get("open")]
-    if left and any(f != "ComfyFarm Open" for f in menu.get("folders") or []):       # the Submit folders are on
+    if left and any(f != "AI Farm Open" for f in menu.get("folders") or []):       # the Submit folders are on
         say("\nOnly in Open: "
             + "; ".join(f"{w['label']} ({w['why']})" for w in left))
     out_ = [w for w in menu.get("workflows") or [] if not w.get("open")]

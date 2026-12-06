@@ -1,4 +1,4 @@
-"""Adds the ComfyFarm panel to your own Nuke: one line in ~/.nuke/init.py pointing at this
+"""Adds the AI Farm panel to your own Nuke: one line in ~/.nuke/init.py pointing at this
 folder. Run it once, from the farm's shared folder:
 
     python3 /rdo/bank/comfy_farm/client/nuke/install_for_me.py            # add
@@ -10,7 +10,7 @@ only (any Python 3)."""
 import os
 import sys
 
-MARK = "# ComfyFarm panel (install_for_me.py)"
+MARK = "# AI Farm panel (install_for_me.py)"
 
 
 def init_file() -> str:
@@ -29,16 +29,16 @@ def main(argv: list) -> int:
     kept = [ln for ln in lines if MARK not in ln]
     if "--remove" in argv:
         if kept == lines:
-            print(f"Nothing to remove: {path} doesn't load the ComfyFarm panel.")
+            print(f"Nothing to remove: {path} doesn't load the AI Farm panel.")
             return 0
         out = kept
-        print(f"Removed the ComfyFarm panel from {path}. Restart Nuke.")
+        print(f"Removed the AI Farm panel from {path}. Restart Nuke.")
     else:
         if line in lines:
             print(f"Already installed: {path} loads {here}.")
             return 0
         out = kept + [line]            # replaces a line pointing somewhere else
-        print(f"Added the ComfyFarm panel to {path} ({here}). Restart Nuke: it's under ComfyFarm in the menu bar.")
+        print(f"Added the AI Farm panel to {path} ({here}). Restart Nuke: it's under AI Farm in the menu bar.")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(out) + ("\n" if out else ""))

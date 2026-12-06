@@ -1,7 +1,7 @@
 """Houdini -> comfy-farm: queue one comfy-farm job for the frames a ROP network made (decision 0198).
 
 This is the only node of the `comfyfarm_houdini` graph (a PythonProcess, run inside the graph job). Houdini's
-ComfyFarm dispatch node (a dispatch_graph_rdo, decision 0092) dispatches it through Rodeo's tractorSubmit as
+AI Farm dispatch node (a dispatch_graph_rdo, decision 0092) dispatches it through Rodeo's tractorSubmit as
 
     dispatchGraph <this graph> --afterjids [<the jobs above it>] --workflow <name> [--params "{..}"]
                   [--publish [--publishParams "{..}"]] [--dryRun] --input <frames>
@@ -242,7 +242,7 @@ def reference(text):
             ref["after"] = int(ref["after"])
         if "job" not in ref and "after" not in ref:
             raise PublishError("The input '%s' asks for the version the job above made, and doesn't say which "
-                               "submit (job= or after=). Make the ComfyFarm node again, or set its Version to "
+                               "submit (job= or after=). Make the AI Farm node again, or set its Version to "
                                "Latest." % text)
     return ref
 
@@ -298,7 +298,7 @@ def pick_files(files, part, label):
     if part:
         chosen = [f for f in files if part in os.path.basename(f[0])]
         if len(chosen) != 1:
-            raise PublishError("%s has %s with '%s' in the name (%s). Change Files on the ComfyFarm node." % (
+            raise PublishError("%s has %s with '%s' in the name (%s). Change Files on the AI Farm node." % (
                 label, "no file" if not chosen else "%d files" % len(chosen), part, names(chosen or files)))
         return chosen[0]
     pictures = [f for f in files if f[0].lower().endswith(PICTURES)]
@@ -308,7 +308,7 @@ def pick_files(files, part, label):
             return them[0]
         if them:
             raise PublishError("%s holds %d things the workflow could read: %s. Say which with Files on the "
-                               "ComfyFarm node (file=<part of the name>)." % (label, len(them), names(them)))
+                               "AI Farm node (file=<part of the name>)." % (label, len(them), names(them)))
 
 
 def farm_frames(found, frame, label):
@@ -321,7 +321,7 @@ def farm_frames(found, frame, label):
         return "%s %d-%d" % (path, first, last)
     number = {"first": first, "middle": (first + last) // 2, "last": last}.get(frame, frame)
     if not first <= number <= last:
-        raise PublishError("%s has frames %d-%d, not frame %d. Change Frame on the ComfyFarm node." % (
+        raise PublishError("%s has frames %d-%d, not frame %d. Change Frame on the AI Farm node." % (
             label, first, last, number))
     return "%s %d" % (path, number)
 
@@ -399,11 +399,11 @@ def _no_version(label, where, rule, statuses):
         return "%s in %s has never been published." % (label, where)
     if rule == "approved":
         return ("%s in %s has no approved version (%s). Approve one in ShotGrid, or set Version to Latest on "
-                "the ComfyFarm node." % (label, where, have))
+                "the AI Farm node." % (label, where, have))
     if rule == "latest":
         return ("%s in %s has no finished version (%s): a version in progress is still being written. Submit "
-                "again when its job is done, or wire the ComfyFarm node after that job." % (label, where, have))
-    return "%s in %s has no v%d (%s). Change Version on the ComfyFarm node." % (label, where, rule, have)
+                "again when its job is done, or wire the AI Farm node after that job." % (label, where, have))
+    return "%s in %s has no v%d (%s). Change Version on the AI Farm node." % (label, where, rule, have)
 
 
 def _marks(job):
@@ -444,17 +444,17 @@ def of_the_submit(ref, pipeline, context, where):
         return made[0][0], made[0][1], "it is the %s whose stream names this submit's workfile, %s" % (kind, workfile)
     if made:
         raise PublishError("The jobs above published %d %ss in %s in this submit (workfile %s): %s. Pick the one "
-                           "to read as the Publish on the ComfyFarm node, and submit again." % (
+                           "to read as the Publish on the AI Farm node, and submit again." % (
                                len(made), kind, where, workfile, ", ".join(sorted(
                                    "%s v%d" % (_text(getattr(p, "name", "")), int(f.versionNumber)) for p, f in made))))
     if not publishes:
         raise PublishError("%s has no %s publish at all, so the jobs above published none in this submit "
                            "(workfile %s). Did the job above fail, or does it publish another type? Look at its "
-                           "job, and at the Type on the ComfyFarm node." % (where, kind, workfile))
+                           "job, and at the Type on the AI Farm node." % (where, kind, workfile))
     review = ""
     if unmarked:
         review = (" %s name%s no workfile at all, as a slapcomp in asset review leaves it: if that is this "
-                  "submit's, pick it as the Publish on the ComfyFarm node." % (
+                  "submit's, pick it as the Publish on the AI Farm node." % (
                       ", ".join(unmarked[:6]), "s" if len(unmarked) == 1 else ""))
     raise PublishError("No %s in %s was published by this submit (workfile %s; %d looked at). Did the job above "
                        "fail? Look at its job.%s" % (kind, where, workfile, len(publishes), review))
@@ -495,7 +495,7 @@ def from_the_job(publish, ref, pipeline, label, where):
     if others:
         have += "; %s made by another submit" % ", ".join("v%d" % n for n in others)
     raise PublishError("%s in %s has no version from this submit (%s). Did the job above fail, or does it "
-                       "publish under another name? Look at its job, and at the Publish on the ComfyFarm node." % (
+                       "publish under another name? Look at its job, and at the Publish on the AI Farm node." % (
                            label, where, have))
 
 
@@ -512,7 +512,7 @@ def resolve(ref, pipeline):
              if _text(getattr(p, "name", "")) == ref["name"]]
     if not found:
         others = sorted(set(_text(getattr(p, "name", "")) for p in pipeline.publishes(context, ref["type"])))
-        raise PublishError("There is no %s in %s. %s Pick one on the ComfyFarm node, or wire the node after the "
+        raise PublishError("There is no %s in %s. %s Pick one on the AI Farm node, or wire the node after the "
                            "job that publishes it." % (label, where, (
                                "Its %s publishes are: %s." % (ref["type"], ", ".join(others[:12]))
                                if others else "It has no %s publish at all." % ref["type"])))
@@ -532,9 +532,9 @@ def _source(ref, published, where, how=None):
     label = "%s %s v%d" % (ref["type"], ref["name"], number)
     if status in UNFINISHED:
         raise PublishError("%s in %s is still in progress: its files aren't all written. Submit again when its "
-                           "job is done, or wire the ComfyFarm node after that job." % (label, where))
+                           "job is done, or wire the AI Farm node after that job." % (label, where))
     if status in GONE:
-        raise PublishError("%s in %s was omitted or deleted (status %s). Change Version on the ComfyFarm "
+        raise PublishError("%s in %s was omitted or deleted (status %s). Change Version on the AI Farm "
                            "node." % (label, where, status))
     files = pick_files(publish_files(list(published.path)), ref.get("file"), label)
     source = {"frames": farm_frames(files, ref.get("frame"), label), "type": ref["type"], "name": ref["name"],
@@ -595,13 +595,13 @@ def execute(processInput, processArguments=None):
     data = dict(processInput)
     workflow = _text(data.get("workflow"))
     if not workflow or workflow == PLACEHOLDER:
-        raise ValueError("No workflow: the ComfyFarm node's Graph Options need --workflow <name>.")
+        raise ValueError("No workflow: the AI Farm node's Graph Options need --workflow <name>.")
     given = _text(data.get("input"))
     if given.startswith(ERROR):        # the node couldn't work out its input when Tractor submitted it
         why = given[len(ERROR):].strip().rstrip(".")
-        raise ValueError("The ComfyFarm node had no input when it was submitted: %s." % why)
+        raise ValueError("The AI Farm node had no input when it was submitted: %s." % why)
     if not given or given == PLACEHOLDER:
-        raise ValueError("No input: the ComfyFarm node's Graph Options need --input <frames>.")
+        raise ValueError("No input: the AI Farm node's Graph Options need --input <frames>.")
     extra = _dict(data.get("params"), "params")
     publish = _publish_request(data)
     dry_run = bool(data.get("dryRun"))
