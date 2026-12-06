@@ -141,3 +141,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0242](0242-the-form-says-shot-asset-or-sequence.md) | The form says whether a publish goes to a shot, an asset or a sequence | accepted |
 | [0243](0243-the-dashboards-publish-to-field.md) | The dashboard's Publish to field | accepted |
 | [0245](0245-publish-to-in-nuke.md) | Publish to in Nuke: the panel and the ComfyFarm node | accepted |
+| [0246](0246-publish-to-in-houdini.md) | Publish to in Houdini: the node's Context, or an asset, sequence or shot | accepted |
