@@ -1172,7 +1172,8 @@ Everything can be changed. A field you've typed in stays as it is while the inpu
 the same shot; a path naming another show, shot or asset fills them again. *Publish to* has three
 filter buttons, asset, sequence and shot, and one field whose list is the show's, each entry with
 its icon (decision 0242); **↻** reloads it. The ComfyFarm node's Publish knobs have the same as a
-menu, *Publish to* Asset / Sequence / Shot, with the name beside it. *Publish log* (right-click)
+menu, *Publish to* Asset / Sequence / Shot, with the name beside it picked from the show's list of that
+type (typed when ShotGrid's lists can't be had; decision 0251). *Publish log* (right-click)
 shows every publish of the job with the command and Daiquiri's output.
 
 Movies: a Read of a `movhistory` `.mov` sends the whole movie. The farm numbers its frames

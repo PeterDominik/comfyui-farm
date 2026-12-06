@@ -719,7 +719,7 @@ class TheNode(Base):
         plain = self.m.create_node(LAYOUT, raw={"input": SEQ}, publish_on=True, pub_values={"shot": "abc_0010"})
         self.assertEqual(plain["cf_pub_kind"].value(), "Shot")
 
-    def test_publish_to_is_picked_from_a_list(self):                           # decision 0248
+    def test_publish_to_is_picked_from_a_list(self):                           # decision 0251
         data = {"shots": [{"code": "abc_0010", "sequence": "abc"}], "sequences": ["abc"],
                 "assets": [{"code": "envSchool", "type": "Environment"}, {"code": "Bench", "type": "Prop"}]}
         self.m._entities.clear()

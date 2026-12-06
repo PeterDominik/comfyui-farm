@@ -48,7 +48,7 @@ PUB_KNOBS = ("cf_pub_show", "cf_pub_kind", "cf_pub_pick", "cf_pub_shot", "cf_pub
              "cf_pub_dry")
 # Publish to's kinds, as the knob's menu has them (decision 0242): Rodeo's order.
 PUB_KINDS = ("Asset", "Sequence", "Shot")
-# Publish to's name is picked from the show's assets, sequences or shots (decision 0248): the first item is
+# Publish to's name is picked from the show's assets, sequences or shots (decision 0251): the first item is
 # none, the input path's. The name itself stays in cf_pub_shot, typed only when ShotGrid's lists can't be had.
 NO_PICK = "(the input path's)"
 ENTITY_KEEP = 60                    # seconds a show's ShotGrid lists are kept in the session
