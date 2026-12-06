@@ -195,7 +195,8 @@
   .kinds button[aria-pressed="true"] { background: var(--selbg); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
   .kinds button[aria-pressed="false"] svg { opacity: .45; }
   .combo { position: relative; flex: 1 1 260px; min-width: 0; display: flex; }
-  .combo input { flex: 1; width: 0; min-width: 0; padding-left: 36px; }
+  /* As specific as the fields' own padding (input:not([type=checkbox]):not([type=radio])), which would put the text under the icon. */
+  .combo input:not([type=checkbox]):not([type=radio]) { flex: 1; width: 0; min-width: 0; padding-left: 38px; }
   .combo .lead { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); display: flex; pointer-events: none; }
   .combo .pop { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 30; background: var(--field);
                 border: 1px solid var(--line2); box-shadow: 0 8px 24px var(--shadow); max-height: 320px; overflow: auto; }
