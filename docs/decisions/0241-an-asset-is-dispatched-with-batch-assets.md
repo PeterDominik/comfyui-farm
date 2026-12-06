@@ -44,8 +44,10 @@ it, Shot, and the artist is not asked which it is.
 
 - Publish when done from a Houdini file in an asset reaches Tractor. Peter ran the command of
   the publish that had sent nothing, with `--batch-assets` added, in a terminal on Rodeo's network
-  on 5 December: it spooled a job and rendered the frame. **Not yet run through the farm itself**
-  on Rodeo's network: that the manager asks ShotGrid, adds the flag and reads the Tractor job.
+  on 5 December: it spooled a job and rendered the frame. **Run through the farm itself on
+  6 December**, on main with this change: Publish when done from the Houdini node ended in the
+  daily on the asset in ShotGrid. Without the flag that publish sends nothing (decision 0240), so
+  the manager asked ShotGrid and added it.
 - A publish to an asset needs ShotGrid at the moment it is dispatched. A publish to a shot does
   not: unknown is dispatched as a shot.
 - A dry run for an asset runs with the flag. Whether its output then names the entity is not known

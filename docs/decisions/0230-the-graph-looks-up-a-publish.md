@@ -50,6 +50,8 @@ a later pull request.
 - The graph job comes to depend on `rdo_context` and `rdo_publish_pipeline`. Whether its
   environment has them as it is, is not known from outside Rodeo's network: when it does not, the
   job says so and names `rezPackages` in `build.py`. The first `--dryRun` on the network shows it.
+  **It has them:** on 5 December the graph job looked a publish up on Rodeo's network (Tractor job
+  6809492), in the environment the launcher gives a graph.
 - The script still has no import beyond the standard library at load, and keeps to syntax Python
   2.7 parses; a test now checks the syntax.
 - The pipeline in the tests is a stand-in written from Rodeo's sources. A change in the pipeline's

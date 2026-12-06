@@ -34,7 +34,9 @@ The farm already keeps one kind of source with a job: a ShotGrid Version given a
 
 ## Consequences
 
-- The job, and the file beside its outputs, say which publish and version the AI job read.
+- The job, and the file beside its outputs, say which publish and version the AI job read. Seen
+  on Rodeo's network on 5 December: a job's provenance file named the precomp, its version 15 and
+  how it was told ("it is the precomp whose stream names this submit's workfile").
 - The identity rule stands (CLAUDE.md): with no API keys a client could tell the farm anything
   here, as it can a user name. The record runs nothing and decides nothing, so a wrong one is a
   wrong note.
