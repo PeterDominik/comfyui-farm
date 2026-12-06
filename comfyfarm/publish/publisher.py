@@ -36,8 +36,13 @@ _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 # dispatchGraph ends without an error when it finds nothing to dispatch for: it did for an asset given as
 # --entities, which it looks for among shots. No Tractor job was made, so nothing will be published (decision 0240).
 NOTHING_SENT = ("dispatchGraph sent nothing to Tractor: it ended without an error, but its output names no Tractor "
-                "job. It does that when it finds nothing called {shot} in {show} to publish to. Check the name, then "
-                "publish the job again (Publish… in its details). Its output is in the Publish log.")
+                "job. It does that when it finds {nothing} called {shot} in {show} to publish to. {then} "
+                "Its output is in the Publish log.")
+CHECK_THE_NAME = "Check the name, then publish the job again (Publish… in its details)."
+# ShotGrid says which a name is, and an asset is dispatched another way (decision 0241). When it can't say, the
+# name goes as a shot, as every publish did before: an asset then finds nothing, and this tells the artist.
+ASK_AGAIN = ("If {shot} is an asset: the farm couldn't ask ShotGrid which it is, so it went as a shot. Publish the "
+             "job again (Publish… in its details) when ShotGrid answers.")
 
 
 class PublishError(Exception):
@@ -295,15 +300,20 @@ class Publisher:
                   "show": rec["show"], "shot": rec["shot"], "step": rec["step"], "description": desc,
                   "workfile": str(dest), "frames": rec["frames"] or "forceInput", "first": outputs.get("first") or "",
                   "last": outputs.get("last") or "", "job": job["id"], "user": rec["user"] or job["user"]}
+        # dispatchGraph looks for --entities among shots unless it is told to process assets (decision 0241).
+        what = self.farm.shotgrid.entity(rec["show"], rec["shot"]) if self.cfg.asset_flag else "shot"
+        flags = (f" {self.cfg.asset_flag}" if what == "asset" else "") + (" --dry-run" if dry else "")
         try:
-            argv = D.command(self.cfg.shell, self.cfg.command + (" --dry-run" if dry else ""), values)
+            argv = D.command(self.cfg.shell, self.cfg.command + flags, values)
         except ValueError as e:
             return self._finish(rec, state="failed", error=str(e), workfile=str(dest))
+        said = [f"{rec['shot']} is an asset of {rec['show']}: dispatched with {self.cfg.asset_flag}"]
+        said = said if what == "asset" else []
         self.store.update_publish(pid, state="dispatching", workfile=str(dest), command=argv[-1],
-                                  notes=list(rec.get("notes") or []) + staged["notes"])
+                                  notes=list(rec.get("notes") or []) + staged["notes"] + said)
         self._changed(job["id"])
-        log.info("job %s: publishing to %s %s %s with %s%s", job["id"][:8], rec["show"], rec["shot"], rec["step"],
-                 rec["template"], " (dry run)" if dry else "")
+        log.info("job %s: publishing to %s %s %s with %s%s%s", job["id"][:8], rec["show"], rec["shot"], rec["step"],
+                 rec["template"], " (an asset)" if what == "asset" else "", " (dry run)" if dry else "")
         code, out = D.run(argv, self.cfg.timeout)
         found = D.parse(out, self.cfg.job_id_pattern)
         if code != 0:
@@ -313,8 +323,10 @@ class Publisher:
         notes = list(self.store.publish(pid).get("notes") or [])
         if not dry and not found.get("tractor_id"):
             # Never "sent to Tractor" without a Tractor job: the artist would wait for a daily that isn't coming.
+            then = ASK_AGAIN.format(shot=rec["shot"]) if what == "unknown" else CHECK_THE_NAME
             return self._finish(rec, state="failed", output=out[-20000:], notes=notes,
-                                error=NOTHING_SENT.format(shot=rec["shot"], show=rec["show"]))
+                                error=NOTHING_SENT.format(nothing="no asset" if what == "asset" else "nothing",
+                                                          shot=rec["shot"], show=rec["show"], then=then))
         return self._finish(rec, state="dry_run" if dry else "dispatched", output=out[-20000:], notes=notes,
                             tractor_id=found.get("tractor_id"), title=found.get("title"))
 

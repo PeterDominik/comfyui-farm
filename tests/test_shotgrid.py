@@ -207,6 +207,17 @@ class LookupTests(unittest.TestCase):
         self.assertIsNone(sg.check("bri3", "305046_0010"))           # a shot of the list asks nothing more
         self.assertEqual(fake.count("Asset"), n)
 
+    def test_what_a_name_is(self):                                  # decision 0241: an asset is dispatched another way
+        sg, fake = lookups()
+        self.assertEqual([sg.entity("bri3", n) for n in ("305046_0010", "305046_0030", "envBriarcliffSchool", "nope")],
+                         ["shot", "shot", "asset", "neither"])       # of the list, omitted but there, an asset, neither
+        self.assertEqual(sg.entity("bc1", "envBriarcliffSchool"), "neither")     # another show's asset
+        self.assertEqual(sg.entity("old1", "x_0010"), "unknown")     # not an active show: its entities aren't listed
+        fake.down = True
+        self.assertEqual(sg.entity("bri3", "envBriarcliffSchool"), "unknown")    # ShotGrid not answering
+        off, _ = lookups(enabled=False)
+        self.assertEqual(off.entity("bri3", "305046_0010"), "unknown")
+
     def test_a_site_that_refuses_the_asset_question(self):
         class Fault(Exception):                                      # shotgun_api3's: ShotGrid answered with an error
             pass
@@ -219,6 +230,7 @@ class LookupTests(unittest.TestCase):
             return shots(entity, filters, fields, **kw)
         fake.find_one = find_one
         self.assertIsNone(sg.check("bri3", "envBriarcliffSchool"))   # not checked: Daiquiri decides
+        self.assertEqual(sg.entity("bri3", "envBriarcliffSchool"), "unknown")
         self.assertIsNone(sg.why())                                  # and ShotGrid isn't left alone for it
 
 

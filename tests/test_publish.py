@@ -41,14 +41,37 @@ FAKE_DISPATCH = textwrap.dedent("""\
     if "fail-please" in " ".join(args):
         print("ERROR    | rdo.__main__ | No entity named 305046_9999")
         sys.exit(2)
-    if "nothing-please" in " ".join(args):      # as for an asset given as --entities: read, nothing found, no error
+    # Like the real one: --entities are looked for among shots, or among assets with --batch-assets, and one it
+    # does not find is passed over: its arguments read, nothing dispatched, no error. Here env… names are assets.
+    entity = args[args.index("--entities") + 1] if "--entities" in args else ""
+    assets = "--batch-assets" in args
+    if "nothing-please" in " ".join(args) or entity.startswith("env") != assets:
         print("INFO     | rdo.__main__ | expectedArgs: Namespace(graph='update_and_render_nuke', dry_run=False, "
-              "entities=['envBriarcliffSchool'], batch_assets=False, batch_shots=False, sequences=None)")
+              "entities=[%r], batch_assets=%r, batch_shots=False, sequences=None)" % (entity, assets))
         print("INFO     | rdo.__main__ | parameterArgs: {'step': 'env', 'frameRange': 1, 'owner': 'pdominik'}")
+        sys.exit(0)
+    if assets:
+        print("INFO     | rdo.rdo_graph_core.core._engine.dispatch | Dispatched engine, #ID: 6810001.")
+        print("INFO     | rdo.__main__ | jobTitle: [Nuke Render] bri3 - %s - main - env - update_and_render_nuke"
+              % entity)
         sys.exit(0)
     print("INFO     | rdo.rdo_graph_core.core._engine.dispatch | Dispatched engine, #ID: 6501887.")
     print("INFO     | rdo.__main__ | jobTitle: [Nuke Render] bri3 - 305046_0010 - main - lay - update_and_render_nuke")
     """)
+
+
+class SaysWhich:
+    """Stands in for the manager's ShotGrid lookups where a test needs a name to be a shot or an asset."""
+
+    def __init__(self, **names):
+        self.names, self.asked = names, []
+
+    def check(self, show, shot):
+        return None
+
+    def entity(self, show, name):
+        self.asked.append((show, name))
+        return self.names.get(name, "unknown")
 
 
 def nk(text: str) -> N.Template:
@@ -361,9 +384,57 @@ class PublisherTests(unittest.TestCase):
         self.assertIn("nothing called 305046_0010 in bri3", rec["error"])      # what to look at
         self.assertIn("expectedArgs", rec["output"])                           # and its output is kept
         self.assertEqual(self.farm.annotate([self.store.get(job["id"])])[0]["publish"]["state"], "failed")
+        self.assertIn("If 305046_0010 is an asset: the farm couldn't ask ShotGrid", rec["error"])   # not set up here
         # A dry run names no Tractor job either way, so it can't tell: it passes, as it did for that asset.
         rec = self.pub.start_publish(job["id"], {"description": "nothing-please"}, "jdoe", dry_run=True, wait=True)
         self.assertEqual(rec["state"], "dry_run")
+
+    def test_an_asset_is_dispatched_with_batch_assets(self):                   # decision 0241
+        self.farm.shotgrid = which = SaysWhich(envBriarcliffSchool="asset", **{"305046_0010": "shot"})
+        job = self.done_job()
+        rec = self.pub.start_publish(job["id"], {"shot": "envBriarcliffSchool", "step": "env"}, "jdoe", wait=True)
+        self.assertEqual((rec["state"], rec["tractor_id"]), ("dispatched", "6810001"), rec.get("error"))
+        call = self.calls_made()[-1]
+        self.assertEqual((call[call.index("--entities") + 1], call[-1]), ("envBriarcliffSchool", "--batch-assets"))
+        self.assertIn("envBriarcliffSchool is an asset of bri3: dispatched with --batch-assets", rec["notes"])
+        self.assertTrue(rec["command"].endswith(" --batch-assets"))            # the Publish log shows what was run
+        self.assertEqual(which.asked[-1], ("bri3", "envBriarcliffSchool"))
+        # Its dry run asks for assets too: the flag, then dispatchGraph's own --dry-run.
+        rec = self.pub.start_publish(job["id"], {"shot": "envBriarcliffSchool"}, "jdoe", dry_run=True, wait=True)
+        self.assertEqual((rec["state"], self.calls_made()[-1][-2:]), ("dry_run", ["--batch-assets", "--dry-run"]))
+        # A shot goes as it always did, and says nothing about it.
+        rec = self.pub.start_publish(job["id"], {}, "jdoe", wait=True)
+        self.assertEqual((rec["state"], rec["tractor_id"]), ("dispatched", "6501887"))
+        self.assertNotIn("--batch-assets", self.calls_made()[-1])
+        self.assertFalse([n for n in rec["notes"] if "asset" in n])
+
+    def test_an_asset_shotgrid_cant_name(self):
+        """ShotGrid is an aid: when it can't say which a name is, the name goes as a shot, as before. An asset
+        then finds nothing, and the publish says why and what to do."""
+        self.farm.shotgrid = SaysWhich()                                       # everything "unknown"
+        job = self.done_job()
+        rec = self.pub.start_publish(job["id"], {"shot": "envBriarcliffSchool"}, "jdoe", wait=True)
+        self.assertEqual(rec["state"], "failed")
+        self.assertNotIn("--batch-assets", self.calls_made()[-1])
+        self.assertIn("If envBriarcliffSchool is an asset: the farm couldn't ask ShotGrid which it is", rec["error"])
+        self.assertIn("Publish the job again", rec["error"])
+        # A name ShotGrid knows as an asset that dispatchGraph does not find: said as an asset.
+        self.farm.shotgrid = SaysWhich(envGone="asset")
+        rec = self.pub.start_publish(job["id"], {"shot": "envGone", "description": "nothing-please"}, "jdoe", wait=True)
+        self.assertEqual(rec["state"], "failed")
+        self.assertIn("finds no asset called envGone in bri3", rec["error"])
+        self.assertIn("Check the name", rec["error"])
+
+    def test_no_asset_flag(self):
+        """publish.asset_flag empty: a site whose dispatchGraph has no such flag. ShotGrid isn't asked and
+        nothing is added."""
+        self.farm.shotgrid = which = SaysWhich(envBriarcliffSchool="asset")
+        self.cfg.publish.asset_flag = ""
+        job = self.done_job()
+        rec = self.pub.start_publish(job["id"], {"shot": "envBriarcliffSchool"}, "jdoe", wait=True)
+        self.assertEqual((rec["state"], which.asked), ("failed", []))
+        self.assertNotIn("--batch-assets", self.calls_made()[-1])
+        self.assertIn("Check the name", rec["error"])
 
     def test_only_finished_jobs(self):
         job = self.done_job()

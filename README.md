@@ -2173,9 +2173,14 @@ dispatchGraph's output. The Queue marks published jobs with **pub**.
 A publish is *sent to Tractor* only when dispatchGraph's output names the Tractor job it made.
 dispatchGraph ends without an error when it finds nothing to dispatch for (a name it does not
 find among the show's shots, an asset among them): such a publish is *failed*, and says that
-nothing was sent (decision 0240). A publish to an asset is accepted by the farm's check (decision
-0239) and fails this way for now: the command names an asset as it names a shot, and
-dispatchGraph does not find it so.
+nothing was sent (decision 0240).
+
+**A publish to an asset** (decision 0241). dispatchGraph processes assets only when it is told to,
+with `--batch-assets`. The farm asks ShotGrid whether the publish's name is a shot or an asset of
+the show when it dispatches, and for an asset adds `publish.asset_flag` (`--batch-assets`) to the
+command; the publish's notes and its command in the Publish log say so. When ShotGrid can't be
+asked, the name goes as a shot: an asset then sends nothing, and the failed publish says to publish
+it again. `asset_flag: ""` never adds it and never asks.
 
 ### ShotGrid lookups
 
@@ -2290,6 +2295,7 @@ env -i HOME=$HOME USER=$USER LOGNAME=$USER /bin/bash -lc \
 ```
 
 The Tractor job id comes from its output (`Dispatched engine, #ID: …`, `publish.job_id_pattern`).
+For an asset, ` --batch-assets` (`publish.asset_flag`) is added at the end, before `--dry-run`.
 
 ## Texture workflows
 

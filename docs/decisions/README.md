@@ -137,3 +137,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0238](0238-an-exrs-colour-can-be-in-a-layer.md) | An EXR's colour can be in a layer | accepted |
 | [0239](0239-a-publish-can-go-to-an-asset.md) | A publish can go to an asset | accepted |
 | [0240](0240-a-publish-that-sends-nothing-to-tractor-has-failed.md) | A publish that sends nothing to Tractor has failed | accepted |
+| [0241](0241-an-asset-is-dispatched-with-batch-assets.md) | An asset is dispatched with --batch-assets | accepted |
