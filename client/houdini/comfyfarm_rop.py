@@ -1309,6 +1309,48 @@ def write_menu(tree: list | None, workflows: list[dict], folder: str | None = No
     return path, len(tools)
 
 
+def loaded_tools() -> dict:
+    """The farm's tools this Houdini has now: {name: {label, file, submenus}}. {} where it can't say."""
+    hou = H._hou()
+    try:
+        found = hou.shelves.tools()
+    except Exception:  # noqa: BLE001  a Houdini without shelves
+        return {}
+    out = {}
+    for name, tool in (found or {}).items():
+        if not str(name).startswith(TOOL_PREFIX):
+            continue
+        out[str(name)] = {"label": _ask(tool, "label"), "file": _ask(tool, "filePath"),
+                          "submenus": [str(x) for x in (_ask(tool, "toolMenuLocations", ()) or ())]}
+    return out
+
+
+def _ask(tool, method: str, default=""):
+    try:
+        return getattr(tool, method)()
+    except Exception:  # noqa: BLE001  a Houdini whose hou.Tool lacks it: the check says less
+        return default
+
+
+def menu_check(tools: list[dict], loaded: dict, path: str) -> list[str]:
+    """Why a workflow the farm offers isn't in the right-click menu as written, one sentence each: [] when
+    every tool is there, from our file, with its label and under its submenu. `loaded` is loaded_tools()."""
+    out = []
+    norm = os.path.normcase
+    for t in tools:
+        got = loaded.get(t["name"])
+        where = f"{t['submenu']} > {t['label']}"
+        if got is None:
+            out.append(f"{where}: Houdini hasn't loaded it ({t['name']}).")
+        elif got.get("file") and norm(os.path.abspath(str(got["file"]))) != norm(os.path.abspath(path)):
+            out.append(f"{where}: Houdini has it from another file, {got['file']}.")
+        elif got.get("label") and got["label"] != t["label"]:
+            out.append(f"{where}: Houdini has it labelled {got['label']}.")
+        elif got.get("submenus") and t["submenu"] not in got["submenus"]:
+            out.append(f"{where}: Houdini has it under {', '.join(got['submenus'])}.")
+    return out
+
+
 def _warn(text: str):
     hou = H._hou()
     hou.ui.displayMessage(text, title="AI Farm", severity=hou.severityType.Warning)
@@ -1321,13 +1363,38 @@ def refresh_menu(kwargs: dict | None = None):
     try:
         workflows = farm.workflows()
         tree = PanelModel(client=farm).load_catalog(PanelModel.rdo_context().get("show"))
-        _path, count = write_menu(tree, workflows)
+        tools = menu_tools(tree, workflows)
+        before = loaded_tools()                           # what the menu had when it was opened
+        path, count = write_menu(tree, workflows)
     except farm.FarmError as e:
         return _warn(f"The farm can't be reached: {e}")
     except OSError as e:
         return _warn(f"The menu couldn't be written into your Houdini preferences: {e}")
     hou.ui.setStatusMessage(f"AI Farm: {count} workflows in the ROP network's right-click menu, under {MENU}.")
+    report = menu_report(tools, before, loaded_tools(), path)
+    if report:
+        hou.ui.displayMessage(report, title="AI Farm", severity=hou.severityType.Warning)
     return count
+
+
+def menu_report(tools: list[dict], before: dict, after: dict, path: str) -> str:
+    """What Refresh tells the artist when the menu wasn't, or isn't, the farm's: which workflows were
+    missing before it, and which still are and why. "" when both are whole, or Houdini can't say."""
+    if not after:
+        return ""                                 # a Houdini that can't list its tools: nothing to compare
+    missing = [f"{t['submenu']} > {t['label']}" for t in tools if t["name"] not in before]
+    still = menu_check(tools, after, path)
+    if not (missing and before) and not still:
+        return ""
+    lines = [f"The farm offers {len(tools)} workflows for this show."]
+    if missing and before:
+        lines += [f"Before this refresh, the menu lacked {len(missing)} of them:"] + [f"  {m}" for m in missing]
+    if still:
+        lines += [f"Still not in the menu as written after it ({len(still)}):"] + [f"  {m}" for m in still]
+    else:
+        lines += ["They are all in the menu now."]
+    lines += ["", f"The menu's file: {path}"]
+    return "\n".join(lines)
 
 
 def catalog_loaded(tree: list | None, workflows: list[dict]) -> None:
