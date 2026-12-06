@@ -97,7 +97,10 @@ use a direct path to unpublished file".
   again. The message says what to set.
 - From the job above for a render leans on decision 0234's second mark (the newest finished
   version since the submit, the artist's own): a render's metadata names no workfile. That path
-  has not run for real either.
+  has not run for real either. **It ran on 6 December** (Tractor job 6810029): the render had v2
+  at the submit and the job took v3, "the newest finished since the submit (it had v2 then),
+  published by pdominik". It is still a guess and not a proof (decision 0234): two submits of one
+  render by one artist that overlap can each take the newest.
 - The job's log and the job (`info.published_inputs`, decision 0235) name the publish it turned
   out to be, so the unnamed input is named afterwards.
 - A template that writes two precomps costs one failed AI job and a second submit, with the
@@ -109,7 +112,10 @@ use a direct path to unpublished file".
   node reading `Publisher._publishedWorkfile` during a submit, and the precomp's metadata naming
   it. The tests use stand-ins written from the pipeline's sources and from the metadata of one of
   Peter's precomps. Step 9 of the test notes (From the job above, with the Publish named) proves
-  the same mark.
+  the same mark. **It ran on 5 December** (Tractor job 6809492): a node submitted as it starts,
+  with no Publish named, found `env.primary.shotsCloseup.defPart` v14 by the workfile
+  `env.houdini.test` v9, in about a second.
 - The order tractorSubmit works in is relied on: the slapcomp's dispatch publishes the workfile
-  before the node's row is evaluated. It is read from tractorSubmit's sources, not run.
+  before the node's row is evaluated. It is read from tractorSubmit's sources, not run. The same
+  job shows it holds: its row carried the workfile's new version.
 - The graph's script changes, so the graph folder in the bank has to be copied again.

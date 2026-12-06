@@ -49,3 +49,5 @@ render is wired into the node and into the slapcomp above it.
   `tractorSubmit.hda`, only when Input is A publish. None of it ran from here: the tests give the
   node a stand-in pipeline, and `Pipeline` stand-ins of those modules written from their sources.
 - The double versioning is read from `tractorSubmit` and `autoPublish.batchPublish`, not seen.
+  The refusal is seen: on 6 December a submit on Rodeo's network with a render wired into the node
+  and into the slapcomp above it stopped with the node's message, and nothing went to Tractor.
