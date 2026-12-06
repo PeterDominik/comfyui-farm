@@ -476,15 +476,19 @@ class FormBase(Base):
 
     def setUp(self):
         super().setUp()
-        self.away = False
+        self.away, self.contexts = False, []
 
-        def answer(workflow, params=None, publish=False, publish_params=None, dry_run=False, show=None):
+        def answer(workflow, params=None, publish=False, publish_params=None, dry_run=False, show=None, context=None):
             if self.away:
                 raise farm.FarmError("Can't reach the farm at http://farm:8080")
             self.asked.append(((workflow, params), {"publish": publish, "publish_params": publish_params}))
+            self.contexts.append(context)
             given = {k: v for k, v in (params or {}).items() if v not in ("", None) and k != "output_path"}
             problems = [] if given.get("prompt") else [{"field": "params.prompt",
                                                         "text": "Prompt is required: SAM3 mask needs it."}]
+            if publish and (context or {}).get("shot") == "gone" and not (publish_params or {}).get("shot"):
+                problems.append({"field": "publish.destination", "text": "Publish when done goes to gone of bri3 "
+                                 "(the node's Context), and the farm would refuse it: There's no shot or asset gone."})
             pairs = [["workflow", workflow], ["params", repr(given)]]
             if publish:
                 pairs += [["publish", ""]] + ([["publishParams", repr(publish_params)]] if publish_params else [])
@@ -778,6 +782,27 @@ class Form(FormBase):
         self.assertIn("Reads: Whatever precomp slapcomp publishes in this submit. The job finds it when it starts, "
                       "by the submit's Houdini workfile.", self.said[-1])
         self.assertIn("Publish when done: yes, step comp", self.said[-1])
+
+    def test_the_submit_checks_where_it_publishes(self):
+        """The farm checks the publish's destination at the node's submit, before the renders, as it would when
+        the graph's job asks for the job after them (decision 0255): the node sends its Context."""
+        node, _ = self.make(raw={"input": "", "prompt": "people"})
+        node.parm("cf_publish").set(False)
+        R.on_submit(node, [])
+        self.assertIsNone(self.contexts[-1])                       # no publish: nothing to check
+        node.parm("cf_publish").set(True)
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(self.contexts[-1], {"show": "bri3", "shot": "envBriarcliffSchool"})
+        self.pipe.where = {"project": "bri3", "sequence": "301", "shot": "gone"}
+        errors = []
+        self.assertIn("the farm would refuse it", R.on_submit(node, errors)[0])
+        self.assertEqual(len(errors), 1)                           # the submit stops with the node's message
+        self.assertEqual([r[0] for r in self.rows(node)], ["input", "workflow"])
+        self.assertEqual(R.node_destination(node, FakePipeline({"project": "bri3", "sequence": "301"}, {})),
+                         {"show": "bri3", "shot": "301"})
+        self.assertIsNone(R.node_destination(node, FakePipeline({"project": "bri3"}, {})))
+        with mock.patch.dict(R._pipeline, clear=True), mock.patch.object(R, "Pipeline", side_effect=ImportError("x")):
+            self.assertIsNone(R.node_destination(node))            # no pipeline: the graph's job checks it, as before
 
     def test_a_houdini_that_wont_arrange_it(self):
         group = Group()                                                      # no Context, no Graph
@@ -1424,6 +1449,52 @@ class TabMenu(Menu):
         with mock.patch.object(farm, "workflows", side_effect=farm.FarmError("no route")):
             self.assertIsNone(R.refresh_menu())
         self.assertEqual(self.said[-1], "The farm can't be reached: no route")
+
+    def test_refresh_says_what_houdini_dropped(self):
+        """Refresh compares the menu Houdini has with the farm's: which workflows were missing before it,
+        and which still are, and why, as far as Houdini can say."""
+        tools = R.menu_tools(TREE, FORMS)
+        path = str(Path(self.home) / "toolbar" / R.TOOLS_FILE)
+        have = {t["name"]: {"label": t["label"], "file": path, "submenus": [t["submenu"]]} for t in tools}
+        self.assertEqual(R.menu_check(tools, have, path), [])
+        sam, flux, kling = (t["name"] for t in tools)
+        broken = {**have, flux: {**have[flux], "file": "/rdo/old/toolbar/x.shelf"},
+                  kling: {**have[kling], "submenus": ["AI Farm/Elsewhere"]}}
+        del broken[sam]
+        said = R.menu_check(tools, broken, path)
+        self.assertEqual(len(said), 3)
+        self.assertIn("AI Farm/ComfyUI Local/Masking > SAM3 mask: Houdini hasn't loaded it", said[0])
+        self.assertIn("from another file, /rdo/old/toolbar/x.shelf", said[1])
+        self.assertIn("under AI Farm/Elsewhere", said[2])
+        self.assertEqual(R.menu_check(tools, {**have, sam: {"label": "", "file": "", "submenus": []}}, path), [])
+        report = R.menu_report(tools, {kling: have[kling]}, have, path)
+        self.assertIn("Before this refresh, the menu lacked 2 of them", report)
+        self.assertIn("They are all in the menu now.", report)
+        self.assertEqual(R.menu_report(tools, have, have, path), "")
+        self.assertEqual(R.menu_report(tools, {}, have, path), "")          # never written before: nothing lacked
+        self.assertEqual(R.menu_report(tools, {}, {}, path), "")            # a Houdini that can't list its tools
+        self.assertIn("Still not in the menu", R.menu_report(tools, have, broken, path))
+
+        class Tool:
+            def __init__(self, t):
+                self.t = t
+
+            def label(self):
+                return self.t["label"]
+
+            def filePath(self):
+                return path
+
+            def toolMenuLocations(self):
+                return (self.t["submenu"],)
+        loaded = {t["name"]: Tool(t) for t in tools[1:]}
+        loaded["someone_elses"] = Tool(tools[0])
+        self.h.shelves.tools = lambda: loaded
+        self.h.ui.setStatusMessage = lambda text, **kw: self.said.append(text)
+        self.assertEqual(R.refresh_menu({}), 3)
+        self.assertIn("Before this refresh, the menu lacked 1 of them:\n  AI Farm/ComfyUI Local/Masking > SAM3 mask",
+                      self.said[-1])
+        self.assertIn("Still not in the menu as written after it (1)", self.said[-1])     # this stand-in never loads
 
     def test_the_panel_keeps_it_current(self):
         H.catalog_loaded(TREE, FORMS)

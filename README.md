@@ -957,7 +957,9 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   Houdini starts. They are written again when the panel connects, from **AI Farm ▸ Refresh the
   workflows menu**, and from the menu's own **Refresh this menu from the farm**, which is all a
   new install has until it is picked once. A workflow the farm dropped stays listed until Houdini
-  restarts, and says so when picked.
+  restarts, and says so when picked. When the menu Houdini had lacked any of the farm's workflows,
+  or still lacks one after loading the file, **Refresh** says which, and what Houdini has instead
+  (not loaded, loaded from another file, another label or submenu).
 - **Right-click a ROP ▸ AI Farm: add an AI node after this…** shows the same tree in a dialog
   (decision 0210): a node's own right-click menu can't nest entries that change with the farm.
 
@@ -981,7 +983,8 @@ option rows) is hidden, because the farm writes those from the form.
 The fields can be changed on the node at any time. When Tractor submits, the pipeline runs the
 node's check first: the farm reads the form and writes the node's options, and anything it
 refuses (a required setting left empty, a character the graph can't take, an input the node
-can't work out) stops the submit and shows in the Tractor node's Errors, with a link to this
+can't work out, a Publish when done that would go to a show, asset or shot ShotGrid doesn't have,
+decision 0255) stops the submit and shows in the Tractor node's Errors, with a link to this
 node. With the farm away, a form that hasn't changed since the farm last wrote its options is
 submitted as it is; a changed one is refused until the farm answers. Nodes made before this
 keep their rows in sight and are left alone: make them again to get the form.

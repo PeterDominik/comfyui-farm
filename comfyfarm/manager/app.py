@@ -206,6 +206,9 @@ class DispatchSpec(BaseModel):
     publish_params: dict = Field(default_factory=dict)
     dry_run: bool = False
     show: str = Field("", max_length=64)
+    # The node's Context, {show, shot} (shot: its shot, asset or sequence): where the graph publishes when the
+    # publish fields name nothing, checked at the node's submit as the farm checks it in the graph's job.
+    context: dict = Field(default_factory=dict)
 
 
 class TopUp(BaseModel):
