@@ -751,7 +751,7 @@ class Farm:
             sources[port.name] = {"id": v["id"], "code": v["code"], "url": v["url"], "kind": kind, "path": path,
                                   "first": first, "last": last, "status": v["status"],
                                   "entity_type": v["entity_type"], "entity": v["entity"], "show": v["show"],
-                                  "sequence": v["sequence"], "shot": v["shot"]}
+                                  "sequence": v["sequence"], "shot": v["shot"], "asset": v.get("asset")}
         return use, sources, notes
 
     def _plan_other_inputs(self, wf, values: dict, main, show, shot, job_id: str) -> dict:
