@@ -1,4 +1,4 @@
-# 0244. Publish to in Nuke: the panel and the ComfyFarm node
+# 0245. Publish to in Nuke: the panel and the ComfyFarm node
 
 Date: 2026-12-06. Status: accepted.
 
