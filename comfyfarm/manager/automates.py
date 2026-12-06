@@ -253,6 +253,16 @@ def dispatch_node(farm, spec: dict) -> dict:
             elif key == "template" and o.get("templates") and value not in o["templates"]:
                 problems.append({"field": "publish.template", "text": f"{value} isn't a usable Nuke template for "
                                                                       f"{wf.label or wf.name}."})
+            elif key == "kind" and value not in AU.PUBLISH_KINDS:
+                problems.append({"field": "publish.kind", "text": f"{value} isn't what a publish goes to: the farm "
+                                                                  f"takes {', '.join(AU.PUBLISH_KINDS)}."})
+            elif key == "kind" and not str(raw.get("shot") or "").strip():
+                problems.append({"field": "publish.kind", "text": "The publish's type needs a name to go with it: "
+                                                                  "type the asset, sequence or shot."})
+            elif key == "kind" and value == "sequence" and not farm.cfg.publish.sequence_flag:
+                problems.append({"field": "publish.kind", "text": "Publishing to a sequence isn't switched on in "
+                                                                  "the farm (publish.sequence_flag). Ask the farm's "
+                                                                  "admins, or publish to a shot."})
             elif key == "description" and len(value) > 500:
                 problems.append({"field": "publish.description", "text": "The daily's description is over 500 "
                                                                          "characters, the farm's limit."})

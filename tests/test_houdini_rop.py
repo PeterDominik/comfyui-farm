@@ -361,8 +361,8 @@ class Wiring(Base):
                              pub_values={"show": "bri3", "step": "comp", "dry_run": True})
         self.assertEqual(name, "comfyfarm_sam3_mask (after the slapcomp)")
         a, kw = self.asked[0]
-        self.assertEqual(kw["publish_params"], {"show": "bri3", "step": "comp", "dry_run": True})
-        self.assertEqual((kw["publish"], kw["show"]), (True, "bri3"))
+        # No name: the node's Context, so the show goes as the Context's (decision 0246), never as typed.
+        self.assertEqual(kw["publish_params"], {"step": "comp", "dry_run": True})
 
 
 class Input(Base):
@@ -582,15 +582,19 @@ class Form(FormBase):
     def test_publish_when_done(self):
         node, _ = self.make(publish_on=True, pub_values={"show": "bri3", "shot": "", "step": "paint",
                                                          "template": "comp/ai_matte", "dry_run": True})
-        self.assertEqual(R.form_values(node)[1:], (True, {"show": "bri3", "step": "paint", "template": "comp/ai_matte",
-                                                          "dry_run": True}))
+        self.assertEqual(R.form_values(node)[1:], (True, {"step": "paint", "template": "comp/ai_matte",
+                                                          "dry_run": True}))           # the show goes with a name
         self.assertEqual([r[0] for r in self.rows(node)], ["input", "workflow", "params", "publish", "publishParams"])
         node.parm("cf_publish").set(False)
         R.on_submit(node, [])
         self.assertEqual([r[0] for r in self.rows(node)], ["input", "workflow", "params"])   # the input's row stays
         self.assertEqual(self.asked[-1][1], {"publish": False, "publish_params": {}})
         hidden = [t.name for t in walk(node.group.entries) if t.conditional == (1, "{ cf_publish == 0 }")]
-        self.assertEqual(hidden, list(R.PUB_PARMS.values()))
+        self.assertEqual(hidden, ["cf_pub_here", "cf_pub_step", "cf_pub_template", "cf_pub_desc", "cf_pub_dry"])
+        elsewhere = [t.name for t in walk(node.group.entries)
+                     if t.conditional == (1, "{ cf_publish == 0 } { cf_pub_here == 1 }")]
+        self.assertEqual(elsewhere, ["cf_pub_show", "cf_pub_kind", "cf_pub_shot"])
+        self.assertEqual(set(hidden + elsewhere), set(R.PUB_PARMS.values()) | {"cf_pub_here"})
 
     def test_publish_starts_from_the_session(self):
         with mock.patch.dict("os.environ", {"RDO_CURRENT_SHOW": "bri3", "RDO_CURRENT_SHOT": "301_0010"}):
@@ -599,6 +603,60 @@ class Form(FormBase):
                           node.parm("cf_pub_shot").eval(), node.parm("cf_pub_step").eval()),
                          (False, "bri3", "301_0010", "comp"))
         self.assertEqual(node.parm("cf_pub_template").evalAsString(), "comp/ai_slap")
+        self.assertTrue(node.parm("cf_pub_here").eval())             # the session's shot: the node's Context
+
+    def test_publish_to_the_nodes_context(self):
+        """One context (decision 0246): ticked, the node's Context folder says where it publishes."""
+        node, _ = self.make(publish_on=True, pub_values={"show": "bri3", "shot": "301_0010", "kind": "shot",
+                                                         "step": "paint"})
+        self.assertEqual(R.form_values(node)[2], {"show": "bri3", "shot": "301_0010", "kind": "shot", "step": "paint",
+                                                  "template": "comp/ai_slap"})   # the panel named it: unticked
+        node.parm("cf_pub_here").set(1)
+        self.assertEqual(R.form_values(node)[2], {"step": "paint", "template": "comp/ai_slap"})
+        R.on_submit(node, [])
+        self.assertEqual(self.asked[-1][1]["publish_params"], {"step": "paint", "template": "comp/ai_slap"})
+
+    def test_publish_to_an_asset(self):
+        with mock.patch.dict("os.environ", {"RDO_CURRENT_SHOW": "bri3", "RDO_CURRENT_SHOT": "301_0010"}):
+            node, _ = self.make(publish_on=True)
+        mine = {"step": "comp", "template": "comp/ai_slap"}
+        self.assertEqual(R.form_values(node)[2], mine)
+        node.parm("cf_pub_here").set(0)
+        node.parm("cf_pub_kind").set("asset")
+        node.parm("cf_pub_shot").set("envBriarcliffSchool")
+        self.assertEqual(R.form_values(node)[2], {"show": "bri3", "shot": "envBriarcliffSchool", "kind": "asset", **mine})
+        self.assertEqual([t.args[1] for t in walk(node.group.entries) if t.name == "cf_pub_kind"],
+                         [["asset", "sequence", "shot"]])
+        node.parm("cf_pub_shot").set("")              # unticked with no name: still the node's Context
+        self.assertEqual(R.form_values(node)[2], mine)
+
+    def test_the_name_menu(self):
+        node, _ = self.make(publish_on=True, pub_values={"show": "bri3", "shot": "lion", "kind": "asset"})
+        data = {"shots": [{"code": "301_0010", "sequence": "301"}], "sequences": ["301"],
+                "assets": [{"code": "lion", "type": "Character"}, {"code": "Bench", "type": "Prop"}]}
+        R._entities.clear()
+        with mock.patch.object(farm, "shotgrid_entities", return_value=data) as asked:
+            self.assertEqual(R.entity_menu(node), ["Bench", "Bench", "lion", "lion"])
+            node.parm("cf_pub_kind").set("shot")
+            self.assertEqual(R.entity_menu(node), ["301_0010", "301_0010", "lion", "lion"])   # typed: kept
+        self.assertEqual(asked.call_count, 1)                                       # kept a minute
+        R._entities.clear()
+        with mock.patch.object(farm, "shotgrid_entities", side_effect=farm.FarmError("away")):
+            self.assertEqual(R.entity_menu(node), ["lion", "lion"])
+
+    def test_a_node_made_before_the_tick_box(self):
+        """Its fields as they were: an empty Shot is the node's Context, and a Show beside it goes too."""
+        self.assertEqual(R.publish_params({"show": "bri3", "shot": "", "step": "comp"}), {"step": "comp"})
+        self.assertEqual(R.publish_params({"show": "bri3", "shot": "301_0010"}), {"show": "bri3", "shot": "301_0010"})
+        self.assertEqual(R.publish_params({"show": "bri3", "shot": "x", "kind": "asset"}, here=True), {})
+
+    def test_what_names_a_destination(self):
+        here = {"show": "bri3", "shot": "301_0010"}
+        for values, elsewhere in (({}, False), ({"show": "bri3", "shot": "301_0010"}, False),
+                                  ({"shot": "301_0020"}, True), ({"show": "zoo", "shot": "301_0010"}, True),
+                                  ({"show": "bri3", "shot": ""}, False)):
+            with self.subTest(values=values):
+                self.assertEqual(R.names_elsewhere(values, here), elsewhere)
 
     def test_plan_only(self):
         """The graph's --dryRun from the node (decision 0236): looked up and planned, nothing queued."""

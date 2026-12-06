@@ -133,6 +133,16 @@ class Execute(unittest.TestCase):
         self.run_graph(workflow="w", input="/r/x.exr", publish=True, project="", entity="has space")
         self.assertEqual(self.calls[-1][1]["publish"], {})                       # the farm reads the path
 
+    def test_publish_to_an_asset_sequence_or_shot(self):
+        """The node's Publish to (decision 0246): a name with its kind, else the node's Context."""
+        self.run_graph(workflow="w", input="/r/x.exr", publish=True, project="bri3", entity="301011_0070",
+                       publishParams="{'show': 'zoo', 'shot': 'envSchool', 'kind': 'asset'}")
+        self.assertEqual(self.calls[-1][1]["publish"], {"show": "zoo", "shot": "envSchool", "kind": "asset"})
+        # A show or a kind with no name: the Context's show and entity, never mixed with another show.
+        self.run_graph(workflow="w", input="/r/x.exr", publish=True, project="bri3", entity="301011_0070",
+                       publishParams="{'show': 'zoo', 'kind': 'asset', 'step': 'comp'}")
+        self.assertEqual(self.calls[-1][1]["publish"], {"show": "bri3", "shot": "301011_0070", "step": "comp"})
+
     def test_dry_run_only_plans(self):
         result, log = self.run_graph(workflow="w", input="/r/x.exr", dryRun=True, publish=True)
         self.assertEqual([c[0] for c in self.calls], ["/api/v1/plan"])
