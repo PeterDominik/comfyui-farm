@@ -755,6 +755,16 @@ class Form(FormBase):
             self.assertIsInstance(error, NodeError)
         self.assertEqual((error.node, error.shortMessage), (self.slap, "Prompt has {braces}, which ..."))
 
+    def test_a_problem_on_lines(self):
+        """For a box that doesn't wrap: no line longer than the width, and a path is never cut."""
+        long = "/stage/_ROPNET_/" + "x" * 130
+        self.assertEqual(R.on_lines(f"{long} is wired in twice."), f"{long}\nis wired in twice.")
+        self.assertEqual(R.on_lines("a-b " * 40, 20).splitlines()[0], "a-b a-b a-b a-b a-b")
+        self.assertEqual(R.on_lines("One line.\n\nAnother."), "One line.\n\nAnother.")   # its own breaks stay
+        short = "Prompt is required: SAM3 mask needs it."
+        self.assertEqual(R.on_lines(short), short)
+        self.assertEqual(R.on_lines(""), "")
+
     def test_the_check_button(self):
         node, _ = self.make(raw={"input": ""})
         self.assertEqual(R.check_node(node), ["Prompt is required: SAM3 mask needs it."])
@@ -986,13 +996,20 @@ class APublish(PublishBase):
         self.assertEqual(R.wired_twice(node), [])
         node.setInput(1, self.h.node("/out/fetch_beauty"))                   # and straight from a render above it
         errors = []
-        R.on_submit(node, errors)
+        problems = R.on_submit(node, errors)
         self.assertEqual(len(errors), 1)
-        self.assertIn("/out/fetch_beauty is wired into /out/comfyfarm_sam3_mask and into /out/slapcomp above it",
-                      errors[0].shortMessage)
-        self.assertIn("Take the wire from fetch_beauty to comfyfarm_sam3_mask away", errors[0].shortMessage)
-        self.assertIn("To read that render, pick its publish as the placeholder (its Type and its Publish).",
-                      errors[0].shortMessage)
+        said = " ".join(errors[0].shortMessage.split())                      # whatever lines it is on
+        self.assertIn("/out/fetch_beauty is wired into /out/comfyfarm_sam3_mask and into /out/slapcomp above it", said)
+        self.assertIn("Take the wire from fetch_beauty to comfyfarm_sam3_mask away", said)
+        self.assertIn("To read that render, pick its publish as the placeholder (its Type and its Publish).", said)
+        # Rodeo's submit dialog doesn't wrap: on Rodeo's network this refusal ran off its edge on one line, with
+        # what to do about it out of sight. tractorSubmit gets it on lines; Check gets it as written.
+        lines = errors[0].shortMessage.splitlines()
+        self.assertGreater(len(problems[0]), R.ERROR_WIDTH)
+        self.assertNotIn("\n", problems[0])
+        self.assertGreater(len(lines), 1)
+        self.assertTrue(all(len(line) <= R.ERROR_WIDTH for line in lines), lines)
+        self.assertEqual(said, problems[0])                                  # the same words
         beside, _ = R.create(SAM3, raw={"prompt": "people"}, input_param="input", anchor=self.merge)
         self.assertEqual(R.wired_twice(beside), [])                          # beside the slapcomp: not above it
 
@@ -1205,7 +1222,7 @@ class FromTheJobAbove(PublishBase):
         self.assertEqual(len(errors), 1)
         self.assertIn("Version is From the job above, and no job is above this node to make precomp "
                       "env.primary.main.defPart. Wire the node after the job that publishes it (the slapcomp, or "
-                      "the render), or set Version to Latest.", errors[0].shortMessage)
+                      "the render), or set Version to Latest.", " ".join(errors[0].shortMessage.split()))
         self.assertEqual(alone.parm("cf_in_reads").eval(), "No job is above this node.")
 
     def test_a_render_wired_into_the_node_is_a_job_above(self):

@@ -53,6 +53,7 @@ import getpass
 import json
 import os
 import re
+import textwrap
 import time
 
 import comfyfarm_client as farm
@@ -117,6 +118,9 @@ HOOK = ("try:\n    import comfyfarm_rop\nexcept ImportError:\n    comfyfarm_rop 
         "if comfyfarm_rop is None:\n    from rdo_houdini.errors import NodeError\n\n"
         "    class ComfyFarmNotLoaded(NodeError):\n        '''" + NOT_CHECKED + "'''\n"
         "    errors.append(ComfyFarmNotLoaded(node))\nelse:\n    comfyfarm_rop.on_submit(node, errors)\n")
+# Rodeo's submit dialog shows an error's text as it comes, in a box that doesn't wrap: a problem on one line
+# ran off its edge, with what to do about it out of sight. So a problem goes to it on lines this long at most.
+ERROR_WIDTH = 110
 CHECK_CALL = "import comfyfarm_rop; comfyfarm_rop.check_node(kwargs['node'])"
 READS_CALL = "import comfyfarm_rop; comfyfarm_rop.show_reads(kwargs['node'])"
 MENU_SCRIPT = ("try:\n    import comfyfarm_rop\n    return comfyfarm_rop.{}(kwargs['node'])\n"
@@ -827,17 +831,25 @@ def node_error(node, text: str):
     return _errors["class"](node, text)
 
 
+def on_lines(text: str, width: int = ERROR_WIDTH) -> str:
+    """A problem on lines of `width` characters at most, for a box that doesn't wrap. A node's path or a
+    publish's name is never cut: a word longer than a line keeps a line to itself."""
+    return "\n".join(textwrap.fill(line, width, break_long_words=False, break_on_hyphens=False) or line
+                     for line in text.splitlines())
+
+
 def on_submit(node, errors: list | None = None) -> list[str]:
     """tractorSubmit's check of the node (its `tractorSubmitValidate` user data calls this), and
     the Check button's: the rows are written from the form, and each problem goes to `errors` as
-    a NodeError. Nothing is raised: the submit would stop with a traceback."""
+    a NodeError, on lines its dialog can show. Nothing is raised: the submit would stop with a traceback.
+    What is returned is the problems as written: the Check button's own dialog wraps them."""
     try:
         problems = submit_problems(node)
     except Exception as e:  # noqa: BLE001
         problems = [f"{node.path()}: ComfyFarm couldn't check this node ({type(e).__name__}: {e}). "
                     f"Tell the farm's admins."]
     if errors is not None:
-        errors.extend(node_error(node, text) for text in problems)
+        errors.extend(node_error(node, on_lines(text)) for text in problems)
     return problems
 
 
