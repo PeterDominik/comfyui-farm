@@ -4,7 +4,8 @@
 It fixes what `verify` lists that it can fix safely, and says how to fix the rest:
 
   ComfyUI      a git checkout is fetched and checked out at the file's commit (refused
-               while it has local changes, unless --force)
+               while it has local changes, unless --force; a file whose only change is its
+               mode isn't one)
   node packs   git ones checked out at their commit, or cloned (a copy that isn't a git
                checkout is replaced by one); registry ones installed at their version from
                the Comfy registry; a local copy shadowing a shared pack, or a second copy,
@@ -91,9 +92,14 @@ def has_commit(folder, commit: str) -> bool:
         return False
 
 
+# A folder copied from a Windows share, or a chmod -R, flips the executable bit on every file, and git (core.fileMode
+# on, Linux's default) calls each one modified. None of that is an edit, so sync looks past file modes (decision 0252).
+NO_MODES = ("-c", "core.fileMode=false")
+
+
 def checkout(folder, commit: str, url: str | None = None, force: bool = False) -> str:
     """Check a git checkout out at `commit`, fetching it first if needed."""
-    dirty = git(folder, "status", "--porcelain", "--untracked-files=no").strip()
+    dirty = git(folder, *NO_MODES, "status", "--porcelain", "--untracked-files=no").strip("\n")
     if dirty and not force:
         raise SyncError(f"{folder} has local changes:\n{dirty[:800]}\nCommit or stash them, or run sync with "
                         f"--force to discard them.")
@@ -107,7 +113,7 @@ def checkout(folder, commit: str, url: str | None = None, force: bool = False) -
             git(folder, "fetch", "--quiet", url, commit)
     if not has_commit(folder, commit):
         raise SyncError(f"{folder}: commit {commit[:7]} isn't in {url or 'its origin'}")
-    git(folder, "checkout", "--quiet", "--detach", *(["--force"] if force else []), commit)
+    git(folder, *NO_MODES, "checkout", "--quiet", "--detach", *(["--force"] if force else []), commit)
     return f"at {commit[:7]}"
 
 
