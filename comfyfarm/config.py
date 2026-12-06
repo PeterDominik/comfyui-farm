@@ -359,6 +359,10 @@ class PublishConfig(BaseModel):
     # Added to the command when the name is an asset of the show (ShotGrid says which): dispatchGraph
     # looks for --entities among shots unless it is told to process assets. Empty: never added.
     asset_flag: str = "--batch-assets"
+    # A sequence is published to as ONE Version linked to the Sequence (Peter, 2026-12-06): the command's
+    # --entities is replaced by this, with the sequence's name. Empty (the default until it is seen to work on
+    # Rodeo's network): a sequence is refused, with why (decision 0242).
+    sequence_flag: str = ""
     job_id_pattern: str = r"#ID:\s*(\d+)"    # the Tractor job in dispatchGraph's output
     timeout: float = 600.0
     workers: int = 2                    # publishes dispatched at once

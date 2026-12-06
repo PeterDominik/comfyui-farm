@@ -43,6 +43,9 @@ FAKE_DISPATCH = textwrap.dedent("""\
         sys.exit(2)
     # Like the real one: --entities are looked for among shots, or among assets with --batch-assets, and one it
     # does not find is passed over: its arguments read, nothing dispatched, no error. Here env… names are assets.
+    if "--sequences" in args:                   # one Version, linked to the Sequence (decision 0242)
+        print("INFO     | rdo.rdo_graph_core.core._engine.dispatch | Dispatched engine, #ID: 6900001.")
+        sys.exit(0)
     entity = args[args.index("--entities") + 1] if "--entities" in args else ""
     assets = "--batch-assets" in args
     if "nothing-please" in " ".join(args) or entity.startswith("env") != assets:
@@ -66,7 +69,7 @@ class SaysWhich:
     def __init__(self, **names):
         self.names, self.asked = names, []
 
-    def check(self, show, shot):
+    def check(self, show, shot, kind=None):
         return None
 
     def entity(self, show, name):
@@ -316,7 +319,7 @@ class PublisherTests(unittest.TestCase):
             self.pub.check("ltx25_alpha_gen", {"show": "bc1"}, show="bri3", shot="305046_0010")
         self.assertIn("Show bc1 has no folder on disk", str(e.exception))
         r = self.pub.check("ltx25_alpha_gen", {}, show="bri3", shot="305046_0010")
-        self.assertEqual(r, {"show": "bri3", "shot": "305046_0010", "step": "ai", "template": "default",
+        self.assertEqual(r, {"show": "bri3", "shot": "305046_0010", "kind": None, "step": "ai", "template": "default",
                              "description": "Auto Publish"})
         self.assertEqual(self.pub.check("ltx25_alpha_gen", {"step": "comp", "shot": "305046_0020"}, show="bri3",
                                         shot="305046_0010")["shot"], "305046_0020")
@@ -329,14 +332,14 @@ class PublisherTests(unittest.TestCase):
             self.assertIn(why, str(e.exception))
         with self.assertRaises(ParamError) as e:
             self.pub.check("ltx25_alpha_gen", {}, show="bri3", shot=None)
-        self.assertIn("needs the shot", str(e.exception))
+        self.assertIn("needs a shot, an asset or a sequence", str(e.exception))
 
     def test_publish_preview(self):
         """The plan endpoint's check of a publish-when-done (Batch Submit's rows): as submit
         checks it, nothing queued."""
         plan = {"wf": self.farm.registry.get("ltx25_alpha_gen"), "show": "bri3", "shot": "305046_0010"}
         self.assertEqual(self.farm.publish_preview(plan, {"dry_run": True}),
-                         {"request": {"show": "bri3", "shot": "305046_0010", "step": "ai", "template": "default",
+                         {"request": {"show": "bri3", "shot": "305046_0010", "kind": None, "step": "ai", "template": "default",
                                       "description": "Auto Publish", "dry_run": True}})
         for p, req, why in (({**plan, "show": "bc1"}, {}, "Show bc1 has no folder on disk"),
                             (plan, {"step": "nope"}, "isn't one of the studio's"),
@@ -435,6 +438,40 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual((rec["state"], which.asked), ("failed", []))
         self.assertNotIn("--batch-assets", self.calls_made()[-1])
         self.assertIn("Check the name", rec["error"])
+
+    def test_the_form_says_which(self):                                         # decision 0242
+        """A kind sent with the name: ShotGrid isn't asked at dispatch, and it is kept on the publish."""
+        self.farm.shotgrid = which = SaysWhich()                               # would say "unknown"
+        job = self.done_job()
+        rec = self.pub.start_publish(job["id"], {"shot": "envBriarcliffSchool", "kind": "Asset", "step": "env"},
+                                     "jdoe", wait=True)
+        self.assertEqual((rec["state"], rec["kind"], which.asked), ("dispatched", "asset", []), rec.get("error"))
+        self.assertEqual(self.calls_made()[-1][-1], "--batch-assets")
+        rec = self.pub.start_publish(job["id"], {"shot": "305046_0010", "kind": "shot"}, "jdoe", wait=True)
+        self.assertEqual((rec["state"], rec["tractor_id"], which.asked), ("dispatched", "6501887", []))
+        self.assertNotIn("--batch-assets", self.calls_made()[-1])
+        # A kind with no name of its own is dropped: the path's name could be another kind.
+        self.assertIsNone(self.pub.check("ltx25_alpha_gen", {"kind": "asset"}, show="bri3", shot="305046_0010")["kind"])
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("ltx25_alpha_gen", {"shot": "x", "kind": "project"}, show="bri3")
+        self.assertIn("isn't a shot, an asset or a sequence", str(e.exception))
+
+    def test_a_sequence(self):                                                  # decision 0242
+        job = self.done_job()
+        with self.assertRaises(ParamError) as e:                               # off until it is seen to work
+            self.pub.start_publish(job["id"], {"shot": "305046", "kind": "sequence"}, "jdoe")
+        self.assertIn("publish.sequence_flag", str(e.exception))
+        self.cfg.publish.sequence_flag = "--sequences"
+        rec = self.pub.start_publish(job["id"], {"shot": "305046", "kind": "sequence"}, "jdoe", wait=True)
+        self.assertEqual((rec["state"], rec["tractor_id"], rec["kind"]), ("dispatched", "6900001", "sequence"),
+                         rec.get("error"))
+        call = self.calls_made()[-1]
+        self.assertEqual((call[call.index("--sequences") + 1], "--entities" in call), ("305046", False))
+        self.assertIn("305046 is a sequence of bri3: dispatched with --sequences", rec["notes"])
+        self.cfg.publish.command = self.cfg.publish.command.replace("--entities", "--shots")
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("ltx25_alpha_gen", {"shot": "305046", "kind": "sequence"}, show="bri3")
+        self.assertIn("needs --entities in publish.command", str(e.exception))
 
     def test_only_finished_jobs(self):
         job = self.done_job()

@@ -100,6 +100,7 @@ class ShotGrid:
         self._lock = threading.Lock()           # one ShotGrid call at a time: a connection isn't thread-safe
         self._projects: tuple[float, list[dict]] | None = None
         self._shots: dict[str, tuple[float, list[dict]]] = {}
+        self._others: dict[str, tuple[float, dict]] = {}     # show -> its assets and Sequences (entities())
         self._versions: dict[int, tuple[float, dict]] = {}
         self._playlists: dict[int, tuple[float, dict]] = {}
         self._show_codes: dict[int, str] = {}           # project id -> show code, for Versions
@@ -273,10 +274,57 @@ class ShotGrid:
                    fetched_at=cached[0] if cached else None, why=why)
         return out
 
+    def entities(self, show: str, refresh: bool = False) -> dict:
+        """What a publish can go to in a show: shots() with its assets [{code, type, status}] added, and its
+        sequences, from ShotGrid's Sequences as well as from its shots' names. The forms' Publish to field lists
+        them (decision 0242). An error reading assets or Sequences keeps the shots, and says why."""
+        out = dict(self.shots(show, refresh), assets=[])
+        key = show.strip().lower()
+        cached = self._others.get(key)
+        if out["known_show"] is True and not self._fresh(cached, self.cfg.shots_ttl, "others:" + key, refresh):
+            project = self._project(show)
+            filters = [["project", "is", {"type": "Project", "id": project["id"]}]]
+            if self.cfg.hidden_statuses:
+                filters.append(["sg_status_list", "not_in", list(self.cfg.hidden_statuses)])
+            try:
+                assets = self._ask("find", "Asset", filters, ["code", "sg_asset_type", "sg_status_list"])
+                seqs = self._ask("find", "Sequence", filters, ["code", "sg_status_list"])
+            except Unavailable as e:
+                out["why"] = out["why"] or str(e)
+            else:
+                found = [{"code": str(r["code"]), "type": r.get("sg_asset_type"), "status": r.get("sg_status_list")}
+                         for r in assets or [] if r.get("code")]
+                found.sort(key=lambda a: a["code"].lower())
+                cached = self._others[key] = (time.time(), {
+                    "assets": found, "sequences": [str(r["code"]) for r in seqs or [] if r.get("code")]})
+        if cached:
+            out["assets"] = cached[1]["assets"]
+            out["sequences"] = sorted(set(out["sequences"]) | set(cached[1]["sequences"]), key=str.lower)
+        return out
+
+    def has(self, show: str, kind: str, name: str) -> bool | None:
+        """Whether the show has a shot, asset or sequence of that name; None when ShotGrid can't say. A form
+        that sends the kind (decision 0242) is checked against that kind alone."""
+        if self.why():
+            return None
+        data = self.shots(show)
+        if data["known_show"] is not True or data["why"]:
+            return None
+        want = name.strip().lower()
+        if kind == "shot" and any(s["code"].lower() == want for s in data["shots"]):
+            return True
+        entity = {"shot": "Shot", "asset": "Asset", "sequence": "Sequence"}[kind]
+        named = [["project", "is", {"type": "Project", "id": self._project(show)["id"]}], ["code", "is", name]]
+        try:
+            return bool(self._ask("find_one", entity, named, ["sg_status_list"]))
+        except Unavailable:
+            return None
+
     # ---------------------------------------------------------------- publishing
-    def check(self, show: str, shot: str) -> str | None:
+    def check(self, show: str, shot: str, kind: str | None = None) -> str | None:
         """Why a publish can't go to this shot, or None (also when ShotGrid can't be asked:
-        Daiquiri has the last word). An asset of the show is published to as a shot is (decision 0239)."""
+        Daiquiri has the last word). An asset of the show is published to as a shot is (decision 0239). `kind`
+        (shot, asset or sequence), when the form said which, is the only kind looked for (decision 0242)."""
         if self.why():
             return None
         data = self.shots(show)
@@ -287,6 +335,9 @@ class ShotGrid:
             except Unavailable:
                 return None
             return None if found else f"There's no show {show} in ShotGrid."
+        if kind:
+            return f"There's no {kind} {shot} in {data['show']} in ShotGrid." if self.has(show, kind, shot) is False \
+                else None
         if self.entity(show, shot) != "neither":
             return None
         return f"There's no shot or asset {shot} in {data['show']} in ShotGrid."
@@ -323,7 +374,7 @@ class ShotGrid:
     # ---------------------------------------------------------------- Versions (job inputs)
     def version(self, vid: int) -> dict:
         """A Version as a job's input: {id, code, url, frames, movie, first, last, status,
-        entity_type, entity, show, sequence, shot}. Paths are as ShotGrid holds them (studio
+        entity_type, entity, show, sequence, shot, asset}. Paths are as ShotGrid holds them (studio
         paths); frames/movie/first/last are None when the Version has none. The sequence is
         the pipeline's, from the shot's name (<sequence>_<number>), which is what the shot's
         ShotGrid Sequence should be too (bc1's yht_1040 was imported into "child" by
@@ -364,10 +415,14 @@ class ShotGrid:
                "url": f"{self.cfg.url.rstrip('/')}/detail/Version/{vid}",
                "frames": text("frames"), "movie": text("movie"), "first": number("first"), "last": number("last"),
                "status": v.get("sg_status_list"), "entity_type": ent.get("type"), "entity": ent.get("name"),
-               "show": self._show_of(proj), "sequence": None, "shot": None}
+               "show": self._show_of(proj), "sequence": None, "shot": None, "asset": None}
         if ent.get("type") == "Shot" and ent.get("name"):
             out["shot"] = ent["name"]
             out["sequence"] = ent["name"].rpartition("_")[0] or None
+        elif ent.get("type") == "Asset" and ent.get("name"):
+            out["asset"] = ent["name"]                 # published to as itself (decision 0242)
+        elif ent.get("type") == "Sequence" and ent.get("name"):
+            out["sequence"] = ent["name"]
         return out
 
     # ---------------------------------------------------------------- Playlists (Batch Submit)
