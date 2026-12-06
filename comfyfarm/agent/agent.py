@@ -1024,8 +1024,9 @@ class Agent:
         except Exception as e:  # noqa: BLE001  (what ran it is told as well as it can be)
             log.warning("provenance of %s: the runner couldn't say what ran it: %s", h.id[:8], e)
             runner = {"error": str(e)}
-        doc = PR.document(h.job, machine=self.name, gpu=self._gpu(), farm=build(), runner=runner, started=started,
-                          finished=finished, outputs=outputs, wrote=wrote, warnings=warnings)
+        doc = PR.document(h.job, machine=self.name, gpu=self._gpu(), farm=build(), runner=runner,
+                          dispatched=h.dispatched_at, started=started, finished=finished, outputs=outputs,
+                          wrote=wrote, warnings=warnings)
         path = os.path.join(out_dir, name)
         try:
             await asyncio.to_thread(PR.write, path, W.portable(doc, self.view))
