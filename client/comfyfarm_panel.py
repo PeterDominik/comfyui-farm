@@ -864,8 +864,9 @@ if QtWidgets is not None:
         template, description, dry run. Show and Publish to suggest from ShotGrid, through the farm;
         without it they're plain text, and the farm asks ShotGrid what the name is."""
 
-        def __init__(self, panel, options: dict, values: dict, parent=None):
+        def __init__(self, panel, options: dict, values: dict, parent=None, came_from: str = "the input path"):
             super().__init__(parent)
+            self.came_from = came_from         # where the name it starts with came from, said under the field
             self.panel, self.model, self.options = panel, panel.model, options
             self.touched: set[str] = set()     # typed in: no longer follows the input path
             self._items: list[dict] = []       # the show's assets, sequences and shots
@@ -1021,7 +1022,7 @@ if QtWidgets is not None:
             if name and self.kind:
                 text = f"{KIND_LABELS[self.kind]} of {show or 'the show'}"
                 if "shot" not in self.touched:
-                    text += " (from the input path)"
+                    text += f" (from {self.came_from})"
             elif name and self._items:
                 text = "Not in ShotGrid's lists: the farm asks ShotGrid what it is when it publishes"
             else:
@@ -1052,6 +1053,7 @@ if QtWidgets is not None:
                     changed = True
             if "shot" not in self.touched and name:
                 self.kind = "shot" if plan.get("shot") else "asset"
+                self.came_from = "the input path"
             self._say_kind()
             if changed:
                 self.load_shots(False)
@@ -1709,7 +1711,11 @@ if QtWidgets is not None:
                     check.setToolTip(why)
                     return
                 values = PanelModel.publish_prefill(self._plan, PanelModel.rdo_context(), options)
-                self.pub_fields = PublishFields(self, options, values)
+                target = PanelModel.plan_target(self._plan)
+                came = "the input path" if values.get("shot") and values["shot"] in (target.get("shot"),
+                                                                                    target.get("asset")) \
+                    else "this session"
+                self.pub_fields = PublishFields(self, options, values, came_from=came)
                 host.layout().addWidget(self.pub_fields)
                 check.setEnabled(True)
             self._async(lambda: self.model.publish_options(wf["name"], refresh=True), done)
