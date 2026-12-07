@@ -159,3 +159,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0270](0270-on-rnd-the-menus-list-what-rnd-may-run.md) | On rnd the menus list the workflows its licence rules allow | accepted |
 | [0271](0271-depth-anything-3s-shot-as-geometry-in-metres.md) | Depth Anything 3's shot as geometry in metres, from a ComfyUI graph | accepted |
 | [0273](0273-the-farm-reads-geometry-into-arrays-for-a-process.md) | The farm reads geometry into arrays for a process, in the `geo` environment | accepted |
+| [0279](0279-a-studio-may-read-every-usd-in-its-own-unit.md) | A studio may read every USD in its own unit | accepted |
