@@ -7,7 +7,7 @@
     },
     "class_type": "ComfyFarmLoadImages",
     "_meta": {
-      "title": "ComfyFarm Load Images"
+      "title": "AI Farm Load Images"
     }
   },
   "94": {
@@ -17,7 +17,20 @@
     },
     "class_type": "LoadDA3Model",
     "_meta": {
-      "title": "Load Depth Anything 3"
+      "title": "Load Depth Anything 3 (Base)"
+    }
+  },
+  "111": {
+    "inputs": {
+      "frames_at_once": 8,
+      "da3_model": [
+        "94",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmDA3HeadChunks",
+    "_meta": {
+      "title": "AI Farm DA3 Head Chunks"
     }
   },
   "93": {
@@ -38,22 +51,76 @@
     },
     "class_type": "DA3Inference",
     "_meta": {
-      "title": "Run Depth Anything 3"
+      "title": "Run Depth Anything 3 (the shot)"
     }
   },
-  "92": {
+  "112": {
     "inputs": {
-      "output": "depth",
-      "output.normalization": "raw",
-      "output.apply_sky_clip": false,
-      "da3_geometry": [
-        "93",
+      "count": 16,
+      "include_frame": 0,
+      "images": [
+        "97",
+        0
+      ],
+      "frame_numbers": [
+        "97",
+        3
+      ]
+    },
+    "class_type": "ComfyFarmSampleFrames",
+    "_meta": {
+      "title": "AI Farm Sample Frames"
+    }
+  },
+  "113": {
+    "inputs": {
+      "model_name": "depth_anything_3_metric_large.safetensors",
+      "weight_dtype": "fp32"
+    },
+    "class_type": "LoadDA3Model",
+    "_meta": {
+      "title": "Load Depth Anything 3 (Metric-Large)"
+    }
+  },
+  "114": {
+    "inputs": {
+      "resolution": 504,
+      "resize_method": "upper_bound_resize",
+      "mode": "mono",
+      "da3_model": [
+        "113",
+        0
+      ],
+      "image": [
+        "112",
         0
       ]
     },
-    "class_type": "DA3Render",
+    "class_type": "DA3Inference",
     "_meta": {
-      "title": "Render Depth Anything 3"
+      "title": "Run Depth Anything 3 (metres, sampled frames)"
+    }
+  },
+  "115": {
+    "inputs": {
+      "scene_unit": 1.0,
+      "metric_focal": 300.0,
+      "da3_geometry": [
+        "93",
+        0
+      ],
+      "metric_geometry": [
+        "114",
+        0
+      ],
+      "picked": [
+        "112",
+        1
+      ]
+    },
+    "class_type": "ComfyFarmDA3Metres",
+    "_meta": {
+      "title": "AI Farm DA3 Metres"
     }
   },
   "108": {
@@ -63,43 +130,44 @@
       "compress_level": 0,
       "bit_depth": "32",
       "images": [
-        "92",
-        0
+        "115",
+        1
       ]
     },
     "class_type": "ComfyFarmSaveImage",
     "_meta": {
-      "title": "ComfyFarm Save Image"
+      "title": "AI Farm Save Image"
     }
   },
-  "110": {
+  "116": {
     "inputs": {
-      "filename_prefix": "camera",
+      "output_path": "",
+      "filename_prefix": "geometry",
+      "resolution": 504,
+      "mesh_frame": 0,
+      "max_points": 2000000,
+      "mesh_points": 1000000,
+      "resize_method": "upper_bound_resize",
       "da3_geometry": [
-        "93",
+        "115",
         0
       ],
       "frame_numbers": [
         "97",
         3
-      ]
-    },
-    "class_type": "ComfyFarmSaveCamera",
-    "_meta": {
-      "title": "ComfyFarm Save Camera (Nuke)"
-    }
-  },
-  "111": {
-    "inputs": {
-      "frames_at_once": 8,
-      "da3_model": [
-        "94",
+      ],
+      "picked": [
+        "112",
+        1
+      ],
+      "sky_geometry": [
+        "114",
         0
       ]
     },
-    "class_type": "ComfyFarmDA3HeadChunks",
+    "class_type": "ComfyFarmSaveDA3Geometry",
     "_meta": {
-      "title": "ComfyFarm DA3 Head Chunks"
+      "title": "AI Farm Save DA3 Geometry"
     }
   }
 }

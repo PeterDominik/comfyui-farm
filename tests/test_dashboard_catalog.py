@@ -144,7 +144,7 @@ class Search(Picks):
         self.assertEqual(sam[0], {"name": "sam3_mask", "label": "SAM3 mask", "path": "ComfyUI Local › Masking",
                                   "description": sam[0]["description"], "thumbnail": True, "offsite": False})
         self.assertEqual([h["name"] for h in depth][0], "depth_anything3_raw")    # both words in its label
-        self.assertEqual(len(depth), 3)                                         # "raw" in the others' descriptions
+        self.assertEqual(len(depth), 2)                                         # "raw" in the other's description
         self.assertEqual((none, blank), ([], []))
 
     def test_a_task_or_a_provider_finds_its_workflows(self):
