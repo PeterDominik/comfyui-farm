@@ -37,7 +37,7 @@ from comfyfarm.definitions import DefinitionRegistry  # noqa: E402
 from comfyfarm.envs import build as EB  # noqa: E402
 from comfyfarm.envs import spec as ES  # noqa: E402
 from comfyfarm.manager import policy as PO  # noqa: E402
-from comfyfarm.runners.process import ProcessDefinition  # noqa: E402
+from comfyfarm.runners.process import ProcessDefinition, ProcessRunner  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 NEDO = REPO / "workflows" / "nedo_cloth"
@@ -203,6 +203,18 @@ class TheEnvironment(unittest.TestCase):
         self.assertEqual(str(e.exception), "nedo is for Linux only (its pyproject.toml's environments), and this "
                                            "machine runs Windows: it isn't built here")
         self.assertEqual((ES.tags(["linux"]), ES.tags(["linux", "win32"])), (["linux"], ["linux", "windows"]))
+
+    def test_a_windows_machines_agent_says_why_it_cant_run_it(self):
+        """What the manager and the dashboard show for nedo_cloth on that machine: no install helps."""
+        runner = SimpleNamespace(name="wrk59467w-5090", envs_dir=Path(tempfile.gettempdir()) / "never-built")
+        wf = SimpleNamespace(environments=["nedo", "geo"])
+        with mock.patch.object(sys, "platform", "win32"):
+            self.assertEqual(ProcessRunner._environment_problem(runner, wf),
+                             "the environment nedo is for Linux only, and wrk59467w-5090 runs Windows")
+        with mock.patch.object(sys, "platform", "linux"):
+            self.assertEqual(ProcessRunner._environment_problem(runner, wf),
+                             "the environment nedo isn't built on wrk59467w-5090: run `python -m comfyfarm env "
+                             "install nedo` there")
 
     def test_env_list_says_it_on_a_windows_machine(self):
         from comfyfarm.envs import cli as EC
