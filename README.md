@@ -67,7 +67,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/manager/` | The manager: API, dashboard, job database, planning, texture sets, the queue, and the desk agents check in with (`desk.py`) |
 | `comfyfarm/agent/` | The agent, one per ComfyUI: takes jobs from the manager, converts their inputs, hands them to its runner, writes the outputs |
 | `comfyfarm/runners/` | What runs a job on the GPU, behind one interface (`base.py`). `comfyui.py`: ComfyUI's client and websocket, its health, node definitions and environment. `comfyui_workflow.py`: a workflow's ComfyUI half, checking how it wires the graph and building the API JSON. `process.py`: the process runner and a process definition's half; `process_run.py`: the supervisor of each run (standard library only) |
-| `comfyfarm/fileio/` | Files in, files out: paths, inputs (sequences, UDIM tiles, movies), EXR/movie conversion, OCIO, output names, writing the outputs. Standard library only |
+| `comfyfarm/fileio/` | Files in, files out: paths, inputs (sequences, UDIM tiles, movies; `files.py`: geometry, caches, cameras and other files, passed through), EXR/movie conversion, OCIO, output names, writing the outputs. Standard library only |
 | `comfyfarm/artifacts/` | Each kind of output the farm writes, one file each, named by its key under `writes:`: where its files go (the manager), and what the agent does before and after the run. `frames.py`: a frame sequence and its preview movie; `textures.py`: a texture set's EXR maps; on the generic route (`base.py`), `file.py` (other files, such as a report), `movie.py` (a video) and `model.py` (trained weights) |
 | `comfyfarm/definitions.py` | A definition's head, as the manager uses it: reading `process.yaml` and `manifest.yaml`, parameters and validation, inputs and what it writes, the fingerprint |
 | `comfyfarm/catalog.py`, `providers/` | The menus, Provider > Task > Workflow: one file per provider in `providers/`, the tasks in `workflows/tasks.yaml`, and each definition's place checked against them (see *Menus: providers and tasks*) |
@@ -639,6 +639,7 @@ in `$COMFYFARM_JOB`):
 |---|---|
 | `params` | the job's parameters, checked against the definition |
 | `input`, `inputs` | the image inputs as the farm resolved them, with `files`: the files to read, in order (a converted EXR or movie's PNGs), and their frame `numbers` |
+| `files` | the inputs that are not images, by param (see *Inputs that are not images*): each as the farm resolved it (`takes`, `ext`, `first`, `last`, `bytes`), with `files`, the paths to read in frame order, and their frame `numbers` (`null` for one file). An input left empty is `null`. Only in the job of a definition that has such an input |
 | `output_dir`, `frames_prefix` | where its frames go and what they start with: `<frames_prefix>_00001.png`, ... |
 | `writes` | what it writes: `frames` (`ext`), and each other kind its definition says (`file`, see below) with its `dir`, `prefix` and `ext` |
 | `events`, `result`, `cancel` | the files it writes and watches (below) |
@@ -3314,6 +3315,52 @@ has nothing to name its job's outputs or say its show (decision 0068). Its Outpu
   shot, as `output_dir` says; a folder with no shot holds them itself.
 - Not in ShotGrid's right-click menu, which starts from a Version: `shotgrid: {menu: false}` (an Automate
   may still run it, decision 0090).
+
+#### Inputs that are not images
+
+A process can take geometry, a cache, a camera or any other file (decisions 0263, 0264). The
+input says what it takes, and the farm checks the file and gives the run its path. Nothing is
+converted yet: the process reads the file as it is.
+
+```yaml
+params:
+  garment: {type: input, takes: geometry, label: Garment, required: true, primary: true,
+            accepts: [usd, obj]}
+  body:    {type: input, takes: cache, label: Body, required: true, max_gb: 8}
+  camera:  {type: input, takes: camera, label: Camera}
+  weights: {type: input, takes: file, accepts: [npz], label: Weights}
+```
+
+| `takes` | What | Extensions, unless `accepts:` narrows them |
+|---|---|---|
+| `geometry` | one file: a mesh or points | usd, usda, usdc, obj, ply, glb |
+| `cache` | geometry over frames: one file, or one file a frame (`body.%04d.obj 1001-1100`) | usd, usda, usdc, obj, ply |
+| `camera` | one file | usd, usda, usdc |
+| `file` | anything else | none: `accepts:` lists them, e.g. `[npz]` |
+
+- **What the artist types** is a path on show storage. A cache written one file a frame is its
+  pattern and frames, as an image sequence is; the pattern alone means every frame in the folder,
+  and a missing frame is refused. Frames after one file of a cache or a camera
+  (`body.usd 1001-1100`) are the ones the job uses of it; the farm doesn't open the file, so it
+  keeps them as typed.
+- **Checked when the job is planned**, before it is queued: the extension, that the file is there
+  as the farm's machines see it, a per-frame cache's frames, and its size against `max_gb` when
+  the input has one. Alembic, .bgeo and scene files are refused with what to do: export USD. The
+  farm reads neither (decision 0263).
+- **Which input names the outputs.** With an image input, that one does, as always. With none,
+  a file input does, and its path says the job's show and shot as an image's would: the one
+  marked `primary: true` (it must be `required`), or the only one when it is required. A
+  definition whose file inputs are all optional needs a required Output folder, as one with no
+  input (above).
+- **The run gets them in `job.json`'s `files`** (see *Process runner*), and the machine that
+  takes the job checks it can read each before it starts the command. The job keeps them in its
+  info (`files`, `files_posix`) and its provenance file lists them (`inputs.files`).
+- **On the dashboard** the field shows which extensions it takes, the *Will write* block
+  lists each file with its frames and size, and a job's details show their paths. In Nuke and
+  Houdini it is a text field for the path for now: picking geometry in Houdini comes with the
+  step that exports it (step 7 of the plan).
+- Process definitions only. A ComfyUI graph or an outside provider can't be given one yet, and a
+  definition that says so is refused when it loads. `eval.inputs` takes one as it takes an image.
 
 #### Griptape Cloud
 

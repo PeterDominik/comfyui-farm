@@ -10,6 +10,6 @@ the artist (fileio.errors). Standard library only, so the farm's own ComfyUI nod
 import it too; the config objects passed in are only read by attribute.
 
 - read only (the manager at submit, and the agent): paths, media, tools, ocio, inputs,
-  naming, textures
+  files (inputs that are not images), naming, textures
 - writing (the agent only): convert, outputs, preview, scratch
 """

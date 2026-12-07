@@ -49,6 +49,7 @@ from ..config import AgentConfig
 from ..definitions import Definition, DefinitionRegistry
 from ..envs import build as EB
 from ..envs import spec as ES
+from ..fileio import files as F
 from ..fileio import inputs as I
 from ..fileio import paths as FP
 from ..fileio import wire as W
@@ -147,6 +148,18 @@ def with_files(d: dict | None) -> dict | None:
     except (TypeError, KeyError):
         return d                        # a shape this farm doesn't know: the command gets it as it is
     return {**d, "files": [FP.frame_file(path, n) for n in numbers] if numbers else [path], "numbers": numbers}
+
+
+def with_paths(d: dict | None) -> dict | None:
+    """An input that is not an image as job.json gives it (decision 0264): as the farm resolved
+    it, and its `files` in frame order with their `numbers` (None: one file)."""
+    if not d:
+        return d
+    try:
+        files, numbers = F.files_of(d)
+    except (TypeError, KeyError):
+        return d                        # a shape this farm doesn't know: the command gets it as it is
+    return {**d, "files": files, "numbers": numbers}
 
 
 def _read_json(path: Path) -> dict | None:
@@ -284,6 +297,8 @@ class ProcessRunner:
             "contract": CONTRACT, "job": h.id, "attempt": h.attempt, "process": wf.name, "definition": wf.digest,
             "params": request.get("values") or {}, "input": with_files(request.get("seq")),
             "inputs": {k: with_files(v) for k, v in (request.get("inputs") or {}).items()},
+            # The inputs that are not images, by param (decision 0264): only for a definition that has any.
+            **({"files": {k: with_paths(v) for k, v in request["files"].items()}} if request.get("files") else {}),
             "output_dir": request.get("out_dir"), "frames_prefix": request.get("frames_prefix"),
             "writes": {**({"frames": {"ext": wf.frames_ext}} if wf.frames_ext else {}),
                        **(request.get("writes") or {})},
@@ -292,6 +307,12 @@ class ProcessRunner:
             # A batch job's (decision 0063): where it keeps what it resumes from, and its stop sign.
             "resume_dir": (h.job.get("info") or {}).get("resume_dir"), "preempt": str(run / "preempt")},
             self.host.view)
+        for name, f in (job.get("files") or {}).items():
+            missing = next((x for x in (f or {}).get("files") or [] if not os.path.isfile(x)), None)
+            if missing:
+                label = getattr(wf.params.get(name), "label", "") or name
+                raise RunRejected(f"{self.name} can't read {label}: {missing} isn't there as this machine sees "
+                                  f"it. Check the path, and that the machine has that storage.")
         spec = {"command": wf.argv(python, run), "seconds": seconds, "grace": self.pc.grace_seconds,
                 "preempt": self.pc.preempt_seconds,
                 "env": {"COMFYFARM_JOB": str(run / "job.json"), "COMFYFARM_RUN": str(run), "PYTHONUNBUFFERED": "1"}}
