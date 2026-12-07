@@ -65,6 +65,7 @@ class Picks(unittest.TestCase):
         self.assertEqual([o["label"] for o in python["workflows"]],
                          ["Batch test (process runner) (hidden from artists)",
                           "Geometry adapter test (process runner) (hidden from artists)",
+                          "Geometry read test (process runner) (hidden from artists)",
                           "Geometry test (process runner) (hidden from artists)",
                           "GPU test (process runner) (hidden from artists)"])
         self.assertEqual((textures["task"], textures["workflow"]), ("textures", "chord_pbr"))

@@ -1,14 +1,16 @@
 """Adapters: the farm's own code that turns what a job leaves into the files the studio reads
-(decisions 0263, 0269). They run in one runner environment, `geo` (environments/geo: usd-core,
-numpy, trimesh), as a script started with that environment's Python, so the farm's own Python
-needs none of those packages.
+(decisions 0263, 0269), and a file a job was given into the arrays its process reads (decision
+0273). They run in one runner environment, `geo` (environments/geo: usd-core, numpy, trimesh),
+as a script started with that environment's Python, so the farm's own Python needs none of
+those packages.
 
 This is the farm's half: which environment, whether this machine has it built at this
 checkout's version, and running a script in it with a request file and a result file. The
-scripts are the other modules here (geometry_out.py), which import nothing of the farm.
+scripts are the other modules here (geometry_out.py, geometry_in.py), which import nothing of
+the farm.
 
-An artifact handler calls it on the agent, after a run. It needs neither the manager, the
-agent, a runner nor the web stack."""
+An artifact handler calls it on the agent after a run, and the process runner before one. It
+needs neither the manager, the agent, a runner nor the web stack."""
 
 from __future__ import annotations
 
@@ -24,9 +26,13 @@ from ..envs import spec as ES
 
 ENVIRONMENT = "geo"
 GEOMETRY_OUT = Path(__file__).with_name("geometry_out.py")
+GEOMETRY_IN = Path(__file__).with_name("geometry_in.py")
 SECONDS = 1800.0                        # a shot's cache is a few gigabytes written once: far inside this
+# The most one input may be as arrays (decision 0273): a cache's points are held in memory whole,
+# and written once more to the run's folder. 200 frames of a million points are 2.2 GB.
+ARRAYS_GB = 8.0
 
-__all__ = ["ENVIRONMENT", "AdapterError", "lacks", "about", "run"]
+__all__ = ["ENVIRONMENT", "GEOMETRY_OUT", "GEOMETRY_IN", "ARRAYS_GB", "AdapterError", "lacks", "about", "run"]
 
 
 class AdapterError(RuntimeError):
