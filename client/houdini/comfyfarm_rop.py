@@ -1032,7 +1032,7 @@ def _publish_rows(hou, one_image: bool) -> list:
 
 
 # The header: the workflow's name and description, as the panels and the dashboard show a workflow
-# (decision 0259). No picture: Houdini's parameter pane shows text only, the icon strip's icons are too
+# (decision 0260). No picture: Houdini's parameter pane shows text only, the icon strip's icons are too
 # small for a thumbnail, and the network editor's pictures are what Nuke's DAG dropped (decision 0258).
 WRAP = 90
 

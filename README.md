@@ -973,7 +973,7 @@ option rows) is hidden, because the farm writes those from the form.
 
 | In the AI Farm folder | What it is |
 |---|---|
-| Header | the workflow's name as a heading and its description under it, as the panels and the dashboard name a workflow (decision NNNN). No picture: Houdini's parameter pane shows text only. A node made before keeps its old Workflow row until it is made again |
+| Header | the workflow's name as a heading and its description under it, as the panels and the dashboard name a workflow (decision 0260). No picture: Houdini's parameter pane shows text only. A node made before keeps its old Workflow row until it is made again |
 | Input | where the frames come from (the table below) |
 | Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs |
 | Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there |
