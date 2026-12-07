@@ -657,7 +657,7 @@ class PanelMenus(unittest.TestCase):
         client = mock.Mock(FarmError=farm.FarmError)
         client.catalog.return_value = {"show": "bri3", "providers": TREE, "errors": []}
         m = self.PM(client=client, user="peter")
-        self.assertIs(m.load_catalog("bri3"), TREE)
+        self.assertEqual(m.load_catalog("bri3"), TREE)
         client.catalog.assert_called_once_with("bri3")
         client.catalog.side_effect = farm.FarmError("404: Not Found")          # an older farm
         self.assertIsNone(m.load_catalog("bri3"))
@@ -665,6 +665,25 @@ class PanelMenus(unittest.TestCase):
         self.assertIsNone(self.PM(client=object(), user="peter").load_catalog())   # a client without it
         client.catalog.side_effect, client.catalog.return_value = None, {"providers": []}
         self.assertIsNone(m.load_catalog())                                    # nothing in it: the plain list
+
+    def test_the_menus_list_only_what_production_may_run(self):
+        """Decision 0267: a workflow the licence rules keep on rnd isn't in the panel or the menus,
+        and a task or provider left empty goes; COMFYFARM_RND_WORKFLOWS lists them for R&D."""
+        rnd_only = {"name": "chord_pbr", "label": "CHORD", "enabled": True, "allowed": True, "production": False,
+                    "production_reason": "chord_pbr uses chord_v1.safetensors, licensed research-only."}
+        tree = [{**TREE[0], "tasks": [*TREE[0]["tasks"], {"name": "textures", "label": "Textures",
+                                                          "workflows": [rnd_only]}]},
+                {**TREE[1], "tasks": [{**TREE[1]["tasks"][0], "workflows": [
+                    {**TREE[1]["tasks"][0]["workflows"][0], "production": False}]}]}]
+        client = mock.Mock(FarmError=farm.FarmError)
+        client.catalog.return_value = {"providers": tree}
+        m = self.PM(client=client, user="peter")
+        with mock.patch.dict("os.environ", {self.panel.RND_WORKFLOWS: ""}):
+            self.assertEqual(m.load_catalog("bri3"), [TREE[0]])     # no Textures, no fal.ai
+            self.assertIsNone(self.PM.entry(m.catalog, "chord_pbr")[2])
+        with mock.patch.dict("os.environ", {self.panel.RND_WORKFLOWS: "1"}):
+            self.assertIs(m.load_catalog("rnd"), tree)
+        self.assertEqual(self.PM.production_only(TREE), TREE)        # an older farm says nothing: all stay
 
     def test_what_the_pickers_list_and_pick(self):
         first = self.PM.pick(TREE)

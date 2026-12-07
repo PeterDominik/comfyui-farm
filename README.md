@@ -2111,7 +2111,7 @@ retention:
 |---|---|---|
 | GET | `/api/v1/health` | Liveness, auth on/off, queue size |
 | GET | `/api/v1/workflows` | Workflows and parameter schemas, plus any preflight problems |
-| GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it; `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
+| GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it, and `production` (decision 0267); `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
 | POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?}}`, kept in the job's `info` as told, decision 0235) |
 | POST | `/api/v1/plan` | Same body as submit; returns the destination folder and first/last file names without queuing, and `eta` (`run`: its seconds, `done_in`: behind the queue, `workers`); with `publish`, also whether publishing it when done would be accepted (`publish`: `{request}` or `{why}`) |
 | GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `provider` (`{name, label}` of the definition's, or null), `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
@@ -3093,6 +3093,11 @@ hidden: true                  # kept out of artists' menus (gpu_test); the dashb
   - A workflow the show's policy refuses stays listed, with `allowed: false`, the reason
     and the rule, so a menu can say why.
   - Hidden ones are left out unless `hidden=true` (the dashboard).
+  - Each workflow also says `production: true` or `false`, with `production_reason`: whether
+    the policy's licence rules let a production show (any show they don't leave out, such as
+    `rnd`) use it (decision 0267). The Nuke and Houdini panels and right-click menus list only
+    the `true` ones, on every show; the dashboard lists all. On an R&D artist's machine, set
+    `COMFYFARM_RND_WORKFLOWS=1` before Nuke or Houdini starts to list the rnd-only ones too.
   - `python comfyfarm_client.py catalog show=bri3` prints it the way the menus read.
 
 #### API definitions and the gateway

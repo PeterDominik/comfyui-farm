@@ -255,6 +255,20 @@ class Licences(unittest.TestCase):
             p.check("wan22_i2i", "bri3", [*WAN, {"file": "x.safetensors", "licence": "cc-by-nc-4.0"}])
         p.check("gpu_test", "bri3", [])                                     # models: [] uses no weights
 
+    def test_whether_production_may_run_it(self):
+        """Decision 0267: the rules for every show but the ones they leave out, as the menus ask."""
+        p = self.policy(LICENCES)
+        self.assertEqual(p.production("chord_pbr", CHORD),
+                         f"chord_pbr uses chord_v1.safetensors, licensed {RESEARCH}: Research-only weights can't be "
+                         f"used on client work. (Policy rule no-research-only.)")
+        self.assertIsNone(p.production("wan22_i2i", WAN))
+        # bri3's own rule is for bri3, not production as a whole: the menus mark it per show.
+        self.assertIsNone(p.production("x", [{"file": "x.safetensors", "licence": "cc-by-nc-4.0"}]))
+        self.assertIsNone(p.production("ltx25_alpha_gen", None))           # unlisted_models: allow
+        p = self.policy(LICENCES + "unlisted_models: deny\n")
+        self.assertRegex(p.production("ltx25_alpha_gen", None), "doesn't list its models")
+        self.assertIsNone(PO.Policy(False, None, self.saved, lambda: KNOWN).production("chord_pbr", CHORD))   # off
+
     def test_a_definition_that_doesnt_list_its_models(self):
         p = self.policy(LICENCES)
         p.check("ltx25_alpha_gen", "guem2609", None)                        # unlisted_models: allow

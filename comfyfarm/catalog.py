@@ -115,7 +115,8 @@ class Catalog:
         return (f"{len(self.providers)} provider(s) ({', '.join(p.label for p in self.providers.values())}), "
                 f"{len(self.tasks)} task(s) ({', '.join(t.label for t in self.tasks.values())})")
 
-    def tree(self, definitions: Iterable, refusal: Callable | None = None, hidden: bool = False) -> list[dict]:
+    def tree(self, definitions: Iterable, refusal: Callable | None = None, hidden: bool = False,
+             production: Callable | None = None) -> list[dict]:
         """The menus, as every client draws them (GET /api/v1/catalog): providers in their
         order, each with its tasks in tasks.yaml's order, each with its workflows by label.
 
@@ -124,6 +125,9 @@ class Catalog:
           None. A refused workflow stays listed, so a menu can say why (Nuke: "not on this
           show").
         - `hidden`: list the hidden ones too, marked (the dashboard). Artists' menus don't.
+        - `production(definition)`: why the licence rules keep it off production shows, or
+          None (decision 0267). Each entry says `production` true or false; the panels and
+          right-click menus in Nuke and Houdini list only the true ones.
 
         A provider or a task with nothing in it isn't listed. A definition with no task is
         under "Other", after its provider's tasks. One whose provider or task the catalogue
@@ -146,6 +150,7 @@ class Catalog:
 
         def entry(wf) -> dict:
             why = refusal(wf) if refusal is not None else None
+            off = production(wf) if production is not None else None
             p = self.providers.get(wf.provider if isinstance(wf.provider, str) else "")
             return {
                 "name": wf.name, "label": wf.label or wf.name, "description": wf.description,
@@ -154,6 +159,7 @@ class Catalog:
                 "thumbnail": getattr(wf, "thumbnail", None) is not None,
                 "enabled": wf.enabled, "problems": list(wf.problems),
                 "allowed": why is None, "reason": why[0] if why else None, "rule": why[1] if why else None,
+                "production": off is None, "production_reason": off,
                 "siblings": [{"name": s.name, "label": s.label or s.name, "provider": s.provider,
                               "provider_label": label_of(s.provider)}
                              for s in family.get(wf.family, []) if s is not wf] if isinstance(wf.family, str) else [],
