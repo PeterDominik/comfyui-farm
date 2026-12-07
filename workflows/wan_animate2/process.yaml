@@ -20,10 +20,11 @@ task: video                     # in the menus: ComfyUI Local > Video > Wan Anim
 work_resolution: 1920           # longer side over this is scaled down first (decision 0072)
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. MIT: cleared. anima-license:
-# not confirmed when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. MIT: cleared. Wan-Animate-2 is
+# Wan-AI's, Apache-2.0 (it was tagged anima-license by a name match when ported): cleared (licence
+# review, 7 December 2026).
 models:
-  - {file: wan_animate_2_int8_convrot.safetensors, licence: anima-license}
+  - {file: wan_animate_2_int8_convrot.safetensors, licence: apache-2.0}
   - {file: WAN/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors, licence: apache-2.0}
   - {file: umt5_xxl_fp8_e4m3fn_scaled.safetensors, licence: apache-2.0}
   - {file: clip_vision_h.safetensors, licence: mit}

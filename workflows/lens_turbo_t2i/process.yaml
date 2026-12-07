@@ -16,12 +16,12 @@ tag: lensturbot2i               # in the output file names: <source>.lensturbot2
 task: image-create              # in the menus: ComfyUI Local > Image create > Lens Turbo Text to Image
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. lens-license: not confirmed
-# when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. Lens is Microsoft's, MIT:
+# cleared (licence review, 7 December 2026).
 models:
   - {file: Flux2/flux2-vae.safetensors, licence: apache-2.0}
   - {file: gpt_oss_20b_nvfp4.safetensors, licence: apache-2.0}
-  - {file: lens_turbo_bf16.safetensors, licence: lens-license}
+  - {file: lens_turbo_bf16.safetensors, licence: mit}
 
 params:
   prompt:

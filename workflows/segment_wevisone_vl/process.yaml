@@ -19,10 +19,10 @@ task: masking                   # in the menus: ComfyUI Local > Masking > Image 
 work_resolution: 1920           # longer side over this is scaled down first (decision 0072)
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. wevisone-vl-license: not confirmed when ported, so
-# rnd only until reviewed.
+# clear for production keep the workflow on rnd. WeVisOne-VL is Tencent's, Apache-2.0: cleared
+# (licence review, 7 December 2026).
 models:
-  - {file: wevisone_vl_2b_int8_convrot.safetensors, licence: wevisone-vl-license}
+  - {file: wevisone_vl_2b_int8_convrot.safetensors, licence: apache-2.0}
 
 params:
   input:

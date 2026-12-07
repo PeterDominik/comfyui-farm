@@ -17,14 +17,14 @@ tag: chronoedit14b              # in the output file names: <source>.chronoedit1
 task: image-edit                # in the menus: ComfyUI Local > Image edit > ChronoEdit 14B Image Edit
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. MIT: cleared.
-# chronoedit-license: not confirmed when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. MIT: cleared. ChronoEdit is
+# NVIDIA's, Apache-2.0: cleared (licence review, 7 December 2026).
 models:
   - {file: WAN/wan_2.1_vae.safetensors, licence: apache-2.0}
   - {file: clip_vision_h.safetensors, licence: mit}
-  - {file: chrono_edit_14B_fp16.safetensors, licence: chronoedit-license}
+  - {file: chrono_edit_14B_fp16.safetensors, licence: apache-2.0}
   - {file: umt5_xxl_fp8_e4m3fn_scaled.safetensors, licence: apache-2.0}
-  - {file: chronoedit_distill_lora.safetensors, licence: chronoedit-license}
+  - {file: chronoedit_distill_lora.safetensors, licence: apache-2.0}
 
 params:
   input:

@@ -17,13 +17,13 @@ tag: fireredimageed             # in the output file names: <source>.fireredimag
 task: image-edit                # in the menus: ComfyUI Local > Image edit > FireRed Image Edit 1.1 Image Edit
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. firered-image-edit-license:
-# not confirmed when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. FireRed-Image-Edit is
+# Apache-2.0: cleared (licence review, 7 December 2026).
 models:
   - {file: Qwen/qwen_image_vae.safetensors, licence: apache-2.0}
   - {file: Qwen/qwen_2.5_vl_7b_fp8_scaled.safetensors, licence: apache-2.0}
-  - {file: FireRed-Image-Edit-1.0-Lightning-8steps-v1.0.safetensors, licence: firered-image-edit-license}
-  - {file: FireRed-Image-Edit-1.1-transformer.safetensors, licence: firered-image-edit-license}
+  - {file: FireRed-Image-Edit-1.0-Lightning-8steps-v1.0.safetensors, licence: apache-2.0}
+  - {file: FireRed-Image-Edit-1.1-transformer.safetensors, licence: apache-2.0}
 
 params:
   input:

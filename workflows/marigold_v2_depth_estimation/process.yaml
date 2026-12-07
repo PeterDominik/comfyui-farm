@@ -18,13 +18,13 @@ task: utility                   # in the menus: ComfyUI Local > Utility > Marigo
 work_resolution: 1920           # longer side over this is scaled down first (decision 0072)
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. marigold-v2-license: not
-# confirmed when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. Marigold v2 is Apache-2.0:
+# cleared (licence review, 7 December 2026).
 models:
   - {file: qwen_image_edit_2509_int8_convrot.safetensors, licence: apache-2.0}
-  - {file: marigold_v2_depth_log_stage2.safetensors, licence: marigold-v2-license}
-  - {file: marigold_v2_depth_conditioning.safetensors, licence: marigold-v2-license}
-  - {file: marigold_v2_depth_log_stage2_vae.safetensors, licence: marigold-v2-license}
+  - {file: marigold_v2_depth_log_stage2.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_depth_conditioning.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_depth_log_stage2_vae.safetensors, licence: apache-2.0}
 
 params:
   input:
