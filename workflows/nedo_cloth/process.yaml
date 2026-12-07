@@ -1,0 +1,145 @@
+# NeDO cloth (docs/plan.md, "Files that are not images", step 7; decision 0276): NVIDIA and
+# DUT's Neural Deformable Optimizer, a learned cloth solver, as a process. A garment and the
+# animated body it is on come in as geometry; the farm reads both into arrays (decision 0273),
+# NeDO moves the garment's points over the body's frames, and the farm writes the result as one
+# USD cache in the studio's unit (decision 0269), with the garment's own faces and point order.
+#
+# The solver's code is Apache-2.0 (github.com/zhojyu/nedo, pinned to one commit by the `nedo`
+# environment; its entry point is copied in upstream/). Its released checkpoint is not cleared
+# for production: it was trained on body and motion data licensed for research only, so the
+# licence rules keep this to rnd (models: below). The checkpoint is not in this repo: it is a
+# file the artist names.
+# Full reference: "Parameters for `nedo_cloth`" in README.md.
+
+id: nedo_cloth
+label: NeDO cloth simulation
+description: >
+  Simulates a garment on an animated body with NeDO, NVIDIA's learned cloth solver. Give it the
+  garment as it sits on the body's first frame and the body as a cache with the same points on
+  every frame: it gives back the garment over those frames as one USD cache, with the garment's
+  own faces and point order, in the studio's scene unit. Cloth against the body and against
+  itself; no pins and no sewing yet. On rnd only: the solver's released weights are not cleared
+  for production.
+tag: nedo                       # in the output file names: <garment>.nedo_vNNN.cloth.usd
+task: simulation                # in the menus: Python Local > Simulation > NeDO cloth simulation
+class: interactive
+limits: {max_minutes: 60}
+requires: {tags: [linux]}       # NeDO runs on Linux only (its README); a machine's OS is one of its tags
+publish: false                  # geometry is published through Houdini, later (decision 0263)
+shotgrid: false                 # not in ShotGrid's right-click menu
+
+# The weights it loads and their licence (decisions 0044, 0070). NeDO ships its checkpoint under
+# its Apache-2.0, but trained it on HOOD, ContourCraft and VTO-Dataset, which rest on SMPL bodies
+# and AMASS motion: research use only. Whether weights trained on them carry that is legal's to
+# say; until then they are tagged like ViTMatte's (docs/licences.md) and run on rnd only.
+models:
+  - {file: nedo-2026-12-05.pt, licence: apache-2.0-noncommercial-training-data}
+
+params:
+  garment:
+    type: input
+    takes: geometry             # usd, usda, usdc, obj, ply or glb: one frame
+    label: Garment
+    required: true
+    primary: true               # the input that names the outputs and says their show and shot
+    max_gb: 1
+    adapt: {to: arrays}
+    help: >
+      The garment as it sits on the body at the body's first frame, not inside it. A mesh; its
+      faces and point order come back as they are. In Houdini: select its SOP and click From
+      selected.
+
+  body:
+    type: input
+    takes: cache                # one USD with its frames, or a file a frame
+    label: Body
+    required: true
+    max_gb: 8
+    adapt: {to: arrays}
+    help: >
+      What the garment lies on, animated: one USD with its points keyed on frames (body.usd
+      1001-1100), or a file a frame. The same points on every frame, every frame of the range,
+      and normals pointing out. In Houdini: select its SOP (an Alembic needs an Unpack SOP
+      first) and click From selected, which takes the playbar's frames.
+
+  weights:
+    type: input
+    takes: file
+    accepts: [pt]
+    label: NeDO checkpoint
+    required: true
+    max_gb: 1
+    help: >
+      NeDO's weights, a .pt file on storage the farm reads: checkpoints/2026-12-05.pt of
+      github.com/zhojyu/nedo. Not cleared for production (README, Parameters for nedo_cloth).
+
+  fabric:
+    type: choice
+    label: Fabric
+    choices: [light, medium, heavy]
+    default: medium
+    help: >
+      How heavy and stiff the cloth is, from NeDO's own examples: light is a thin dress,
+      medium its default, heavy a thick sheet.
+
+  iterations:
+    type: int
+    label: Solver iterations
+    default: 15
+    min: 3
+    max: 60
+    help: >
+      How long the solver works on each step. NeDO's examples use 5 for speed and up to 40 for
+      layered or sewn garments.
+
+  substeps:
+    type: int
+    label: Steps a frame
+    default: 12
+    min: 2
+    max: 60
+    help: >
+      Solver steps between two frames. 12 at 24 frames a second is close to NeDO's own step of
+      1/300 s; more for fast motion.
+
+  friction:
+    type: float
+    label: Friction on the body
+    default: 0.6
+    min: 0
+    max: 2
+
+  contact_mm:
+    type: float
+    label: Distance kept from the body (mm)
+    default: 4
+    min: 1
+    max: 30
+    help: How far off the body's surface the cloth rests, in millimetres.
+
+  fps:
+    type: float
+    label: Frames a second
+    default: 24
+    min: 1
+    max: 240
+    help: Used when the body's file says none (a file a frame). A USD from Houdini says its own.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The cache goes into a folder named after the shot inside this one. Leave empty for the
+      show's renders folder. Never inside .published.
+
+# The cache is written by the farm from the arrays the run leaves (adapt: {from: arrays}); the
+# report is the job's settings and the worst of the solver's own measures.
+writes:
+  geometry:
+    cloth: {role: cache, ext: usd, adapt: {from: arrays}}
+  file: {ext: json}
+
+runner:
+  type: process
+  environment: nedo             # environments/nedo: torch, Warp and NeDO at one commit; Linux only
+  command: [python, "{definition}/run.py"]
