@@ -10,7 +10,7 @@ comfyfarm_nuke.register_panel()   # Windows > Custom > AI Farm, restored with wo
 
 m = nuke.menu("Nuke").addMenu("AI Farm")
 m.addCommand("Open panel", comfyfarm_nuke.show_panel)
-m.addCommand("Load finished job...", comfyfarm_nuke.load_job)
+m.addCommand("Import a finished job's outputs...", comfyfarm_nuke.load_job)
 m.addCommand("Create placeholders...", comfyfarm_nuke.create_placeholders_for_workflow)
 m.addSeparator()
 m.addCommand("Save as Nuke Publish Template...", comfyfarm_nuke.save_as_template)

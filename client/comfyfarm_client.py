@@ -16,6 +16,8 @@ From Python:
     job = farm.submit("ltx25_alpha_gen", {"input": "/rdo/shows/.../plate.%04d.png 1001-1158"})
     job = farm.wait(job["id"], on_update=lambda j: print(j["status"], j["progress"]))
     print(job["outputs"]["frame_pattern_posix"])
+    for item in farm.outputs_of(job):          # each thing the job wrote: frames, a camera, a mesh ...
+        print(item["kind"], item["path"])
 
 From a shell:
     python comfyfarm_client.py workflows
@@ -420,6 +422,108 @@ def output_pattern(job: dict, posix: bool | None = None) -> str | None:
     return out.get("frame_pattern_posix" if posix else "frame_pattern") or out.get("frame_pattern")
 
 
+# ---------------------------------------------------------------- a finished job's outputs
+IMAGES = ("exr", "png", "jpg", "jpeg", "tif", "tiff", "dpx", "hdr", "tga", "bmp")
+MOVIES = ("mov", "mp4", "m4v", "mxf", "webm", "mkv", "avi")
+GEOMETRY = ("usd", "usda", "usdc", "abc", "obj", "ply", "glb", "gltf", "fbx")
+# What each kind of output is called in a sentence: one of them, several.
+OUTPUT_WORDS = {"frames": ("frames", "sets of frames"), "map": ("map", "maps"), "image": ("image", "images"),
+                "movie": ("movie", "movies"), "camera": ("camera", "cameras"), "mesh": ("mesh", "meshes"),
+                "points": ("point cloud", "point clouds"), "cache": ("cache", "caches"), "file": ("file", "files")}
+
+
+def _ext(path: str | None) -> str:
+    return os.path.splitext((path or "").split(" ")[0])[1].lstrip(".").lower()
+
+
+def outputs_of(job: dict, posix: bool | None = None) -> list:
+    """Each thing a finished job wrote, as this machine sees it, for a DCC to bring in (the
+    panels' Import outputs): {kind, name, path, ext, first, last} and, where it has them,
+    files (a map's), per_frame and also (a geometry output's; also: {ext: path} of the files
+    that go with it, a camera's Nuke script).
+
+    kind says what it is, not how it was written: frames, map (one per texture channel), image
+    (a still), movie, camera, mesh, points, cache (the roles of writes.geometry), file (anything
+    else: a report, weights). A file the job wrote as a plain `file` is told by its extension,
+    so Rodin's GLB is a mesh. The preview movie of a job's frames is not an output."""
+    out = job.get("outputs") or {}
+    if posix is None:
+        posix = POSIX
+
+    def seen(d: dict, key: str):
+        return (d.get(key + "_posix") if posix else None) or d.get(key)
+
+    def item(kind, name, path, **more):
+        path = path.replace("\\", "/")
+        return dict({"kind": kind, "name": name, "path": path, "ext": _ext(path), "first": None, "last": None}, **more)
+
+    items = []
+    if out.get("maps"):
+        for channel, m in out["maps"].items():
+            first = int(m.get("first") or 1)
+            items.append(item("map", channel, seen(m, "pattern"), first=first, last=int(m.get("last") or first),
+                              files=int(m.get("files") or 1)))
+    elif output_pattern(job, posix):
+        first = int(out.get("first") or 1)
+        items.append(item("frames", "", output_pattern(job, posix), first=first, last=int(out.get("last") or first)))
+    for r in (out.get("geometry") or {}).get("outputs") or []:
+        path = seen(r, "file")
+        if not path or r.get("role") not in OUTPUT_WORDS:
+            continue
+        also = (r.get("also_posix") if posix else None) or r.get("also") or []
+        items.append(item(r["role"], r.get("name") or "", path, first=r.get("first"), last=r.get("last"),
+                          per_frame="%" in os.path.basename(path),
+                          also={_ext(a): a.replace("\\", "/") for a in also}))
+    for written in ("movie", "file", "model"):
+        d = out.get(written) or {}
+        for path in (d.get("files_posix") if posix else None) or d.get("files") or []:
+            ext = _ext(path)
+            kind = "movie" if written == "movie" or ext in MOVIES else "file" if written == "model" \
+                else "image" if ext in IMAGES else "mesh" if ext in GEOMETRY else "file"
+            items.append(item(kind, "", path))
+    return items
+
+
+def _listed(words: list) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _things(items: list) -> str:
+    """'the frames, the camera and 2 meshes'; a plain file by its name."""
+    counts: dict = {}
+    for i in items:
+        counts.setdefault(i["kind"], []).append(i)
+    words = []
+    for kind, those in counts.items():
+        one, many = OUTPUT_WORDS[kind]
+        if kind == "file":
+            words += [os.path.basename(i["path"]) for i in those]
+        else:
+            words.append(f"the {one}" if len(those) == 1 else f"{len(those)} {many}")
+    return _listed(words)
+
+
+def skipped_text(result: dict) -> str:
+    """What Import outputs left out and why, as a sentence; '' when it left nothing out."""
+    skipped = result.get("skipped") or []
+    if not skipped:
+        return ""
+    return "Not imported: " + "; ".join(f"{_things([i])} ({why})" for i, why in skipped) + "."
+
+
+def import_text(job: dict, result: dict) -> str:
+    """What Import outputs did with a job, for a panel's message line. `result` is what a
+    DCC's import_outputs returns: {nodes, imported: [item], skipped: [(item, why)]}."""
+    short = job.get("short_id")
+    if job.get("status") != "done":
+        return f"Job {short} has no finished outputs ({job.get('status')})."
+    made = result.get("imported") or []
+    if not made and not result.get("skipped"):
+        return f"Job {short} has no outputs to import."
+    text = f"{short}: imported {_things(made)}." if made else f"{short}: nothing was imported."
+    return (text + " " + skipped_text(result)).strip()
+
+
 def describe(job: dict) -> str:
     pct = int(round((job.get("progress") or 0) * 100))
     s = f"{job['short_id']}  {job['status']:<14} {pct:>3}%  {job.get('name') or ''}  ({job['user']})"
@@ -434,7 +538,11 @@ def describe(job: dict) -> str:
     for w in job.get("warnings") or []:
         s += f"\n    warning: {w}"
     if job["status"] == "done":
-        s += f"\n    frames: {output_pattern(job)}  {job['outputs'].get('first')}-{job['outputs'].get('last')}"
+        if output_pattern(job):
+            s += f"\n    frames: {output_pattern(job)}  {job['outputs'].get('first')}-{job['outputs'].get('last')}"
+        for item in outputs_of(job):                 # what it wrote besides: a camera, a mesh, a movie ...
+            if item["kind"] not in ("frames", "map"):
+                s += f"\n    {OUTPUT_WORDS[item['kind']][0]}: {item['path']}"
     if job.get("publish"):
         s += "\n    " + describe_publish(job["publish"]).replace("\n    ", "\n        ")
     elif (job.get("info") or {}).get("publish_request"):
