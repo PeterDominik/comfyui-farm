@@ -787,7 +787,7 @@ convert:
         self.assertEqual([p["label"] for p in cat["providers"]], ["ComfyUI Local"])        # the tests are hidden
         tasks = {t["label"]: [w["name"] for w in t["workflows"]] for t in cat["providers"][0]["tasks"]}
         self.assertEqual(list(tasks), ["Masking", "Video", "Image create", "Image edit", "Image upscale", "Textures",
-                                       "Upscale and retime", "Utility"])                  # the ports shown (0256)
+                                       "Upscale and retime", "Utility"])                  # the ports shown (0259)
         tasks = {k: [w for w in v if w not in PORTED] for k, v in tasks.items()}
         self.assertEqual(sorted(tasks["Masking"]), ["birefnet_comfy", "birefnet_ll", "ltx25_alpha_gen", "multimatte", "sam31_mask",
                                                      "sam3_ltx_alpha", "sam3_mask"])

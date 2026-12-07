@@ -1,5 +1,5 @@
 """The workflows ported from ComfyUI's own templates (decision 0204), as a set: each says where it came
-from, is in artists' menus (decision 0256), lists its models with their
+from, is in artists' menus (decision 0259), lists its models with their
 licence, and its graph uses the farm's loaders and saver, not ComfyUI's.
 
     python -m unittest tests.test_ported_templates -v
@@ -39,7 +39,7 @@ class Ported(unittest.TestCase):
                 self.assertRegex(head, r"Ported from ComfyUI's template \S+\n# \(Comfy-Org/workflow_templates at [0-9a-f]{12}")
 
     def test_in_artists_menus(self):
-        # Shown before a first GPU job (decision 0256). Only the ones with no image to start from stay out of
+        # Shown before a first GPU job (decision 0259). Only the ones with no image to start from stay out of
         # ShotGrid's right-click menu: there is nothing to start them from a Version (decision 0068).
         for name in sorted(PORTED):
             with self.subTest(definition=name):

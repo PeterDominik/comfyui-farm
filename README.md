@@ -2947,7 +2947,7 @@ stops a machine from running the workflow. The pictures that came from ComfyUI's
 text to image, image edit, image and text to video, depth, normals and pose maps, upscalers (a new task,
 *Upscale and retime*) and more. Each `process.yaml` says which template and commit it came from.
 
-- They are in artists' menus and, where they take an image, in ShotGrid's right-click menu (decision 0256). They
+- They are in artists' menus and, where they take an image, in ShotGrid's right-click menu (decision 0259). They
   were checked against ComfyUI 0.46.4's validation and `comfyfarm check` and most have not yet run on a farm GPU,
   so a first job of one may fail; say so to the farm's team. Until 6 December 2026 they were hidden (0204).
 - Each lists its models with their licences. Most licences aren't on production's allow list, so those
@@ -3042,7 +3042,7 @@ hidden: true                  # kept out of artists' menus (gpu_test); the dashb
 - **Tasks** are `workflows/tasks.yaml`, in menu order: Masking, Video, Image create, Image edit,
   Image upscale, Textures, Upscale and retime, Utility and Tests. An image workflow that takes an
   image is under Image edit, one that makes it from a prompt alone under Image create, and one that
-  makes a still sharper or larger under Image upscale (decision 0256).
+  makes a still sharper or larger under Image upscale (decision 0259).
 - **Checks.** An unknown task or provider, or a provider whose runner type isn't the
   definition's, turns the definition off with the reason. A definition with no task still
   loads.

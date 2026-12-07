@@ -147,3 +147,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0252](0252-sync-looks-past-file-modes.md) | ComfyUI sync looks past file modes | accepted |
 | [0253](0253-one-submission-layout-batch-in-three-steps.md) | One submission layout in the dashboard and the panels; Batch in three steps | accepted |
 | [0255](0255-the-nodes-submit-checks-where-it-publishes.md) | The Houdini node's submit checks where Publish when done goes | accepted |
+| [0259](0259-template-ports-shown-and-image-split-in-three.md) | The template ports are shown to artists, and Image is split into create, edit and upscale | accepted |

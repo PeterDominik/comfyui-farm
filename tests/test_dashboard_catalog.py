@@ -124,7 +124,7 @@ class Pages(unittest.TestCase):
         image = next(t for p in tree for t in p["tasks"] if t["name"] == "image-edit")
         hidden = [w["hidden"] for w in image["workflows"]]
         self.assertGreater(len(hidden), 12)                          # many ports
-        self.assertFalse(any(hidden))                                # all shown to artists (decision 0256)
+        self.assertFalse(any(hidden))                                # all shown to artists (decision 0259)
         ordered, = self.run_js(["catalogArtistsFirst", [image["workflows"]]])
         flags = [w["hidden"] for w in ordered]
         self.assertEqual(flags, sorted(flags))                       # every artist's before every hidden one

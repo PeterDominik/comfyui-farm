@@ -95,7 +95,7 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
                 self.assertEqual(wf.provider, "python-local" if wf.runner_type == "process" else "comfyui-local")
                 self.assertIsNone(wf.provider_named)
                 self.assertIsNone(wf.family)
-                # The farm's own tests only: the template ports are shown too (decision 0256).
+                # The farm's own tests only: the template ports are shown too (decision 0259).
                 self.assertEqual(wf.hidden, name in ("gpu_test", "batch_test"))
 
     def test_where_each_shows(self):
