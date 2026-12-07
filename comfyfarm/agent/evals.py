@@ -1,10 +1,10 @@
 """An eval's part on the machine that runs it (decision 0053; the manager's part is
 manager/evals.py).
 
-Before it runs: this machine's copy of each eval file must be the manager's (their SHA-256
-come with the job), and the eval's folder in this machine's scratch folder is emptied, so
-what is checked is this run's. After the farm has collected its outputs: the checks, on
-the files it wrote:
+Before it runs: this machine's copy of each eval file must be the manager's (their SHA-256,
+line endings aside, come with the job: protocol.file_digest), and the eval's folder in this
+machine's scratch folder is emptied, so what is checked is this run's. After the farm has
+collected its outputs: the checks, on the files it wrote:
 
   files   how many files of each extension it wrote: {exr: 5}. Extensions not named aren't
           counted.
@@ -19,11 +19,11 @@ requirements.txt), else 8- and 16-bit PNGs with the standard library (fileio.med
 from __future__ import annotations
 
 import fnmatch
-import hashlib
 import os
 import shutil
 
 from ..fileio.media import image_size, png_pixels
+from ..protocol import file_digest
 
 __all__ = ["verify", "clear", "check", "failure", "mean_error"]
 
@@ -35,18 +35,16 @@ def _ext(path: str) -> str:
 
 
 def verify(files: list) -> str | None:
-    """None when this machine's copy of each eval file ([path, sha256]) is the manager's; else
-    the first that isn't."""
+    """None when this machine's copy of each eval file ([path, its digest on the manager]) is
+    the manager's; else the first that isn't. Line endings don't count: a Windows checkout
+    holds a text file (an OBJ, a JSON) with CRLF, and it is the manager's file all the same."""
     for path, digest in files:
         name = "/".join(str(path).replace("\\", "/").split("/")[-3:])
-        h = hashlib.sha256()
         try:
-            with open(path, "rb") as f:
-                for chunk in iter(lambda: f.read(1 << 20), b""):
-                    h.update(chunk)
+            own = file_digest(path)
         except OSError:
             return f"{name} isn't in its checkout"
-        if h.hexdigest() != digest:
+        if own != digest:
             return f"its checkout's {name} isn't the manager's"
     return None
 

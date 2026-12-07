@@ -78,6 +78,7 @@ call it directly (agent.link.LocalLink); otherwise over HTTP (agent.link.HttpLin
 
 from __future__ import annotations
 
+import hashlib
 import time
 
 # Job statuses. queued: waiting for a worker; preparing: on a worker, getting ready
@@ -102,6 +103,22 @@ def batch(job: dict | None) -> bool:
 
 def now() -> float:
     return time.time()
+
+
+def file_digest(path) -> str:
+    """A checkout's file as the manager and an agent both name its content: the SHA-256 of
+    its bytes, line endings aside. Git on Windows checks a text file out with CRLF, so the
+    same commit's file differs in bytes from one machine to the next and is still the same
+    file. An eval's files are compared by it (decision 0053)."""
+    h = hashlib.sha256()
+    held = b""
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            chunk = held + chunk
+            held = b"\r" if chunk.endswith(b"\r") else b""          # its \n may open the next chunk
+            h.update(chunk[:len(chunk) - len(held)].replace(b"\r\n", b"\n"))
+    h.update(held)
+    return h.hexdigest()
 
 
 def duration(seconds: float) -> str:
