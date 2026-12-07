@@ -89,8 +89,8 @@ params:
     min: 3
     max: 60
     help: >
-      How long the solver works on each step. NeDO's examples use 5 for speed and up to 40 for
-      layered or sewn garments.
+      How long the solver works on each step. NeDO's own examples use between 5 and 40; more
+      takes longer.
 
   substeps:
     type: int

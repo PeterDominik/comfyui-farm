@@ -76,7 +76,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
-| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters |
+| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
 | `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
@@ -497,10 +497,10 @@ small uv project (decision 0024):
 
 | File | What |
 |---|---|
-| `pyproject.toml` | Python and the packages, pinned; PyPI as the index, and PyTorch's index for torch only |
+| `pyproject.toml` | Python and the packages, pinned; PyPI as the index, and PyTorch's index for torch only (an environment for Linux alone may take PyPI's torch, see *An environment for one system*) |
 | `.python-version` | The Python version uv installs (its own, whatever the machine has) |
 | `env.yaml` | What it is, and the command that checks a build (`python` is the build's own) |
-| `uv.lock` | Every package, with its hashes, for Linux and Windows. Made with `env lock`, committed |
+| `uv.lock` | Every package, with its hashes, for Linux and Windows (or the one system the environment is for). Made with `env lock`, committed |
 
 ```bash
 python -m comfyfarm env list                  # the repo's environments, and what this machine has built
@@ -527,6 +527,31 @@ both files together.
 A build with torch takes about 4.6 GB on Linux and 2.9 GB on Windows. uv hard-links packages
 from its cache (`data/envs/.uv-cache`), so a second build with the same torch costs little;
 if a disk can't, uv copies, and `env install` says so.
+
+#### An environment for one system
+
+`pyproject.toml`'s `[tool.uv] environments` says which systems uv locks the environment for:
+Linux and Windows for `gpu-test` and `geo`, Linux alone for `nedo`, whose solver runs nowhere
+else (decision 0276). On another system such an environment is not built, and the farm says
+so instead of failing on a missing wheel:
+
+- `env install nedo` on Windows: *nedo is for Linux only (its pyproject.toml's environments),
+  and this machine runs Windows: it isn't built here*. `env list` says *for Linux only: not for
+  this machine*.
+- A Windows machine's agent reports the definitions that run in it as ones it can't run, with
+  that reason, and never takes their jobs. Such a definition also asks for the system itself
+  (`requires: {tags: [linux]}`: every agent carries its system as a tag).
+- `env want` and `env rollout` with no `--machine` go to the machines that run it. A machine
+  named that runs another system is refused (*nedo is for Linux only, and wrk59467w-5090 runs
+  Windows: leave it out*): its install would fail, and a rollout would stop there.
+
+Two more things `nedo` is the first to do. A package can come from a git repository at one
+commit (`[tool.uv.sources] nedo = { git = "...", rev = "<commit>" }`): the lock holds the
+commit, and a commit changed without locking again is *LOCK OUT OF DATE* like any other
+change. `env lock` and `env install` then need github.com as well as pypi.org, and git on the
+machine. And an environment for Linux alone may take torch from PyPI instead of PyTorch's
+index: PyPI's torch for Linux is a CUDA build (for Windows it has none, which is why the rule
+is there), and `tests/test_envs.py` checks that the locked torch is one.
 
 #### Releases
 
@@ -1621,6 +1646,86 @@ own; DA3 Metric-Large's depth of a few frames says how many metres that is.
   DepthToPoints (*invert depth* ticked, see *In Nuke* above), or the `.mesh.usd` read with
   ReadGeo and seen through the camera, lines up with the plate. *Import outputs* on the job
   brings all of them in, in Nuke and in Houdini. Tell Claude what is off, and by how much.
+
+### Parameters for `nedo_cloth` (on rnd)
+
+Python Local › Simulation › NeDO cloth simulation: a garment simulated on an animated body by
+NeDO, the Neural Deformable Optimizer, a learned cloth solver from DUT and NVIDIA
+([zhojyu/nedo](https://github.com/zhojyu/nedo); decision 0276). The garment comes back over
+the body's frames as one USD cache with its own faces and point order, in the studio's scene
+unit. It is a process, not a ComfyUI workflow: it runs on a Linux machine with the `nedo`
+runner environment, and on `rnd` only, since NeDO's released weights are not cleared for
+production (see *Its weights* below).
+
+| Param | Default | Notes |
+|---|---|---|
+| `garment` | required | The garment as a mesh, one frame: USD, OBJ, PLY or GLB. As it sits on the body at the body's first frame, outside it |
+| `body` | required | What it lies on, animated: one USD with its points keyed on frames and a range (`body.usd 1001-1100`), or a file a frame (`body.%04d.obj 1001-1100`). The same points on every frame, every frame of the range |
+| `weights` | required | NeDO's checkpoint, a `.pt` on storage the farm reads |
+| `fabric` | medium | `light` (a thin dress), `medium` (NeDO's default) or `heavy` (a thick sheet): the weight and the stretch and bend stiffness of NeDO's own examples |
+| `iterations` | 15 | Solver iterations a step, 3–60. NeDO's own examples use between 5 and 40; more takes longer |
+| `substeps` | 12 | Solver steps between two frames, 2–60. 12 at 24 fps is close to NeDO's own step of 1/300 s; more for fast motion |
+| `friction` | 0.6 | Of the cloth on the body, 0–2 |
+| `contact_mm` | 4 | How far off the body's surface the cloth rests, in millimetres (1–30) |
+| `fps` | 24 | Used when the body's file states none (a file a frame). A USD from Houdini states its own |
+| `output_path` | show default | Root folder: `<this>/<shot>/<garment>.nedo_vNNN.cloth.usd`, with `<garment>.nedo_vNNN.json` beside it |
+
+- **From Houdini:** in the AI Farm panel on `rnd`, pick the workflow, select the garment's SOP
+  and click **From selected** on *Garment*, then the body's SOP and **From selected** on
+  *Body*, which takes the playbar's frames (see *Houdini panel*; an Alembic body needs an
+  Unpack SOP first). The exports are in world space, so the two sit as the scene has them.
+  When the job is done, **Import outputs** loads the cache.
+- **What comes back:** `.cloth.usd`, one Mesh at `/geo/mesh` with the garment's faces as they
+  were given (quads stay quads) and its points keyed on the body's frames, in the garment's
+  own point order: it lies over the garment it came from, point for point. The job's card says
+  its frames, counts and unit. `.json` is a report: the solver's commit, the checkpoint's
+  SHA-256 and whether it is NeDO's release, the settings, how long it took, and the worst of
+  NeDO's own measures over the run (how far an edge stretched, how deep the cloth went into
+  the body).
+- **How it starts:** as the garment was given, at rest, on the body's first frame. A body that
+  is already moving there is a jolt for the cloth: give the body a few frames of run-up, as for
+  any cloth solver. One state is saved a frame.
+- **What it warns of:** more than 1 % of the cloth's edges stretched past four times their
+  length at some point (NeDO's own mark of a run gone wrong: more steps a frame or more
+  iterations help); the cloth deeper in the body than twice the contact distance; a garment or
+  a body smaller than 2 cm or larger than 30 m as the farm read it, which is a file in another
+  unit than it says; points of the garment that no face uses, which stay where they were.
+- **What it refuses, before NeDO starts:** a garment with no faces, a body with no faces or of
+  one frame, frames missing from the body's range, points that are not numbers. A body whose
+  point count changes over its frames is refused when the farm reads it.
+- **What it doesn't do yet:** pin points to the body (a waistband, straps) or sew panels
+  together, both of which NeDO's scene files can hold. A garment the body's shape doesn't hold
+  up slides off. Cloth against the body and against itself only.
+- **How:** the farm reads both inputs into arrays in metres, Y up, in the `geo` environment
+  (see *Geometry the farm reads into arrays*). `workflows/nedo_cloth/run.py` writes them as a
+  NeDO scene (`garment.npz`, `body.npz`) with a plan of the job's settings over NeDO's own
+  `config.yaml`, and runs NeDO's entry point on it as a child: `upstream/infer.py`, copied
+  unchanged from NeDO's repository under its Apache-2.0 licence, with the solver's package
+  installed from the same commit by the environment. It follows NeDO's `metrics.jsonl` for the
+  job's progress, takes the garment's points at each frame out of `rollout.npz`, and leaves
+  them as arrays the farm writes as USD in the studio's unit (see *Geometry the farm writes
+  from arrays*). A failed run keeps NeDO's log and its plan in the run's folder.
+- **Machines:** a Linux machine with an NVIDIA GPU, with both environments built: `python -m
+  comfyfarm env install geo` and `env install nedo` (about 6 GB; it needs pypi.org and
+  github.com, and git). The environment takes torch 2.14.1 and Warp 1.18.0 as PyPI has them for
+  Linux, which are CUDA 13 builds (the CUDA the farm's ComfyUI runs); Warp's needs an NVIDIA
+  driver of the R580 series or newer. NeDO's authors tested CUDA 12 builds: if NeDO fails on a
+  machine with these, tell the pipeline team (decision 0276 says what changes). The first job
+  on a machine compiles Warp's kernels, which takes a few minutes; the job says so.
+- **Its weights:** NeDO's repository holds one checkpoint, `checkpoints/2026-12-05.pt` (462
+  KB). Copy it to storage the farm's machines read and give its path as *NeDO checkpoint*; it
+  is not in this repository and the farm doesn't fetch it. NeDO's code is Apache-2.0, and the
+  checkpoint was trained on HOOD, ContourCraft and VTO-Dataset data, which rest on SMPL bodies
+  and AMASS motion, licensed for research only. So the definition tags it
+  `apache-2.0-noncommercial-training-data`, which `production-cleared-licences` doesn't take:
+  a production show is refused, and its menus don't list the workflow. Legal says whether such
+  weights can be used on a show; a checkpoint Rodeo trains on its own data is another file to
+  give here, and a new licence tag to review.
+- **Its gate, on the pilot** (step 7 of *Files that are not images* in `docs/plan.md`): on a
+  Linux machine, `env install nedo` passes its check. From Houdini on `rnd`, a garment over a
+  body with a few seconds of motion: the cache comes back, **Import outputs** loads it, and it
+  lies on the body through the range in the scene's unit, with the garment's own points. Tell
+  Claude what the job's report and warnings say, and what NeDO's log says if it fails.
 
 ### Parameters for `flux2_klein_edit`
 
@@ -3238,7 +3343,7 @@ hidden: true                  # kept out of artists' menus (gpu_test); the dashb
   Today there are `comfyui-local` (every `runner.type: comfyui` definition's),
   `python-local` (every `runner.type: process` one's) and `fal` (fal.ai, below).
 - **Tasks** are `workflows/tasks.yaml`, in menu order: Masking, Video, Image create, Image edit,
-  Image upscale, Textures, Upscale and retime, Utility and Tests. An image workflow that takes an
+  Image upscale, Textures, Upscale and retime, Utility, Simulation and Tests. An image workflow that takes an
   image is under Image edit, one that makes it from a prompt alone under Image create, and one that
   makes a still sharper or larger under Image upscale (decision 0259).
 - **Checks.** An unknown task or provider, or a provider whose runner type isn't the

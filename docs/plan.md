@@ -220,7 +220,17 @@ Nuke's. One pull request a step:
      in Houdini and sent through `geo_read_test`; and the dispatch node, which is built around
      one image input and can't carry a geometry workflow yet (its graph, the farm's rules for
      it and its form change together, in a pull request of their own).
-   - **NeDO**, as a process on `rnd`.
+   - **NeDO**, as a process on `rnd`. Built (decision 0276): `nedo_cloth`, under a new task,
+     Simulation, takes a garment and an animated body, which the farm reads into arrays, runs
+     NeDO's own entry point on them unchanged (copied into the definition; the solver pinned
+     to the same commit by its environment) and gives back the garment over the body's frames
+     as one USD cache with the garment's own faces and point order. Its environment, `nedo`,
+     is the first for Linux alone: a Windows machine says so, and a rollout leaves it out. The
+     checkpoint is a file the artist names; its licence keeps the workflow to `rnd`. Tested
+     against a stand-in for NeDO's entry point: NeDO itself has not run on the farm. Left:
+     the gate, on a Linux pilot machine (README, Parameters for `nedo_cloth`), which also
+     says whether NeDO runs on the CUDA 13 builds of torch and Warp the environment takes
+     where its authors tested CUDA 12; pins and sewing, which the form doesn't ask for yet.
 8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
    outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
    frames, a camera, a point cloud and a mesh as geometry. Built for both panels (decision

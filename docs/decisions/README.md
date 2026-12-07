@@ -161,3 +161,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0273](0273-the-farm-reads-geometry-into-arrays-for-a-process.md) | The farm reads geometry into arrays for a process, in the `geo` environment | accepted |
 | [0274](0274-import-outputs-makes-the-node-each-file-needs.md) | Import outputs makes the node each of a job's files needs, in Nuke and Houdini | accepted |
 | [0275](0275-houdinis-client-exports-a-node-as-the-usd-a-job-reads.md) | Houdini's client exports a node as the USD a job reads | accepted |
+| [0276](0276-nedo-as-a-process-in-a-linux-only-environment.md) | NeDO as a process on rnd, in a runner environment for Linux only | accepted |
