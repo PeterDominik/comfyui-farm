@@ -667,7 +667,7 @@ class PanelMenus(unittest.TestCase):
         self.assertIsNone(m.load_catalog())                                    # nothing in it: the plain list
 
     def test_the_menus_list_only_what_production_may_run(self):
-        """Decisions 0267, 0268: on a production show a workflow the licence rules keep on rnd isn't
+        """Decisions 0267, 0270: on a production show a workflow the licence rules keep on rnd isn't
         in the panel or the menus, and a task or provider left empty goes; on rnd, where the rules
         allow it, it stays. COMFYFARM_RND_WORKFLOWS lists them everywhere."""
         def tree_for(allowed: bool) -> list:

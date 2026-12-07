@@ -59,7 +59,7 @@ PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("disp
 # The workflow picker's pictures (decisions 0226, 0253): the search's list, and the picked workflow's.
 HIT_THUMB, PICKED_THUMB = (64, 40), (160, 100)
 # Set (to anything) on an R&D artist's machine to list the workflows the licence rules keep on rnd
-# too, marked as before (decision 0267), on a production show. On rnd they are listed anyway (decision 0268).
+# too, marked as before (decision 0267), on a production show. On rnd they are listed anyway (decision 0270).
 RND_WORKFLOWS = "COMFYFARM_RND_WORKFLOWS"
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
 
@@ -160,7 +160,7 @@ class PanelModel:
         """The menus with only the workflows a production show may run by the policy's licence
         rules (decision 0267): Peter's rule that Nuke's and Houdini's panels and right-click menus
         offer nothing whose model licence Rodeo can't use in production. On a show the licence
-        rules leave out (rnd), such a workflow is allowed, so it stays (decision 0268): the menus
+        rules leave out (rnd), such a workflow is allowed, so it stays (decision 0270): the menus
         follow policy.yaml for the session's show. A task or provider left empty goes too. A farm
         too old to say (no `production` key) keeps everything."""
         out = []
