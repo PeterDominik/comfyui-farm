@@ -1198,10 +1198,12 @@ its image inputs as input arrows, and its result as its output (decision 0051).
     workflows straight under *AI Farm*.
 - **Its label** names its provider, then its workflow, then the picked version: *ComfyUI
   Local / ltx25_layout_render / v003 done*.
-- **Its picture**, the workflow's (as in the panel), is at the top of its AI Farm tab and is
-  its icon in the node graph. Nuke reads them as files: each artist's copy is in
+- **Its header**, at the top of its AI Farm tab, is the workflow's picture on the left and its
+  name and description on the right, as in the panel (decision 0258). The node graph shows no
+  picture on the node. Nuke reads pictures as files: each artist's copy is in
   `~/.nuke/comfyfarm_pictures/` (PNGs made from the farm's `thumbnail.webp`, asked for once a
-  session). Nodes made before this get it with *Refresh* (the icon) or *Rebuild* (both).
+  session). A node made before this loses its node-graph icon on *Refresh*, and gets the new
+  header with *Rebuild*.
 - **Inputs:** connect a Read or Write to each input arrow (Dots are fine). The farm reads
   files, so a comp branch needs a Write rendered first. A one-image input takes the current
   frame. A path typed into the input's *path* knob is used instead of the connection.
