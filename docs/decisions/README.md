@@ -150,3 +150,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0256](0256-batchs-state-column-is-not-pinned.md) | Batch's State column is not pinned | accepted |
 | [0258](0258-the-nuke-nodes-header.md) | The Nuke node's header: picture on the left, text on the right, no icon in the DAG | accepted |
 | [0259](0259-template-ports-shown-and-image-split-in-three.md) | The template ports are shown to artists, and Image is split into create, edit and upscale | accepted |
+| [0260](0260-the-houdini-nodes-header.md) | The Houdini node's header: the workflow's name and description, no picture | accepted |
