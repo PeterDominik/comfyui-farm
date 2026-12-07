@@ -246,7 +246,7 @@ def fake_hou():
     h.LabelParmTemplate = label_template
     h.labelParmType = types.SimpleNamespace(Heading="heading", Label="label", Message="message")
     h.stringParmType = types.SimpleNamespace(NodeReference=1, FileReference=2)
-    h.fileType = types.SimpleNamespace(Directory=1)
+    h.fileType = types.SimpleNamespace(Directory=1, Image=2)
     h.menuType = types.SimpleNamespace(StringReplace=1)
     h.folderType = types.SimpleNamespace(Simple="simple")
     h.scriptLanguage = types.SimpleNamespace(Python="python")
@@ -540,6 +540,35 @@ class Form(FormBase):
         self.assertIn("the farm picks it", specs["output_path"]["help"])
         twice = R.form_specs({"params": [{"name": "a.b"}, {"name": "a-b"}]})
         self.assertEqual([s["parm"] for s in twice], ["cf_p_a_b", "cf_p_a_b_"])
+
+    def test_another_image_input_is_a_path_field(self):
+        """Decision 0278: a reference image (or a mask) is a path field of the node; `input` stays its Input."""
+        wan = {"name": "wan_animate2_distilled", "label": "Wan Animate 2", "params": [
+            {"name": "input", "type": "sequence", "takes": "images", "required": True, "primary": True},
+            {"name": "reference", "type": "sequence", "takes": "image", "label": "Reference image",
+             "required": True, "help": "Another image the model works from."},
+            {"name": "mask", "type": "sequence", "takes": "images", "label": "Mask", "required": False},
+            {"name": "prompt", "type": "text", "label": "Prompt", "required": True}]}
+        specs = {s["param"]: s for s in R.form_specs(wan)}
+        self.assertEqual(list(specs), ["reference", "mask", "prompt"])
+        self.assertEqual([(s["parm"], s["kind"], s["label"]) for s in specs.values()], [
+            ("cf_p_reference", "file", "Reference image *"), ("cf_p_mask", "file", "Mask"),
+            ("cf_p_prompt", "string", "Prompt *")])
+        self.assertTrue(specs["reference"]["help"].startswith("Another image the model works from. A path"))
+        self.assertIn("Empty: none.", specs["mask"]["help"])
+        # An older farm that doesn't mark the primary: `input` is still the node's Input.
+        old = {"params": [{"name": "input", "type": "sequence"}, {"name": "reference", "type": "sequence"}]}
+        self.assertEqual([s["param"] for s in R.form_specs(old)], ["reference"])
+        # The panel's Create node: its Reference image goes into the node's field, and to the farm.
+        ref = "/rdo/shows/bri3/render/ref.1009.exr"
+        node, _ = R.create(wan, raw={"input": "/plates/a.%04d.exr 1001-1080", "reference": ref, "prompt": "dance"},
+                           input_param="input", anchor=self.slap)
+        field = next(t for t in walk(node.group.entries) if t.name == "cf_p_reference")
+        self.assertEqual((field.kw["string_type"], field.kw["file_type"]), (self.h.stringParmType.FileReference, 2))
+        self.assertEqual(node.parm("cf_p_reference").eval(), ref)
+        self.assertEqual(self.asked[-1][0], ("wan_animate2_distilled", {"reference": ref, "mask": "",
+                                                                         "prompt": "dance"}))
+        self.assertIn(["params", repr({"reference": ref, "prompt": "dance"})], self.rows(node))
 
     def test_values_that_wont_do(self):
         spec = {"kind": "float", "default": 0.5}

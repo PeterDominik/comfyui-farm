@@ -82,7 +82,8 @@ def unsafe(text: str, what: str) -> str | None:
     return None
 
 
-def runs_from_a_flip(wf, provider=None, refused: str | None = None, one_image: bool = False) -> str | None:
+def runs_from_a_flip(wf, provider=None, refused: str | None = None, one_image: bool = False,
+                     other_inputs: bool = False) -> str | None:
     """Why a workflow can't run from a status flip, or None. The farm's graph gives it the
     Version as `input`, and nothing else: so it needs one input of that name that takes frames
     (or a clip), and no other required input. One at an outside provider may run (decision 0090):
@@ -90,7 +91,8 @@ def runs_from_a_flip(wf, provider=None, refused: str | None = None, one_image: b
     between a flip and the money, and the builder says what each match spends.
     `provider`: its catalog.Provider, no longer a reason; `refused`: why the policy refuses it on
     the show; `one_image`: a workflow that takes one image may run, as from Houdini's node, whose
-    input names its frame (decision 0208)."""
+    input names its frame (decision 0208); `other_inputs`: its other image inputs (a reference, a
+    mask) may be required, as from Houdini's node, which has a path field for each."""
     if not wf.enabled:
         return "it's disabled: " + "; ".join(wf.problems)
     if wf.shotgrid is False:
@@ -105,7 +107,7 @@ def runs_from_a_flip(wf, provider=None, refused: str | None = None, one_image: b
     if port.takes == "image" and not one_image:
         return "it takes one image, so the Version's frame would have to be picked"
     others = [p for p in wf.other_ports if p.required]
-    if others:
+    if others and not other_inputs:
         return "it also needs " + ", ".join(wf.params[p.name].label or p.name for p in others)
     if refused:
         return refused

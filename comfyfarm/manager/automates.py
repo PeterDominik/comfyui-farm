@@ -79,7 +79,7 @@ def _spends(farm, wf, show: str) -> dict | None:
     return out
 
 
-def _why_not(farm, wf, show: str | None, one_image: bool = False) -> str | None:
+def _why_not(farm, wf, show: str | None, one_image: bool = False, other_inputs: bool = False) -> str | None:
     provider = farm.provider_of(wf)
     refused = None
     if show:
@@ -87,7 +87,7 @@ def _why_not(farm, wf, show: str | None, one_image: bool = False) -> str | None:
             farm.policy.check(wf.name, show, wf.models if wf.models_listed else None, provider=provider)
         except PolicyRefused as e:
             refused = str(e)
-    return AU.runs_from_a_flip(wf, provider, refused, one_image=one_image)
+    return AU.runs_from_a_flip(wf, provider, refused, one_image=one_image, other_inputs=other_inputs)
 
 
 def workflows(farm, show: str | None) -> list[dict]:
@@ -204,18 +204,22 @@ def dispatch_node(farm, spec: dict) -> dict:
     problems: list[dict] = []
     # The node's input names its frames, so a workflow that takes one image may run: the farm
     # refuses a range for it when the job is planned, saying which frame to name (decision 0208).
-    why_not = _why_not(farm, wf, show, one_image=True) if wf is not None else None
+    # Its other image inputs (a reference image, a mask) are paths in the node's own fields: the graph
+    # passes them on as they are, and the farm checks them as it does a panel's (decision 0278).
+    why_not = _why_not(farm, wf, show, one_image=True, other_inputs=True) if wf is not None else None
     if wf is None or why_not:
         problems.append({"field": "workflow", "text": f"{spec.get('workflow') or 'That workflow'} can't run from "
                                                       f"the farm's graph: {why_not or 'there is no such workflow'}."})
         return {"graph": farm.cfg.shotgrid.automate.houdini_graph, "workflow": None, "options": "", "words": [],
                 "pairs": [], "params": {}, "publish_params": None, "problems": problems, "ok": False}
-    given = {k: v for k, v in (spec.get("params") or {}).items() if k not in wf.ports}
+    raw_params = spec.get("params") or {}
+    given = {k: v for k, v in raw_params.items() if k not in wf.ports}
     # The panel's form has the output folder, which an Automate leaves to the farm (decision 0209):
     # the node passes it on when it is given, checked for the shell. Empty, the farm picks it.
     extra = {k: str(given.pop(k) or "").strip() for k in [k for k in given if k in wf.params
                                                            and wf.params[k].type == "output_folder"]}
     params = AU._params(wf, given, problems)
+    params.update(_other_inputs(wf, raw_params, problems))
     for name, value in sorted(extra.items()):
         if not value:
             continue
@@ -283,6 +287,34 @@ def dispatch_node(farm, spec: dict) -> dict:
             "workflow": {"name": wf.name, "label": wf.label or wf.name},
             "options": options, "words": words, "pairs": pairs, "params": params,
             "publish_params": pp if publishes else None, "problems": problems, "ok": not problems}
+
+
+def _other_inputs(wf, given: dict, problems: list) -> dict:
+    """The node's paths for the workflow's image inputs besides `input` (decision 0278): {param: path}.
+    Each is checked for the shell and to be on one line; a required one left empty is a problem. What
+    the path names (a file, a sequence with its frame, a publish the graph looks up) the farm checks
+    when the graph's job asks for the job, as it checks a panel's."""
+    out = {}
+    for port in wf.other_ports:
+        label = wf.params[port.name].label or port.name
+        value = given.get(port.name)
+        if value is not None and not isinstance(value, str):
+            problems.append({"field": f"params.{port.name}", "text": f"{label} must be a path."})
+            continue
+        value = (value or "").strip()
+        if not value:
+            if port.required:
+                problems.append({"field": f"params.{port.name}",
+                                 "text": f"{label} is required: {wf.label or wf.name} needs it. Give its path in "
+                                         f"the node's {label} field: a file, or a sequence or movie with its "
+                                         f"frame after it."})
+            continue
+        why = AU.unsafe(value, label)
+        if why:
+            problems.append({"field": f"params.{port.name}", "text": why})
+        else:
+            out[port.name] = value
+    return out
 
 
 def destination(pp: dict, context: dict | None) -> dict | None:

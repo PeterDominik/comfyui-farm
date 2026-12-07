@@ -99,6 +99,9 @@ ERROR = "error:"
 FORBIDDEN = "\"'$`\\;|&<>{}"     # as the farm's Daiquiri options (comfyfarm.shotgrid.automate)
 USER_DATA = "comfyfarm"
 PARM_PREFIX = "cf_p_"             # parm names of the workflow's settings
+# A workflow's other image inputs, as path fields (decision 0278): what the farm takes in one, as the panel's.
+FILE_TIP = ("A path, as the farm takes it: a file (/path/ref.1001.exr), or a sequence or movie with its frame "
+            "after it (/path/x.%04d.exr 1001). It is read as it is when the job starts.")
 KINDS = {"string": "string", "text": "string", "int": "int", "float": "float", "bool": "bool", "choice": "choice",
          "output_folder": "folder"}
 PUB_PARMS = {"show": "cf_pub_show", "shot": "cf_pub_shot", "kind": "cf_pub_kind", "step": "cf_pub_step",
@@ -636,13 +639,15 @@ def name_menu(node) -> list[str]:
 # ============================================================== the form (decision 0231)
 def form_specs(wf: dict) -> list[dict]:
     """The workflow's settings as the node's fields, in the workflow's order: {param, parm, kind,
-    label, default, help, choices, min, max}. All but its inputs: the node's Input gives those.
+    label, default, help, choices, min, max}. All but the input the node's Input gives (`input`, the
+    graph's --input): another image input (a reference image, a mask) is a path field (decision 0278).
     A number with no default is a text field, so that empty still means the workflow's own."""
     out, used = [], set()
     for p in wf.get("params") or []:
-        if p.get("type") in INPUT_TYPES or p.get("takes"):
+        image = p.get("type") in INPUT_TYPES or bool(p.get("takes"))
+        if image and (p["name"] == GRAPH_INPUT or p.get("primary")):
             continue
-        kind = KINDS.get(p.get("type") or "string", "string")
+        kind = "file" if image else KINDS.get(p.get("type") or "string", "string")
         choices = [str(c) for c in p.get("choices") or []]
         if (kind == "choice" and not choices) or (kind in ("int", "float") and p.get("default") in (None, "")):
             kind = "string"
@@ -654,6 +659,8 @@ def form_specs(wf: dict) -> list[dict]:
         tip = p.get("help") or ""
         if kind == "folder" and not p.get("required"):
             tip = (tip + " " if tip else "") + "Empty: the farm picks it, as for any job."
+        if kind == "file":
+            tip = (tip + " " if tip else "") + FILE_TIP + ("" if p.get("required") else " Empty: none.")
         spec = {"param": p["name"], "parm": parm, "kind": kind, "default": p.get("default"), "help": tip,
                 "label": (p.get("label") or p["name"]) + (" *" if needed else "")}
         if kind == "choice":
@@ -890,6 +897,9 @@ def _field(hou, spec: dict, value):
     if kind == "folder":
         return hou.StringParmTemplate(name, label, 1, default_value=(v,), help=tip,
                                       string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Directory)
+    if kind == "file":
+        return hou.StringParmTemplate(name, label, 1, default_value=(v,), help=tip,
+                                      string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Image)
     return hou.StringParmTemplate(name, label, 1, default_value=(v,), help=tip)
 
 
@@ -1261,6 +1271,7 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
 
 # ============================================================== the menu (needs Houdini)
 INPUT_TYPES = ("sequence", "image_sequence")
+GRAPH_INPUT = "input"             # the image input the graph's --input gives: the node's Input
 
 
 def menu_choices(tree: list | None, workflows: list[dict]) -> dict:
