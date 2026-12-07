@@ -283,7 +283,7 @@ def create_node(wf: dict, raw: dict | None = None, job_name: str = "", publish_o
     (the node From selected read it off) is not followed, the node reads nothing off the nodes
     above it (decision 0237)."""
     import comfyfarm_rop
-    # The farm's graph gives a workflow its frames as `input`: only those workflows run from it.
+    # Any workflow the show's policy allows: the farm says which param the node's Input feeds (decision 0277).
     node, how = comfyfarm_rop.create(wf, raw=raw, publish_on=publish_on, pub_values=pub_values, input_param="input")
     return f"{node.name()} ({how})"
 

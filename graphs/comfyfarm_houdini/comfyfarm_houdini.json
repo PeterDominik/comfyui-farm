@@ -1,7 +1,7 @@
 {
  "_id": 1,
  "_type": "rodeofx.com:rdo_graph_core/Graph",
- "description": "Queue an AI Farm job for frames a Houdini ROP network made, after its Tractor jobs (Houdini's AI Farm dispatch node). Options: --workflow <name> --input <frames, latest:<frames> or publish: project=.. asset=.. type=.. name=.. version=..> [--params \"{...}\"] [--publish [--publishParams \"{...}\"]] [--dryRun]. A publish is looked up with the pipeline when the job starts. Show and shot for a publish come from the node's context.",
+ "description": "Queue an AI Farm job for frames a Houdini ROP network made, after its Tractor jobs (Houdini's AI Farm dispatch node). Options: --workflow <name> --input <frames, latest:<frames> or publish: project=.. asset=.. type=.. name=.. version=..> [--inputParam <param, or none>] [--params \"{...}\"] [--publish [--publishParams \"{...}\"]] [--dryRun]. A publish is looked up with the pipeline when the job starts. Show and shot for a publish come from the node's context.",
  "name": "comfyfarm_houdini",
  "parameters": {
   "dryRun": [
@@ -61,6 +61,27 @@
       "parameters": {
        "name": "input",
        "value": "REQUIRED"
+      }
+     },
+     "value"
+    ]
+   }
+  ],
+  "inputParam": [
+   {
+    "_id": 18,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 19,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "inputParam",
+      "name": "Data9",
+      "parameters": {
+       "name": "inputParam",
+       "value": "input"
       }
      },
      "value"
@@ -207,7 +228,11 @@
    "_type": "rodeofx.com:rdo_graph_core/Node"
   },
   {
-   "_id": 18,
+   "_id": 19,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 20,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "Merge",
    "inputParameters": {
@@ -228,12 +253,12 @@
    }
   },
   {
-   "_id": 19,
+   "_id": 21,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "Merge",
    "inputParameters": {
     "data1": {
-     "_id": 18,
+     "_id": 20,
      "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     "data2": {
@@ -249,12 +274,12 @@
    }
   },
   {
-   "_id": 20,
+   "_id": 22,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "Merge",
    "inputParameters": {
     "data1": {
-     "_id": 19,
+     "_id": 21,
      "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     "data2": {
@@ -270,12 +295,12 @@
    }
   },
   {
-   "_id": 21,
+   "_id": 23,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "Merge",
    "inputParameters": {
     "data1": {
-     "_id": 20,
+     "_id": 22,
      "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     "data2": {
@@ -291,12 +316,12 @@
    }
   },
   {
-   "_id": 22,
+   "_id": 24,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "Merge",
    "inputParameters": {
     "data1": {
-     "_id": 21,
+     "_id": 23,
      "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     "data2": {
@@ -312,12 +337,12 @@
    }
   },
   {
-   "_id": 23,
+   "_id": 25,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "Merge",
    "inputParameters": {
     "data1": {
-     "_id": 22,
+     "_id": 24,
      "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     "data2": {
@@ -333,12 +358,12 @@
    }
   },
   {
-   "_id": 24,
+   "_id": 26,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "Merge",
    "inputParameters": {
     "data1": {
-     "_id": 23,
+     "_id": 25,
      "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     "data2": {
@@ -354,7 +379,28 @@
    }
   },
   {
-   "_id": 25,
+   "_id": 27,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 26,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 19,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "+ inputParam",
+   "name": "Merge8",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 28,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "ResourceFile",
    "inputParameters": {},
@@ -366,16 +412,16 @@
    }
   },
   {
-   "_id": 26,
+   "_id": 29,
    "_type": "rodeofx.com:rdo_graph_core/Node",
    "classDefinition": "PythonProcess",
    "inputParameters": {
     "processInput": {
-     "_id": 24,
+     "_id": 27,
      "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     "processScript": {
-     "_id": 25,
+     "_id": 28,
      "_type": "rodeofx.com:rdo_graph_core/Node"
     }
    },

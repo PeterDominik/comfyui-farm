@@ -174,8 +174,16 @@ def check(value: str, node_path: str) -> str:
     return value
 
 
+def takes_input(node) -> bool:
+    """The node has an Input: its workflow takes one (decision 0277). A node made before says so too."""
+    return _state(node).get("input", GRAPH_INPUT) is not None
+
+
 def input_value(node) -> str:
-    """The `input` row, when Tractor submits: as the node's AI Farm folder says."""
+    """The `input` row, when Tractor submits: as the node's AI Farm folder says. `none` for a workflow
+    that takes no input: the graph's --inputParam none leaves it out."""
+    if not takes_input(node):
+        return NO_INPUT
     mode = _eval(node, "cf_input") or "publish"
     if mode in REMOVED:
         label, why = REMOVED[mode]
@@ -638,16 +646,36 @@ def name_menu(node) -> list[str]:
 
 
 # ============================================================== the form (decision 0231)
-def form_specs(wf: dict) -> list[dict]:
+def main_input(wf: dict) -> str | None:
+    """The param the node's Input feeds, as the farm says it (decision 0277): the workflow's main image
+    input (marked primary, else `input`, else its first), else its main file input, else None: a workflow
+    that takes no input. The farm's answer (dispatch_options' input_param) has the last word."""
+    params = wf.get("params") or []
+    images = [p for p in params if p.get("type") in INPUT_TYPES or p.get("takes")]
+    for p in images:
+        if p.get("primary"):
+            return p["name"]
+    for p in images:
+        if p["name"] == GRAPH_INPUT:
+            return p["name"]
+    if images:
+        return images[0]["name"]
+    return next((p["name"] for p in params if p.get("file_takes") and p.get("primary")), None)
+
+
+def form_specs(wf: dict, input_name: str | None = "") -> list[dict]:
     """The workflow's settings as the node's fields, in the workflow's order: {param, parm, kind,
-    label, default, help, choices, min, max}. All but the input the node's Input gives (`input`, the
-    graph's --input): another image input (a reference image, a mask) is a path field (decision 0277).
-    A number with no default is a text field, so that empty still means the workflow's own."""
+    label, default, help, choices, min, max, required}. All but the input the node's Input feeds
+    (`input_name`; "" to work it out, None for a workflow with no input): another image input (a
+    reference image, a mask) is a path field (decision 0277). A number with no default is a text
+    field, so that empty still means the workflow's own."""
+    if input_name == "":
+        input_name = main_input(wf)
     out, used = [], set()
     for p in wf.get("params") or []:
-        image = p.get("type") in INPUT_TYPES or bool(p.get("takes"))
-        if image and (p["name"] == GRAPH_INPUT or p.get("primary")):
+        if input_name is not None and p["name"] == input_name:
             continue
+        image = p.get("type") in INPUT_TYPES or bool(p.get("takes"))
         kind = "file" if image else KINDS.get(p.get("type") or "string", "string")
         choices = [str(c) for c in p.get("choices") or []]
         if (kind == "choice" and not choices) or (kind in ("int", "float") and p.get("default") in (None, "")):
@@ -663,7 +691,7 @@ def form_specs(wf: dict) -> list[dict]:
         if kind == "file":
             tip = (tip + " " if tip else "") + FILE_TIP + ("" if p.get("required") else " Empty: none.")
         spec = {"param": p["name"], "parm": parm, "kind": kind, "default": p.get("default"), "help": tip,
-                "label": (p.get("label") or p["name"]) + (" *" if needed else "")}
+                "label": (p.get("label") or p["name"]) + (" *" if needed else ""), "required": bool(needed)}
         if kind == "choice":
             spec["choices"] = choices
         for k in ("min", "max"):
@@ -772,9 +800,10 @@ def plans_only(node) -> bool:
     return bool(parm.eval()) if parm is not None else False
 
 
-def refresh(node) -> list[str]:
+def refresh(node, said: set | frozenset = frozenset()) -> list[str]:
     """Write the node's rows from its form, as the farm writes them, and return what the farm
-    refuses in it, in sentences. With the farm away, rows that still match the form stand."""
+    refuses in it, in sentences. With the farm away, rows that still match the form stand.
+    `said`: the farm's problems of these fields are left out of what is returned (said already)."""
     state = _state(node)
     params, publish_on, pub = form_values(node, state)
     asked = {"params": params, "publish": publish_on, "publish_params": pub}
@@ -802,7 +831,7 @@ def refresh(node) -> list[str]:
     write_rows(node, (got.get("pairs") or []) if not problems else [["workflow", state["workflow"]]])
     state.update(asked=asked, problems=problems, options=got.get("options") or "")
     _save(node, state)
-    return problems
+    return [p["text"] for p in got.get("problems") or [] if p.get("field") not in said] if said else problems
 
 
 def node_destination(node, pipe=None) -> dict | None:
@@ -818,12 +847,32 @@ def node_destination(node, pipe=None) -> dict | None:
     return {"show": where["project"], "shot": entity} if where.get("project") and entity else None
 
 
+def missing(node, state: dict | None = None) -> list[tuple[str, str]]:
+    """The fields the workflow needs that are empty on the node, [(param, sentence)]: said by the node
+    itself, so that a submit with the farm away is stopped too (Peter, 7 December: "a check in place on
+    submit to confirm all required fields are there")."""
+    state = _state(node) if state is None else state
+    out = []
+    for spec in state.get("form") or []:
+        if not spec.get("required") or spec.get("kind") not in ("string", "file", "folder"):
+            continue
+        if not _eval(node, spec["parm"]):
+            label = spec.get("label") or spec["param"]
+            out.append((spec["param"], f"{node.path()}: {label.rstrip(' *')} is required, and it is empty. "
+                                       f"Fill it in on the node's AI Farm folder."))
+    return out
+
+
 def submit_problems(node) -> list[str]:
-    """What stops this node from being submitted, in sentences: what the farm refuses in its form,
-    and an input it can't work out. [] for a node made before the form (it has no fields to read)."""
-    if "form" not in _state(node):
+    """What stops this node from being submitted, in sentences: a field the workflow needs left empty,
+    what the farm refuses in its form, and an input it can't work out. [] for a node made before the
+    form (it has no fields to read)."""
+    state = _state(node)
+    if "form" not in state:
         return []
-    problems = refresh(node)
+    empty = missing(node, state)
+    said = {f"params.{param}" for param, _ in empty}
+    problems = [text for _, text in empty] + refresh(node, said=said)
     publish = show_reads(node, fresh=True)            # a publish: what ShotGrid has of it now
     try:
         input_value(node)
@@ -1084,7 +1133,7 @@ def _fill_header(node, label: str, description: str | None) -> None:
 
 
 def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = (), publish: tuple = (),
-            one_image: bool = False, description: str | None = None):
+            one_image: bool = False, description: str | None = None, has_input: bool = True):
     """The AI Farm folder, top to bottom as the panel's form: the workflow's name and description,
     its input, its settings, Publish when done, and Check."""
     simple = getattr(getattr(hou, "folderType", None), "Simple", None)
@@ -1101,7 +1150,9 @@ def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = ()
         head = _header(hou, workflow_label, description)
     except Exception:  # noqa: BLE001  the header must never cost the artist the form below it
         head = [hou.LabelParmTemplate("cf_workflow", "Workflow", column_labels=(workflow_label,))]
-    parts = head + [section("cf_f_input", "Input", [menu, path_t] + _publish_rows(hou, one_image))]
+    # A workflow that takes no input (a prompt alone) has no Input section (decision 0277).
+    parts = head + ([section("cf_f_input", "Input", [menu, path_t] + _publish_rows(hou, one_image))]
+                    if has_input else [])
     if settings:
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
@@ -1144,6 +1195,8 @@ def summary(node) -> str:
         given = input_value(node)
     except NoMark as e:                               # the Check button: no submit is running
         given = f"{e.reference} and this submit's Houdini workfile, added when Tractor submits"
+    if not takes_input(node):
+        given = "none: the workflow takes no input"
     lines = [f"{state.get('label') or state.get('workflow')} is ready: Tractor submits it with the renders.",
              f"Input: {given}"]
     if plans_only(node):
@@ -1221,13 +1274,16 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     hou = H._hou()
     raw = dict(raw or {})
     pub = dict(pub_values or {})
-    params = {k: v for k, v in raw.items() if k != input_param}
+    # The param the node's Input feeds (decision 0277): the farm says; the panel's form has it under its name.
+    guess = main_input(wf)
+    params = {k: v for k, v in raw.items() if k not in (input_param, guess)}
     here = not names_elsewhere(pub, PanelModel.rdo_context())
     sent = publish_params(pub, here=here) if publish_on else {}
     got = farm.dispatch_options(wf["name"], params, publish=publish_on, publish_params=sent,
                                 show=(pub.get("show") or PanelModel.rdo_context().get("show")) if publish_on else None)
     if not got.get("workflow") or not got.get("graph"):
         raise ValueError(" ".join(p["text"] for p in got.get("problems") or []) or "The farm refused the options.")
+    main = got["input_param"] if "input_param" in got else guess            # an older farm doesn't say
     label = (got.get("workflow") or {}).get("label") or wf.get("label") or wf["name"]
     description = (got.get("workflow") or {}).get("description") or wf.get("description")
     options = {}
@@ -1244,25 +1300,25 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     parent = parent or (anchor.parent() if anchor is not None else hou.node("/out"))
     node = parent.createNode(GRAPH_TYPE, _unique(parent, node_name(wf["name"])))
     node.parm("graphName").set(got["graph"])
-    one = any(p.get("name") == input_param and p.get("takes") == "image" for p in wf.get("params") or [])
-    mode, path = mode_for(raw, input_param)
-    specs = form_specs(wf)
+    one = any(p.get("name") == main and p.get("takes") == "image" for p in wf.get("params") or [])
+    mode, path = mode_for(raw, main if main in raw else input_param)
+    specs = form_specs(wf, main)
     group = node.parmTemplateGroup()
     _arrange(group, _folder(hou, label, mode or "publish", path,
                             settings=tuple(_field(hou, s, raw.get(s["param"])) for s in specs),
                             publish=tuple(_publish_fields(hou, wf, options, pub, publish_on, here=here)),
-                            one_image=one, description=description))
+                            one_image=one, description=description, has_input=main is not None))
     node.setParmTemplateGroup(group)
     _fill_header(node, label, description)
-    _save(node, {"workflow": wf["name"], "label": label,
-                 "form": [{k: s[k] for k in ("param", "parm", "kind")} for s in specs]})
+    _save(node, {"workflow": wf["name"], "label": label, "input": main,
+                 "form": [{k: s[k] for k in ("param", "parm", "kind", "label", "required")} for s in specs]})
     node.setUserData(HOOK_DATA, HOOK)
     write_rows(node, [["workflow", wf["name"]]])
     node.parm("graphOptionValue_0").setExpression(INPUT_EXPR, hou.exprLanguage.Python)
     problems = refresh(node)                    # the rows, from the form as the node has it
     node.setComment(f"AI Farm: {label}")
     how = wire(node, anchor) if anchor is not None else "not wired: connect it between the renders and Tractor"
-    if not mode:
+    if not mode and main is not None:
         start(node)
     if problems:
         how += ". Its form still needs: " + " ".join(problems)
@@ -1273,6 +1329,7 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
 # ============================================================== the menu (needs Houdini)
 INPUT_TYPES = ("sequence", "image_sequence")
 GRAPH_INPUT = "input"             # the image input the graph's --input gives: the node's Input
+NO_INPUT = "none"                 # the input row of a workflow that takes none (--inputParam none)
 
 
 def menu_choices(tree: list | None, workflows: list[dict]) -> dict:
