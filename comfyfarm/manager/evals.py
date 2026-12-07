@@ -25,13 +25,12 @@ before they go on."""
 from __future__ import annotations
 
 import copy
-import hashlib
 import logging
 import os
 from pathlib import Path
 
 from ..fileio import paths as P
-from ..protocol import ACTIVE, ON_WORKER, now
+from ..protocol import ACTIVE, ON_WORKER, file_digest, now
 
 log = logging.getLogger("comfyfarm")
 
@@ -42,14 +41,6 @@ PRIORITY = 1000                 # before any artist's job, on the machine it is 
 
 class EvalError(Exception):
     """An eval that can't start. The message says what to do."""
-
-
-def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 class Evals:
@@ -120,7 +111,7 @@ class Evals:
             x["expected"] = f"{folder}/{x['expected']}"
         evaluation = {"root": self.root, "machine": machine, "for": purpose, "definition": definition,
                       "checks": checks, "folder": out,
-                      "files": [[f"{folder}/{rel}", sha256(wf.dir / rel)] for rel in wf.eval_files()]}
+                      "files": [[f"{folder}/{rel}", file_digest(wf.dir / rel)] for rel in wf.eval_files()]}
         try:
             job = self.farm.submit(definition, values, user=by or "farm", name=f"eval on {machine}",
                                    priority=PRIORITY, evaluation=evaluation)

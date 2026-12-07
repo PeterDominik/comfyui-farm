@@ -17,6 +17,7 @@ from pathlib import Path
 
 from comfyfarm.agent import evals as EV
 from comfyfarm.fileio.media import png_pixels
+from comfyfarm.protocol import file_digest
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -104,6 +105,28 @@ class Before(unittest.TestCase):
         why = EV.verify([[str(self.tmp / "gone.png"), "0" * 64]])
         self.assertTrue(why.endswith(f"{self.tmp.name}/gone.png isn't in its checkout"), why)
         self.assertIsNone(EV.verify([]))
+
+    def test_a_windows_checkouts_line_endings_dont_count(self):
+        """Git on Windows checks a text file out with CRLF: the pilot's 5090 refused geo_test's
+        eval over its cube.obj, the first eval file that isn't a picture."""
+        theirs, ours = self.tmp / "manager/eval/cube.obj", self.tmp / "windows/eval/cube.obj"
+        for f, text in ((theirs, b"v 0 0 0\nv 1 0 0\nf 1 2 1\n"), (ours, b"v 0 0 0\r\nv 1 0 0\r\nf 1 2 1\r\n")):
+            f.parent.mkdir(parents=True)
+            f.write_bytes(text)
+        self.assertIsNone(EV.verify([[str(ours), file_digest(theirs)]]))
+        self.assertIsNone(EV.verify([[str(theirs), file_digest(ours)]]))       # a manager on Windows
+        ours.write_bytes(b"v 0 0 0\r\nv 2 0 0\r\nf 1 2 1\r\n")                # another cube is another file
+        self.assertEqual(EV.verify([[str(ours), file_digest(theirs)]]),
+                         "its checkout's windows/eval/cube.obj isn't the manager's")
+
+    def test_the_digest_of_a_large_file(self):
+        """Read a megabyte at a time: a CRLF across two reads is still one line ending, and a
+        picture's bytes (a PNG's own header holds one) are digested the same on both sides."""
+        f = self.tmp / "big.bin"
+        for data in (b"a" * ((1 << 20) - 1) + b"\r\n" + b"b\r" * 5, b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 9000,
+                     b"", b"\r", b"\r\r\n\n"):
+            f.write_bytes(data)
+            self.assertEqual(file_digest(f), hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest(), data[:12])
 
     def test_its_folder_emptied_and_nothing_else(self):
         scratch = self.tmp / "scratch"

@@ -32,7 +32,8 @@ A6000, W5090 = ORDER
 
 
 def sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """An eval file's digest as the manager sends it: line endings aside (protocol.file_digest)."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 class TheSection(unittest.TestCase):

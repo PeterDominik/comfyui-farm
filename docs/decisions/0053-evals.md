@@ -40,8 +40,8 @@ stops its rollout or sync.
 - **The agent checks.** It holds the files it wrote, and it has OpenImageIO
   (requirements.txt). The manager might not see a machine's scratch folder.
   - Before the run, its copy of each eval file must match the manager's: the SHA-256 of each
-    comes with the job. A ComfyUI definition's fingerprint doesn't cover the files beside
-    it.
+    (line endings aside) comes with the job. A ComfyUI definition's fingerprint doesn't cover
+    the files beside it.
   - After the outputs are collected, it runs the checks. One that fails fails the job, with
     which check and by how much in its error. A passed eval keeps what each check measured
     in its outputs.
@@ -85,3 +85,10 @@ stops its rollout or sync.
   "update its checkout" the fingerprints already ask for.
 - **Eval jobs on the dashboard:** they show in the Queue tab and count in job metrics and the
   Usage tab, as the farm's own GPU time, for no show.
+
+Later: the eval file hashes are taken with line endings aside, as the fingerprints are (0024,
+0025): one function, `protocol.file_digest`, on both sides. `geo_test`'s `cube.obj` was the
+first eval file that isn't a picture, and the pilot's Windows machine, whose git checks text
+files out with CRLF, refused its eval over it (7 December). A manager with this and a machine
+without it disagree on every eval file that holds a CRLF, a PNG's header included, and the
+machine is told to update its checkout, which is what it needs.

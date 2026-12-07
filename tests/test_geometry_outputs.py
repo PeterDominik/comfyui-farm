@@ -28,6 +28,7 @@ from comfyfarm import artifacts as A  # noqa: E402
 from comfyfarm.artifacts import geometry as G  # noqa: E402
 from comfyfarm.config import Config, ConvertConfig, PathsConfig  # noqa: E402
 from comfyfarm.definitions import DefinitionRegistry, from_process  # noqa: E402
+from comfyfarm.protocol import file_digest  # noqa: E402
 from comfyfarm.runners.process import ProcessRegistry  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -452,10 +453,9 @@ class ThroughTheFarm(Farmed):
         self.assertEqual([os.path.basename(f) for f in again["outputs"]["geometry"]["files"]],
                          ["cube.geotest_v002.cloud.ply", "cube.geotest_v002.mesh.usd"])
 
-    def test_its_eval_on_a_machine(self):
-        """Its reference job (decision 0053), as a rollout of its environment runs it: the cube
-        from the definition's own folder, the outputs in the machine's scratch folder, and
-        the files counted by extension."""
+    def its_eval(self, digest: str) -> dict:
+        """Its reference job (decision 0053), queued as manager/evals.py queues one, with the
+        manager's digest of the cube; the row it ends as."""
         cube = self.workflows / "geo_test" / "eval" / "cube.obj"
         root = f"{self.farm.scratch_root}/evals"
         os.makedirs(root, exist_ok=True)
@@ -464,10 +464,14 @@ class ThroughTheFarm(Farmed):
                                             "output_path": f"{root}/geo_test"}, "peter", priority=1000,
                                evaluation={"root": root, "machine": "gpu1", "for": "a test", "definition": "geo_test",
                                            "checks": wf.eval["checks"], "folder": f"{root}/geo_test",
-                                           "files": [[str(cube).replace("\\", "/"),
-                                                      hashlib.sha256(cube.read_bytes()).hexdigest()]]})
+                                           "files": [[str(cube).replace("\\", "/"), digest]]})
         self.assertIsNone(job["info"]["show"])                         # the farm's own job, in no show
-        row = self.done(job)
+        return self.done(job)
+
+    def test_its_eval_on_a_machine(self):
+        """As a rollout of its environment runs it: the cube from the definition's own folder,
+        the outputs in the machine's scratch folder, and the files counted by extension."""
+        row = self.its_eval(file_digest(self.workflows / "geo_test" / "eval" / "cube.obj"))
         self.assertEqual(row["outputs"]["eval"], {"ok": True, "checks": [
             {"check": "files .ply", "ok": True, "said": "1 written, 1 wanted"},
             {"check": "files .usd", "ok": True, "said": "1 written, 1 wanted"},
@@ -476,6 +480,19 @@ class ThroughTheFarm(Farmed):
         self.assertEqual(sorted(f.name for f in theirs.rglob("*.*")), [
             "cube.geotest_v001.cache.1001.obj", "cube.geotest_v001.cache.1002.obj", "cube.geotest_v001.cloud.ply",
             "cube.geotest_v001.mesh.usd"])
+
+    def test_its_eval_on_a_windows_checkout(self):
+        """Git on Windows checks the cube out with CRLF, and the manager's (on Linux) has LF: it
+        is the manager's cube all the same, and the run reads it. The pilot's 5090 refused this
+        eval ("its checkout's geo_test/eval/cube.obj isn't the manager's") while the cube was
+        there: the files were compared byte for byte."""
+        cube = self.workflows / "geo_test" / "eval" / "cube.obj"
+        unix = cube.read_bytes().replace(b"\r\n", b"\n")
+        cube.write_bytes(unix.replace(b"\n", b"\r\n"))
+        self.assertGreater(len(cube.read_bytes()), len(unix))
+        row = self.its_eval(hashlib.sha256(unix).hexdigest())           # as a manager on Linux takes it
+        self.assertEqual(row["status"], "done", row["error"])
+        self.assertEqual([c["ok"] for c in row["outputs"]["eval"]["checks"]], [True, True, True])
 
     def test_a_studio_in_another_unit_is_told(self):
         """The run writes in the unit the farm tells it, so a file in another unit is one it made

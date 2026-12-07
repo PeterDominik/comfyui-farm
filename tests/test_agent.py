@@ -10,7 +10,6 @@ against tools/mock_comfyui.py.
 """
 
 import asyncio
-import hashlib
 import json
 import os
 import shutil
@@ -44,7 +43,7 @@ from comfyfarm.manager.desk import STEAL_SECONDS, Desk
 from comfyfarm.manager import policy as PO
 from comfyfarm.manager.events import EventBus
 from comfyfarm.manager.farm import Farm, FarmError
-from comfyfarm.protocol import LinkError, build
+from comfyfarm.protocol import LinkError, build, file_digest
 from comfyfarm.definitions import Definition, ParamError
 from comfyfarm.runners.comfyui_workflow import Workflow, WorkflowRegistry
 
@@ -379,7 +378,7 @@ class AgentTests(unittest.TestCase):
         """An eval of LTX on gpu1 (decision 0053), queued as manager/evals.py queues one, but from
         the suite's plate: its eval files are the plate's frames, unless `files` says otherwise."""
         plate = Path(f"{self.root}/shows/xyz/.published/abc/abc_0010/render.comp/pre/v1/main/hi")
-        files = files if files is not None else [[str(f).replace("\\", "/"), hashlib.sha256(f.read_bytes()).hexdigest()]
+        files = files if files is not None else [[str(f).replace("\\", "/"), file_digest(f)]
                                                  for f in sorted(plate.iterdir())]
         root = f"{self.farm.scratch_root}/evals"
         os.makedirs(root, exist_ok=True)
