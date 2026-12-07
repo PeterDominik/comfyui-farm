@@ -76,6 +76,8 @@ def document(job: dict, *, machine: str, gpu: dict | None, farm: str, runner: di
             "input": info.get("input_posix"),
             "range": [inp.get("first"), inp.get("last")] if inp.get("first") is not None else None,
             "others": info.get("inputs_posix") or {},
+            # The inputs that are not images, by param (decision 0264): only for a job that has any.
+            **({"files": info["files_posix"]} if info.get("files_posix") else {}),
             "shotgrid": info.get("sources") or {},          # ShotGrid Versions given as inputs, by param
             # Published files the client read the inputs from, by param, as it told them (decision 0235)
             "published": info.get("published_inputs") or {},

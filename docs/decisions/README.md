@@ -151,4 +151,7 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0258](0258-the-nuke-nodes-header.md) | The Nuke node's header: picture on the left, text on the right, no icon in the DAG | accepted |
 | [0259](0259-template-ports-shown-and-image-split-in-three.md) | The template ports are shown to artists, and Image is split into create, edit and upscale | accepted |
 | [0260](0260-the-houdini-nodes-header.md) | The Houdini node's header: the workflow's name and description, no picture | accepted |
+| [0263](0263-files-that-are-not-images.md) | Files that are not images: passed through with a type, converted on the farm, published through Houdini | accepted |
+| [0264](0264-an-input-can-be-a-file-that-is-not-an-image.md) | An input can be a file that is not an image, read by the run as it is | accepted |
+| [0265](0265-geometry-is-one-kind-of-output-with-named-outputs.md) | Geometry is one kind of output with named outputs, each with a role | accepted |
 | [0267](0267-nuke-and-houdini-list-only-what-production-may-run.md) | Nuke and Houdini list only the workflows production may run by licence | accepted |

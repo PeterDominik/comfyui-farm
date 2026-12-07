@@ -1,0 +1,71 @@
+# The farm's geometry test (decision 0265): a small process that takes a geometry file in and
+# writes geometry out, so both can be tried on a farm machine end to end: the input checked
+# and handed over in job.json's files (decision 0264), and a point cloud, a mesh and a
+# per-frame cache written as the named outputs of writes.geometry, named after the job, with
+# the record of what each holds. It uses no GPU and no library: it runs in gpu-test only
+# because a process needs an environment, and every pilot machine has that one.
+# Full reference: "Geometry outputs" in README.md.
+
+id: geo_test
+label: Geometry test (process runner)
+description: >
+  Reads an OBJ and writes it back as the farm's geometry outputs: its points as a PLY point
+  cloud and its mesh as a USD. With "Frames" above 0 it also writes a cache of that many OBJs,
+  one a frame, the mesh swaying up and down. A test of the farm's geometry inputs and outputs,
+  not for shots.
+tag: geotest                    # in the output file names: <source>.geotest_vNNN.<output>.<ext>
+task: tests                     # in the menus: Provider > Task > Workflow (workflows/tasks.yaml)
+hidden: true                    # a test of the farm: not in artists' menus (the dashboard and CLI run it)
+class: interactive
+limits: {max_minutes: 10}
+models: []                      # it loads no model weights (decision 0044)
+publish: false                  # nothing to publish: geometry is published through Houdini, later (0263)
+shotgrid: false                 # not in ShotGrid's right-click menu
+
+params:
+  geometry:
+    type: input
+    takes: geometry
+    accepts: [obj]
+    label: Geometry (OBJ)
+    required: true              # the only input, and required: it names the outputs and says their show and shot
+    max_gb: 1
+    help: >
+      An OBJ on show storage, e.g. /rdo/shows/<show>/.../<shot>/geo/cube.obj. Its numbers are
+      taken as scene units and written back unchanged.
+
+  frames:
+    type: int
+    label: Frames
+    default: 0
+    min: 0
+    max: 240
+    help: >
+      Above 0, a cache of this many OBJs is written too, one a frame, numbered from the
+      studio's first frame (1001).
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The files go into a folder named after the shot inside this one. Leave empty for the
+      show's renders folder. Never inside .published.
+
+writes:
+  geometry:
+    cloud: {role: points, ext: ply}
+    mesh: {role: mesh, ext: usd}
+    cache: {role: cache, ext: obj, per_frame: true, required: false}    # only with Frames above 0
+
+# Its reference job (README, Evals; decision 0053): a cube in, and its cloud, its mesh and two
+# frames of cache out.
+eval:
+  inputs: {geometry: eval/cube.obj}
+  params: {frames: 2}
+  checks:
+    files: {ply: 1, usd: 1, obj: 2}
+
+runner:
+  type: process
+  environment: gpu-test         # environments/gpu-test: only for its Python; no torch is imported
+  command: [python, "{definition}/run.py"]

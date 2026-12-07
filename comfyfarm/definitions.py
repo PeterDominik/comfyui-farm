@@ -28,6 +28,7 @@ import yaml
 
 from . import artifacts as A
 from . import catalog as C
+from .fileio import files as F
 from .fileio import textures as T
 
 log = logging.getLogger(__name__)
@@ -162,6 +163,7 @@ def _writes_to_manifest(writes: dict, runner: dict) -> tuple[dict | None, dict |
                     **{k: tr[k] for k in TEX_RUNNER_KEYS if k in tr and k != "maps"}, "maps": merged}
     kinds = {}
     for kind in (k for k in generic if k in w or k in ro):
+        _only(kind, "comfyui")
         _together(w, ro, kind, "writes", "runner.outputs", f"that it writes {kind}")
         kinds[kind] = A.by_kind(kind).head(w[kind])
         wiring = _section(ro[kind], f"runner.outputs.{kind}")
@@ -172,6 +174,15 @@ def _writes_to_manifest(writes: dict, runner: dict) -> tuple[dict | None, dict |
     if kinds and textures is not None:
         raise ValueError(f"writes.{next(iter(kinds))}: a texture set writes only its maps")
     return outputs or None, textures, preview, kinds
+
+
+def _only(kind: str, runner: str) -> None:
+    """A kind of output only some runners' definitions write yet (its handler's `runners`)."""
+    runners = getattr(A.by_kind(kind), "runners", None)
+    if runners and runner not in runners:
+        what = {"comfyui": "a ComfyUI workflow", "api": "an API definition", "process": "a process"}[runner]
+        raise ValueError(f"writes.{kind}: {what} can't write it yet; it is for definitions of runner.type: "
+                         f"{' or '.join(runners)}")
 
 
 def _block_keys(runner: dict, what: str, keys: tuple, example: str, optional: tuple = ()) -> None:
@@ -206,6 +217,9 @@ def _process_block(p: dict, runner: dict, kind: str = "process") -> dict:
     w = _section(p.get("writes"), "writes")
     generic = A.generic_kinds()
     _keys(w, "writes", ("frames", "preview", *generic))
+    for k in generic:
+        if k in w:
+            _only(k, kind)
     kinds = {kind: A.by_kind(kind).head(w[kind]) for kind in generic if kind in w}
     if kinds:
         m["writes"] = kinds             # the generic route (decision 0036)
@@ -469,6 +483,16 @@ INPUT_TYPES = ("input", "sequence")
 TAKES = ("image", "images", "video")
 # takes: video (decision 0077): a clip, a sequence or movie of 2 frames or more, which the
 # gateway sends to an outside provider as one MP4. Only an API definition's primary input.
+# An input that is not an image (decision 0264): `type: input` that takes one of these is a
+# file the run reads as it is (fileio/files.py). In here its param has the type `file`, so
+# nothing that handles image inputs meets it.
+FILE_TAKES = ("geometry", "cache", "camera", "file")
+FILE_KEYS = ("type", "takes", "accepts", "label", "help", "required", "primary", "max_gb")
+
+
+def file_input(spec) -> bool:
+    """Whether a param, as its definition writes it, is an input that is not an image."""
+    return isinstance(spec, dict) and spec.get("type") == "input" and spec.get("takes") in FILE_TAKES
 
 
 
@@ -513,6 +537,29 @@ class Port:
 
 
 @dataclass
+class FilePort:
+    """An input that is not an image (decision 0264): a geometry file, a cache (one file, or
+    one a frame), a camera, or any other file, of the extensions it accepts. The farm checks
+    it is there and gives the run its path; nothing is converted.
+
+    With no image input, one of them names the outputs and says their show and shot, as a
+    primary image input does: the one marked `primary`, or the only one when it is required.
+    max_gb: the largest file the definition takes."""
+    name: str                       # its param
+    takes: str = "file"
+    accepts: Any = None             # as the definition says it; None: its kind's (fileio.files.FORMATS)
+    primary: bool = False
+    required: bool = False
+    max_gb: Any = None
+    extra: list = field(default_factory=list)       # keys of an image input, which it doesn't have
+
+    @property
+    def extensions(self) -> tuple:
+        ok = isinstance(self.accepts, list) and all(isinstance(a, str) for a in self.accepts)
+        return F.accepted(self.takes, self.accepts if ok else None)
+
+
+@dataclass
 class Target:
     node: str
     input: str
@@ -537,6 +584,8 @@ class Param:
     naming: bool = False          # only used in output file names (texture workflows): no targets
 
     takes: str | None = None      # input params: image | images
+    file: str | None = None       # an input that is not an image: geometry | cache | camera | file
+    accepts: tuple = ()           # the extensions such an input takes
 
     def schema(self) -> dict:
         # Inputs show as "sequence" (a field for a path to images) whichever way the manifest
@@ -546,6 +595,10 @@ class Param:
              "required": self.required, "default": self.default, "help": self.help}
         if self.takes:
             d["takes"] = self.takes
+        if self.file:
+            # Not under `takes`: clients read that as an image input, which their own Input field
+            # fills. A client that doesn't know the type shows a text field, which takes its path.
+            d["file_takes"], d["accepts"] = self.file, list(self.accepts)
         for k in ("min", "max", "multiple_of", "choices"):
             if getattr(self, k) is not None:
                 d[k] = getattr(self, k)
@@ -555,7 +608,7 @@ class Param:
 
     def coerce(self, value: Any) -> Any:
         n = self.label or self.name
-        if self.type in ("text", "string", "input", "sequence", "output_folder"):
+        if self.type in ("text", "string", "input", "sequence", "output_folder", "file"):
             if not isinstance(value, str):
                 raise ParamError(f"{n} must be text.")
             if len(value) > 20000:
@@ -677,7 +730,19 @@ class Definition:
         self.params: dict[str, Param] = {}
         self._own_folder_elsewhere = sorted(n for n, p in (m.get("params") or {}).items()
                                             if "own_folder" in (p or {}) and (p or {}).get("type") not in INPUT_TYPES)
+        # The inputs that are not images (decision 0264), each a file the run reads as it is.
+        self.files: dict[str, FilePort] = {
+            n: FilePort(n, takes=p["takes"], accepts=p.get("accepts"), primary=bool(p.get("primary", False)),
+                        required=bool(p.get("required", False)), max_gb=p.get("max_gb"),
+                        extra=sorted(k for k in p if k not in FILE_KEYS))
+            for n, p in (m.get("params") or {}).items() if file_input(p)}
         for pname, p in (m.get("params") or {}).items():
+            if pname in self.files:
+                self.params[pname] = Param(name=pname, type="file", label=p.get("label", ""),
+                                           required=bool(p.get("required", False)),
+                                           help=(p.get("help") or "").strip(), file=p["takes"],
+                                           accepts=self.files[pname].extensions)
+                continue
             self.params[pname] = Param(
                 name=pname, type=p.get("type", "string"), label=p.get("label", ""),
                 default=p.get("default"), required=bool(p.get("required", False)),
@@ -693,6 +758,8 @@ class Definition:
         legacy = m.get("sequence") or {}
         self.ports: dict[str, Port] = {}
         for pname, p in (m.get("params") or {}).items():
+            if pname in self.files:
+                continue
             if p.get("type") == "input":
                 self.ports[pname] = self.PORT(pname, takes=p.get("takes") or "images", loader=p.get("loader") or {},
                                               path_node=p.get("path_node"), work_resolution=p.get("work_resolution"),
@@ -749,6 +816,16 @@ class Definition:
     def sequence_param(self) -> str | None:
         """The name of the image input's param."""
         return self.port.name if self.port else None
+
+    @property
+    def file_port(self) -> FilePort | None:
+        """The input that names the outputs and says their show and shot when no image input
+        does (decision 0264): the file input marked primary, or the only one when it is required."""
+        if self.ports:
+            return None
+        marked = next((f for f in self.files.values() if f.primary), None)
+        only = next(iter(self.files.values())) if len(self.files) == 1 else None
+        return marked or (only if only is not None and only.required else None)
 
     @property
     def output_folder_param(self) -> str | None:
@@ -923,12 +1000,13 @@ class Definition:
             problems.append("eval.inputs: needs to be a section of inputs and their files, "
                             "e.g. {input: eval/plate.png}")
             inputs = {}
+        takes = {**self.ports, **self.files}
         for name, raw in inputs.items():
-            if name not in self.ports:
-                problems.append(f"eval.inputs: {name} isn't one of its inputs ({', '.join(self.ports) or 'none'})")
+            if name not in takes:
+                problems.append(f"eval.inputs: {name} isn't one of its inputs ({', '.join(takes) or 'none'})")
             else:
                 problems += [f"eval.inputs.{name}: {x}" for x in self._eval_file(raw.split(" ")[0])]
-        problems += [f"eval.inputs: the required input {n} isn't given" for n, port in self.ports.items()
+        problems += [f"eval.inputs: the required input {n} isn't given" for n, port in takes.items()
                      if port.required and n not in inputs]
         if not isinstance(params, dict):
             problems.append("eval.params: needs to be a section of params and their values, e.g. {strength: 2}")
@@ -937,8 +1015,9 @@ class Definition:
             p = self.params.get(name)
             if p is None:
                 problems.append(f"eval.params: {name} isn't one of its params")
-            elif p.type in INPUT_TYPES or p.type == "output_folder":
-                problems.append(f"eval.params: {name} is an input: give it in eval.inputs" if p.type in INPUT_TYPES
+            elif p.type in (*INPUT_TYPES, "file", "output_folder"):
+                problems.append(f"eval.params: {name} is an input: give it in eval.inputs"
+                                if p.type != "output_folder"
                                 else f"eval.params: {name} is the output folder: the farm picks it (the machine's "
                                      f"scratch folder)")
         if not self.output_folder_param:
@@ -1054,11 +1133,16 @@ class Definition:
             problems.append("work_resolution needs an input param (it scales the input)")
         # No input (a text-to-image model, decision 0068): its Output folder says the job's show,
         # for the policy and a paid job's cap, and names and holds what it writes.
+        # A file input can say it in an image input's place (decision 0264).
         out_p = self.params.get(self.output_folder_param or "")
         if not self.ports and not self.textures and (self.outputs.get("frames") or self.writes) \
-                and not (out_p and out_p.required):
-            problems.append("no input: needs an output_folder param with required: true, which says the job's "
-                            "show (decision 0068)")
+                and not (out_p and out_p.required) and not self.file_port:
+            folder = "an output_folder param with required: true, which says the job's show (decision 0068)"
+            problems.append(f"no input: needs {folder}" if not self.files else
+                            f"param {next(iter(self.files))}: left empty it can't name the outputs: make it required: "
+                            f"true, or give {folder}" if len(self.files) == 1 else
+                            f"several inputs ({', '.join(self.files)}) and none names the outputs: mark one primary: "
+                            f"true (and required: true), or give {folder}")
         req = self.requires
         if "bad" in req:
             problems.append(f"requires must be a mapping ({{vram_gb: 32, tags: [...]}}), not {req['bad']!r}")
@@ -1076,7 +1160,42 @@ class Definition:
             problems.append("texture workflows take one input")
         for port in self.ports.values():
             problems += self._check_port_head(port)
+        problems += self._check_files_head()
         return sorted(set(problems))
+
+    def _check_files_head(self) -> list[str]:
+        """The inputs that are not images (decision 0264)."""
+        problems = []
+        for f in self.files.values():
+            where, known = f"param {f.name}", F.FORMATS[f.takes]
+            if self.runner_type != "process":
+                problems.append(f"{where}: takes {f.takes} is for process definitions (runner: {{type: process}}); "
+                                f"a ComfyUI graph or an outside provider can't be given such a file yet")
+            for k in f.extra:
+                problems.append(f"{where}: {k} isn't something an input that takes {f.takes} has "
+                                f"({', '.join(FILE_KEYS)})")
+            a = f.accepts
+            if a is None and not known:
+                problems.append(f"{where}: takes file needs accepts: the extensions it takes, e.g. accepts: [npz]")
+            elif a is not None and not (isinstance(a, list) and a and all(
+                    isinstance(x, str) and A.base.EXT.match(x) and x == x.lower() for x in a)):
+                problems.append(f"{where}: accepts is a list of extensions in lower case without their dot, "
+                                f"e.g. accepts: [usd, obj]")
+            elif a is not None and known and set(a) - set(known):
+                problems.append(f"{where}: accepts: {sorted(set(a) - set(known))[0]} isn't a {f.takes} format the "
+                                f"farm knows ({', '.join(known)}); an input of any other format is takes: file")
+            g = f.max_gb
+            if g is not None and (isinstance(g, bool) or not isinstance(g, (int, float)) or g <= 0):
+                problems.append(f"{where}: max_gb {g!r} isn't a size in GB, e.g. max_gb: 4")
+            if f.primary and self.ports:
+                problems.append(f"{where}: an image input names the outputs here; primary is for a definition with "
+                                f"no image input")
+            elif f.primary and not f.required:
+                problems.append(f"{where}: the primary input names the outputs, so it must be required")
+        primaries = [n for n, f in self.files.items() if f.primary]
+        if len(primaries) > 1:
+            problems.append(f"only one input can be primary (found {', '.join(primaries)})")
+        return problems
 
     def _where(self, port: Port) -> str:
         legacy = getattr(self.params.get(port.name), "type", None) == "sequence"
@@ -1086,7 +1205,8 @@ class Definition:
         where = self._where(port)
         problems = []
         if port.takes not in TAKES:
-            return [f"{where}: takes must be image, images or video, not {port.takes!r}"]
+            return [f"{where}: takes must be image, images or video, or for a file that is not an image "
+                    f"{', '.join(FILE_TAKES[:-1])} or {FILE_TAKES[-1]}, not {port.takes!r}"]
         if port.takes == "video":
             if self.runner_type != "api":
                 problems.append(f"{where}: takes video is sent to an outside provider as one video file; only an API "
@@ -1150,16 +1270,19 @@ class Definition:
     def request(self, values: dict, seq=None, out_dir: str | None = None,
                 frames_prefix: str | None = None, preview_prefix: str | None = None,
                 textures: dict | None = None, inputs: dict | None = None, writes: dict | None = None,
-                clip: dict | None = None) -> dict:
+                clip: dict | None = None, files: dict | None = None) -> dict:
         """What build() takes, as plain data: the manager stores this in place of the graph,
         and the machine that runs the job builds the graph from it (build_from). `writes`:
         where each kind on the generic route goes and what its files start with (0036).
-        `clip`: an input that takes video, {fps, fps_str, frames, seconds} (0077)."""
+        `clip`: an input that takes video, {fps, fps_str, frames, seconds} (0077). `files`: the
+        inputs that are not images, as resolved (None: left empty; decision 0264)."""
         return {"definition": self.digest, "values": values, "seq": seq.as_dict() if seq is not None else None,
                 "out_dir": out_dir, "frames_prefix": frames_prefix, "preview_prefix": preview_prefix,
                 "textures": textures,
                 "inputs": {k: v.as_dict() if v is not None else None for k, v in (inputs or {}).items()},
-                **({"writes": writes} if writes else {}), **({"clip": clip} if clip else {})}
+                **({"writes": writes} if writes else {}), **({"clip": clip} if clip else {}),
+                **({"files": {k: v.as_dict() if v is not None else None for k, v in files.items()}}
+                   if files else {})}
 
     def schema(self) -> dict:
         params = []
@@ -1170,6 +1293,8 @@ class Definition:
                 d["primary"] = port is self.port        # names the outputs (the destination line)
                 if port.match:
                     d["match"] = port.match             # read at that input's frames
+            if name in self.files:
+                d["primary"] = self.files[name] is self.file_port
             params.append(d)
         return {
             "name": self.name, "label": self.label, "description": self.description,

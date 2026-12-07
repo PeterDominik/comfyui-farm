@@ -281,6 +281,13 @@ class ProvenanceConfig(BaseModel):
     enabled: bool = False
 
 
+class GeometryConfig(BaseModel):
+    """Geometry a job writes (decisions 0263, 0265). scene_unit: how many metres one unit of the
+    studio's scenes is (Rodeo: 0.1, a decimetre). A job is told it, and a file that says another
+    unit gets a warning with the scale to load it at. None: not said, and nothing is compared."""
+    scene_unit: float | None = Field(default=None, gt=0)
+
+
 class PolicyConfig(BaseModel):
     """The farm's policy (decisions 0007, 0043): show rules in policy.yaml, read from the bank
     folder and checked when a job is planned. Off: everything is allowed, nothing is read."""
@@ -501,6 +508,7 @@ class Config(BaseModel):
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
     preview: PreviewConfig = Field(default_factory=PreviewConfig)
     provenance: ProvenanceConfig = Field(default_factory=ProvenanceConfig)
+    geometry: GeometryConfig = Field(default_factory=GeometryConfig)
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     publish: PublishConfig = Field(default_factory=PublishConfig)

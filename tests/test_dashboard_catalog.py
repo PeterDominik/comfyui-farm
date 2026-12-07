@@ -64,6 +64,7 @@ class Picks(unittest.TestCase):
         self.assertEqual(([o["label"] for o in python["tasks"]], python["workflow"]), (["Tests"], "batch_test"))
         self.assertEqual([o["label"] for o in python["workflows"]],
                          ["Batch test (process runner) (hidden from artists)",
+                          "Geometry test (process runner) (hidden from artists)",
                           "GPU test (process runner) (hidden from artists)"])
         self.assertEqual((textures["task"], textures["workflow"]), ("textures", "chord_pbr"))
         self.assertEqual((gone["task"], gone["workflow"]), ("masking", "birefnet_comfy"))    # gone: the first
