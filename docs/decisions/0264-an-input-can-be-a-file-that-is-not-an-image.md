@@ -48,3 +48,6 @@ adapters are step 4 and 7), and the run reads it as it is.
 - In Nuke and Houdini the field is plain text until step 7 gives the Houdini node a geometry input that
   exports USD at submit. The dashboard's field says which extensions it takes.
 - The farm can't tell whether the frames typed after a one-file cache are in it until an adapter opens it.
+
+Later: an input may say `adapt: {to: arrays}`, and the farm then opens the file and reads it into arrays for the
+run (decision 0273). Without the key it is read by the run as it is, as here.

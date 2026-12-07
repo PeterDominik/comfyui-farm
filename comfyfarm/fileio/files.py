@@ -3,7 +3,8 @@
 A geometry file, a cache (one file, or one file a frame), a camera, or any other file a
 definition takes by its extension. The farm checks that it is there, that it is of a kind
 the definition accepts, and how large it is; it opens none of them and converts nothing:
-the run reads the file as it is. Read-only."""
+the run reads the file as it is, or the arrays the farm's adapter read from it on the machine
+that runs the job, where the definition says so (`adapt`, decision 0273). Read-only."""
 
 from __future__ import annotations
 
@@ -53,9 +54,12 @@ class FileInput:
     shot: str | None = None
     seq_name: str | None = None
     source: str = ""                # its name without frame number and extension: names the outputs
+    # The farm reads it for the run (decision 0273): {to: arrays, scene_unit}. None: the run
+    # reads the file itself, and a job says nothing of it.
+    adapt: dict | None = None
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        return {k: v for k, v in asdict(self).items() if k != "adapt" or v}
 
 
 def accepted(takes: str, accepts=None) -> tuple:

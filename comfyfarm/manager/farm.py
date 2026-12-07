@@ -804,13 +804,18 @@ class Farm:
     def _plan_files(self, wf, values: dict, show, shot, preview: bool = False) -> dict:
         """The inputs that are not images (decision 0264), resolved: {name: FileInput, or None
         when left empty}. Each is checked as its definition says (its extension, that it is
-        there, a cache's frames, its size); none is converted or copied."""
+        there, a cache's frames, its size); none is converted or copied here. One its
+        definition has the farm read into arrays (decision 0273) says so, with the studio's
+        scene unit, which a file that names no unit is read in: the machine that runs the job
+        reads it."""
         out = {}
         for port in wf.files.values():
             raw = values.get(port.name)
             label = wf.params[port.name].label or port.name
             out[port.name] = F.resolve_file(raw, self.cfg.paths, port.takes, port.extensions, show=show, shot=shot,
                                             who=label, max_gb=port.max_gb, sizes=not preview) if raw else None
+            if out[port.name] is not None and port.adapt:
+                out[port.name].adapt = {**port.adapt, "scene_unit": self.cfg.geometry.scene_unit}
         return out
 
     def plan_summary(self, plan: dict) -> dict:

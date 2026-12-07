@@ -1,0 +1,87 @@
+# The farm's geometry read test (decision 0273): a small process whose inputs the farm reads
+# for it. Each file it is given (a geometry file, and if wanted a cache and a camera) is read
+# by the farm's adapter into arrays, in metres and Y up whatever the file's unit and up axis,
+# and the process hands the same arrays back for the farm to write as USD in the studio's
+# scene unit. What comes back is what went in: it tries the input adapter on a farm machine
+# end to end, and its files are what Houdini opens beside the originals to see that they sit
+# on them. It uses no GPU: it runs in `geo` itself, for its numpy.
+# Full reference: "Geometry the farm reads into arrays" in README.md.
+
+id: geo_read_test
+label: Geometry read test (process runner)
+description: >
+  Takes a USD, OBJ, PLY or GLB, which the farm reads into arrays in metres, and writes it back
+  from them as USD in the studio's scene unit (a point cloud as PLY). A cache and a camera,
+  given too, go the same way. What comes back sits on what went in. A test of the farm's
+  geometry adapters, not for shots.
+tag: georead                    # in the output file names: <source>.georead_vNNN.<output>.<ext>
+task: tests                     # in the menus: Provider > Task > Workflow (workflows/tasks.yaml)
+hidden: true                    # a test of the farm: not in artists' menus (the dashboard and CLI run it)
+class: interactive
+limits: {max_minutes: 10}
+models: []                      # it loads no model weights (decision 0044)
+publish: false                  # nothing to publish: geometry is published through Houdini, later (0263)
+shotgrid: false                 # not in ShotGrid's right-click menu
+
+# Each is read by the farm into arrays before the run (adapt: {to: arrays}).
+params:
+  geometry:
+    type: input
+    takes: geometry             # usd, usda, usdc, obj, ply or glb
+    label: Geometry
+    required: true
+    primary: true               # of its three inputs, the one that names the outputs and says their show and shot
+    max_gb: 1
+    adapt: {to: arrays}
+    help: >
+      A mesh or a point cloud on show storage, e.g. /rdo/shows/<show>/.../<shot>/geo/garment.usd.
+      A USD is read in the unit and up axis it says; an OBJ or a PLY in the studio's scene unit.
+
+  cache:
+    type: input
+    takes: cache                # one USD with its frames, or a file a frame
+    label: Cache
+    max_gb: 4
+    adapt: {to: arrays}
+    help: >
+      Optional. One USD with its points keyed on frames, or a file a frame
+      (body.####.obj 1001-1100). Frames after one USD (body.usd 1001-1050) are the ones read.
+
+  camera:
+    type: input
+    takes: camera               # usd, usda or usdc, with one camera
+    label: Camera
+    max_gb: 1
+    adapt: {to: arrays}
+    help: >
+      Optional. A USD with the shot's camera alone. Frames after it (camera.usd 1001-1050) are
+      the ones read.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The files go into a folder named after the shot inside this one. Leave empty for the
+      show's renders folder. Never inside .published.
+
+# Each is written by the farm from the arrays the run leaves (adapt: {from: arrays}): the same
+# arrays the farm read. Only what was given comes back, a mesh as `mesh` and a cloud as `cloud`.
+writes:
+  geometry:
+    mesh: {role: mesh, ext: usd, required: false, adapt: {from: arrays}}
+    cloud: {role: points, ext: ply, required: false, adapt: {from: arrays}}
+    cache: {role: cache, ext: usd, required: false, adapt: {from: arrays}}
+    camera: {role: camera, ext: usd, also: [nk], required: false, adapt: {from: arrays}}
+
+# Its reference job (README, Evals; decision 0053): a square of cloth and a camera from a Z-up
+# scene in centimetres, three frames of each, and back come its mesh, its cache and its camera
+# with a Nuke script.
+eval:
+  inputs: {geometry: eval/cloth.usda, cache: eval/cloth.usda, camera: eval/camera.usda}
+  checks:
+    files: {usd: 3, nk: 1}
+
+runner:
+  type: process
+  environment: geo              # environments/geo: its numpy here, and the farm's adapters before and after the run
+  command: [python, "{definition}/run.py"]

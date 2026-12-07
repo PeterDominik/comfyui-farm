@@ -639,7 +639,7 @@ in `$COMFYFARM_JOB`):
 |---|---|
 | `params` | the job's parameters, checked against the definition |
 | `input`, `inputs` | the image inputs as the farm resolved them, with `files`: the files to read, in order (a converted EXR or movie's PNGs), and their frame `numbers` |
-| `files` | the inputs that are not images, by param (see *Inputs that are not images*): each as the farm resolved it (`takes`, `ext`, `first`, `last`, `bytes`), with `files`, the paths to read in frame order, and their frame `numbers` (`null` for one file). An input left empty is `null`. Only in the job of a definition that has such an input |
+| `files` | the inputs that are not images, by param (see *Inputs that are not images*): each as the farm resolved it (`takes`, `ext`, `first`, `last`, `bytes`), with `files`, the paths to read in frame order, and their frame `numbers` (`null` for one file). An input left empty is `null`. Only in the job of a definition that has such an input. One the farm reads for the run (`adapt: {to: arrays}`, see *Geometry the farm reads into arrays*) also has `arrays`, a NumPy `.npz` in the run's folder, and `read`, what it holds |
 | `output_dir`, `frames_prefix` | where its frames go and what they start with: `<frames_prefix>_00001.png`, ... |
 | `writes` | what it writes: `frames` (`ext`), and each other kind its definition says (`file`, see below) with its `dir`, `prefix` and `ext`; `geometry` with the file to write for each of its outputs (see *Geometry outputs*) |
 | `events`, `result`, `cancel` | the files it writes and watches (below) |
@@ -771,6 +771,38 @@ Step 4's gate, on one Linux and one Windows machine:
    and the camera goes around it.
 5. In Nuke, paste `camera.nk` and read `cloud.ply` (ReadGeo): through the camera, the points
    sit where Houdini shows them.
+
+#### The geometry read test
+
+`geo_read_test` (`workflows/geo_read_test`, decision 0273) tests the files the farm reads
+itself (see *Geometry the farm reads into arrays*). It takes a geometry file (USD, OBJ, PLY or
+GLB) and, if wanted, a cache and a camera. The farm reads each into arrays in metres, the
+process hands the same arrays back, and the farm writes them as USD in the studio's unit (a
+point cloud as PLY): what comes back sits on what went in. It opens no geometry file itself,
+uses no GPU and runs in `geo`. Hidden from artists, like the other tests.
+
+Its eval is a square of cloth and a camera from a Z-up scene in centimetres
+(`workflows/geo_read_test/eval/`), three frames of each, with a mesh, a cache, a camera and its
+Nuke script out: `python -m comfyfarm eval geo_read_test`, and with `evals.gate` on, a rollout
+of `geo` runs it.
+
+The gate of step 7's first part, on one Linux and one Windows machine (they have `geo` from
+step 4, and nothing new is installed):
+
+1. Update the manager and the agents and restart them. `agent --check` should say *process
+   geo_read_test: its environment is built here*.
+2. `python -m comfyfarm eval geo_read_test` passes on each machine.
+3. Export a mesh from Houdini as USD (a USD ROP, or Solaris) and submit `geo_read_test` from the
+   dashboard with its path as *Geometry*. Load the original and
+   `<name>.georead_v001.mesh.usd` side by side: the same size, in the same place. The job's
+   details say how the file was read (`read from garment.usd: 1 unit = 0.1 m (as the file
+   says), Y up`); a warning says so when the file's unit isn't the studio's.
+4. The same with an animated mesh as *Cache* (one USD, or `body.####.obj 1001-1024`) and the
+   shot's camera as *Camera*: `cache.usd` moves as the original does over the same frames, and
+   through `camera.usd` the picture is the one through the original camera.
+
+What step 3 says of Rodeo's own USDs is the thing to look at: whether they say `metersPerUnit`
+(Houdini's default is 1), and whether the warning appears.
 
 #### Batch jobs
 
@@ -3435,8 +3467,9 @@ has nothing to name its job's outputs or say its show (decision 0068). Its Outpu
 #### Inputs that are not images
 
 A process can take geometry, a cache, a camera or any other file (decisions 0263, 0264). The
-input says what it takes, and the farm checks the file and gives the run its path. Nothing is
-converted yet: the process reads the file as it is.
+input says what it takes, and the farm checks the file and gives the run its path. The process
+reads the file as it is, unless the input says `adapt: {to: arrays}`: then the farm reads it
+too, and the run gets arrays (see *Geometry the farm reads into arrays*).
 
 ```yaml
 params:
@@ -3622,10 +3655,73 @@ writes:
   `evals.gate` on, the rollout runs the evals of every definition written in it.
 - A ComfyUI workflow's node leaves the same arrays in the job's folder (decision 0271), and
   its machine needs `geo` built just the same: `agent --check` and the Machines page say so of
-  the workflow. Reading geometry into arrays for a process (the input side) comes with step 7
-  of the plan.
+  the workflow. The input side is next: *Geometry the farm reads into arrays*.
 
 `geo_adapt_test` leaves arrays for all four roles: see *The geometry adapter test* under
+*Process runner*.
+
+#### Geometry the farm reads into arrays
+
+A model takes numbers, not USD. An input that says `adapt: {to: arrays}` is read by the farm
+before the run (decision 0273), so no process carries its own USD reader, and every process
+gets its geometry the same way: *the farm's arrays*, in **metres, Y up, right-handed**, whatever
+unit and up axis the file was written in.
+
+```yaml
+params:
+  garment: {type: input, takes: geometry, label: Garment, required: true, primary: true,
+            adapt: {to: arrays}}
+  body:    {type: input, takes: cache, label: Body, required: true, adapt: {to: arrays}}
+  camera:  {type: input, takes: camera, label: Camera, adapt: {to: arrays}}
+```
+
+- **What the run gets.** `job.json`'s `files.<param>` keeps the file's path and gains `arrays`,
+  one NumPy `.npz` in the run's folder (`numpy.load(job["files"]["garment"]["arrays"])`), and
+  `read`, what the farm says it holds. The arrays are the ones a run leaves for an output
+  (above), so what one process writes another reads:
+
+  | Array | For | What |
+  |---|---|---|
+  | `points` | geometry, a cache | `(points, 3)`; a cache's `(frames, points, 3)`. Every mesh of the file together, each where its transforms put it |
+  | `faces`, `face_counts` | a mesh, a cache | `(faces, 3)` or `(faces, 4)` when every face has as many points, else a flat list with `face_counts`; counter-clockwise seen from outside. None: a point cloud |
+  | `triangles` | a mesh, a cache | `(triangles, 3)`: the same faces cut into triangles, for a process that wants those |
+  | `colors` | geometry | `(points, 3)`, 0 to 1, when the file has one a point |
+  | `camera_to_world` | a camera | `(frames, 4, 4)`, looking down its -Z with +Y up |
+  | `focal_px`, `width`, `height` | a camera | its lens, as for an output. A USD camera names no image size, so the image is 1920 wide at the filmback's shape: only `focal_px / width`, the field of view, is the camera's. `focal_length`, `horizontal_aperture` and `vertical_aperture` are as the file says them |
+  | `frames`, `fps` | a cache, a camera | the frame numbers read, and the file's rate when it says one |
+
+- **What it reads,** on the machine that runs the job, just before the command starts (the job
+  shows *reading the geometry*):
+
+  | `takes` | From | How |
+  |---|---|---|
+  | `geometry` | usd, usda, usdc | every `Mesh` a render would show (not hidden, not a guide or a proxy; instances too), or the `Points` when there is no mesh. A file that moves is read at its first frame |
+  | | obj | as it is: a face keeps its points, however many, and point 1 of the file is point 0 |
+  | | ply, glb | by trimesh, nothing merged; faces of more than 3 points come as triangles |
+  | `cache` | usd, usda, usdc | one file, at each frame: the frames typed after the path, else the file's frame range, else from its first key to its last |
+  | | usd, obj, ply, one a frame | each file as one frame |
+  | `camera` | usd, usda, usdc | the file's one camera (of several, its default prim) at each frame; one that never moves, with no frames given, is one frame |
+
+  A cache keeps its points from frame to frame, only moved: one whose point count changes is
+  refused. Normals and UVs are not read; a process that needs them reads the file itself.
+- **Units and up.** A USD says its own (`metersPerUnit`, `upAxis`) and is read as it says. A
+  USD that says no unit, and an OBJ or a PLY, which can't, are taken in the studio's unit
+  (`geometry.scene_unit`) with Y up; a GLB is metres, as glTF says. When a file's unit isn't
+  the studio's the job gets a warning (*garment.usd says 1 unit = 1 m and the studio's scenes
+  are 0.1 m a unit: it was read as the file says*), since a file that states the wrong unit
+  comes out the wrong size and nothing else can tell.
+- **A file the farm can't read fails the job** before the command starts, with what is wrong
+  for the artist: *The farm couldn't read Garment: garment.usd holds no mesh and no points the
+  farm reads*. An input may be at most 8 GB as arrays (200 frames of a million points are 2.2).
+- **The arrays are the run's alone:** they sit in the run's folder and are removed when it
+  ends, however it ended.
+- **The `geo` environment** is needed on the machine, as for an output the farm writes: a
+  definition with such an input goes only to machines that have it built, and a rollout of
+  `geo` runs its eval.
+- `takes: file` is never read by the farm. Process definitions only, as every input that is
+  not an image.
+
+`geo_read_test` takes all three and hands them back: see *The geometry read test* under
 *Process runner*.
 
 #### Griptape Cloud

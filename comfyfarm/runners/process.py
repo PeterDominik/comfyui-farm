@@ -25,6 +25,11 @@ command reads job.json and writes, as it goes:
                    <writes.<kind>.prefix><anything>, with writes.<kind>.ext when it says one
                    (decision 0036); the farm names them after the job
 
+An input its definition has the farm read (`adapt: {to: arrays}`, decision 0273) is read before
+the command starts, by the farm's adapter in its own environment: job.json's files.<param> then
+also has `arrays`, a NumPy .npz in the run's folder with the file as the farm's arrays (metres,
+Y up), and `read`, what they hold. The arrays are gone when the run ends.
+
 It stops when job.json's `cancel` file appears. A batch job (decision 0063) also has a
 `resume_dir`, a folder beside its outputs that it keeps what it resumes from in, and stops when
 its `preempt` file appears, having saved there: the run that resumes it, maybe on another
@@ -45,6 +50,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import adapters
 from ..config import AgentConfig
 from ..definitions import Definition, DefinitionRegistry
 from ..envs import build as EB
@@ -64,6 +70,7 @@ SUPERVISOR = Path(PR.__file__).resolve()
 PLACEHOLDERS = ("{definition}", "{run}", "{job}")
 CONTRACT = 1                            # job.json's shape, for a command that wants to check
 KEEP_DAYS = 7                           # run folders left by failed runs, kept to look at
+ARRAYS = "inputs"                       # in a run's folder: the inputs the farm read into arrays (0273)
 
 
 class ProcessDefinition(Definition):
@@ -84,13 +91,16 @@ class ProcessDefinition(Definition):
             ES.load(self.environment)
         except ES.SpecError as e:
             problems.append(f"runner.environment: {e}")
-        for name in self.environments:  # those its outputs are written in (an adapter's, decision 0269)
+        # Those the farm's adapters run in: its outputs written (decision 0269), its inputs read (0273).
+        for name in self.environments:
             if name == self.environment:
                 continue
             try:
                 ES.load(name)
             except ES.SpecError as e:
-                problems.append(f"writes: the farm writes its outputs in the environment {name}: {e}")
+                reads = [f.name for f in self.files.values() if f.adapt]
+                what = f"params: the farm reads {reads[0]}" if reads else "writes: the farm writes its outputs"
+                problems.append(f"{what} in the environment {name}: {e}")
         cmd = (self.process or {}).get("command")
         if not (isinstance(cmd, list) and cmd and all(isinstance(c, str) and c for c in cmd)):
             return problems + ['runner.command: needs to be a list of words, e.g. [python, "{definition}/run.py"]']
@@ -326,6 +336,8 @@ class ProcessRunner:
                 "preempt": self.pc.preempt_seconds,
                 "env": {"COMFYFARM_JOB": str(run / "job.json"), "COMFYFARM_RUN": str(run), "PYTHONUNBUFFERED": "1"}}
         try:
+            await asyncio.to_thread(self._fresh, run)
+            await self._read_inputs(h, wf, run, job)
             proc = await asyncio.to_thread(self._start, run, job, spec)
         except OSError as e:
             raise RunRejected(f"Couldn't start the process {wf.name} on {self.name}: {e.strerror or e}") from None
@@ -333,9 +345,45 @@ class ProcessRunner:
         h.pid = h.attempt
         h.rt = ProcRun(job_id=h.id, proc=proc)
 
-    def _start(self, run: Path, job: dict, spec: dict) -> subprocess.Popen:
+    async def _read_inputs(self, h, wf: ProcessDefinition, run: Path, job: dict) -> None:
+        """The inputs the job says the farm reads (`adapt`, decision 0273): each file turned into
+        the farm's arrays in the run's folder, by the adapter in its own environment, before the
+        command starts. job.json's files.<param> gets `arrays`, the .npz, and `read`, what it
+        holds. A file the adapter can't read is the artist's to fix: the job is refused with
+        what the adapter said of it."""
+        asked = []
+        for name, f in (job.get("files") or {}).items():
+            if not (f or {}).get("adapt"):
+                continue
+            asked.append({"name": name, "takes": f.get("takes"), "files": f.get("files") or [],
+                          "numbers": f.get("numbers"), "first": f.get("first"), "last": f.get("last"),
+                          "arrays": str(run / ARRAYS / f"{name}.npz")})
+        if not asked:
+            return
+        h.rt = ProcRun(job_id=h.id, proc=None)          # a stage to show while it reads
+        await self.host.run_progress(h, "reading the geometry", force=True)
+        unit = next((job["files"][a["name"]]["adapt"].get("scene_unit") for a in asked), None)
+        request = {"scene_unit": unit, "max_gb": adapters.ARRAYS_GB, "inputs": asked}
+        try:
+            result = await asyncio.to_thread(adapters.run, adapters.GEOMETRY_IN, request, self.envs_dir, self.name)
+        except adapters.AdapterError as e:
+            h.rt = None
+            raise RunRejected(f"The farm couldn't read the job's geometry: {e}") from None
+        for a in asked:
+            said = (result.get("inputs") or {}).get(a["name"]) or {}
+            if said.get("error") or not isinstance(said.get("read"), dict):
+                h.rt = None
+                label = getattr(wf.params.get(a["name"]), "label", "") or a["name"]
+                why = said.get("error") or "the adapter said nothing of it"
+                raise RunRejected(f"The farm couldn't read {label}: {why}.")
+            job["files"][a["name"]].update(arrays=a["arrays"], read=said["read"])
+
+    @staticmethod
+    def _fresh(run: Path) -> None:
         shutil.rmtree(run, ignore_errors=True)          # an earlier try of the same attempt
         run.mkdir(parents=True)
+
+    def _start(self, run: Path, job: dict, spec: dict) -> subprocess.Popen:
         (run / "job.json").write_text(json.dumps(job, indent=2), encoding="utf-8")
         (run / "run.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
         kw: dict = {}
@@ -403,9 +451,14 @@ class ProcessRunner:
         return _read_json(self._folder(h.pid) / "exit.json")
 
     def warnings(self, h, result) -> list[str]:
-        """What the command said about its job (result.json's warnings), for the job's warnings."""
-        said = (_read_json(self._folder(h.pid) / "result.json") or {}).get("warnings")
-        return [str(w)[:500] for w in said if str(w).strip()][:20] if isinstance(said, list) else []
+        """What the command said about its job (result.json's warnings), for the job's warnings,
+        after what the farm's adapter noted of the inputs it read for it (a file in another
+        unit than the studio's, decision 0273)."""
+        run = self._folder(h.pid)
+        noted = list(dict.fromkeys(n for f in ((_read_json(run / "job.json") or {}).get("files") or {}).values()
+                                   for n in ((f or {}).get("read") or {}).get("notes") or []))     # each once
+        said = (_read_json(run / "result.json") or {}).get("warnings")
+        return [str(w)[:500] for w in [*noted, *(said if isinstance(said, list) else [])] if str(w).strip()][:20]
 
     def preview(self, h, result) -> list:
         return []                       # a process doesn't make its own preview video (writes.preview: own)
@@ -441,6 +494,8 @@ class ProcessRunner:
             return
         run = self._folder(pid)
         ended = _read_json(run / "exit.json") or {}
+        if ended:                       # of a run nobody watched to its end too (abandoned): see _end
+            await asyncio.to_thread(shutil.rmtree, run / ARRAYS, True)
         if (ended.get("reason") == "exited" and ended.get("code") == 0) or ended.get("reason") == "preempted":
             await asyncio.to_thread(shutil.rmtree, run, True)   # a preempted run's work is in its resume folder
 
@@ -537,9 +592,12 @@ class ProcessRunner:
             rt.ended = True
             if rt.proc is not None:     # the supervisor ends just after exit.json: collect it
                 self.host.spawn(asyncio.to_thread(self._reap, rt.proc))
+        run = self._folder(h.pid)
+        # The arrays the farm read its inputs into were the way in: gone however it ended, since
+        # a cache's are gigabytes and a failed run's folder is kept for days.
+        await asyncio.to_thread(shutil.rmtree, run / ARRAYS, True)
         if h.finished or h.dropped:
             return
-        run = self._folder(h.pid)
         wf = self._definitions().get(h.job.get("workflow"))
         name = wf.name if wf else h.job.get("workflow")
         reason, code = ended.get("reason"), ended.get("code")
@@ -572,7 +630,8 @@ class ProcessRunner:
             log.warning("a process run's supervisor (pid %s) didn't end after its run did", proc.pid)
 
     def _prune(self) -> None:
-        """Folders of runs that ended days ago (failed ones are kept to look at)."""
+        """Folders of runs that ended days ago (failed ones are kept to look at), and the arrays
+        the farm read for a run that is no longer there to use them (a machine that went down)."""
         if not self.runs_dir.is_dir():
             return
         old = time.time() - KEEP_DAYS * 86400
@@ -580,5 +639,7 @@ class ProcessRunner:
             try:
                 if run.is_dir() and (run / "exit.json").exists() and (run / "exit.json").stat().st_mtime < old:
                     shutil.rmtree(run, ignore_errors=True)
+                elif (run / ARRAYS).is_dir() and not PR.alive(run):
+                    shutil.rmtree(run / ARRAYS, ignore_errors=True)
             except OSError:
                 pass
