@@ -303,11 +303,13 @@ def _geo_object(job: dict, item: dict, label: str):
     except Exception as e:   # noqa: BLE001
         raise _Skip(f"Houdini couldn't make a geo object for it: {e}") from None
     try:
-        _made(geo, type_name, re.sub(r"\W", "_", item["name"] or "file"), parm_name, item["path"],
-              numbered=bool(item.get("per_frame")))
+        sop = _made(geo, type_name, re.sub(r"\W", "_", item["name"] or "file"), parm_name, item["path"],
+                    numbered=bool(item.get("per_frame")))
     except _Skip:
         geo.destroy()
         raise
+    sop.setDisplayFlag(True)            # the object shows what it reads
+    sop.setRenderFlag(True)
     _labelled(geo, label).moveToGoodPosition()
     return geo, True
 

@@ -113,6 +113,12 @@ class Node:
     def moveToGoodPosition(self):  # noqa: N802
         self.moved = True
 
+    def setDisplayFlag(self, on):  # noqa: N802
+        self.shown = on
+
+    def setRenderFlag(self, on):  # noqa: N802
+        self.rendered = on
+
     def setComment(self, text):  # noqa: N802
         self.comment = text
 
@@ -272,6 +278,7 @@ class HoudiniHost(unittest.TestCase):
         sop, = cloud.children()                                     # a File SOP in a geo object of its own
         self.assertEqual((sop.path(), sop.type().name(), sop.parm("file").unexpandedString()),
                          ("/obj/job_ab12_cloud/cloud", "file", "/o/s.cloud.ply"))
+        self.assertTrue(sop.shown and sop.rendered)                 # the object shows what it reads
         self.assertEqual([n.comment for n in got["nodes"]],
                          ["comfyfarm ab12\nda3_shot_camera", "comfyfarm ab12\ncamera", "comfyfarm ab12\ncloud",
                           "comfyfarm ab12\nmesh"])

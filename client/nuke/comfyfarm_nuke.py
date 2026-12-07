@@ -161,7 +161,8 @@ def _read(item: dict) -> tuple[list, bool]:
         return [node], False
     if item["first"] is None:                   # a still or a movie: Nuke reads its range off the file
         node = nuke.nodes.Read(file=path)
-        node["file"].fromUserText(path)
+        if " " not in path:                     # fromUserText takes what follows a space for a frame range
+            node["file"].fromUserText(path)
     else:
         first, last = item["first"], item["last"]
         kw = {"on_error": "black"} if last - first + 1 > (item.get("files") or last - first + 1) else {}

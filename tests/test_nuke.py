@@ -466,6 +466,9 @@ class NukeHelpers(unittest.TestCase):
                          [("ReadGeo2", "/o/c.cache.%04d.obj"), ("Read", "/o/c.mp4"), ("Read", "/o/c.png")])
         self.assertTrue(got["nodes"][1]["file"].from_user_text)                 # Nuke reads the movie's range itself
         self.assertNotIn("first", got["nodes"][1].knobs())
+        spaced = done_job(outputs={"movie": {"files": ["/o/my shot/c.mp4"]}})    # a space would be read as a range
+        read, = nk.import_outputs(spaced)["nodes"]
+        self.assertEqual((read["file"].value(), hasattr(read["file"], "from_user_text")), ("/o/my shot/c.mp4", False))
         self.assertEqual([(i["name"] or i["ext"], why) for i, why in got["skipped"]], [
             ("camera", "it has no Nuke script (.nk) beside it; a Camera node can read its file"),
             ("old", "its Nuke script couldn't be pasted: /o/gone.nk: No such file or directory"),
