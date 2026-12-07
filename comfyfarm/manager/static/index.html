@@ -1280,6 +1280,7 @@
 <script src="/gateway.js"></script>
 <script src="/queue.js"></script>
 <script src="/spend.js"></script>
+<script src="/files.js"></script>
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1611,12 +1612,14 @@ function renderForm() {
   const destAfter = (outP || seqP || {}).name;
   const field = p => {
     // An input also takes a ShotGrid Version's link (its frames, else its movie).
-    const hint = p.type === "sequence" ? [p.help, "or a ShotGrid Version link"].filter(Boolean).join(" · ") : p.help;
+    // One that is not an image (decision 0264) says which extensions it takes.
+    const hint = p.type === "sequence" ? [p.help, "or a ShotGrid Version link"].filter(Boolean).join(" · ")
+      : p.type === "file" ? fileHint(p) : p.help;
     const id = "p_" + p.name, help = hint ? `<span class="help">${esc(hint)}</span>` : "";
     const saved = store.get("comfyfarm.last." + wf.name + "." + p.name);
     // Paths are never pre-filled from last time: a remembered folder from another show
     // would quietly send renders to the wrong place.
-    const perJob = p.type === "sequence" || p.type === "output_folder";
+    const perJob = p.type === "sequence" || p.type === "output_folder" || p.type === "file";
     const val = perJob ? "" : (saved || (p.default ?? ""));
     if (p.type === "bool")
       return `<label class="check"><input type="checkbox" id="${id}" ${(saved ? saved === "true" : p.default) ? "checked" : ""}> ${esc(p.label)}</label>`;
@@ -1627,7 +1630,7 @@ function renderForm() {
     if (p.type === "int" || p.type === "float")
       return `<label>${esc(p.label)}<input type="number" id="${id}" value="${esc(val)}" ${p.min != null ? `min="${p.min}"` : ""} ${p.max != null ? `max="${p.max}"` : ""} step="${p.multiple_of || (p.type === "int" ? 1 : "any")}">${help}</label>`;
     const matched = p.match && wf.params.find(x => x.name === p.match);   // read at that input's frames
-    const ph = p.placeholder || (p.type !== "sequence" ? "" : matched
+    const ph = p.placeholder || (p.type === "file" ? filePlaceholder(p) : p.type !== "sequence" ? "" : matched
       ? `/rdo/shows/…/shot.step.%04d.png (at the ${matched.label || matched.name}'s frames)` : p.takes === "image"
       ? "/rdo/shows/…/shot.step.%04d.png 1050" : "/rdo/shows/…/shot.step.%04d.png 1001-1100");   // one image: name the frame
     return `<label class="wide">${esc(p.label)}${p.required ? " *" : ""}<input id="${id}" class="mono" value="${esc(val)}" placeholder="${esc(ph)}">${help}</label>`;
@@ -1658,7 +1661,7 @@ function renderForm() {
     e.preventDefault();
     const params = formParams(wf);
     for (const p of wf.params)
-      if (p.type !== "sequence" && p.type !== "output_folder")
+      if (p.type !== "sequence" && p.type !== "output_folder" && p.type !== "file")
         store.set("comfyfarm.last." + wf.name + "." + p.name, String(params[p.name] ?? ""));
     const msg = $("#formMsg");
     if (!state.auth && !$("#user").value.trim()) { msg.className = "msg err"; msg.textContent = "Enter your user name (top right) first."; return; }
@@ -1763,6 +1766,8 @@ async function updateDest(wf, seqP, outP) {
         const frames = x.first == null ? "an image" : x.first === x.last ? `frame ${x.first}` : `frames ${x.first}-${x.last}`;
         return `<br>${label}: ${frames}` + convertLine(x.convert).replace("<br>", ", ");
       }).join("")
+      + Object.entries(r.files || {}).map(([name, x]) =>      // the inputs that are not images (0264)
+        `<br>${esc(wf.params.find(p => p.name === name)?.label || name)}: ${x ? esc(fileLine(x)) : '<span class="muted">none</span>'}`).join("")
       + Object.entries(r.sources || {}).map(([name, s]) =>
         `<br>${esc(wf.params.find(p => p.name === name)?.label || name)}: ${versionText(s)}`).join("")
       // At an outside provider: the estimate (decision 0059), and what its show's cap has left (0060).
@@ -1860,6 +1865,8 @@ function detail(j) {
   return `<tr class="detail"><td colspan="12"><div class="kv">
     <div>Workflow</div><div>${esc(j.workflow)}${j.params?.seed != null ? ` · seed ${esc(j.params.seed)}` : ""} · ${j.kind === "set" ? `a set of ${j.info?.set?.batches} batches` : esc(j.worker || "not dispatched")}${j.attempts > 1 ? ` · attempt ${j.attempts}` : ""}</div>
     ${pathRow("Input", i.input_posix ? i.input_posix + (inp.first != null ? ` ${inp.first}-${inp.last}` : "") : inp.farm_path)}
+    ${fileRows(i, Object.fromEntries((state.workflows.find(w => w.name === j.workflow)?.params || []).map(p => [p.name, p.label])))
+      .map(([label, path]) => pathRow(esc(label), path)).join("")}
     ${Object.entries(i.sources || {}).map(([name, s]) => `<div>ShotGrid</div><div>${name !== "input" ? esc(name) + ": " : ""}${versionText(s)}</div>`).join("")}
     <div>Frames in</div><div>${inp.frame_count ?? "?"}${inp.skip || inp.cap ? ` <span class="muted">(loader skip ${inp.skip}, cap ${inp.cap})</span>` : ""}</div>
     ${o.maps ? pathRow("Output", i.output_dir_posix || i.output_dir)

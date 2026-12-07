@@ -346,6 +346,11 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """What jobs at outside providers cost, on the Queue and Policy tabs (static/spend.js)."""
         return FileResponse(HERE / "static" / "spend.js", media_type="text/javascript", headers=FRESH)
 
+    @app.get("/files.js", include_in_schema=False)
+    def files_js():
+        """Inputs that are not images, on the Submit form and in a job's details (static/files.js)."""
+        return FileResponse(HERE / "static" / "files.js", media_type="text/javascript", headers=FRESH)
+
     @app.get("/catalog.js", include_in_schema=False)
     def catalog_js():
         """The Submit tab's pickers, Provider > Task > Workflow (static/catalog.js)."""

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from .. import artifacts as A
 from .. import catalog as C
 from ..config import Config
+from ..fileio import files as F
 from ..fileio import inputs as I
 from ..fileio import naming as N
 from ..fileio import paths as P
@@ -403,10 +404,15 @@ class Farm:
         if seq is not None and seq.convert:
             S.point_loader_at_scratch(seq, self.scratch_root, job_id)
         others = self._plan_other_inputs(wf, use, seq, show, shot, job_id) if seq is not None else {}
+        # The inputs that are not images (decision 0264): checked here, read by the run as they are.
+        files = self._plan_files(wf, values, show, shot, preview=job_id == "preview")
+        main_file = files.get(wf.file_port.name) if wf.file_port else None
         show_ = seq.show if seq else show
         shot_ = seq.shot if seq else shot
         seq_name = (src.get("sequence") if src else None) or (seq.seq_name if seq else None)
-        if not wf.sequence_param:
+        if main_file is not None:           # no image input: this one says the show and shot
+            show_, seq_name, shot_ = main_file.show, main_file.seq_name, main_file.shot
+        elif not wf.sequence_param:
             show_, seq_name, shot_ = self._folder_context(wf, values, cfg.paths, show_, shot_,
                                                           needs_show=evaluation is None)
         # The farm's policy, once the show is known (decisions 0043, 0044): a refused job is never planned.
@@ -443,9 +449,10 @@ class Farm:
             cost["confirm"] = L.needs_yes(budget, cost["amount"])
             cost["confirm_above"] = budget["confirm_above"]
         # With no input, the files are named after the shot, else the show (decision 0068).
-        source = seq.source if seq else (shot_ or show_ or wf.tag)
+        source = seq.source if seq else main_file.source if main_file else (shot_ or show_ or wf.tag)
         plan = {"notes": notes + (list((seq.convert or {}).get("notes", [])) if seq else []),
                 "wf": wf, "values": values, "seq": seq, "inputs": others, "sources": sources, "clip": clip,
+                "files": files,
                 "show": show_, "shot": shot_, "seq_name": seq_name,
                 "source": source, "out_dir": None, "version": None, "picked": None, "artifacts": [], "cfg": cfg,
                 "cost": cost, "budget": budget, "provider_label": label}
@@ -790,6 +797,18 @@ class Farm:
             out[port.name] = seq
         return out
 
+    def _plan_files(self, wf, values: dict, show, shot, preview: bool = False) -> dict:
+        """The inputs that are not images (decision 0264), resolved: {name: FileInput, or None
+        when left empty}. Each is checked as its definition says (its extension, that it is
+        there, a cache's frames, its size); none is converted or copied."""
+        out = {}
+        for port in wf.files.values():
+            raw = values.get(port.name)
+            label = wf.params[port.name].label or port.name
+            out[port.name] = F.resolve_file(raw, self.cfg.paths, port.takes, port.extensions, show=show, shot=shot,
+                                            who=label, max_gb=port.max_gb, sizes=not preview) if raw else None
+        return out
+
     def plan_summary(self, plan: dict) -> dict:
         """The JSON-safe part of a plan, as the dashboard shows it."""
         pc = self.cfg.paths
@@ -812,6 +831,8 @@ class Farm:
             "inputs": {n: ({"frames": x.frame_count, "first": x.first, "last": x.last, "kind": x.kind,
                             "convert": I.summary(x, pc)} if x else None)
                        for n, x in (plan.get("inputs") or {}).items()},
+            # The inputs that are not images (decision 0264), by name: what each is, its frames and size.
+            "files": {n: F.summary(x) for n, x in (plan.get("files") or {}).items()},
             # What the handlers of its kinds of output add (decision 0034): a texture set's maps,
             # the other kinds' file names (artifacts).
             **self._artifacts(plan, "summary"),
@@ -859,7 +880,7 @@ class Farm:
                 return job
             # What the machine that runs it builds its graph from (decision 0013).
             request = wf.request(values, seq, out_dir, inputs=plan["inputs"], clip=plan.get("clip"),
-                                 **self._artifacts(plan, "request"))
+                                 files=plan.get("files"), **self._artifacts(plan, "request"))
             info = self._info(plan, seq, self._artifacts(plan, "info", job_id))
             if pub:
                 info["publish_request"] = pub
@@ -921,6 +942,11 @@ class Farm:
             "class": wf.job_class,              # batch: queued after artists' jobs, preempted and resumed (0063)
             **artifact,
         }
+        if plan.get("files"):
+            # The inputs that are not images, by name (None: left empty), as the run reads them (0264).
+            info["files"] = {n: (x.as_dict() if x else None) for n, x in plan["files"].items()}
+            info["files_posix"] = {n: (P.to_posix(x.farm_path, pc.mappings) if x else None)
+                                   for n, x in plan["files"].items()}
         if wf.job_class == "batch":
             # Where it keeps what it resumes from, beside its outputs and named like them (0063).
             resume = A.resume_dir({"info": info, "collect": info.get("collect")})

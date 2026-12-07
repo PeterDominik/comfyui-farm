@@ -273,7 +273,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(problems(), [])
         self.assertIn("param input.loader: ComfyFarmLoadImage loads one image, so the input takes image, not images",
                       problems(takes="images"))
-        self.assertIn("param input: takes must be image, images or video, not 'clip'", problems(takes="clip"))
+        self.assertIn("param input: takes must be image, images or video, or for a file that is not an image geometry, "
+                      "cache, camera or file, not 'clip'", problems(takes="clip"))
         # Decision 0077: a clip goes to an outside provider as one video, so only an API definition takes it.
         self.assertIn("param input: takes video is sent to an outside provider as one video file; only an API "
                       "definition (runner: {type: api}) takes it", problems(takes="video"))
