@@ -209,7 +209,9 @@ Nuke's. One pull request a step:
      the run, in `geo`: a USD, OBJ, PLY or GLB becomes the farm's arrays, in metres and Y up
      whatever the file's unit and up axis, and job.json names them beside the file. Gate:
      `geo_read_test`, a test process, gives back on a Linux and a Windows pilot machine what
-     it was given.
+     it was given. Built (decision 0273), with `geo_read_test` and its eval. Left: its gate
+     on the pilot (README, The geometry read test), which also says what unit Rodeo's own
+     USDs state.
    - **Geometry on the Houdini node.** The node exports USD at submit for an input that takes
      geometry, a cache or a camera.
    - **NeDO**, as a process on `rnd`.

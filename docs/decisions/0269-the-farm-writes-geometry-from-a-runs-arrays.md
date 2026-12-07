@@ -76,4 +76,5 @@ Step 4 of the plan (docs/plan.md, Files that are not images) is where that goes 
   in the environment now means one rollout and not two.
 - The record of a file is the adapter's word. A file written by a run is still read only by its first bytes.
 
-Later: ComfyUI workflows leave the same arrays, their node writing into the job's folder (decision 0271).
+Later: ComfyUI workflows leave the same arrays, their node writing into the job's folder (decision 0271). The
+way in, a file read into the same arrays for a process, is decision 0273.
