@@ -16,7 +16,7 @@ description: >
   result is a PNG numbered like the input frame. The image leaves Rodeo's network: it is sent to
   Griptape Cloud, and on to Topaz Labs, outside Rodeo, on Rodeo's Griptape account.
 tag: gttopaz                     # in the output file names: <source>.gttopaz_vNNN.<frame>.png
-task: image
+task: image-upscale
 provider: griptape              # providers/griptape.yaml: off-site, through the gateway
 family: topaz-enhance
 class: interactive

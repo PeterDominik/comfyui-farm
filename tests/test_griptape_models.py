@@ -391,7 +391,7 @@ id: gemini_test
 label: Gemini test
 description: For the tests.
 tag: gem
-task: image
+task: image-edit
 provider: griptape
 class: interactive
 limits: {max_minutes: 10}

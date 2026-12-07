@@ -13,7 +13,7 @@ description: >
   [klein] 4B, on the farm's own GPUs. The image is scaled to the megapixels asked for, keeping
   its shape. Outputs an 8-bit PNG.
 tag: kleinedit                  # in the output file names: <source>.kleinedit_vNNN.<frame>.png
-task: image                     # in the menus: ComfyUI Local > Image > Flux 2 Klein 4B edit
+task: image-edit                # in the menus: ComfyUI Local > Image edit > Flux 2 Klein 4B edit
 
 # The weights it loads and their licence (decisions 0044, 0070), all Apache-2.0 and cleared for
 # production: FLUX.2 [klein] base 4B (Black Forest Labs; the 9B is non-commercial, not this),

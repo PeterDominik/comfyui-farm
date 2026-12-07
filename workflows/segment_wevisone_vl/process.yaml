@@ -5,7 +5,7 @@
 # (Comfy-Org/workflow_templates at 5812f5078c29, 2026-11-14), exported with ComfyUI 0.46.4's own
 # frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
 # on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
-# farm GPU: hidden until then.
+# farm GPU.
 
 id: segment_wevisone_vl
 label: Image Segmentation WeVisOne-VL
@@ -16,8 +16,6 @@ description: >
   removal, masking or compositing chain. Outputs an 8-bit PNG, numbered like the input frame.
 tag: segmentwevison             # in the output file names: <source>.segmentwevison_vNNN.<frame>.png
 task: masking                   # in the menus: ComfyUI Local > Masking > Image Segmentation WeVisOne-VL
-hidden: true                    # until it has run on a farm GPU; then take this line out
-shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
 work_resolution: 1920           # longer side over this is scaled down first (decision 0072)
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't

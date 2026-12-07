@@ -50,7 +50,7 @@ class Picks(unittest.TestCase):
     def test_first_of_each_when_nothing_is_picked(self):
         pick, = self.run_js(["catalogPick", [farm_tree(), None, None, None]])
         self.assertEqual([o["label"] for o in pick["providers"]], ["ComfyUI Local", "Python Local"])
-        self.assertEqual([o["label"] for o in pick["tasks"]], ["Masking", "Video", "Image", "Textures", "Utility"])
+        self.assertEqual([o["label"] for o in pick["tasks"]], ["Masking", "Video", "Image edit", "Textures", "Utility"])
         self.assertEqual([o["value"] for o in pick["workflows"]], ["birefnet_comfy", "birefnet_ll", "ltx25_alpha_gen", "multimatte", "sam31_mask",
                                                                   "sam3_mask", "sam3_ltx_alpha"])
         self.assertEqual((pick["provider"], pick["task"], pick["workflow"]),
@@ -72,7 +72,7 @@ class Picks(unittest.TestCase):
         tree = farm_tree()
         where = self.run_js(["catalogWhere", [tree, "wan22_i2i"]], ["catalogWhere", [tree, "gpu_test"]],
                             ["catalogWhere", [tree, "nope"]], ["catalogWhere", [None, "wan22_i2i"]])
-        self.assertEqual(where, [{"provider": "comfyui-local", "task": "image"},
+        self.assertEqual(where, [{"provider": "comfyui-local", "task": "image-edit"},
                                  {"provider": "python-local", "task": "tests"}, None, None])
         pick, = self.run_js(["catalogPick", [tree, "comfyui-local", "masking", "sam3_ltx_alpha"]])
         self.assertEqual(pick["workflow"], "sam3_ltx_alpha")
@@ -121,9 +121,10 @@ class Pages(unittest.TestCase):
         own = [wf for wf in DefinitionRegistry(REPO / "workflows").workflows.values()
                if cat.providers[wf.provider].target == "pool"]
         tree = json.loads(json.dumps(cat.tree(own, hidden=True)))
-        image = next(t for p in tree for t in p["tasks"] if t["name"] == "image")
+        image = next(t for p in tree for t in p["tasks"] if t["name"] == "image-edit")
         hidden = [w["hidden"] for w in image["workflows"]]
-        self.assertGreater(len(hidden), 12)                          # many hidden ports
+        self.assertGreater(len(hidden), 12)                          # many ports
+        self.assertFalse(any(hidden))                                # all shown to artists (decision 0259)
         ordered, = self.run_js(["catalogArtistsFirst", [image["workflows"]]])
         flags = [w["hidden"] for w in ordered]
         self.assertEqual(flags, sorted(flags))                       # every artist's before every hidden one

@@ -21,9 +21,12 @@ from comfyfarm.config import MenuSyncConfig
 from comfyfarm.shotgrid import menu as M
 from comfyfarm.shotgrid.menusync import MenuSync, counts, digest
 from comfyfarm.runners.comfyui_workflow import WorkflowRegistry
+from tests.ported import PORTED
 
 REPO = Path(__file__).resolve().parent.parent
 REGISTRY = WorkflowRegistry(REPO / "workflows")
+for _name in PORTED:            # the ports from ComfyUI's templates: pinned as a set in tests/test_sg_menu.py
+    REGISTRY.workflows.pop(_name)
 FARM = "http://wrk1125l.rodeofx.com:9090"
 DONE = "…\nDone: 8 created, 0 changed, 2 deleted. Reload ShotGrid's page to see them.\n"
 

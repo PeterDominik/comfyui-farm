@@ -18,7 +18,7 @@ description: >
   folder. The prompt leaves Rodeo's network: it is sent to fal.ai, which keeps neither the job
   nor its result in its request history.
 tag: flux2pro                   # in the output file names: <shot>.flux2pro_vNNN.1001.png
-task: image                     # in the menus: fal.ai > Image > FLUX 2 Pro
+task: image-create              # in the menus: fal.ai > Image create > FLUX 2 Pro
 provider: fal                   # providers/fal.yaml: off-site, through the gateway
 family: flux-2-pro              # the same model at other providers, for comparing prices (later)
 class: interactive

@@ -16,7 +16,7 @@ description: >
   The image and the prompt leave Rodeo's network: they are sent to fal.ai, which keeps the
   images an hour, and neither the job nor its result in its request history.
 tag: nanobananapro              # in the output file names: <source>.nanobananapro_vNNN.<frame>.png
-task: image                     # in the menus: fal.ai > Image > Nano Banana Pro edit
+task: image-edit                # in the menus: fal.ai > Image edit > Nano Banana Pro edit
 provider: fal                   # providers/fal.yaml: off-site, through the gateway
 family: nano-banana-pro-edit    # the same model at other providers, for comparing prices (later)
 class: interactive

@@ -16,7 +16,7 @@ description: >
   numbered like the input frame. The images and the prompt leave Rodeo's network: they are sent to
   Griptape Cloud, outside Rodeo, on Rodeo's Griptape account.
 tag: gtnanobananapro             # in the output file names: <source>.gtnanobananapro_vNNN.<frame>.jpg
-task: image
+task: image-edit
 provider: griptape              # providers/griptape.yaml: off-site, through the gateway
 family: nano-banana-pro-edit
 class: interactive

@@ -15,7 +15,7 @@ description: >
   JPEG. The prompt leaves Rodeo's network: it is sent to Griptape Cloud, and on to ByteDance,
   outside Rodeo, on Rodeo's Griptape account.
 tag: gtseedream                  # in the output file names: <shot>.gtseedream_vNNN.1001.jpg
-task: image
+task: image-create
 provider: griptape              # providers/griptape.yaml: off-site, through the gateway
 family: seedream
 class: interactive

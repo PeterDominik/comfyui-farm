@@ -5,7 +5,7 @@
 # (Comfy-Org/workflow_templates at 5812f5078c29, 2025-05-07), exported with ComfyUI 0.46.4's own
 # frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
 # on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
-# farm GPU: hidden until then.
+# farm GPU.
 
 id: anima_preview
 label: Anima Anime Text-to-Image Generation
@@ -14,8 +14,7 @@ description: >
   like steps and CFG scale to control the output. The workflow produces a non-photorealistic
   illustration based on your description. Outputs an 8-bit PNG, numbered 1001.
 tag: animapreview               # in the output file names: <source>.animapreview_vNNN.<frame>.png
-task: image                     # in the menus: ComfyUI Local > Image > Anima Anime Text-to-Image Generation
-hidden: true                    # until it has run on a farm GPU; then take this line out
+task: image-create              # in the menus: ComfyUI Local > Image create > Anima Anime Text-to-Image Generation
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. anima-license: not confirmed

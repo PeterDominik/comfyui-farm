@@ -15,7 +15,7 @@ description: >
   PNG. The prompt leaves Rodeo's network: it is sent to Griptape Cloud, and on to OpenAI, outside
   Rodeo, on Rodeo's Griptape account.
 tag: gtgptimage                  # in the output file names: <shot>.gtgptimage_vNNN.1001.png
-task: image
+task: image-create
 provider: griptape              # providers/griptape.yaml: off-site, through the gateway
 family: gpt-image
 class: interactive

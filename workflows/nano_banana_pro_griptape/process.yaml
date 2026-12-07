@@ -16,7 +16,7 @@ description: >
   makes. The prompt leaves Rodeo's network: it is sent to Griptape Cloud, outside Rodeo, on
   Rodeo's Griptape account.
 tag: gtnanobananaprogen          # in the output file names: <shot>.gtnanobananaprogen_vNNN.1001.jpg
-task: image
+task: image-create
 provider: griptape              # providers/griptape.yaml: off-site, through the gateway
 family: nano-banana-pro
 class: interactive

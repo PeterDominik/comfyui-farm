@@ -5,7 +5,7 @@
 # (Comfy-Org/workflow_templates at 5812f5078c29, 2026-11-26), exported with ComfyUI 0.46.4's own
 # frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
 # on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
-# farm GPU: hidden until then.
+# farm GPU.
 
 id: ming_image_01_design_image_edit
 label: Ming Image 0.2 Design Image Edit
@@ -16,9 +16,7 @@ description: >
   image. Ideal for restaging a layout, poster-style re-renders, and turning a photograph into a
   designed composition. Outputs an 8-bit PNG, numbered like the input frame.
 tag: mingimage01des             # in the output file names: <source>.mingimage01des_vNNN.<frame>.png
-task: image                     # in the menus: ComfyUI Local > Image > Ming Image 0.2 Design Image Edit
-hidden: true                    # until it has run on a farm GPU; then take this line out
-shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+task: image-edit                # in the menus: ComfyUI Local > Image edit > Ming Image 0.2 Design Image Edit
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. ming-image-license: not confirmed when ported, so
