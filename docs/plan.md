@@ -201,10 +201,10 @@ Nuke's. One pull request a step:
    pipeline's format (a camera and a cache as Alembic). A dry run on Rodeo's network first;
    Peter builds the templates, as he built Nuke's. Gate: a job's camera published to a shot.
    Waits for his template (7 December): steps 7 and 8 go first.
-7. **Input adapters, geometry on the Houdini node, and NeDO.** The node exports USD at submit;
-   an adapter gives a process arrays; NeDO as a process on `rnd` (its weights are not cleared
-   for production). Gate: a garment and a body cache from Houdini come back simulated. In three
-   pull requests:
+7. **Input adapters, geometry from Houdini, and NeDO.** Houdini's client exports USD; an
+   adapter gives a process arrays; NeDO as a process on `rnd` (its weights are not cleared
+   for production). Gate: a garment and a body cache from Houdini come back simulated. In
+   pull requests of their own:
    - **Input adapters.** An input that says `adapt: {to: arrays}` is read by the farm before
      the run, in `geo`: a USD, OBJ, PLY or GLB becomes the farm's arrays, in metres and Y up
      whatever the file's unit and up axis, and job.json names them beside the file. Gate:
@@ -212,8 +212,14 @@ Nuke's. One pull request a step:
      it was given. Built (decision 0273), with `geo_read_test` and its eval. Left: its gate
      on the pilot (README, The geometry read test), which also says what unit Rodeo's own
      USDs state.
-   - **Geometry on the Houdini node.** The node exports USD at submit for an input that takes
-     geometry, a cache or a camera.
+   - **Geometry from Houdini.** Houdini's client writes the USD for an input that takes
+     geometry, a cache or a camera. Built for the panel (decision 0275): *From selected* on
+     such an input exports the selected SOP, geo object, camera or LOP beside the scene, with
+     Houdini's own `pxr`, and fills in the path; tested against a stand-in for `hou`, each
+     file read back by the farm's reader. Left: its gate, a garment and a body cache exported
+     in Houdini and sent through `geo_read_test`; and the dispatch node, which is built around
+     one image input and can't carry a geometry workflow yet (its graph, the farm's rules for
+     it and its form change together, in a pull request of their own).
    - **NeDO**, as a process on `rnd`.
 8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
    outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
