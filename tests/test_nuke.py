@@ -667,22 +667,25 @@ class PanelMenus(unittest.TestCase):
         self.assertIsNone(m.load_catalog())                                    # nothing in it: the plain list
 
     def test_the_menus_list_only_what_production_may_run(self):
-        """Decision 0267: a workflow the licence rules keep on rnd isn't in the panel or the menus,
-        and a task or provider left empty goes; COMFYFARM_RND_WORKFLOWS lists them for R&D."""
-        rnd_only = {"name": "chord_pbr", "label": "CHORD", "enabled": True, "allowed": True, "production": False,
-                    "production_reason": "chord_pbr uses chord_v1.safetensors, licensed research-only."}
-        tree = [{**TREE[0], "tasks": [*TREE[0]["tasks"], {"name": "textures", "label": "Textures",
-                                                          "workflows": [rnd_only]}]},
-                {**TREE[1], "tasks": [{**TREE[1]["tasks"][0], "workflows": [
-                    {**TREE[1]["tasks"][0]["workflows"][0], "production": False}]}]}]
+        """Decisions 0267, 0270: on a production show a workflow the licence rules keep on rnd isn't
+        in the panel or the menus, and a task or provider left empty goes; on rnd, where the rules
+        allow it, it stays. Only the policy decides: nothing on the machine changes it."""
+        def tree_for(allowed: bool) -> list:
+            rnd_only = {"name": "chord_pbr", "label": "CHORD", "enabled": True, "allowed": allowed,
+                        "production": False, "production_reason": "chord_pbr uses chord_v1.safetensors."}
+            return [{**TREE[0], "tasks": [*TREE[0]["tasks"], {"name": "textures", "label": "Textures",
+                                                              "workflows": [rnd_only]}]},
+                    {**TREE[1], "tasks": [{**TREE[1]["tasks"][0], "workflows": [
+                        {**TREE[1]["tasks"][0]["workflows"][0], "production": False, "allowed": allowed}]}]}]
         client = mock.Mock(FarmError=farm.FarmError)
-        client.catalog.return_value = {"providers": tree}
         m = self.PM(client=client, user="peter")
-        with mock.patch.dict("os.environ", {self.panel.RND_WORKFLOWS: ""}):
+        with mock.patch.dict("os.environ", {"COMFYFARM_RND_WORKFLOWS": "1"}):     # an old setting: ignored
+            client.catalog.return_value = {"providers": tree_for(allowed=False)}       # bri3: refused by licence
             self.assertEqual(m.load_catalog("bri3"), [TREE[0]])     # no Textures, no fal.ai
             self.assertIsNone(self.PM.entry(m.catalog, "chord_pbr")[2])
-        with mock.patch.dict("os.environ", {self.panel.RND_WORKFLOWS: "1"}):
-            self.assertIs(m.load_catalog("rnd"), tree)
+            client.catalog.return_value = {"providers": tree_for(allowed=True)}        # rnd: the rules allow it
+            self.assertEqual(m.load_catalog("rnd"), tree_for(allowed=True))
+            self.assertIsNotNone(self.PM.entry(m.catalog, "chord_pbr")[2])
         self.assertEqual(self.PM.production_only(TREE), TREE)        # an older farm says nothing: all stay
 
     def test_what_the_pickers_list_and_pick(self):
