@@ -318,8 +318,9 @@ class ThroughTheFarm(Farmed):
         seen = self.store.get(job["id"], with_prompt=True)["prompt"]["job"]      # job.json, as the machine wrote it
         self.assertEqual(sorted(seen["files"]), ["body", "garment"])
         garment, body = seen["files"]["garment"], seen["files"]["body"]
+        root = str(self.root).replace("\\", "/")       # as the farm writes a Windows machine's paths
         self.assertEqual((garment["files"], garment["numbers"], garment["ext"]),
-                         ([f"{self.root}/shows/xyz/.published/abc/abc_0010/geo/garment.usd"], None, "usd"))
+                         ([f"{root}/shows/xyz/.published/abc/abc_0010/geo/garment.usd"], None, "usd"))
         self.assertEqual(([os.path.basename(f) for f in body["files"]], body["numbers"], body["per_frame"]),
                          (["body.1001.obj", "body.1002.obj"], [1001, 1002], True))
         self.assertTrue(all(os.path.isfile(f) for f in garment["files"] + body["files"]))
