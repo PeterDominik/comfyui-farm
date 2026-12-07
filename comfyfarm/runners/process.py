@@ -259,6 +259,9 @@ class ProcessRunner:
                 spec = ES.load(name)
             except ES.SpecError:
                 continue                # the definition's own problem (broken), said once
+            if not ES.runs_here(spec):  # locked for another system: no install helps (NeDO's is Linux only)
+                return (f"the environment {spec.name} is for {ES.systems(spec.platforms)} only, and {self.name} runs "
+                        f"{ES.systems([sys.platform])}")
             have = EB.builds(self.envs_dir, spec.name)
             if have.current == spec.fingerprint and have.info.get(spec.fingerprint, {}).get("ok"):
                 continue

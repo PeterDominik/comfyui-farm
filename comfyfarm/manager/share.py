@@ -120,3 +120,17 @@ def release_fingerprint(cfg: Config, name: str, which: str) -> str:
     if not cfg.share.dir:
         raise R.ReleaseError("the manager has no bank (share.dir in config.yaml), so no releases")
     return R.find(Path(cfg.share.dir), name, which).fingerprint
+
+
+def release_systems(cfg: Config, name: str, fingerprint: str) -> list[str]:
+    """The systems a release in the bank is locked for, as agents tag themselves (linux,
+    windows): NeDO's environment is for Linux alone (decision 0276). None: any machine."""
+    import tomllib
+
+    from ..envs import release as R
+    from ..envs import spec as S
+    try:
+        text = (R.root(Path(cfg.share.dir)) / name / fingerprint / "pyproject.toml").read_text(encoding="utf-8")
+        return S.tags(S.platforms(tomllib.loads(text)))
+    except (OSError, ValueError):
+        return []                       # not there or unreadable: installing it says so

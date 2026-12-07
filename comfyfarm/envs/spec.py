@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +31,7 @@ class Spec:
     description: str = ""
     check: list[str] = field(default_factory=list)    # run in a build; "python" is the build's own
     locked: bool = False                # has its uv.lock
+    platforms: list[str] = field(default_factory=list)   # sys.platform values it is locked for; none: any
     fingerprint: str = ""               # of its files as they were read (fingerprint())
     stale: str | None = None            # why uv.lock doesn't match pyproject.toml (lock_differs())
 
@@ -62,8 +64,24 @@ def _spec(s: str | None) -> tuple:
 REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?\s*([^;]*?)\s*(?:;(.*))?$")
 
 
+def _from(src: dict | None, urls: dict | None = None) -> str | None:
+    """Where a dependency comes from when it isn't the default index: an index's URL, or a git
+    repository at one commit, tag or branch, written as uv writes it in its lock (`<url>?rev=<commit>`).
+    The same for pyproject.toml's `[tool.uv.sources]` entry and the lock's `requires-dist` one."""
+    if not isinstance(src, dict):
+        return None
+    if src.get("git"):
+        url = str(src["git"])
+        pin = next((f"{k}={src[k]}" for k in ("rev", "tag", "branch") if src.get(k)), None)
+        return "git+" + (url if "?" in url or not pin else f"{url}?{pin}")
+    if src.get("url"):
+        return str(src["url"])
+    index = src.get("index")
+    return (urls or {}).get(index, index) if index else None
+
+
 def _wanted(project: dict) -> dict:
-    """pyproject.toml's dependencies, keyed by name: (extras, specifier, marker, index URL)."""
+    """pyproject.toml's dependencies, keyed by name: (extras, specifier, marker, where from)."""
     uv = (project.get("tool") or {}).get("uv") or {}
     urls = {i.get("name"): i.get("url") for i in uv.get("index") or []}
     sources = uv.get("sources") or {}
@@ -74,10 +92,37 @@ def _wanted(project: dict) -> dict:
             raise SpecError(f"can't read the dependency {d!r} in pyproject.toml")
         name = _name(m.group(1))
         src = next((v for k, v in sources.items() if _name(k) == name), None)
-        index = urls.get(src.get("index")) if isinstance(src, dict) else None
         extras = tuple(sorted(_name(e) for e in (m.group(2) or "").split(",") if e.strip()))
-        out[name] = (extras, _spec(m.group(3)), _marker(m.group(4)), index)
+        out[name] = (extras, _spec(m.group(3)), _marker(m.group(4)), _from(src, urls))
     return out
+
+
+PLATFORM = re.compile(r"sys_platform\s*==\s*['\"]([a-z0-9]+)['\"]")
+
+
+def platforms(project: dict) -> list[str]:
+    """The systems pyproject.toml has uv lock the environment for (`[tool.uv] environments`),
+    as sys.platform says them: ['linux', 'win32']. None listed: any."""
+    envs = ((project.get("tool") or {}).get("uv") or {}).get("environments") or []
+    found = [m.group(1) for e in ([envs] if isinstance(envs, str) else envs) for m in [PLATFORM.search(str(e))] if m]
+    return sorted(set(found))
+
+
+def runs_here(spec, platform: str | None = None) -> bool:
+    """Whether the environment is locked for this machine's system."""
+    return not spec.platforms or (platform or sys.platform) in spec.platforms
+
+
+def tags(names: list[str]) -> list[str]:
+    """The systems as an agent tags itself with its own (agent.py: linux, windows): what the
+    manager compares, which knows machines by their tags."""
+    return sorted({{"win32": "windows"}.get(n, n) for n in names})
+
+
+def systems(names: list[str]) -> str:
+    """['linux', 'win32'] as a person says it: 'Linux and Windows'."""
+    said = [{"linux": "Linux", "win32": "Windows", "darwin": "macOS"}.get(n, n) for n in names]
+    return said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
 
 
 def lock_differs(project: dict, lock: dict) -> str | None:
@@ -94,7 +139,7 @@ def lock_differs(project: dict, lock: dict) -> str | None:
     if wanted and _spec(lock.get("requires-python")) != _spec(wanted):
         return f"it was made for Python {lock.get('requires-python')}, pyproject.toml asks for {wanted}"
     locked = {_name(r["name"]): (tuple(sorted(_name(e) for e in r.get("extras") or [])), _spec(r.get("specifier")),
-                                 _marker(r.get("marker")), r.get("index"))
+                                 _marker(r.get("marker")), _from(r))
               for r in (me.get("metadata") or {}).get("requires-dist") or []}
     asked = _wanted(project)
     for n in sorted(set(asked) | set(locked)):
@@ -104,7 +149,9 @@ def lock_differs(project: dict, lock: dict) -> str | None:
             return f"{n} is in the lock but no longer in pyproject.toml"
         if asked[n] != locked[n]:
             a, b = asked[n], locked[n]
-            what = "its index" if a[:3] == b[:3] else "its version" if a[1] != b[1] else "its extras or markers"
+            git = any(str(x or "").startswith("git+") for x in (a[3], b[3]))
+            what = ("the commit it comes from" if git else "its index") if a[:3] == b[:3] \
+                else "its version" if a[1] != b[1] else "its extras or markers"
             return f"{n} changed ({what})"
     return None
 
@@ -151,7 +198,8 @@ def load_dir(name: str, folder: Path) -> Spec:
     return Spec(name=name, folder=folder, python=version,
                 dependencies=list((project.get("project") or {}).get("dependencies") or []),
                 description=str((meta or {}).get("description") or "").strip(), check=check,
-                locked=(folder / "uv.lock").exists(), fingerprint=fingerprint(folder), stale=stale)
+                locked=(folder / "uv.lock").exists(), fingerprint=fingerprint(folder), stale=stale,
+                platforms=platforms(project))
 
 
 def names(root: Path | None = None) -> list[str]:

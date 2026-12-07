@@ -117,10 +117,19 @@ class Folders(unittest.TestCase):
                 spec = S.load(name)
                 project = tomllib.loads((spec.folder / "pyproject.toml").read_text(encoding="utf-8"))
                 indexes = project["tool"]["uv"].get("index", [])
-                # Never the studio's mirror (CLAUDE.md: package index), and torch only from PyTorch's.
+                # Never the studio's mirror (CLAUDE.md: package index), and torch only from PyTorch's:
+                # PyPI's torch for Windows has no CUDA. An environment for Linux alone may take
+                # PyPI's, whose Linux wheel is a CUDA build (decision 0276): its lock must show it.
                 self.assertTrue(any(i["url"] == B.PYPI and i.get("default") for i in indexes), indexes)
                 torch = project["tool"]["uv"].get("sources", {}).get("torch")
-                if any(d.startswith("torch") for d in spec.dependencies):
+                if any(d.startswith("torch") for d in spec.dependencies) and torch is None:
+                    self.assertEqual(spec.platforms, ["linux"], "torch from PyPI is for a Linux-only environment")
+                    lock = tomllib.loads((spec.folder / "uv.lock").read_text(encoding="utf-8"))
+                    [locked] = [p for p in lock["package"] if p["name"] == "torch"]
+                    self.assertEqual(locked["source"], {"registry": B.PYPI})
+                    self.assertTrue(any(d["name"].startswith("nvidia-cudnn-cu") for d in locked["dependencies"]),
+                                    "the locked torch isn't a CUDA build")
+                elif any(d.startswith("torch") for d in spec.dependencies):
                     by_name = {i["name"]: i for i in indexes}
                     self.assertTrue(by_name[torch["index"]]["url"].startswith("https://download.pytorch.org/whl/"))
                     self.assertTrue(by_name[torch["index"]].get("explicit"))
