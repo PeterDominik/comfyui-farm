@@ -168,7 +168,8 @@ Nuke's. One pull request a step:
    it `accepts:`; checked when the job is planned (it is there, its extension, its size, a
    cache's frames), shown in the submit summary, and given to a process in job.json's `files`.
    Process definitions only. Gate: a process job reads a geometry file from job.json, and a
-   wrong one is refused before it is queued.
+   wrong one is refused before it is queued. Built (decision 0264), with the gate in its tests;
+   on the pilot it is tried with step 3's `geo_test`.
 3. **The geometry kind of output.** `writes.geometry` with named outputs, each with a role
    (camera, points, mesh, cache) and an extension, one file or one a frame; named after the job,
    checked by their first bytes, with a record of what each holds (units, frames, counts) on the
