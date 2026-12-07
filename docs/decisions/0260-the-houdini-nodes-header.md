@@ -31,7 +31,7 @@ what Nuke's DAG dropped in 0258 as not professional. A Python panel could draw i
 - Not seen in Houdini yet: how the Heading and the Message look in Rodeo's Houdini. The tests check the
   templates the node is given.
 
-## Correction (PR 261)
+## Correction (PR 262)
 
 The first build passed the label type to `hou.LabelParmTemplate(...)` as `label_param_type=`. Houdini's
 constructor has no such keyword, so it raised, and nodes were made without their AI Farm folder (Peter,
