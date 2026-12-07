@@ -1,0 +1,74 @@
+# The farm's geometry adapter test (decision 0269): a small process that leaves the farm's
+# arrays (NumPy, metres, Y up) and lets the farm write the files from them: a mesh and a cache
+# as USD, a point cloud as PLY, and a camera as USD with a Nuke script beside it, all in the
+# studio's scene unit. It tries the `geo` runner environment and the adapter on a farm machine
+# end to end, and its files are what Houdini and Nuke open to see that the size is right.
+# It uses no GPU: it runs in `geo` itself, for its numpy.
+# Full reference: "Geometry the farm writes from arrays" in README.md.
+
+id: geo_adapt_test
+label: Geometry adapter test (process runner)
+description: >
+  Reads an OBJ and hands its points and faces to the farm as arrays in metres; the farm writes
+  them as a USD mesh, a PLY point cloud and a USD camera with a Nuke script, in the studio's
+  scene unit. With "Frames" above 0 it also writes a USD cache of that many frames, the mesh
+  swaying up and down, and the camera circles the mesh once. A test of the farm's geometry
+  adapters, not for shots.
+tag: geoadapt                   # in the output file names: <source>.geoadapt_vNNN.<output>.<ext>
+task: tests                     # in the menus: Provider > Task > Workflow (workflows/tasks.yaml)
+hidden: true                    # a test of the farm: not in artists' menus (the dashboard and CLI run it)
+class: interactive
+limits: {max_minutes: 10}
+models: []                      # it loads no model weights (decision 0044)
+publish: false                  # nothing to publish: geometry is published through Houdini, later (0263)
+shotgrid: false                 # not in ShotGrid's right-click menu
+
+params:
+  geometry:
+    type: input
+    takes: geometry
+    accepts: [obj]
+    label: Geometry (OBJ)
+    required: true              # the only input, and required: it names the outputs and says their show and shot
+    max_gb: 1
+    help: >
+      An OBJ on show storage, e.g. /rdo/shows/<show>/.../<shot>/geo/cube.obj. Its numbers are
+      taken as scene units, so the files the farm writes are the size the OBJ is.
+
+  frames:
+    type: int
+    label: Frames
+    default: 0
+    min: 0
+    max: 240
+    help: >
+      Above 0, a cache of this many frames is written too, numbered from the studio's first
+      frame (1001), and the camera circles the mesh over them.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The files go into a folder named after the shot inside this one. Leave empty for the
+      show's renders folder. Never inside .published.
+
+# Each is written by the farm from the arrays the run leaves (adapt: {from: arrays}).
+writes:
+  geometry:
+    mesh: {role: mesh, ext: usd, adapt: {from: arrays}}
+    cloud: {role: points, ext: ply, adapt: {from: arrays}}
+    camera: {role: camera, ext: usd, also: [nk], adapt: {from: arrays}}
+    cache: {role: cache, ext: usd, required: false, adapt: {from: arrays}}      # only with Frames above 0
+
+# Its reference job (README, Evals; decision 0053): a cube in, and its mesh, its cloud, its
+# camera with a Nuke script and two frames of cache out.
+eval:
+  inputs: {geometry: eval/cube.obj}
+  params: {frames: 2}
+  checks:
+    files: {usd: 3, ply: 1, nk: 1}
+
+runner:
+  type: process
+  environment: geo              # environments/geo: its numpy here, and the farm's adapter after the run
+  command: [python, "{definition}/run.py"]
