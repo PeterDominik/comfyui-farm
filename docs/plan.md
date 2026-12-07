@@ -174,7 +174,8 @@ Nuke's. One pull request a step:
    (camera, points, mesh, cache) and an extension, one file or one a frame; named after the job,
    checked by their first bytes, with a record of what each holds (units, frames, counts) on the
    job's card. Gate: `geo_test`, a test process, takes an OBJ on the pilot and writes a point
-   cloud and a mesh the dashboard lists.
+   cloud and a mesh the dashboard lists. Built (decision 0265), with `geo_test` and its eval;
+   left: its gate on a Linux and a Windows pilot machine (README, The geometry test).
 4. **The `geo` environment and the output adapters.** `environments/geo` (usd-core, numpy,
    trimesh) as a release; the agent runs an adapter in it after the run, which writes USD or PLY
    in the studio's units from the arrays a process left. Gate: Houdini opens the USD at the
