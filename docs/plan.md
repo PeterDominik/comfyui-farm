@@ -152,6 +152,45 @@ farm, like LTX.
   metres; and a point cloud or mesh of a frame. These are new kinds of output (a camera Nuke can read, `.ply` or `.glb`)
   and need a look at how far a shot's frames fit on a 24 GB card. A spike first, on `rnd`.
 
+On 6 December, with item 7's spike run on both cards (#176 to #179), Peter set what comes before
+"then steps 7, 8, 10 and 11": first how the farm handles files that are not images, below; then
+Depth Anything 3 finished on it, keeping all four outputs (camera, point cloud, mesh, depth in
+metres); then NVIDIA's NeDO cloth solver ([zhojyu/nedo](https://github.com/zhojyu/nedo)), the
+first job that takes geometry in. Steps 7, 10 and 11 follow.
+
+Files that are not images (Peter, 6 December; decision 0263). Geometry, caches and cameras go in
+and out of a job in three layers, each of use without the next: files passed through with a type
+the farm checks; adapters in a runner environment that turn a file into arrays and back, with USD
+as the farm's interchange format; and publishing through a Houdini graph, as images go through
+Nuke's. One pull request a step:
+1. **The decision.** The record, and these steps. Gate: reviewed.
+2. **Inputs.** An input that `takes: geometry`, `cache`, `camera` or `file`, with the extensions
+   it `accepts:`; checked when the job is planned (it is there, its extension, its size, a
+   cache's frames), shown in the submit summary, and given to a process in job.json's `files`.
+   Process definitions only. Gate: a process job reads a geometry file from job.json, and a
+   wrong one is refused before it is queued.
+3. **The geometry kind of output.** `writes.geometry` with named outputs, each with a role
+   (camera, points, mesh, cache) and an extension, one file or one a frame; named after the job,
+   checked by their first bytes, with a record of what each holds (units, frames, counts) on the
+   job's card. Gate: `geo_test`, a test process, takes an OBJ on the pilot and writes a point
+   cloud and a mesh the dashboard lists.
+4. **The `geo` environment and the output adapters.** `environments/geo` (usd-core, numpy,
+   trimesh) as a release; the agent runs an adapter in it after the run, which writes USD or PLY
+   in the studio's units from the arrays a process left. Gate: Houdini opens the USD at the
+   right size, and the builder's test finds usd-core's wheels for the farm's Python.
+5. **Depth Anything 3's 3D half, finished.** The camera as USD beside its .nk, the point cloud
+   as PLY, a frame's mesh as USD, and depth in metres: DA3-Base's shot scaled once by
+   DA3Metric-Large's depth of sampled frames. Gate: Peter loads the four in Houdini and Nuke
+   and they line up.
+6. **Publishing through a Houdini graph.** The farm's files loaded into a .hip template by
+   `update_and_render_houdini`, or a graph of the farm's, which writes the publish in the
+   pipeline's format (a camera and a cache as Alembic). A dry run on Rodeo's network first;
+   Peter builds the templates, as he built Nuke's. Gate: a job's camera published to a shot.
+7. **Input adapters, geometry on the Houdini node, and NeDO.** The node exports USD at submit;
+   an adapter gives a process arrays; NeDO as a process on `rnd` (its weights are not cleared
+   for production). Gate: a garment and a body cache from Houdini come back simulated.
+8. **Nuke's load-back.** A job's camera and point cloud read into the script from the panel.
+
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
 alike. A model whose licence comes with using it through a provider's API may go to
@@ -643,3 +682,8 @@ Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Clou
   again, Batch, the Queue and Admin the window's full width, and the queue's Provider before its
   Workflow; Select all and Invert among an Automate's picked shots; Submit's workflow cards two rows
   a page; and Batch's Variations as a table whose every row is one job, with Publish when done.
+
+  Depth Anything 3's 3D half ran on both cards (the 3090 after #179, its depth head 8 frames at a
+  time), and Peter keeps all four outputs. Before it is finished, files that are not images get
+  their design (above; decision 0263), agreed with Peter on 6 December from the questions the
+  design asked him: what Rodeo publishes for geometry, the unit, and which client comes first.
