@@ -125,6 +125,13 @@ class FourthRound(unittest.TestCase):
         self.assertIn("opacity: .45;", fade)
         self.assertIn("#batchTable .b-stick, #batchTable .b-end { background: var(--sunk); }", self.css)
 
+    def test_batchs_state_is_not_pinned(self):
+        # Decision 0256: pinned on the right, State covered the Writes and Description cells it scrolled past.
+        self.assertIn("#batchTable .b-end { background: var(--panel); }", self.css)
+        self.assertNotRegex(self.css, r"\.b-end \{[^}]*position: sticky")
+        self.assertIn("#batchTable .b-statebox { width: 320px;", self.css)
+        self.assertIn('<div class="b-statebox">', (STATIC / "batch.js").read_text(encoding="utf-8"))
+
     def test_no_circle_rule_for_any_num(self):                 # Usage's and Spend's number cells are .num
         self.assertNotIn("\n  .num {", self.css)
 
