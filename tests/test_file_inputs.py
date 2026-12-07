@@ -194,7 +194,7 @@ class Head(unittest.TestCase):
                               "accepts: [usd, obj]"], bad)
         self.assertEqual(self.problems({"g": {**GARMENT, "frames": {"max": 10}, "match": "plate"}}), [
             f"param g: {k} isn't something an input that takes geometry has (type, takes, accepts, label, help, "
-            f"required, primary, max_gb)" for k in ("frames", "match")])
+            f"required, primary, max_gb, adapt)" for k in ("frames", "match")])
         self.assertEqual(self.problems({"g": {**GARMENT, "max_gb": 0}}),
                          ["param g: max_gb 0 isn't a size in GB, e.g. max_gb: 4"])
 
@@ -248,10 +248,11 @@ class Head(unittest.TestCase):
         self.assertFalse(folder.joinpath("run.py").exists())
 
     def test_no_other_definition_in_the_repo_changed(self):
-        """Only the farm's two geometry tests take such an input yet (decisions 0265, 0269), so
-        each other keeps the request it made before."""
+        """Only the farm's three geometry tests take such an input yet (decisions 0265, 0269,
+        0273), so each other keeps the request it made before."""
         registry = DefinitionRegistry(REPO / "workflows")
-        self.assertEqual([n for n, wf in registry.workflows.items() if wf.files], ["geo_adapt_test", "geo_test"])
+        self.assertEqual([n for n, wf in registry.workflows.items() if wf.files],
+                         ["geo_adapt_test", "geo_read_test", "geo_test"])
         wf = registry.workflows["gpu_test"]
         self.assertNotIn("files", wf.request({}, None, "/out"))
         self.assertNotIn("file_takes", json.dumps(wf.schema()))

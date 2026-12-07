@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from . import adapters
 from . import artifacts as A
 from . import catalog as C
 from .fileio import files as F
@@ -503,7 +504,12 @@ TAKES = ("image", "images", "video")
 # file the run reads as it is (fileio/files.py). In here its param has the type `file`, so
 # nothing that handles image inputs meets it.
 FILE_TAKES = ("geometry", "cache", "camera", "file")
-FILE_KEYS = ("type", "takes", "accepts", "label", "help", "required", "primary", "max_gb")
+FILE_KEYS = ("type", "takes", "accepts", "label", "help", "required", "primary", "max_gb", "adapt")
+# `adapt: {to: arrays}` on one (decision 0273): the farm reads the file before the run, in the
+# adapters' environment, and the run gets the farm's arrays beside the file's path. For the
+# kinds the adapter reads (comfyfarm/adapters/geometry_in.py), in every format the farm knows.
+ADAPTED = {"to": "arrays"}
+ADAPTS = ("geometry", "cache", "camera")
 
 
 def file_input(spec) -> bool:
@@ -560,13 +566,15 @@ class FilePort:
 
     With no image input, one of them names the outputs and says their show and shot, as a
     primary image input does: the one marked `primary`, or the only one when it is required.
-    max_gb: the largest file the definition takes."""
+    max_gb: the largest file the definition takes. adapt: {to: arrays} has the farm read it
+    into its arrays for the run (decision 0273)."""
     name: str                       # its param
     takes: str = "file"
     accepts: Any = None             # as the definition says it; None: its kind's (fileio.files.FORMATS)
     primary: bool = False
     required: bool = False
     max_gb: Any = None
+    adapt: Any = None               # as the definition says it; None: the run reads the file itself
     extra: list = field(default_factory=list)       # keys of an image input, which it doesn't have
 
     @property
@@ -749,7 +757,7 @@ class Definition:
         # The inputs that are not images (decision 0264), each a file the run reads as it is.
         self.files: dict[str, FilePort] = {
             n: FilePort(n, takes=p["takes"], accepts=p.get("accepts"), primary=bool(p.get("primary", False)),
-                        required=bool(p.get("required", False)), max_gb=p.get("max_gb"),
+                        required=bool(p.get("required", False)), max_gb=p.get("max_gb"), adapt=p.get("adapt"),
                         extra=sorted(k for k in p if k not in FILE_KEYS))
             for n, p in (m.get("params") or {}).items() if file_input(p)}
         for pname, p in (m.get("params") or {}).items():
@@ -846,9 +854,11 @@ class Definition:
     @property
     def environments(self) -> list[str]:
         """The runner environments a job of it needs built on its machine: a process's own
-        (runner.environment), and those its outputs are written in (decision 0269)."""
+        (runner.environment), those its outputs are written in (decision 0269), and the
+        adapters' when the farm reads one of its inputs for it (decision 0273)."""
         own = str((self.process or {}).get("environment") or "")
-        return [*([own] if own else []), *(e for e in A.environments(self) if e != own)]
+        more = [*A.environments(self), *([adapters.ENVIRONMENT] if any(f.adapt for f in self.files.values()) else [])]
+        return [*([own] if own else []), *dict.fromkeys(e for e in more if e != own)]
 
     @property
     def output_folder_param(self) -> str | None:
@@ -1210,6 +1220,12 @@ class Definition:
             g = f.max_gb
             if g is not None and (isinstance(g, bool) or not isinstance(g, (int, float)) or g <= 0):
                 problems.append(f"{where}: max_gb {g!r} isn't a size in GB, e.g. max_gb: 4")
+            if f.adapt is not None and f.adapt != ADAPTED:
+                problems.append(f"{where}: adapt says what the farm reads the file into for the run, and it knows "
+                                f"only adapt: {{to: arrays}}")
+            elif f.adapt is not None and f.takes not in ADAPTS:
+                problems.append(f"{where}: adapt: the farm reads geometry, a cache or a camera into arrays, not an "
+                                f"input that takes {f.takes}")
             if f.primary and self.ports:
                 problems.append(f"{where}: an image input names the outputs here; primary is for a definition with "
                                 f"no image input")
