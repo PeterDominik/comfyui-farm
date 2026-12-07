@@ -88,4 +88,8 @@ Changing that touches the graph in the bank, the dispatch rules and the node's f
   wants fewer sets the playbar, or edits the frames after the path.
 - The Houdini dispatch node can't take geometry yet: a geometry workflow doesn't appear as a node (0208's rule
   on image inputs stands). That is the next pull request of step 7.
+- The farm's geometry tests are hidden from the panels' menus (0054), so no workflow the panels list has such an
+  input until NeDO is there. Until then the export is run from Houdini's Python shell
+  (`comfyfarm_export.export(hou.selectedNodes()[0], "geometry")`) and its file given to `geo_read_test` on the
+  dashboard.
 - Nuke's panel gets the row with **Browse…** only.
