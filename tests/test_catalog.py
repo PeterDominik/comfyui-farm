@@ -347,7 +347,8 @@ class TreeTests(unittest.TestCase):
             "name": "sam3_ltx_alpha", "label": "SAM3 x LTX alpha (one subject)",
             "description": reg.workflows["sam3_ltx_alpha"].description, "task": "masking",
             "provider": "comfyui-local", "family": None, "offsite": False, "hidden": False, "thumbnail": True, "enabled": True,
-            "problems": [], "allowed": True, "reason": None, "rule": None, "siblings": []})
+            "problems": [], "allowed": True, "reason": None, "rule": None, "production": True,
+            "production_reason": None, "siblings": []})
         self.assertTrue(tree[1]["tasks"][0]["workflows"][0]["hidden"])
 
     def test_by_label_and_in_the_catalogues_order(self):
@@ -364,6 +365,17 @@ class TreeTests(unittest.TestCase):
         a, b = tree[0]["tasks"][0]["workflows"]
         self.assertEqual((a["allowed"], a["reason"], a["rule"]), (True, None, None))
         self.assertEqual((b["allowed"], b["reason"], b["rule"]), (False, "b can't run for show x: no.", "x-rule"))
+
+    def test_each_says_whether_production_may_run_it(self):
+        """Decision 0267: the licence rules' answer for a production show, beside the show's own."""
+        cat = C.load()
+        tree = cat.tree([defn("a", task="video"), defn("b", task="video")],
+                        production=lambda wf: "b uses x, licensed nc: no. (Policy rule p.)" if wf.name == "b" else None)
+        a, b = tree[0]["tasks"][0]["workflows"]
+        self.assertEqual((a["production"], a["production_reason"]), (True, None))
+        self.assertEqual((b["production"], b["production_reason"]), (False, "b uses x, licensed nc: no. (Policy rule p.)"))
+        self.assertTrue(b["allowed"])                       # the show's own rules are a separate answer
+        self.assertTrue(all(w["production"] for w in cat.tree([defn("c", task="video")])[0]["tasks"][0]["workflows"]))
 
     def test_siblings_are_the_same_family_elsewhere(self):
         cat = C.load()

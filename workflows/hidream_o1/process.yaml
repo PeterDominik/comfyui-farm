@@ -17,10 +17,10 @@ tag: hidreamo1                  # in the output file names: <source>.hidreamo1_v
 task: image-edit                # in the menus: ComfyUI Local > Image edit > HiDream O1 Full Image generation
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. hidream-o1-license: not
-# confirmed when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. HiDream-O1 is MIT: cleared
+# (licence review, 7 December 2026).
 models:
-  - {file: HiDream/hidream_o1_image_bf16.safetensors, licence: hidream-o1-license}
+  - {file: HiDream/hidream_o1_image_bf16.safetensors, licence: mit}
   - {file: Gemma/gemma4_e4b_it_fp8_scaled.safetensors, licence: apache-2.0}
 
 params:

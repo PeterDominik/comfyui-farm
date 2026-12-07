@@ -17,8 +17,8 @@ task: image-create              # in the menus: ComfyUI Local > Image create > P
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Gemma Terms of Use (the text encoder): commercial
-# use with a prohibited-use policy, not yet in the allow list. pixeldit-license: not confirmed when
-# ported, so rnd only until reviewed.
+# use with a prohibited-use policy: cleared (licence review, 7 December 2026). pixeldit-license: not
+# confirmed when ported, so rnd only until reviewed.
 models:
   - {file: Gemma/gemma_2_2b_it_elm_bf16.safetensors, licence: gemma-terms}
   - {file: PixelDiT/pixeldit_1300m_1024px_bf16.safetensors, licence: pixeldit-license}

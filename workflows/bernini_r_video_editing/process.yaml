@@ -18,14 +18,14 @@ task: video                     # in the menus: ComfyUI Local > Video > Bernini-
 work_resolution: 1920           # longer side over this is scaled down first (decision 0072)
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. bernini-r-license: not
-# confirmed when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. Bernini-R is ByteDance's,
+# Apache-2.0: cleared (licence review, 7 December 2026).
 models:
   - {file: umt5_xxl_fp8_e4m3fn_scaled.safetensors, licence: apache-2.0}
   - {file: WAN/Wan2_1_VAE_bf16.safetensors, licence: apache-2.0}
   - {file: WAN/lightx2v_T2V_14B_cfg_step_distill_v2_lora_rank64_bf16.safetensors, licence: apache-2.0}
-  - {file: wan2.2_bernini_r_high_noise_fp8_scaled.safetensors, licence: bernini-r-license}
-  - {file: wan2.2_bernini_r_low_noise_fp8_scaled.safetensors, licence: bernini-r-license}
+  - {file: wan2.2_bernini_r_high_noise_fp8_scaled.safetensors, licence: apache-2.0}
+  - {file: wan2.2_bernini_r_low_noise_fp8_scaled.safetensors, licence: apache-2.0}
 
 params:
   input:

@@ -17,10 +17,10 @@ tag: longcattexttoi             # in the output file names: <source>.longcattext
 task: image-create              # in the menus: ComfyUI Local > Image create > LongCat Image Text to Image
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. longcat-image-license: not
-# confirmed when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. LongCat-Image is Apache-2.0:
+# cleared (licence review, 7 December 2026).
 models:
-  - {file: longcat_image_bf16.safetensors, licence: longcat-image-license}
+  - {file: longcat_image_bf16.safetensors, licence: apache-2.0}
   - {file: Qwen/qwen_2.5_vl_7b_fp8_scaled.safetensors, licence: apache-2.0}
   - {file: Flux/ae.safetensors, licence: apache-2.0}
 

@@ -16,8 +16,8 @@ tag: zimageturbo2ku             # in the output file names: <source>.zimageturbo
 task: image-upscale             # in the menus: ComfyUI Local > Image upscale > Z-Image-Turbo 2K upscaler
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. BSD-3-Clause: open, not yet in
-# the allow list.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. BSD-3-Clause: cleared (licence
+# review, 7 December 2026).
 models:
   - {file: Z-Image/z_image_turbo_bf16.safetensors, licence: apache-2.0}
   - {file: Qwen/qwen_3_4b.safetensors, licence: apache-2.0}

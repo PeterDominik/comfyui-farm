@@ -544,8 +544,9 @@ class Farm:
     def catalogue(self, show: str | None, hidden: bool = False) -> dict:
         """GET /api/v1/catalog: the menus, Provider > Task > Workflow, for a show (decision
         0054, catalog.py). Each workflow says whether the policy in force lets the show use
-        it, and if not, why: a refused one stays in the menus, marked. `hidden`: the hidden
-        definitions too (the dashboard)."""
+        it, and if not, why: a refused one stays in the menus, marked. Each also says whether
+        the licence rules let a production show use it (`production`, decision 0267), which is
+        all the Nuke and Houdini menus list. `hidden`: the hidden definitions too (the dashboard)."""
         cat = C.current()
 
         def refusal(wf) -> tuple[str, str | None] | None:
@@ -556,8 +557,11 @@ class Farm:
                 return str(e), e.rule
             return None
 
+        def off_production(wf) -> str | None:
+            return self.policy.production(wf.name, wf.models if wf.models_listed else None)
+
         on = [wf for wf in self.registry.workflows.values() if not self.provider_off(wf)]    # switched on only
-        return {"show": show, "providers": cat.tree(on, refusal, hidden),
+        return {"show": show, "providers": cat.tree(on, refusal, hidden, production=off_production),
                 "errors": list(cat.errors), "load_errors": dict(self.registry.load_errors)}
 
     def policy_view(self) -> dict:
