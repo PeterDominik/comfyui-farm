@@ -218,6 +218,21 @@ class Node:
         pass
 
 
+class label_template(template("LabelParmTemplate")):  # noqa: N801  as hou names it
+    """Houdini's constructor: only these keywords (a TypeError for any other, as Houdini's own)."""
+    KEYWORDS = {"column_labels", "is_hidden", "is_label_hidden", "join_with_next", "help", "tags"}
+
+    def __init__(self, name, *a, **kw):
+        unknown = set(kw) - self.KEYWORDS
+        if unknown:
+            raise TypeError(f"LabelParmTemplate() got unexpected keywords {sorted(unknown)}")
+        super().__init__(name, *a, **kw)
+        self.type = "label"
+
+    def setLabelParmType(self, kind):  # noqa: N802
+        self.type = kind
+
+
 def fake_hou():
     h = types.ModuleType("hou")
     h.nodes, h.created = {}, []
@@ -228,6 +243,8 @@ def fake_hou():
     for name in ("MenuParmTemplate", "StringParmTemplate", "LabelParmTemplate", "FolderParmTemplate",
                  "ToggleParmTemplate", "IntParmTemplate", "FloatParmTemplate", "ButtonParmTemplate"):
         setattr(h, name, template(name))
+    h.LabelParmTemplate = label_template
+    h.labelParmType = types.SimpleNamespace(Heading="heading", Label="label", Message="message")
     h.stringParmType = types.SimpleNamespace(NodeReference=1, FileReference=2)
     h.fileType = types.SimpleNamespace(Directory=1)
     h.menuType = types.SimpleNamespace(StringReplace=1)
@@ -559,6 +576,7 @@ class Form(FormBase):
         self.assertEqual((name.args[0], name.kw["column_labels"]), ("", ("SAM3 mask",)))
         lines = desc.kw["column_labels"][0].split("\n")
         self.assertEqual((len(lines), " ".join(lines)), (2, SAM3["description"]))      # broken, not cut
+        self.assertEqual((name.type, desc.type), ("heading", "message"))
         self.assertTrue(all(len(line) <= R.WRAP for line in R.header_texts("x", "word " * 60)[1].split("\n")))
         self.assertEqual(R.header_texts("x", None), ("x", ""))
         plain = R._header(R.H._hou(), "Plain", "")                      # no description: the name alone
