@@ -17,8 +17,8 @@ task: image-edit                # in the menus: ComfyUI Local > Image edit > HiD
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. Llama 3.1 Community Licence
-# (the text encoder): commercial use under 700M monthly users, not yet in the allow list. MIT:
-# cleared.
+# (the text encoder): commercial use under 700M monthly users: cleared (licence review, 7 December
+# 2026). MIT: cleared.
 models:
   - {file: HiDream/hidream_e1_1_bf16.safetensors, licence: mit}
   - {file: HiDream/clip_g_hidream.safetensors, licence: mit}

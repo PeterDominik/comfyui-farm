@@ -19,12 +19,12 @@ tag: booguimage01tu             # in the output file names: <source>.booguimage0
 task: image-create              # in the menus: ComfyUI Local > Image create > Boogu Turbo Text to Image
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
-# clear for production keep the workflow on rnd. Apache-2.0: cleared. boogu-license: not confirmed
-# when ported, so rnd only until reviewed.
+# clear for production keep the workflow on rnd. Apache-2.0: cleared. Boogu-Image is Apache-2.0 (its
+# makers call it a research release): cleared (licence review, 7 December 2026).
 models:
   - {file: Qwen/qwen3vl_8b_fp8_scaled.safetensors, licence: apache-2.0}
   - {file: Flux/ae.safetensors, licence: apache-2.0}
-  - {file: boogu_image_turbo_fp8_scaled.safetensors, licence: boogu-license}
+  - {file: boogu_image_turbo_fp8_scaled.safetensors, licence: apache-2.0}
 
 params:
   prompt:

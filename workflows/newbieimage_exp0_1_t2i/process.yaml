@@ -18,8 +18,9 @@ task: image-create              # in the menus: ComfyUI Local > Image create > N
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. CC BY-NC 4.0: non-commercial:
-# rnd only. Gemma Terms of Use (the text encoder): commercial use with a prohibited-use policy, not
-# yet in the allow list. newbie-license: not confirmed when ported, so rnd only until reviewed.
+# rnd only. Gemma Terms of Use (the text encoder): commercial use with a prohibited-use policy:
+# cleared (licence review, 7 December 2026). newbie-license: not confirmed when ported, so rnd only
+# until reviewed.
 models:
   - {file: NewBie-Image-Exp0.1-bf16.safetensors, licence: newbie-license}
   - {file: Flux/ae.safetensors, licence: apache-2.0}

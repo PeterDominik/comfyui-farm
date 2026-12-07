@@ -67,6 +67,13 @@ licences:
       - google-via-fal          # Google's models through fal.ai: licensed with the API's use
       - fal-commercial          # fal.ai's licence type for a model it serves commercially
       - griptape-cloud          # a model run by Rodeo's own Griptape Cloud account (Peter, 3 December)
+      # The licence review of every local model (7 December 2026, docs/licences.md): open licences with
+      # use-based restrictions and no revenue cap at Rodeo's size.
+      - bsd-3-clause            # RealESRGAN, RAFT
+      - llama-3.1-community     # HiDream I1's text encoder: a licence only past 700M monthly users
+      - gemma-terms             # Gemma 2 and 3 text encoders: Google's prohibited-use policy
+      - creativeml-openrail-m   # Stable Diffusion 1.5 (its VAE): use-based restrictions
+      - openrail++              # SDXL base: use-based restrictions
     reason: Production shows use only models whose licence is cleared for Rodeo; the others run on rnd only
 
   - name: no-licence-rodeo-lacks

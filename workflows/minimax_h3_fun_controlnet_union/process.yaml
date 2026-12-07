@@ -20,8 +20,8 @@ work_resolution: 1920           # longer side over this is scaled down first (de
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. MiniMax H3 licence: excludes
-# some territories (US, EU): rnd only until reviewed. sdpose-license: not confirmed when ported, so
-# rnd only until reviewed.
+# some territories (US, EU): rnd only until reviewed. SDPose is MIT, on Stable Diffusion 2: cleared
+# (licence review, 7 December 2026).
 models:
   - {file: minimax_h3_video_vae_int8_convrot.safetensors, licence: minimax-h3-license}
   - {file: minimax_h3_audio_vae_fp32.safetensors, licence: minimax-h3-license}
@@ -29,7 +29,7 @@ models:
   - {file: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors, licence: minimax-h3-license}
   - {file: minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors, licence: minimax-h3-license}
   - {file: minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors, licence: minimax-h3-license}
-  - {file: sdpose_wholebody_fp16.safetensors, licence: sdpose-license}
+  - {file: sdpose_wholebody_fp16.safetensors, licence: mit}
   - {file: rt_detr_v4-x-hgnet_fp16.safetensors, licence: apache-2.0}
 
 params:

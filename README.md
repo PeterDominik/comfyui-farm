@@ -1629,7 +1629,9 @@ policy:
 
 - **Rodeo's licence rules** (decision 0070) are in `policy.example.yaml`: production shows
   take only models whose licence is cleared for Rodeo (`production-cleared-licences`: Apache-2.0,
-  MIT, Meta's SAM License, and models licensed with their use through a provider's API); the
+  MIT, Meta's SAM License, BSD-3-Clause, the Llama 3.1 and Gemma terms, the OpenRAIL-M licences,
+  and models licensed with their use through a provider's API; every local licence and what it
+  clears is in `docs/licences.md`); the
   others, CHORD's research-only weights among them, run on `rnd` only; LTX-2.x runs on no show
   (`no-licence-rodeo-lacks`: it needs a paid licence Rodeo doesn't hold); and a definition that
   doesn't list its models is refused (`unlisted_models: deny`). Every definition in the repo
