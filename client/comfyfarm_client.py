@@ -453,6 +453,14 @@ def outputs_of(job: dict, posix: bool | None = None) -> list:
     def seen(d: dict, key: str):
         return (d.get(key + "_posix") if posix else None) or d.get(key)
 
+    def seen_each(d: dict, key: str) -> list:
+        """A list of paths: each in its Linux form where it has one, else as written (a path the
+        farm's mappings don't cover has none, and an older farm gives no Linux forms)."""
+        plain, mapped = d.get(key) or [], (d.get(key + "_posix") if posix else None) or []
+        each = [(mapped[n] if n < len(mapped) else None) or (plain[n] if n < len(plain) else None)
+                for n in range(max(len(plain), len(mapped)))]
+        return [path for path in each if path]
+
     def item(kind, name, path, **more):
         path = path.replace("\\", "/")
         return dict({"kind": kind, "name": name, "path": path, "ext": _ext(path), "first": None, "last": None}, **more)
@@ -470,13 +478,11 @@ def outputs_of(job: dict, posix: bool | None = None) -> list:
         path = seen(r, "file")
         if not path or r.get("role") not in OUTPUT_WORDS:
             continue
-        also = (r.get("also_posix") if posix else None) or r.get("also") or []
         items.append(item(r["role"], r.get("name") or "", path, first=r.get("first"), last=r.get("last"),
                           per_frame="%" in os.path.basename(path),
-                          also={_ext(a): a.replace("\\", "/") for a in also}))
+                          also={_ext(a): a.replace("\\", "/") for a in seen_each(r, "also")}))
     for written in ("movie", "file", "model"):
-        d = out.get(written) or {}
-        for path in (d.get("files_posix") if posix else None) or d.get("files") or []:
+        for path in seen_each(out.get(written) or {}, "files"):
             ext = _ext(path)
             kind = "movie" if written == "movie" or ext in MOVIES else "file" if written == "model" \
                 else "image" if ext in IMAGES else "mesh" if ext in GEOMETRY else "file"
