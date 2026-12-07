@@ -966,6 +966,20 @@ class ClientOutputs(unittest.TestCase):
         self.assertEqual(farm.outputs_of({"outputs": {"file": {"files": ["/o/a.usd"]}}}, posix=True)[0]["path"], "/o/a.usd")
         self.assertEqual(farm.outputs_of({"outputs": None}), [])
 
+    def test_a_path_with_no_linux_form_is_read_as_written(self):
+        """A file outside the farm's path mappings (a Windows machine's own disk) has no Linux
+        form: the farm says None for it, in a list too, and the path as written is used."""
+        out = {"geometry": {"outputs": [
+                   {"name": "camera", "role": "camera", "ext": "usd", "file": "D:\\o\\s.camera.usd", "file_posix": None,
+                    "also": ["D:\\o\\s.camera.nk"], "also_posix": [None]}]},
+               "file": {"files": ["D:\\o\\s.json", "//srv/o/s.glb"], "files_posix": [None, "/o/s.glb"]}}
+        for posix in (True, False):
+            items = farm.outputs_of({"status": "done", "outputs": out}, posix=posix)
+            self.assertEqual([(i["kind"], i["path"]) for i in items],
+                             [("camera", "D:/o/s.camera.usd"), ("file", "D:/o/s.json"),
+                              ("mesh", "/o/s.glb" if posix else "//srv/o/s.glb")])
+            self.assertEqual(items[0]["also"], {"nk": "D:/o/s.camera.nk"})
+
     def test_a_texture_jobs_maps_stand_for_its_frames(self):
         maps = {"color01": {"pattern": "//srv/t/c.%04d.exr", "pattern_posix": "/t/c.%04d.exr", "first": 1001,
                             "last": 1011, "files": 3},
