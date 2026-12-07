@@ -56,9 +56,10 @@ class TheSection(unittest.TestCase):
     def test_the_farms_evals_load(self):
         reg = DefinitionRegistry(REPO / "workflows")
         self.assertEqual(reg.load_errors, {})
-        gpu, chord = reg.workflows["gpu_test"], reg.workflows["chord_pbr"]
-        self.assertEqual((gpu.head_problems, chord.head_problems), ([], []))
+        gpu, chord, geo = reg.workflows["gpu_test"], reg.workflows["chord_pbr"], reg.workflows["geo_test"]
+        self.assertEqual((gpu.head_problems, chord.head_problems, geo.head_problems), ([], [], []))
         self.assertEqual(gpu.eval_files(), ["eval/input.png", "eval/expected.png"])
+        self.assertEqual(geo.eval_files(), ["eval/cube.obj"])           # an input that isn't an image (0264)
         self.assertEqual(chord.eval_files(), ["eval/diffuse.1001.png"])
         self.assertEqual(gpu.eval["checks"]["like"][0]["max_error"], 0.002)
 
@@ -226,8 +227,8 @@ class AnEval(Manager):
 
 
 class Rollouts(Manager):
-    """A rollout of gpu-test, the environment gpu_test runs in, with what the machines report
-    set by hand."""
+    """A rollout of gpu-test, the environment gpu_test and geo_test run in, with what the
+    machines report set by hand."""
 
     def setUp(self, gate=True):
         super().setUp(gate)
@@ -240,19 +241,26 @@ class Rollouts(Manager):
     def evals_of(self, m) -> list[str]:
         return self.desk.rollouts.recent(1)[0]["eval_jobs"].get(m) or []
 
+    def eval_of(self, m, definition) -> str:
+        [ev] = [e for e in self.evals_of(m) if self.store.get(e)["workflow"] == definition]
+        return ev
+
     def test_each_machine_drained_evaluated_then_given_jobs_again(self):
         r = self.desk.rollouts.start("gpu-test", "new", None, "peter")
-        self.assertEqual(r["evals"], ["gpu_test"])
+        self.assertEqual(r["evals"], ["geo_test", "gpu_test"])                    # every definition run in it
         self.assertEqual(self.desk.drained[A6000]["by"], f"rollout {r['id']}")    # before it has the release
         self.assertNotIn(W5090, self.desk.drained)
         self.has(A6000, "new")
         self.desk.rollouts.tick()
-        [ev] = self.evals_of(A6000)
+        geo, ev = self.evals_of(A6000)
         job = self.store.get(ev)
         self.assertEqual((job["info"]["eval"]["machine"], job["info"]["eval"]["for"]), (A6000, f"rollout {r['id']}"))
         self.desk.rollouts.tick()
-        self.assertEqual(self.desk.rollouts.recent(1)[0]["step"], 0)            # waits for it
+        self.assertEqual(self.desk.rollouts.recent(1)[0]["step"], 0)            # waits for them
         self.ends(ev, "done")
+        self.desk.rollouts.tick()
+        self.assertEqual(self.desk.rollouts.recent(1)[0]["step"], 0)            # and for the other one
+        self.ends(geo, "done")
         self.desk.rollouts.tick()
         r = self.desk.rollouts.recent(1)[0]
         self.assertEqual(r["step"], 1)
@@ -260,7 +268,8 @@ class Rollouts(Manager):
         self.assertIn(W5090, self.desk.drained)
         self.has(W5090, "new")
         self.desk.rollouts.tick()
-        self.ends(self.evals_of(W5090)[0], "done")
+        for ev in self.evals_of(W5090):
+            self.ends(ev, "done")
         self.desk.rollouts.tick()
         r = self.desk.rollouts.recent(1)[0]
         self.assertEqual((r["state"], self.desk.drained), ("done", {}))
@@ -270,7 +279,8 @@ class Rollouts(Manager):
         self.desk.rollouts.start("gpu-test", "new", None, "peter")
         self.has(A6000, "new")
         self.desk.rollouts.tick()
-        self.ends(self.evals_of(A6000)[0], "failed", "The eval failed: like *.png: mean error 0.2000, at most 0.002.")
+        self.ends(self.eval_of(A6000, "gpu_test"), "failed",
+                  "The eval failed: like *.png: mean error 0.2000, at most 0.002.")
         self.desk.rollouts.tick()
         r = self.desk.rollouts.open("gpu-test")
         self.assertEqual((r["state"], r["step"]), ("failed", 0))

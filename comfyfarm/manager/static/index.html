@@ -1876,7 +1876,9 @@ function detail(j) {
     ${o.preview ? `<div>Preview</div><div class="vslot" data-vid="${j.id}" data-src="/api/v1/jobs/${j.id}/preview${keyq}"></div>` : ""}
     ${pathRow("Preview movie", o.preview_posix)}
     ${(o.artifacts || []).filter(a => Array.isArray(a.files)).flatMap(a =>   // the other kinds' files (0036)
-      a.files.map((f, n) => pathRow(n ? "" : a.kind[0].toUpperCase() + a.kind.slice(1), (a.files_posix || [])[n] || f))).join("")}
+      a.kind === "geometry" && a.outputs    // each named output, and what the farm recorded of it (0265)
+        ? geometryRows(a).map(([what, path, notes]) => pathRow(esc(what), path) + (notes ? `<div></div><div class="muted">${esc(notes)}</div>` : ""))
+        : a.files.map((f, n) => pathRow(n ? "" : a.kind[0].toUpperCase() + a.kind.slice(1), (a.files_posix || [])[n] || f))).join("")}
     ${pathRow("Provenance", o.provenance_posix || o.provenance)}
     ${!o.maps && i.what ? `<div>Will write</div><div>${esc(i.what)}</div>` : ""}
     ${j.kind === "set" ? setDetail(j) : ""}

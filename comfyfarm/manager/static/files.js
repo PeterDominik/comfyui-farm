@@ -5,6 +5,10 @@
 // cache, camera, file) and `accepts` (its extensions); a plan's `files` and a job's
 // `info.files` hold each as the farm resolved it.
 //
+// And geometry a job wrote (decision 0265): cameras, point clouds, meshes and caches, each a row
+// in the job's details with what the farm recorded of it (geometryRows, from the `geometry`
+// entry of the job's outputs.artifacts).
+//
 // These touch no page and return plain text, which index.html escapes, so node runs them alone
 // (tests/test_dashboard_files.py).
 "use strict";
@@ -38,7 +42,8 @@ function fileSize(n) {
   if (n == null) return "";
   let size = Number(n);
   for (const unit of ["bytes", "KB", "MB", "GB"]) {
-    if (size < 1024 || unit === "GB") return unit === "bytes" ? `${Math.floor(size)} bytes` : `${size.toFixed(1)} ${unit}`;
+    if (size < 1024 || unit === "GB")
+      return unit === "bytes" ? `${Math.floor(size)} bytes` : `${size.toFixed(1)} ${unit}`;
     size /= 1024;
   }
   return "";
@@ -50,5 +55,27 @@ function fileRows(info, labels) {
   return Object.entries(info.files || {}).filter(([, f]) => f).map(([name, f]) => {
     const frames = f.first == null ? "" : f.first === f.last ? ` ${f.first}` : ` ${f.first}-${f.last}`;
     return [(labels || {})[name] || name, (posix[name] || f.farm_path) + frames];
+  });
+}
+
+// A job's geometry outputs for its details: [[what it is, its path as artists see it (a per-frame
+// one's pattern), what the farm recorded of it]], e.g. ["Point cloud", "/rdo/…/plate.geotest_v001.cloud.ply",
+// "8 points · 1 unit = 0.1 m · Y up · 1.2 KB"].
+function geometryRows(artifact) {
+  const roles = { camera: "Camera", points: "Point cloud", mesh: "Mesh", cache: "Cache" };
+  const many = (n, one) => `${Number(n).toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+  return (artifact.outputs || []).map(o => {
+    const notes = [];
+    if (o.frames) notes.push(`${many(o.count, "file")}, frames ${o.frames}`);
+    else if (o.first != null) notes.push(o.first === o.last ? `frame ${o.first}` : `frames ${o.first}-${o.last}`);
+    if (o.points != null) notes.push(many(o.points, "point"));
+    if (o.faces != null) notes.push(many(o.faces, "face"));
+    if (o.meters_per_unit != null) notes.push(`1 unit = ${o.meters_per_unit} m`);
+    if (o.up_axis) notes.push(`${o.up_axis} up`);
+    if (o.fps != null) notes.push(`${o.fps} fps`);
+    if (o.bytes != null) notes.push(fileSize(o.bytes));
+    for (const f of o.also_posix || o.also || []) notes.push("with " + String(f).split("/").pop());
+    if (o.note) notes.push(o.note);
+    return [roles[o.role] || o.role || "Geometry", o.file_posix || o.file, notes.join(" · ")];
   });
 }

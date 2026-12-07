@@ -170,6 +170,13 @@ preview:
 provenance:
   enabled: false
 
+# Geometry a job writes: cameras, point clouds, meshes and caches (README, Geometry outputs;
+# decisions 0263, 0265). scene_unit is how many metres one unit of the studio's scenes is. A
+# job is told it, and a file that says another unit gets a warning with the scale to load it
+# at. Left out: nothing is compared.
+# geometry:
+#   scene_unit: 0.1        # Rodeo's scenes: 1 unit = 1 decimetre
+
 # The farm's policy (README, Policy; decisions 0007, 0043): show rules in policy.yaml (start
 # from policy.example.yaml), read from the bank folder and checked when a job is planned. A
 # file that doesn't validate isn't taken: the last valid one stays in force. Check one first
