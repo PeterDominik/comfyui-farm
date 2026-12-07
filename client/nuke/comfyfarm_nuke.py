@@ -106,6 +106,15 @@ def browse_folder() -> str | None:
     return value.replace("\\", "/").rstrip("/") if value else None
 
 
+def browse_file(port: dict) -> str | None:
+    """Nuke's file browser for an input that is not an image (a workflow's `type: file` param):
+    the extensions it accepts."""
+    label = port.get("label") or port.get("name") or "file"
+    pattern = " ".join(f"*.{e}" for e in port.get("accepts") or []) or "*"
+    value = nuke.getFilename(f"AI Farm input: {label}", pattern)
+    return value.replace("\\", "/") if value else None
+
+
 # ---------------------------------------------------------------- results -> nodes
 # What reads a geometry file here (decision 0274). The classic ReadGeo reads USD, Alembic, FBX
 # and OBJ in every Nuke the panel runs in; a PLY only Nuke 17's GeoImport reads.
