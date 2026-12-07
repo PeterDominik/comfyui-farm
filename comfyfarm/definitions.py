@@ -828,6 +828,13 @@ class Definition:
         return marked or (only if only is not None and only.required else None)
 
     @property
+    def environments(self) -> list[str]:
+        """The runner environments a job of it needs built on its machine: a process's own
+        (runner.environment), and those its outputs are written in (decision 0269)."""
+        own = str((self.process or {}).get("environment") or "")
+        return [*([own] if own else []), *(e for e in A.environments(self) if e != own)]
+
+    @property
     def output_folder_param(self) -> str | None:
         return next((n for n, p in self.params.items() if p.type == "output_folder"), None)
 

@@ -19,8 +19,12 @@ fps, first, last, points, faces, bounds, note. The farm names the files after th
 (plate.geotest_v001.cloud.ply), checks that each starts as its format does, reads what a PLY's
 or a text USD's own header says, and keeps a record of each output for the job's details.
 
-Nothing is converted here: adapters that turn arrays into USD come with the `geo` runner
-environment (step 4 of the plan). Process definitions only for now."""
+**From arrays** (decision 0269). An output that says `adapt: {from: arrays}` is written by the
+farm: the run leaves <prefix>_<output>.npz, the farm's arrays in metres, Y up
+(comfyfarm/adapters/geometry_out.py), and after the run the agent's adapter writes the output's
+file from it in the studio's scene unit, in the `geo` runner environment. A machine without
+that environment built can't take the job. An output without it is written by the run as
+before. Process definitions only for now."""
 
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ import json
 import os
 import re
 
+from .. import adapters
 from ..fileio import outputs as O
 from ..fileio import paths as P
 from .base import EXT, Generic, PlanContext, RunContext, base_name
@@ -42,7 +47,12 @@ ROLES = {
     "cache": ("usd", "usda", "usdc", "obj", "ply"),
 }
 ONE_FRAME = ("obj", "ply")              # formats that hold one frame: a cache of them is one file a frame
-KEYS = ("role", "ext", "per_frame", "also", "required")
+KEYS = ("role", "ext", "per_frame", "also", "required", "adapt")
+# What the farm's adapter writes from a run's arrays (decision 0269), by role. A GLB is kept as
+# a provider delivered it, never written; the one companion is a camera's Nuke script.
+ADAPTED = {"camera": ("usd", "usda", "usdc"), "points": ("ply", "usd", "usda", "usdc"),
+           "mesh": ("usd", "usda", "usdc", "obj", "ply"), "cache": ("usd", "usda", "usdc", "obj", "ply")}
+ARRAYS = "npz"                          # what a run leaves for an adapted output: <prefix>_<output>.npz
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 # How a file of each format starts. A .usd is either of USD's two forms; an OBJ is plain text.
 MAGIC = {"usd": (b"PXR-USDC", b"#usda 1.0"), "usdc": (b"PXR-USDC",), "usda": (b"#usda 1.0",),
@@ -162,7 +172,38 @@ class Geometry(Generic):
             if also and per_frame:
                 raise ValueError(f"{where}.also: is for an output of one file, not a per_frame one")
             out[name] = {"role": role, "ext": ext, "per_frame": per_frame, "also": list(also), "required": required}
+            if "adapt" in o:
+                out[name]["adapt"] = self._adapt_head(where, o["adapt"], role, ext, per_frame, also)
         return out
+
+    @staticmethod
+    def _adapt_head(where: str, adapt, role: str, ext: str, per_frame: bool, also: list) -> dict:
+        """`adapt: {from: arrays}`: the farm writes the output from the arrays the run leaves."""
+        if adapt != {"from": "arrays"}:
+            raise ValueError(f"{where}.adapt: says what the farm writes the output from, and it knows "
+                             f"{{from: arrays}}")
+        if ext not in ADAPTED[role]:
+            raise ValueError(f"{where}.adapt: the farm writes {ROLE_TEXT[role]} from arrays as "
+                             f"{_listed(ADAPTED[role])}, not {ext}")
+        if per_frame and role != "cache":
+            raise ValueError(f"{where}.adapt: from arrays, {ROLE_TEXT[role]} is one frame: one file a frame is a "
+                             f"cache's (role: cache)")
+        if per_frame and ext not in ONE_FRAME:
+            raise ValueError(f"{where}.adapt: from arrays, a USD holds a cache's frames in one file: per_frame is "
+                             f"for a cache of {_listed(ONE_FRAME)}")
+        if ARRAYS in also:
+            raise ValueError(f"{where}.also: {ARRAYS} is what the run leaves for it, and the farm removes it")
+        wrong = [a for a in also if (role, a) != ("camera", "nk")]
+        if wrong:
+            raise ValueError(f"{where}.also: from arrays the farm writes a camera's nk beside it and nothing else, "
+                             f"not {wrong[0]}")
+        return {"from": "arrays"}
+
+    def environments(self, wf) -> list[str]:
+        """The runner environments its outputs are written in besides the runner's own: the
+        adapters', when an output is written from arrays. A machine needs it built."""
+        outputs = (getattr(wf, "writes", None) or {}).get(self.kind) or {}
+        return [adapters.ENVIRONMENT] if any(isinstance(o, dict) and o.get("adapt") for o in outputs.values()) else []
 
     # ------------------------------------------------ the manager's half
     def plan(self, plan: dict, ctx: PlanContext) -> dict:
@@ -201,6 +242,8 @@ class Geometry(Generic):
             outputs[name] = {"role": o["role"], "ext": o["ext"], "per_frame": o["per_frame"], "also": o["also"],
                              "required": o["required"],
                              "path": f"{w['dir']}/{w['prefix']}_{name}{number}.{o['ext']}"}
+            if o.get("adapt"):          # the run leaves its arrays, and the farm writes the file from them
+                outputs[name].update(adapt=o["adapt"], path=f"{w['dir']}/{w['prefix']}_{name}.{ARRAYS}")
         return {"writes": {self.kind: {"dir": w["dir"], "prefix": w["prefix"], "ext": None,
                                        "first_frame": w["first_frame"], "scene_unit": w["scene_unit"],
                                        "outputs": outputs}}}
@@ -213,10 +256,14 @@ class Geometry(Generic):
     async def collect(self, ctx: RunContext) -> tuple[dict, list[str]]:
         w = ctx.info["writes"][self.kind]
         mappings = ctx.cfg.paths.mappings
-        entries = ctx.runner.files(ctx.run, ctx.result, self.kind, {"dir": w["dir"], "prefix": w["prefix"],
-                                                                    "ext": None})
-        found = {(os.path.basename(e) if isinstance(e, (str, os.PathLike)) else str(e.get("filename") or "")): e
-                 for e in entries}
+        spec = {"dir": w["dir"], "prefix": w["prefix"], "ext": None}
+        entries = ctx.runner.files(ctx.run, ctx.result, self.kind, spec)
+        # The outputs the farm writes from arrays (decision 0269): written now, under the names
+        # the run would have used, so what follows treats them as it treats the run's own.
+        adapter = await self._adapt(ctx, w, entries)
+        if adapter:
+            entries = ctx.runner.files(ctx.run, ctx.result, self.kind, spec)
+        found = {_name(e): e for e in entries}
         records, warnings = [], []
         for name, o in w["outputs"].items():
             stem, ext = f"{w['prefix']}_{name}", o["ext"]
@@ -290,7 +337,55 @@ class Geometry(Generic):
                                f"says it writes some")
         files = [r["file"] for r in records]
         return {self.kind: {"files": files, "files_posix": [r["file_posix"] for r in records],
-                            "outputs": records}}, warnings
+                            "outputs": records, **({"adapter": adapter} if adapter else {})}}, warnings
+
+    async def _adapt(self, ctx: RunContext, w: dict, entries: list) -> dict | None:
+        """Each output its definition says the farm writes from arrays: the run's .npz turned
+        into the output's file, in the studio's unit, by the adapter in its own environment
+        (comfyfarm/adapters). Returns which build wrote them (None: no output is adapted, or
+        the run left none of them)."""
+        found = {_name(e): e for e in entries}
+        asked = []
+        for name, o in w["outputs"].items():
+            if not o.get("adapt"):
+                continue
+            stem = f"{w['prefix']}_{name}"
+            arrays = next((n for n in found if n.lower() == f"{stem}.{ARRAYS}"), None)
+            if arrays is None:
+                if o["required"]:
+                    raise RuntimeError(f"the run left no arrays for its {name} ({stem}.{ARRAYS} in {w['dir']}), "
+                                       f"though its definition says the farm writes it from them")
+                continue
+            local = os.path.join(w["dir"], arrays)
+            entry = found[arrays]
+            if not (isinstance(entry, (str, os.PathLike)) and os.path.abspath(entry) == os.path.abspath(local)):
+                await ctx.runner.fetch(entry, local)
+            number = ".%04d" if o["per_frame"] else ""
+            asked.append({"name": name, "role": o["role"], "ext": o["ext"], "per_frame": o["per_frame"],
+                          "arrays": local, "path": os.path.join(w["dir"], f"{stem}{number}.{o['ext']}"),
+                          "sidecar": os.path.join(w["dir"], f"{stem}.json"),
+                          "also": {a: os.path.join(w["dir"], f"{stem}.{a}") for a in o["also"]}})
+        if not asked:
+            return None
+        if ctx.report:
+            await ctx.report("writing the geometry files")
+        envs = ctx.cfg.resolve(ctx.cfg.envs.dir)
+        request = {"scene_unit": w.get("scene_unit"), "first_frame": w.get("first_frame"), "outputs": asked}
+        try:
+            result = await asyncio.to_thread(adapters.run, adapters.GEOMETRY_OUT, request, envs, ctx.cfg.name)
+        except adapters.AdapterError as e:
+            raise RuntimeError(f"the farm couldn't write the run's geometry from its arrays: {e}") from None
+        finally:
+            # The arrays were the way there, not an output: gone whether or not they could be
+            # written, since a cache's are large and the folder is the show's.
+            for a in asked:
+                await asyncio.to_thread(_remove, a["arrays"])
+        for a in asked:
+            said = (result.get("outputs") or {}).get(a["name"]) or {}
+            if said.get("error") or not said.get("wrote"):
+                raise RuntimeError(f"the farm couldn't write the run's {a['name']} from its arrays: "
+                                   f"{said.get('error') or 'the adapter said nothing of it'}")
+        return adapters.about(envs)
 
     def written(self, info: dict, outputs: dict) -> list[str]:
         """Every file of it: a per-frame output's frames one by one, and what goes with each."""
@@ -302,6 +397,11 @@ class Geometry(Generic):
                 out.append(r["file"])
             out += r.get("also") or []
         return out
+
+
+def _name(entry) -> str:
+    """A file a runner listed, by name: a path (a process's), or ComfyUI's entry for one."""
+    return os.path.basename(entry) if isinstance(entry, (str, os.PathLike)) else str(entry.get("filename") or "")
 
 
 def _size(path: str) -> int:

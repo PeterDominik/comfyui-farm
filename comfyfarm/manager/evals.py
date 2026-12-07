@@ -57,15 +57,16 @@ class Evals:
 
     def definitions(self, runner: str | None = None, environment: str | None = None) -> list[str]:
         """The definitions with an eval that loads without problems: of a runner type
-        (comfyui, process), or run in a runner environment."""
+        (comfyui, process), or that need a runner environment (run in it, or their outputs
+        written in it)."""
         out = []
         for name, wf in sorted(self.farm.registry.workflows.items()):
             if not wf.eval or wf.head_problems:
                 continue
             if runner is not None and wf.runner_type != runner:
                 continue
-            if environment is not None and (wf.process or {}).get("environment") != environment:
-                continue
+            if environment is not None and environment not in wf.environments:
+                continue                # neither run in it nor written in it (an adapter's, decision 0269)
             out.append(name)
         return out
 
