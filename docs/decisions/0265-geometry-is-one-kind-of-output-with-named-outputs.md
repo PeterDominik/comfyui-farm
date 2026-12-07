@@ -60,3 +60,6 @@ which frames it holds, and whoever loads or publishes them has to guess from the
   job's prefix: the farm deletes nothing it can't account for.
 - A ComfyUI workflow or a provider writing geometry is another record: ComfyUI's nodes write where they choose,
   and a provider's result is a download.
+
+Later: a ComfyUI workflow writes it too, its node given the job's folder (decision 0271), and a `warning` in an
+output's `.json` is given on the job.

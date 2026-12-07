@@ -104,7 +104,7 @@ Easy-Use, KJNodes, RES4LYF and ComfyUI-LTXVideo, plus
 [ComfyUI-Chord](https://github.com/ubisoft/ComfyUI-Chord) with `chord_v1.safetensors` in
 `ComfyUI/models/checkpoints` for `chord_pbr`. CHORD's weights are under Ubisoft's
 research-only licence. The farm's own nodes (`comfyui_nodes/`: *AI Farm Load Images*,
-*AI Farm Load Image*, *AI Farm Save Image*, *AI Farm Pro Alpha*, *AI Farm Save Camera*, *AI Farm DA3 Head Chunks*) come with this repo; the setup scripts link
+*AI Farm Load Image*, *AI Farm Save Image*, *AI Farm Pro Alpha*, *AI Farm DA3 Head Chunks*, *AI Farm Sample Frames*, *AI Farm DA3 Metres*, *AI Farm Save DA3 Geometry*) come with this repo; the setup scripts link
 them into ComfyUI (`--comfyui` on Linux, `-ComfyUIDir` on Windows). The tools for EXR and movie inputs come with the Python
 requirements: `oiiotool` (OpenImageIO, with OpenColorIO) and `ffmpeg` (imageio-ffmpeg).
 
@@ -1465,35 +1465,70 @@ Depth Anything 3*). Each machine needs `depth_anything_3_mono_large.safetensors`
 `models/geometry_estimation` (Comfy-Org's copy). DA3-Large, Giant and Nested are CC BY-NC and
 never used.
 
-### Parameters for `da3_shot_camera` (a spike, on rnd)
+### Parameters for `da3_shot_camera` (on rnd)
 
-ComfyUI Local › Utility › Depth Anything 3 camera and depth (spike): the plan's Depth Anything 3
-3D half, tried on rnd first (decision 0078; `policy.example.yaml`'s `spikes-on-rnd` keeps it off
-other shows). DA3-Base takes the whole shot in one pass (multi-view mode), so its depth holds
-from frame to frame, and solves the shot's camera.
+ComfyUI Local › Utility › Depth Anything 3 camera, depth and geometry: a shot's camera, a point
+cloud, a mesh and its depth, in the studio's scene unit and lined up with each other (decisions
+0078 and 0271; `policy.example.yaml`'s `spikes-on-rnd` keeps it off other shows until Peter has
+loaded the four in Houdini and Nuke). DA3-Base takes the whole shot in one pass (multi-view
+mode), so its depth holds from frame to frame, and solves the shot's camera, in a scale of its
+own; DA3 Metric-Large's depth of a few frames says how many metres that is.
 
 | Param | Default | Notes |
 |---|---|---|
 | `input` | required | A sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 300 frames a job |
 | `resolution` | 504 | The longer side DA3 sees each frame at, 280–1008, a multiple of 14; more takes far more GPU memory |
 | `pose_method` | cam_dec | How DA3 works out the camera: `cam_dec` (its camera decoder) or `ray_pose` (from its 3D rays) |
-| `output_path` | show default | Root folder: `<this>/<shot>/<source>.da3cam_vNNN.<frame>.exr`, and `<source>.da3cam_vNNN.nk` beside them |
+| `mesh_frame` | 0 | The frame the mesh is made of, by its number in the shot; 0 is the middle frame |
+| `samples` | 16 | How many frames, spread over the shot, the scale is measured on and the point cloud is made of (2–64) |
+| `output_path` | show default | Root folder: `<this>/<shot>/<source>.da3cam_vNNN.<frame>.exr`, with `.camera.usd`, `.camera.nk`, `.cloud.ply` and `.mesh.usd` beside them |
 
-- **Depth:** 32-bit float EXRs, one `Y` channel, DA3's raw depth, no preview movie.
+- **Camera:** `<source>.da3cam_vNNN.camera.usd`, a USD `Camera` at `/camera` keyed on the shot's
+  frames, and `.camera.nk`, the same as a Nuke `Camera2` (File › Import Script, or paste it):
+  `rot_order ZXY`, a 36 mm wide filmback with the focal length from DA3's field of view. DA3's
+  OpenCV axes are turned to y up, looking down -z.
+- **Point cloud:** `.cloud.ply`, the sampled frames' pixels in the camera's world, with the
+  plate's colours: up to 2 million points, without the sky and each frame's least confident
+  quarter.
+- **Mesh:** `.mesh.usd`, one frame's depth as a surface seen from its camera, with the plate's
+  colours and uvs (the plate projects onto it through the camera), up to 1 million points. It
+  is open where something stands in front of something else and at the sky: for projection and
+  layout, not a closed model of the set.
+- **Depth:** 32-bit float EXRs, one `Y` channel, the distance along the lens axis in the
+  studio's scene unit (`geometry.scene_unit`; metres when the studio has set none), no preview
+  movie. A pixel's depth is how far the mesh's point there is from the camera.
+- **The scale:** DA3 Metric-Large runs on the sampled frames one by one. Its output times the
+  focal length in pixels over 300 is metres (Depth Anything 3's README); the focal length is the
+  one the shot's own camera has. Each frame's ratio to the shot's depth is a median over its
+  confident pixels outside the sky, and the shot's factor is the median of the frames'. It
+  multiplies the depth, the camera's moves, the cloud and the mesh alike. The camera's note on
+  the job says the factor and how far the frames agree. When they disagree by more than a
+  quarter the job warns that the scale is a guess, and when none can be read that the four are
+  in DA3's own units: measure something whose size you know and rescale all four together.
+  A single view can't tell a small set close by from a large one far away, so check the scale
+  on a new kind of shot before trusting it. ComfyUI's own notes say Metric-Large's output is
+  metres as it is: if a measured object comes out wrong by the same factor on every shot, set
+  node 115's `metric_focal` to 0 in the graph and tell the pipeline team.
+- **How:** ComfyUI's own DA3 nodes and three of the farm's (`comfyui_nodes/comfyfarm_nodes/
+  da3_geometry.py`): *AI Farm Sample Frames*, *AI Farm DA3 Metres*, and *AI Farm Save DA3
+  Geometry*, which leaves the camera, the cloud and the mesh as the farm's arrays in the job's
+  folder. The farm's adapter writes the files from them in the `geo` environment (see *Geometry
+  the farm writes from arrays*), so a machine takes the job only with `geo` built:
+  `python -m comfyfarm env install geo`.
 - **Memory:** *AI Farm DA3 Head Chunks* makes DA3's depth head turn 8 frames at a time into
   depth (it did the whole shot at once, which ran a 24 GB card out of memory at 153 frames);
   the backbone and the camera still see every frame. DA3 runs at fp32: ComfyUI's DA3 stops on a
   dtype mismatch at 16 bits in multi-view mode.
-- **Camera:** *AI Farm Save Camera* writes one animated Camera2 in a `.nk`, keyed on the
-  shot's frames: File › Import Script in Nuke, or paste it. DA3's OpenCV axes are turned to
-  Nuke's (y up, looking down -z), as ComfyUI's own DA3 mesh is; `rot_order ZXY`; a 36 mm wide
-  filmback with the focal length from DA3's field of view. The camera's moves and the depth
-  share DA3's units, not metres.
-- **The spike:** the `.nk`'s header says the frames, their size and PyTorch's peak GPU memory
-  (since ComfyUI started or the last camera was saved: run it on an idle machine, its VRAM freed
-  first with the Machines page's Free VRAM, as other models ComfyUI keeps loaded count too). Each machine
-  needs `depth_anything_3_base.safetensors` (Apache-2.0, Comfy-Org's copy) in
-  `models/geometry_estimation`.
+- **Models:** each machine needs `depth_anything_3_base.safetensors` and
+  `depth_anything_3_metric_large.safetensors` (both Apache-2.0, Comfy-Org's copies) in
+  `models/geometry_estimation`. The one DA3 model that gives a camera and metres at once
+  (Nested) is CC BY-NC and never used.
+- **Its gate, on the pilot** (step 5 of *Files that are not images* in `docs/plan.md`): run it
+  on `rnd` on a shot with something of a known size in it. Load `.camera.usd`, `.cloud.ply` and
+  `.mesh.usd` in Houdini: the camera moves through the cloud, the mesh sits in it, and the known
+  thing measures right in decimetres. In Nuke, the `.camera.nk` with the depth EXRs through
+  DepthToPoints, or the `.mesh.usd` read with ReadGeo and seen through the camera, lines up
+  with the plate. Tell Claude what is off, and by how much.
 
 ### Parameters for `flux2_klein_edit`
 
@@ -3065,7 +3100,10 @@ runner:
 Other kinds of output take the generic route (decision 0036): `writes.file: {ext: txt}`, with
 the node that writes the files in `runner.outputs.file: {node: "12", prefix_input:
 filename_prefix}`. The node gets the job's prefix, and the agent fetches the files ComfyUI
-lists for it and names them after the job, as for a process (see *Process runner*).
+lists for it and names them after the job, as for a process (see *Process runner*). With
+`path_input` the node also gets the job's folder and writes there itself, as the frames' node
+does; the agent then takes the files in that folder that start with the prefix, and nothing
+stays in ComfyUI's output folder. Geometry is written that way: see *Geometry outputs*.
 
 A texture workflow says `writes.textures` instead of `writes.frames`: `name`, `dir`, `ext`,
 `batch`, and `maps` with each map's `channel`, `name`, `colorspace`, `color` and `bits`.
@@ -3488,10 +3526,30 @@ Alembic and no .bgeo among them: Houdini writes those when it publishes (step 6 
 - **Without frames**, the geometry chooses the output folder and its version, as other files
   do; the first output's name is what *Will write* shows. A run that writes files its
   definition doesn't name gets a warning, and they are left where they are.
-- Process definitions only: a ComfyUI workflow or an outside provider that says
-  `writes.geometry` is refused when it loads. Not here yet: publishing (through Houdini, step
-  6), loading back into Houdini and Nuke (steps 7 and 8), and an output of several files
-  that only make sense together, such as an OBJ with its texture maps.
+- **From a ComfyUI graph** (decision 0271), a node of the graph does what a process does: it
+  is given the job's folder and prefix and writes `<prefix>_<output>.<ext>` there (or the
+  `.npz` of an output the farm writes from arrays, below), with its `.json` beside it.
+
+  ```yaml
+  runner:
+    outputs:
+      geometry:
+        node: "116"
+        class: ComfyFarmSaveDA3Geometry
+        path_input: output_path          # the node's input for the folder: required
+        prefix_input: filename_prefix
+        scene_unit: {node: "115", class: ComfyFarmDA3Metres, input: scene_unit}
+  ```
+
+  `scene_unit` is optional: a node's input that takes `geometry.scene_unit`, for what the
+  graph writes in the studio's unit beside the geometry (a depth pass); left as the graph has
+  it when the studio has set none. `da3_shot_camera` is the first.
+- A `warning` in an output's `.json` is given on the job (a scale that is a guess), and
+  isn't kept in the record.
+- Process definitions and ComfyUI workflows: an outside provider that says `writes.geometry`
+  is refused when it loads. Not here yet: publishing (through Houdini, step 6), loading back
+  into Houdini and Nuke (steps 7 and 8), and an output of several files that only make sense
+  together, such as an OBJ with its texture maps.
 
 `geo_test` writes three of them from an OBJ: see *The geometry test* under *Process runner*.
 
@@ -3528,7 +3586,7 @@ writes:
 
   | `role` | `ext` from arrays | The file |
   |---|---|---|
-  | `camera` | usd, usda, usdc | a `Camera` at `/camera`, its transform and focal length keyed on its frames, on a 36 mm wide filmback (the field of view is the job's). `also: [nk]` writes a Nuke `Camera2` beside it, as the Depth Anything 3 spike's |
+  | `camera` | usd, usda, usdc | a `Camera` at `/camera`, its transform and focal length keyed on its frames, on a 36 mm wide filmback (the field of view is the job's). `also: [nk]` writes a Nuke `Camera2` beside it, as `da3_shot_camera`'s |
   | `points` | ply, usd, usda, usdc | a binary PLY, x y z and red green blue; or USD `Points` at `/geo/points` |
   | `mesh` | usd, usda, usdc, obj, ply | a USD `Mesh` at `/geo/mesh`, not subdivided; or an OBJ, or a binary PLY with faces |
   | `cache` | usd, usda, usdc; obj or ply with `per_frame: true` | one USD with the points keyed on the frames and the faces written once; or one OBJ or PLY a frame |
@@ -3554,8 +3612,10 @@ writes:
   comfyfarm env install geo` there*, and the manager gives it no such job until it is.
   Roll it out like any environment (`env publish geo`, `env rollout geo latest`); with
   `evals.gate` on, the rollout runs the evals of every definition written in it.
-- Process definitions only, like the kind itself. Reading geometry into arrays for a process
-  (the input side) comes with step 7 of the plan.
+- A ComfyUI workflow's node leaves the same arrays in the job's folder (decision 0271), and
+  its machine needs `geo` built just the same: `agent --check` and the Machines page say so of
+  the workflow. Reading geometry into arrays for a process (the input side) comes with step 7
+  of the plan.
 
 `geo_adapt_test` leaves arrays for all four roles: see *The geometry adapter test* under
 *Process runner*.

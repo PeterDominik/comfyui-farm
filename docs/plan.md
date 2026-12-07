@@ -187,7 +187,12 @@ Nuke's. One pull request a step:
 5. **Depth Anything 3's 3D half, finished.** The camera as USD beside its .nk, the point cloud
    as PLY, a frame's mesh as USD, and depth in metres: DA3-Base's shot scaled once by
    DA3Metric-Large's depth of sampled frames. Gate: Peter loads the four in Houdini and Nuke
-   and they line up.
+   and they line up. Built (decision 0271): a ComfyUI graph writes the geometry kind (its node
+   is given the job's folder and the studio's scene unit), three farm nodes scale the shot and
+   leave the arrays, and `da3_shot_camera` writes the four in the studio's unit, with a warning
+   when the scale is a guess. Tested on a made-up shot, not on a GPU. Left: its gate on the
+   pilot (README, Parameters for `da3_shot_camera`), which also says whether Metric-Large's
+   metres rule (focal length over 300) holds for ComfyUI's copy of the model.
 6. **Publishing through a Houdini graph.** The farm's files loaded into a .hip template by
    `update_and_render_houdini`, or a graph of the farm's, which writes the publish in the
    pipeline's format (a camera and a cache as Alembic). A dry run on Rodeo's network first;
@@ -663,9 +668,11 @@ Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Clou
 
   Depth Anything 3's 3D half (item 7), its spike on rnd (0078): `da3_shot_camera` runs DA3-Base
   in multi-view mode on a whole shot, writing its steady raw depth as float EXRs and its camera
-  as a Nuke Camera2 (ComfyFarm Save Camera), with the peak GPU memory in the .nk's header. Next:
-  Peter runs it on the 3090 with longer shots and checks the camera in Nuke; then what to keep
-  (metres, a point cloud or mesh) is decided.
+  as a Nuke Camera2 (ComfyFarm Save Camera), with the peak GPU memory in the .nk's header. Peter
+  ran it on the 5090 and, with the depth head in chunks (#179), on the 3090, and kept all four:
+  camera, point cloud, mesh and depth in metres. They are finished in step 5 of "Files that are
+  not images" above (0271); the spike's Save Camera node is gone, its camera now the geometry
+  kind's.
 
   The dashboard in Rodeo FX's look (0080 to 0083), after two rounds of Peter's feedback: the
   artist's tabs, then Admin holding the farm's pages behind one switch. Then the Automate tab
