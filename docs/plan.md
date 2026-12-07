@@ -200,10 +200,22 @@ Nuke's. One pull request a step:
    `update_and_render_houdini`, or a graph of the farm's, which writes the publish in the
    pipeline's format (a camera and a cache as Alembic). A dry run on Rodeo's network first;
    Peter builds the templates, as he built Nuke's. Gate: a job's camera published to a shot.
+   Waits for his template (7 December): steps 7 and 8 go first.
 7. **Input adapters, geometry on the Houdini node, and NeDO.** The node exports USD at submit;
    an adapter gives a process arrays; NeDO as a process on `rnd` (its weights are not cleared
-   for production). Gate: a garment and a body cache from Houdini come back simulated.
-8. **Nuke's load-back.** A job's camera and point cloud read into the script from the panel.
+   for production). Gate: a garment and a body cache from Houdini come back simulated. In three
+   pull requests:
+   - **Input adapters.** An input that says `adapt: {to: arrays}` is read by the farm before
+     the run, in `geo`: a USD, OBJ, PLY or GLB becomes the farm's arrays, in metres and Y up
+     whatever the file's unit and up axis, and job.json names them beside the file. Gate:
+     `geo_read_test`, a test process, gives back on a Linux and a Windows pilot machine what
+     it was given.
+   - **Geometry on the Houdini node.** The node exports USD at submit for an input that takes
+     geometry, a cache or a camera.
+   - **NeDO**, as a process on `rnd`.
+8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
+   outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
+   frames, a camera, a point cloud and a mesh as geometry.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
