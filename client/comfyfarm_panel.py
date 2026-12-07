@@ -58,9 +58,6 @@ PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("disp
                   "failed": ("publish failed", "#f0a59c")}
 # The workflow picker's pictures (decisions 0226, 0253): the search's list, and the picked workflow's.
 HIT_THUMB, PICKED_THUMB = (64, 40), (160, 100)
-# Set (to anything) on an R&D artist's machine to list the workflows the licence rules keep on rnd
-# too, marked as before (decision 0267), on a production show. On rnd they are listed anyway (decision 0270).
-RND_WORKFLOWS = "COMFYFARM_RND_WORKFLOWS"
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
 
 
@@ -141,8 +138,8 @@ class PanelModel:
     # ------------------------------------------------------------ the menus (decision 0054)
     def load_catalog(self, show: str | None = None) -> list | None:
         """The menus, Provider > Task > Workflow, for a show (GET /api/v1/catalog), without
-        the farm's hidden workflows and, unless COMFYFARM_RND_WORKFLOWS is set, without the ones
-        the policy's licence rules keep off production (production_only). None when the farm
+        the farm's hidden workflows and without the ones the policy's licence rules refuse on this
+        show (production_only): policy.yaml alone decides what the menus list. None when the farm
         can't give them (an older farm): the panel and the Tab menu then list the workflows
         plainly, as before."""
         try:
@@ -150,7 +147,7 @@ class PanelModel:
         except (farm.FarmError, AttributeError):
             cat = None
         tree = (cat or {}).get("providers") or None
-        if tree is not None and not os.environ.get(RND_WORKFLOWS, "").strip():
+        if tree is not None:
             tree = self.production_only(tree)
         self.catalog = tree
         return self.catalog

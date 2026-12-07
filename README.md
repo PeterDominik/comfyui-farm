@@ -3098,8 +3098,8 @@ hidden: true                  # kept out of artists' menus (gpu_test); the dashb
     the policy's licence rules let a production show (any show they don't leave out, such as
     `rnd`) use it (decision 0267). On a production show the Nuke and Houdini panels and
     right-click menus list only the `true` ones; on a show the licence rules leave out (`rnd`),
-    they list everything those rules allow there (decision 0270). The dashboard lists all. Set
-    `COMFYFARM_RND_WORKFLOWS=1` before Nuke or Houdini starts to list the rnd-only ones on any show.
+    they list everything those rules allow there (decision 0270). `policy.yaml` alone decides:
+    there is no per-machine setting. The dashboard lists all.
   - `python comfyfarm_client.py catalog show=bri3` prints it the way the menus read.
 
 #### API definitions and the gateway

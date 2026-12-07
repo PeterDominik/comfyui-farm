@@ -7,7 +7,7 @@ Date: 2026-12-07. Status: accepted.
 Decision 0267 dropped every workflow the licence rules keep off production from the Nuke and Houdini panels and
 right-click menus, on every show, `rnd` included. Peter found the Image create menu on `rnd` short of FLUX dev,
 Krea 2, Qwen-Image 2.1 and the rest, although his `policy.yaml` leaves `rnd` out of the licence rules
-(`except: [rnd]`) so that R&D can run them. He picked "Show all on rnd" on 7 December 2026.
+(`except: [rnd]`) so that R&D can run them. He asked on 7 December 2026 that every workflow load on `rnd` for testing, decided by the policy file alone.
 
 ## Decision
 
@@ -15,7 +15,9 @@ Krea 2, Qwen-Image 2.1 and the rest, although his `policy.yaml` leaves `rnd` out
   On a production show the licence rules refuse it, so it is dropped as in 0267; on a show the rules leave out
   it is allowed, so it is listed.
 - The menus therefore follow `policy.yaml` for the session's show, with no change on the manager.
-- `COMFYFARM_RND_WORKFLOWS` still lists the rnd-only ones on any show, marked as before.
+- `COMFYFARM_RND_WORKFLOWS`, 0267's per-machine override, is removed. Peter: the behaviour is driven by the
+  policy file only, not environment variables. To try a workflow, use the `rnd` show, or a show the licence rules
+  leave out in `policy.yaml`.
 
 ## Consequences
 
