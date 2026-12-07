@@ -1031,10 +1031,45 @@ def _publish_rows(hou, one_image: bool) -> list:
     return rows
 
 
+# The header: the workflow's name and description, as the panels and the dashboard show a workflow
+# (decision 0259). No picture: Houdini's parameter pane shows text only, the icon strip's icons are too
+# small for a thumbnail, and the network editor's pictures are what Nuke's DAG dropped (decision 0258).
+WRAP = 90
+
+
+def header_texts(label: str, description: str | None) -> tuple[str, str]:
+    """The header's two rows: the workflow's name, and its description broken into lines (the
+    pane's Message label keeps the breaks it is given)."""
+    import textwrap
+    desc = " ".join(str(description or "").split())
+    return str(label), "\n".join(textwrap.wrap(desc, WRAP))
+
+
+def _header(hou, label: str, description: str | None) -> list:
+    name, desc = header_texts(label, description)
+    kinds = getattr(hou, "labelParmType", None)
+
+    def row(parm: str, text: str, kind: str):
+        kw = {"label_param_type": getattr(kinds, kind)} if kinds is not None else {}
+        return hou.LabelParmTemplate(parm, "", column_labels=(text,), **kw)
+    return [row("cf_workflow", name, "Heading")] + ([row("cf_description", desc, "Message")] if desc else [])
+
+
+def _fill_header(node, label: str, description: str | None) -> None:
+    """A Heading or a Message label shows its parm's value, not its column label: set both."""
+    for parm, text in zip(("cf_workflow", "cf_description"), header_texts(label, description)):
+        p = node.parm(parm)
+        if p is not None and text:
+            try:
+                p.set(text)
+            except Exception:  # noqa: BLE001  a Houdini whose label takes no value shows the column label
+                pass
+
+
 def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = (), publish: tuple = (),
-            one_image: bool = False):
-    """The AI Farm folder, top to bottom as the panel's form: the workflow, its input, its
-    settings, Publish when done, and Check."""
+            one_image: bool = False, description: str | None = None):
+    """The AI Farm folder, top to bottom as the panel's form: the workflow's name and description,
+    its input, its settings, Publish when done, and Check."""
     simple = getattr(getattr(hou, "folderType", None), "Simple", None)
 
     def section(name: str, label: str, items):
@@ -1044,9 +1079,8 @@ def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = ()
     path_t = hou.StringParmTemplate("cf_path", "Path", 1, default_value=(path,),
                                     string_type=hou.stringParmType.FileReference,
                                     help="The frames, as the farm takes them: /path/x.%04d.exr 1001-1100")
-    wf_t = hou.LabelParmTemplate("cf_workflow", "Workflow", column_labels=(workflow_label,))
     path_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "path" }')
-    parts = [wf_t, section("cf_f_input", "Input", [menu, path_t] + _publish_rows(hou, one_image))]
+    parts = _header(hou, workflow_label, description) + [section("cf_f_input", "Input", [menu, path_t] + _publish_rows(hou, one_image))]
     if settings:
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
@@ -1174,6 +1208,7 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     if not got.get("workflow") or not got.get("graph"):
         raise ValueError(" ".join(p["text"] for p in got.get("problems") or []) or "The farm refused the options.")
     label = (got.get("workflow") or {}).get("label") or wf.get("label") or wf["name"]
+    description = (got.get("workflow") or {}).get("description") or wf.get("description")
     options = {}
     if wf.get("publish"):
         try:
@@ -1195,8 +1230,9 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     _arrange(group, _folder(hou, label, mode or "publish", path,
                             settings=tuple(_field(hou, s, raw.get(s["param"])) for s in specs),
                             publish=tuple(_publish_fields(hou, wf, options, pub, publish_on, here=here)),
-                            one_image=one))
+                            one_image=one, description=description))
     node.setParmTemplateGroup(group)
+    _fill_header(node, label, description)
     _save(node, {"workflow": wf["name"], "label": label,
                  "form": [{k: s[k] for k in ("param", "parm", "kind")} for s in specs]})
     node.setUserData(HOOK_DATA, HOOK)

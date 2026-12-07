@@ -461,7 +461,8 @@ class Input(Base):
 
 PUBLISHES = {"templates": ["comp/ai_slap", "comp/ai_matte"], "labels": {"comp/ai_slap": "AI slapcomp"},
              "steps": ["comp", "paint"], "step": "comp", "template": "comp/ai_slap", "description": "Auto Publish"}
-SAM3 = {"name": "sam3_mask", "label": "SAM3 mask", "publish": {"step": "comp"}, "params": [
+SAM3 = {"name": "sam3_mask", "label": "SAM3 mask", "description": "Masks what the prompt names, frame by frame, "
+        "with Meta's Segment Anything 3: a matte per object, written beside the plate as EXR.", "publish": {"step": "comp"}, "params": [
     {"name": "input", "type": "sequence", "required": True},
     {"name": "prompt", "type": "text", "label": "Prompt", "required": True, "default": None},
     {"name": "threshold", "type": "float", "default": 0.5, "min": 0, "max": 1},
@@ -537,7 +538,8 @@ class Form(FormBase):
         self.assertEqual([t.hidden for t in node.group.entries], [False, False, True])   # Graph is out of sight
         form = node.group.entries[0]
         self.assertEqual([t.name for t in form.kw["parm_templates"]],
-                         ["cf_workflow", "cf_f_input", "cf_f_settings", "cf_f_publish", "cf_plan_only", "cf_check"])
+                         ["cf_workflow", "cf_description", "cf_f_input", "cf_f_settings", "cf_f_publish",
+                          "cf_plan_only", "cf_check"])
         self.assertEqual(form.kw["folder_type"], "simple")
         self.assertEqual((node.parm("cf_p_prompt").eval(), node.parm("cf_p_threshold").eval()), ("people", 0.25))
         self.assertEqual((node.parm("cf_p_mode").evalAsString(), node.parm("cf_p_invert").eval()), ("best", False))
@@ -549,6 +551,18 @@ class Form(FormBase):
         self.assertEqual(node.parm("graphOptionValue_0").expression, (R.INPUT_EXPR, "python"))
         button = next(t for t in walk([form]) if t.name == "cf_check")
         self.assertEqual(button.kw["script_callback"], R.CHECK_CALL)
+
+    def test_the_header_is_the_workflows_name_and_description(self):
+        node, _ = self.make()
+        form = node.group.entries[0]
+        name, desc = form.kw["parm_templates"][:2]
+        self.assertEqual((name.args[0], name.kw["column_labels"]), ("", ("SAM3 mask",)))
+        lines = desc.kw["column_labels"][0].split("\n")
+        self.assertEqual((len(lines), " ".join(lines)), (2, SAM3["description"]))      # broken, not cut
+        self.assertTrue(all(len(line) <= R.WRAP for line in R.header_texts("x", "word " * 60)[1].split("\n")))
+        self.assertEqual(R.header_texts("x", None), ("x", ""))
+        plain = R._header(R.H._hou(), "Plain", "")                      # no description: the name alone
+        self.assertEqual([t.name for t in plain], ["cf_workflow"])
 
     def test_tractors_submit_writes_the_rows_from_the_form(self):
         node, _ = self.make()
