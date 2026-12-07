@@ -156,3 +156,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0265](0265-geometry-is-one-kind-of-output-with-named-outputs.md) | Geometry is one kind of output with named outputs, each with a role | accepted |
 | [0267](0267-nuke-and-houdini-list-only-what-production-may-run.md) | Nuke and Houdini list only the workflows production may run by licence | accepted |
 | [0269](0269-the-farm-writes-geometry-from-a-runs-arrays.md) | The farm writes geometry from a run's arrays, in the `geo` environment | accepted |
+| [0270](0270-on-rnd-the-menus-list-what-rnd-may-run.md) | On rnd the menus list the workflows its licence rules allow | accepted |
