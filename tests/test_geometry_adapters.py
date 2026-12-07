@@ -147,10 +147,10 @@ class Head(unittest.TestCase):
 
     def test_its_evals_go_with_the_environments_rollout(self):
         """A rollout of an environment runs the evals of every definition that needs it
-        (manager/evals.py): those run in it, and those written in it."""
+        (manager/evals.py): those run in it, those written in it, and those read in it (0273)."""
         evals = Evals.__new__(Evals)
         evals.farm = SimpleNamespace(registry=DefinitionRegistry(REPO / "workflows"))
-        self.assertEqual(evals.definitions(environment="geo"), ["geo_adapt_test"])
+        self.assertEqual(evals.definitions(environment="geo"), ["geo_adapt_test", "geo_read_test"])
         self.assertEqual(evals.definitions(environment="gpu-test"), ["geo_test", "gpu_test"])
         self.assertIn("geo_adapt_test", evals.definitions(runner="process"))
 

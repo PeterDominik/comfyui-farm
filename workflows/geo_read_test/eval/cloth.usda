@@ -1,0 +1,28 @@
+#usda 1.0
+(
+    doc = "The AI Farm's geometry read test: a square of cloth, 1 m a side, lying 1 m along X in a Z-up scene in centimetres, rising 10 cm a frame."
+    defaultPrim = "scene"
+    endTimeCode = 1003
+    metersPerUnit = 0.01
+    startTimeCode = 1001
+    timeCodesPerSecond = 24
+    upAxis = "Z"
+)
+
+def Xform "scene"
+{
+    double3 xformOp:translate = (100, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+
+    def Mesh "cloth"
+    {
+        int[] faceVertexCounts = [4, 4]
+        int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4]
+        point3f[] points.timeSamples = {
+            1001: [(-50, -50, 0), (0, -50, 0), (50, -50, 0), (-50, 50, 0), (0, 50, 0), (50, 50, 0)],
+            1002: [(-50, -50, 10), (0, -50, 10), (50, -50, 10), (-50, 50, 10), (0, 50, 10), (50, 50, 10)],
+            1003: [(-50, -50, 20), (0, -50, 20), (50, -50, 20), (-50, 50, 20), (0, 50, 20), (50, 50, 20)],
+        }
+        uniform token subdivisionScheme = "none"
+    }
+}
