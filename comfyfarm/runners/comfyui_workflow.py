@@ -74,7 +74,7 @@ def to_process(m: dict, **head) -> dict:
 # Used to estimate progress when no worker has told us which classes are output nodes.
 FALLBACK_OUTPUT_CLASSES = {
     "SaveImage", "PreviewImage", "PreviewAny", "VHS_VideoCombine", "Image Save", "ComfyFarmSaveImage",
-    "easy clearCacheAll", "SaveVideo", "SaveAnimatedWEBP", "ComfyFarmSaveCamera",
+    "easy clearCacheAll", "SaveVideo", "SaveAnimatedWEBP", "ComfyFarmSaveDA3Geometry",
 }
 
 
@@ -205,7 +205,14 @@ class Workflow(Definition):
             problems += self._check_target("outputs.preview", str(pv["node"]), pv.get("class"), pv.get("prefix_input"))
         for kind in self.writes:            # the other kinds of output (decision 0036)
             w = o.get(kind) or {}
-            problems += self._check_target(f"outputs.{kind}", str(w.get("node")), w.get("class"), w.get("prefix_input"))
+            node, cls = str(w.get("node")), w.get("class")
+            problems += self._check_target(f"outputs.{kind}", node, cls, w.get("prefix_input"))
+            if w.get("path_input"):         # its node writes into the job's folder itself (decision 0271)
+                problems += self._check_target(f"outputs.{kind}", node, cls, w["path_input"])
+            for value, t in w.items():      # a value of the job a node takes (geometry's scene_unit, 0271)
+                if isinstance(t, dict):
+                    problems += self._check_target(f"outputs.{kind}.{value}", str(t.get("node")), t.get("class"),
+                                                   t.get("input"))
         return sorted(set(problems))
 
     def _check_save_format(self, node: str) -> list[str]:
@@ -331,7 +338,8 @@ class Workflow(Definition):
               textures: dict | None = None, inputs: dict | None = None, writes: dict | None = None) -> dict:
         """The prompt for one run. `seq` is the primary input as resolved, `inputs` the
         others by name (missing or None: left empty). `writes`: the other kinds of output
-        (decision 0036), each node's file name prefix set to the job's."""
+        (decision 0036), each node's file name prefix set to the job's, and its folder when
+        the node writes there itself."""
         prompt = copy.deepcopy(self.template)
         for name, p in self.params.items():
             if p.type in INPUT_TYPES or p.naming or name not in values:
@@ -360,6 +368,11 @@ class Workflow(Definition):
             wiring = o.get(kind) or {}
             if wiring.get("prefix_input"):
                 prompt[str(wiring["node"])]["inputs"][wiring["prefix_input"]] = spec["prefix"]
+            if wiring.get("path_input"):        # its node writes into the job's folder itself (0271)
+                prompt[str(wiring["node"])]["inputs"][wiring["path_input"]] = spec["dir"]
+            for value, t in wiring.items():     # a value of the job a node takes; the graph's own when unset
+                if isinstance(t, dict) and spec.get(value) is not None:
+                    prompt[str(t["node"])]["inputs"][t["input"]] = spec[value]
         if textures and self.textures:
             # Each map's save node writes PNGs into the job's scratch folder; the gateway
             # turns them into the named EXRs afterwards (textures.write_maps). The plan names

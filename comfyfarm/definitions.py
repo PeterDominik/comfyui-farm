@@ -73,10 +73,14 @@ API_FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 # it (the runner block's `outputs:` and `textures:`). A manifest's outputs and textures
 # sections hold both halves. Other kinds of output take the generic route (decision 0036):
 # writes.<kind>, said by the handler of that kind (comfyfarm/artifacts), and for ComfyUI
-# the node that writes them, runner.outputs.<kind>.
+# the node that writes them, runner.outputs.<kind>: its input for the files' prefix, and with
+# `path_input` its input for the job's folder, when the node writes there itself and not into
+# ComfyUI's output folder (decision 0271). A handler may name values of the job that a graph
+# takes too (its `wiring`, as geometry's scene_unit): each is wired as {node, class, input}.
 WRITES_KEYS = ("frames", "preview", "textures")
 OUTPUTS_KEYS = ("root_node", "frames", "preview")
-GENERIC_WIRING_KEYS = ("node", "class", "prefix_input")
+GENERIC_WIRING_KEYS = ("node", "class", "prefix_input", "path_input")
+VALUE_TARGET_KEYS = ("node", "class", "input")
 TEX_HEAD_KEYS = ("name", "dir", "ext", "batch", "maps")
 TEX_RUNNER_KEYS = ("path_input", "prefix_input", "maps")
 MAP_HEAD_KEYS = ("channel", "name", "colorspace", "color", "bits")
@@ -166,10 +170,22 @@ def _writes_to_manifest(writes: dict, runner: dict) -> tuple[dict | None, dict |
         _only(kind, "comfyui")
         _together(w, ro, kind, "writes", "runner.outputs", f"that it writes {kind}")
         kinds[kind] = A.by_kind(kind).head(w[kind])
+        handler = A.by_kind(kind)
+        values = tuple(getattr(handler, "wiring", ()))
         wiring = _section(ro[kind], f"runner.outputs.{kind}")
-        _keys(wiring, f"runner.outputs.{kind}", GENERIC_WIRING_KEYS)
+        _keys(wiring, f"runner.outputs.{kind}", (*GENERIC_WIRING_KEYS, *values))
         if "node" not in wiring:
             raise ValueError(f"runner.outputs.{kind}: needs the node that writes it ({{node: \"12\"}})")
+        if getattr(handler, "in_folder", False) and not wiring.get("path_input"):
+            raise ValueError(f"runner.outputs.{kind}: needs path_input, the node's input for the folder it writes "
+                             f"into: the farm gives it the job's folder, and reads the {kind} there")
+        for value in values:
+            if value in wiring:
+                target = _section(wiring[value], f"runner.outputs.{kind}.{value}")
+                _keys(target, f"runner.outputs.{kind}.{value}", VALUE_TARGET_KEYS)
+                if not (target.get("node") and target.get("input")):
+                    raise ValueError(f"runner.outputs.{kind}.{value}: the node's input that takes it, "
+                                     f"{{node: \"12\", input: {value}}}")
         outputs[kind] = wiring
     if kinds and textures is not None:
         raise ValueError(f"writes.{next(iter(kinds))}: a texture set writes only its maps")

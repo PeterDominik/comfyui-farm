@@ -26,6 +26,7 @@ from pathlib import Path
 import httpx
 import websockets
 
+from .. import adapters
 from ..agent import launch as L
 from ..agent.launch import Launcher
 from ..comfyenv import machine as EM
@@ -163,9 +164,26 @@ class ComfyUIRunner:
         that fingerprint, so it disables the workflow on the manager), and how many nodes a run
         goes through."""
         oi = self.object_info or {}
-        return {name: {"digest": wf.digest, "problems": wf.check_object_info(oi), "broken": wf.wiring_problems,
-                       "expected_nodes": wf.expected_nodes(self.output_classes)}
+        return {name: {"digest": wf.digest, "problems": wf.check_object_info(oi) + self._lacks(wf),
+                       "broken": wf.wiring_problems, "expected_nodes": wf.expected_nodes(self.output_classes)}
                 for name, wf in self._workflows().items()}
+
+    def _lacks(self, wf) -> list[str]:
+        """The runner environments a workflow's outputs are written in that this machine hasn't
+        built at this checkout's version (the adapters', for geometry the farm writes from a
+        run's arrays: decisions 0269, 0271). ComfyUI itself is no runner environment."""
+        envs = self.cfg.resolve(self.cfg.envs.dir)
+        return [problem for name in wf.environments if (problem := adapters.lacks(envs, self.name, name))]
+
+    def environments_in_use(self) -> set[str]:
+        """The environments its runs' outputs will be written in: not to be removed or switched
+        under them (decision 0030)."""
+        used: set[str] = set()
+        for h in self.host.runs() if self.host else []:
+            wf = self._workflows().get(h.job.get("workflow")) if getattr(h, "runner", None) is self else None
+            if wf is not None and not getattr(h, "finished", False):
+                used.update(wf.environments)
+        return used
 
     def _prompt(self, h) -> dict:
         """The run's graph, built here from the job's request with this checkout's copy of the
@@ -331,16 +349,30 @@ class ComfyUIRunner:
 
     def files(self, h, hist: dict | None, kind: str, spec: dict) -> list:
         """What the run wrote of a kind on the generic route (decision 0036): the files ComfyUI
-        lists for the node this checkout's definition names (runner.outputs.<kind>.node)."""
+        lists for the node this checkout's definition names (runner.outputs.<kind>.node). A
+        node given the job's folder (path_input, decision 0271) wrote them there itself: they
+        are the files in that folder that start with the job's prefix, in name order, as paths."""
         wf = self._workflows().get(h.job.get("workflow"))
-        node = ((wf.outputs.get(kind) if wf else None) or {}).get("node")
+        wiring = (wf.outputs.get(kind) if wf else None) or {}
+        node = wiring.get("node")
         if not node:
             return []
+        if wiring.get("path_input"):
+            folder, prefix, ext = spec.get("dir") or "", spec.get("prefix") or "", spec.get("ext")
+            try:
+                names = os.listdir(folder) if prefix else []
+            except OSError:
+                return []
+            return [os.path.join(folder, n) for n in sorted(names)
+                    if n.startswith(prefix) and (not ext or n.lower().endswith("." + ext.lower()))]
         node_out = ((hist or {}).get("outputs") or {}).get(str(node)) or {}
         return [e for v in node_out.values() if isinstance(v, list) for e in v
                 if isinstance(e, dict) and e.get("filename")]
 
-    async def fetch(self, entry: dict, dest) -> None:
+    async def fetch(self, entry, dest) -> None:
+        if isinstance(entry, (str, os.PathLike)):       # written into the job's folder: renamed there
+            await asyncio.to_thread(os.replace, entry, dest)
+            return
         await self.client.download(entry["filename"], entry.get("subfolder", ""), entry.get("type", "output"), dest)
 
     async def forget(self, pid: str | None) -> None:

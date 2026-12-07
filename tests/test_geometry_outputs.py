@@ -89,13 +89,26 @@ class Head(unittest.TestCase):
                 self.process({"geometry": bad})
             self.assertIn(why, str(e.exception))
 
-    def test_only_a_process_writes_it_for_now(self):
+    def test_a_process_or_a_comfyui_graph_writes_it_for_now(self):
         cloud = {"geometry": {"cloud": {"role": "points", "ext": "ply"}}}
-        with self.assertRaisesRegex(ValueError, "writes.geometry: a ComfyUI workflow can't write it yet; it is for "
-                                                "definitions of runner.type: process"):
-            self.process(cloud, {"type": "comfyui", "outputs": {"geometry": {"node": "3"}}})
-        with self.assertRaisesRegex(ValueError, "writes.geometry: an API definition can't write it yet"):
+        with self.assertRaisesRegex(ValueError, "writes.geometry: an API definition can't write it yet; it is for "
+                                                "definitions of runner.type: process or comfyui"):
             self.process(cloud, {"type": "api", "endpoint": "fal-ai/x/y", "upload": {}, "send": {}, "fixed": {}})
+        # A graph's node writes into the job's folder, as a process does (decision 0271).
+        with self.assertRaisesRegex(ValueError, "runner.outputs.geometry: needs path_input, the node's input for "
+                                                "the folder it writes into"):
+            self.process(cloud, {"type": "comfyui", "outputs": {"geometry": {"node": "3"}}})
+        wired = {"node": "3", "prefix_input": "prefix", "path_input": "folder",
+                 "scene_unit": {"node": "5", "input": "unit"}}
+        self.assertEqual(self.process(cloud, {"type": "comfyui", "outputs": {"geometry": wired}})["writes"],
+                         {"geometry": {"cloud": {"role": "points", "ext": "ply", "per_frame": False, "also": [],
+                                                 "required": True}}})
+        for bad, why in ((dict(wired, scene_unit="5"), "runner.outputs.geometry.scene_unit"),
+                         (dict(wired, scene_unit={"node": "5"}), "the node's input that takes it"),
+                         (dict(wired, first_frame={"node": "5", "input": "f"}), "first_frame")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError) as e:
+                self.process(cloud, {"type": "comfyui", "outputs": {"geometry": bad}})
+            self.assertIn(why, str(e.exception))
         # The other kinds on the generic route go where they went.
         self.assertEqual(self.process({"file": {"ext": "glb"}}, {"type": "api", "endpoint": "fal-ai/x/y", "upload": {},
                                                                  "send": {}, "fixed": {}})["writes"],
@@ -270,6 +283,17 @@ class Collected(unittest.TestCase):
                       "_comfyfarm_1234abcd_geometry_sim.json). They are left in", warnings[3])
         self.assertEqual(len(warnings), 4)
         self.assertFalse([n for n in os.listdir(self.tmp) if n.endswith(".part")])
+
+    def test_a_runs_own_warning_about_an_output_is_the_jobs(self):
+        """What a run can't settle itself (a scale that is a guess) it says in the output's
+        .json: the job warns with it, and the record keeps the note beside it (decision 0271)."""
+        said = {"note": "In metres: its own scale times 2.5.", "warning": "The scale is a guess: measure something."}
+        out, warnings = self.collect({"camera.usd": USDA, "camera.nk": b"Camera2 {}\n", "cloud.ply": PLY,
+                                      "camera.json": said})
+        self.assertEqual(warnings, ["The scale is a guess: measure something."])
+        camera = out["geometry"]["outputs"][0]
+        self.assertEqual(camera["note"], "In metres: its own scale times 2.5.")
+        self.assertNotIn("warning", camera)
 
     def test_a_run_that_wrote_nothing_fails(self):
         optional = {"sim": OUTPUTS["sim"]}
