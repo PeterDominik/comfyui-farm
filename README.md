@@ -2030,7 +2030,8 @@ eval:                                   # in the definition's process.yaml
     each eval of it, so the latest stays there to look at.
   - The farm plans it for no show, so the policy doesn't apply.
   - The machine's copy of each eval file must be the manager's (their SHA-256 come with the
-    job), or it doesn't run: update its checkout.
+    job), or it doesn't run: update its checkout. Line endings don't count: git on Windows
+    checks a text file (an OBJ, a JSON) out with CRLF, and it is the same file.
 - **The checks run on the machine,** once the farm has collected the outputs.
   - One that doesn't pass fails the job, and its error says which and by how much.
   - `like` measures the mean difference per channel: 0 to 1 for 8- and 16-bit images, EXRs in
