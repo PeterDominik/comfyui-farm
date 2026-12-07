@@ -15,16 +15,23 @@ name (a Nuke script beside a camera's USD). An output is expected unless `requir
 The run writes each into the folder the job gives it, named <prefix>_<output>.<ext>, a
 per-frame one <prefix>_<output>.<frame>.<ext> with the shot's own frame numbers. Beside any of
 them it may leave <prefix>_<output>.json saying what the file holds: meters_per_unit, up_axis,
-fps, first, last, points, faces, bounds, note. The farm names the files after the job
-(plate.geotest_v001.cloud.ply), checks that each starts as its format does, reads what a PLY's
-or a text USD's own header says, and keeps a record of each output for the job's details.
+fps, first, last, points, faces, bounds, note; a `warning` there is one the job gives (a scale
+that is a guess). The farm names the files after the job (plate.geotest_v001.cloud.ply), checks
+that each starts as its format does, reads what a PLY's or a text USD's own header says, and
+keeps a record of each output for the job's details.
 
 **From arrays** (decision 0269). An output that says `adapt: {from: arrays}` is written by the
 farm: the run leaves <prefix>_<output>.npz, the farm's arrays in metres, Y up
 (comfyfarm/adapters/geometry_out.py), and after the run the agent's adapter writes the output's
 file from it in the studio's scene unit, in the `geo` runner environment. A machine without
 that environment built can't take the job. An output without it is written by the run as
-before. Process definitions only for now."""
+before.
+
+**From a ComfyUI graph** (decision 0271). A process reads the folder and each output's path in
+job.json. A graph's node is given them: runner.outputs.geometry names the node, its input for
+the prefix and its input for the job's folder (path_input), where it writes
+<prefix>_<output>.<ext or npz> itself; `scene_unit: {node, class, input}` there gives a node
+the studio's scene unit, for what the graph writes in it beside the geometry (a depth)."""
 
 from __future__ import annotations
 
@@ -59,7 +66,7 @@ MAGIC = {"usd": (b"PXR-USDC", b"#usda 1.0"), "usdc": (b"PXR-USDC",), "usda": (b"
          "ply": (b"ply\n", b"ply\r\n"), "glb": (b"glTF",)}
 # What a run may say of an output in its .json, and what each has to be.
 META = {"meters_per_unit": (int, float), "up_axis": (str,), "fps": (int, float), "first": (int,), "last": (int,),
-        "points": (int,), "faces": (int,), "bounds": (list,), "note": (str,)}
+        "points": (int,), "faces": (int,), "bounds": (list,), "note": (str,), "warning": (str,)}
 ROLE_TEXT = {"camera": "a camera", "points": "a point cloud", "mesh": "a mesh", "cache": "a cache"}
 
 
@@ -128,7 +135,9 @@ def _said(raw) -> dict:
 
 class Geometry(Generic):
     kind = "geometry"
-    runners = ("process",)              # which runners' definitions may write it, for now
+    runners = ("process", "comfyui")    # which runners' definitions may write it, for now
+    in_folder = True                    # a graph's node writes into the job's folder (path_input), as a process does
+    wiring = ("scene_unit",)            # what of the job a graph's node may be given beside the prefix and folder
 
     # ------------------------------------------------ the head
     def head(self, section) -> dict:
@@ -303,6 +312,8 @@ class Geometry(Generic):
                     warnings.append(f"What the run said of its {name} ({side}) can't be read: {e}")
                 finally:
                     await asyncio.to_thread(_remove, part)
+            if said.get("warning"):             # the run's own warning about it: the job's, not the record's
+                warnings.append(said.pop("warning"))
             beside = []
             for a, n in with_it.items():
                 if n is None:

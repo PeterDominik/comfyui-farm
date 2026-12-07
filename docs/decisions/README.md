@@ -157,3 +157,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0267](0267-nuke-and-houdini-list-only-what-production-may-run.md) | Nuke and Houdini list only the workflows production may run by licence | accepted |
 | [0269](0269-the-farm-writes-geometry-from-a-runs-arrays.md) | The farm writes geometry from a run's arrays, in the `geo` environment | accepted |
 | [0270](0270-on-rnd-the-menus-list-what-rnd-may-run.md) | On rnd the menus list the workflows its licence rules allow | accepted |
+| [0271](0271-depth-anything-3s-shot-as-geometry-in-metres.md) | Depth Anything 3's shot as geometry in metres, from a ComfyUI graph | accepted |

@@ -57,3 +57,7 @@ every frame attends to every other.
   (`.ply`) or mesh (`.glb`), and shots longer than one pass (DA3's streaming isn't in ComfyUI).
   Each is its own step once the spike says what's worth it.
 - A manifest.yaml can't say `writes: file`, so this definition is a process.yaml only.
+
+Later: the spike's outputs were kept and finished in decision 0271 (step 5 of "Files that are not images"):
+the camera, a point cloud and a mesh as the geometry kind, and the depth, scaled to metres by DA3
+Metric-Large. AI Farm Save Camera is gone; the camera's Nuke script is written by the farm's adapter.

@@ -32,6 +32,7 @@ from test_workflows import fake_object_info, plate_matte_workflow
 from test_preview import FFMPEG, png
 from test_gpus import FAKE as FAKE_NVIDIA_SMI
 
+from comfyfarm import adapters
 from comfyfarm.comfyenv import spec as ES
 from comfyfarm.config import AgentConfig, Config
 from comfyfarm.fileio import farmnodes
@@ -240,6 +241,11 @@ class AgentTests(unittest.TestCase):
         self.oiiolog = f"{root}/oiiotool.log"
         os.environ["FAKE_OIIOTOOL_LOG"] = self.oiiolog
         self.addCleanup(os.environ.pop, "FAKE_OIIOTOOL_LOG", None)
+        # The harness's machines have the adapters' environment built (decisions 0269, 0271): one
+        # without it can't take a workflow whose geometry the farm writes (tests/test_da3_geometry.py).
+        built = mock.patch.object(adapters, "lacks", lambda envs, machine, environment="geo": None)
+        built.start()
+        self.addCleanup(built.stop)
 
     # ------------------------------------------------------------ harness
     def start_manager(self):

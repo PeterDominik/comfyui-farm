@@ -75,3 +75,5 @@ Step 4 of the plan (docs/plan.md, Files that are not images) is where that goes 
 - trimesh is in `geo` and not used yet: it reads OBJ, PLY and GLB for the input adapters (step 7), and having it
   in the environment now means one rollout and not two.
 - The record of a file is the adapter's word. A file written by a run is still read only by its first bytes.
+
+Later: ComfyUI workflows leave the same arrays, their node writing into the job's folder (decision 0271).
