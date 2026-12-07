@@ -179,7 +179,11 @@ Nuke's. One pull request a step:
 4. **The `geo` environment and the output adapters.** `environments/geo` (usd-core, numpy,
    trimesh) as a release; the agent runs an adapter in it after the run, which writes USD or PLY
    in the studio's units from the arrays a process left. Gate: Houdini opens the USD at the
-   right size, and the builder's test finds usd-core's wheels for the farm's Python.
+   right size, and the builder's test finds usd-core's wheels for the farm's Python. Built
+   (decision 0269): `adapt: {from: arrays}` on an output, `comfyfarm/adapters`, and
+   `geo_adapt_test` with its eval; the lock names usd-core's wheels for Python 3.12 on Linux
+   and Windows. Left: its gate on a Linux and a Windows pilot machine (README, The geometry
+   adapter test).
 5. **Depth Anything 3's 3D half, finished.** The camera as USD beside its .nk, the point cloud
    as PLY, a frame's mesh as USD, and depth in metres: DA3-Base's shot scaled once by
    DA3Metric-Large's depth of sampled frames. Gate: Peter loads the four in Houdini and Nuke

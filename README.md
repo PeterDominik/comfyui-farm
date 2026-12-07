@@ -76,7 +76,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
-| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process |
+| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
 | `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
@@ -740,6 +740,37 @@ Step 3's gate, on one Linux and one Windows machine:
    `.cache.1004.obj` and the provenance file, and nothing named `_comfyfarm_…`.
 5. Open the USD and the PLY in Houdini (File SOP, or a Sublayer in Solaris): the cube is
    there at the size it went in.
+
+#### The geometry adapter test
+
+`geo_adapt_test` (`workflows/geo_adapt_test`, decision 0269) tests the files the farm writes
+itself (see *Geometry the farm writes from arrays*). It reads an OBJ and leaves its points and
+faces as arrays in metres; the farm writes a mesh (USD), a point cloud (PLY, coloured by
+position), a camera (USD, with a Nuke script) and, with *Frames* above 0, a cache (one USD)
+of the mesh swaying while the camera circles it once. It uses no GPU and runs in `geo` itself.
+Hidden from artists, like the other tests.
+
+Its eval is a cube in and three USDs, a PLY and a Nuke script out: `python -m comfyfarm eval
+geo_adapt_test`, and with `evals.gate` on, a rollout of `geo` runs it.
+
+Step 4's gate, on one Linux and one Windows machine:
+
+1. Update the manager and the agents and restart them. On each machine `python -m comfyfarm
+   env install geo` (or `env publish geo` on the manager's host, then `env rollout geo
+   latest`): uv finds usd-core's wheel for the farm's Python 3.12, and the check prints the
+   versions. `agent --check` should say *process geo_adapt_test: its environment is built here*.
+2. `python -m comfyfarm eval geo_adapt_test` passes on each machine.
+3. With `geometry: {scene_unit: 0.1}` in the manager's `config.yaml`, submit `geo_adapt_test`
+   from the dashboard with an OBJ's path and *Frames* 24. The job's details list a mesh, a
+   point cloud, a camera and a cache, each with `1 unit = 0.1 m · Y up`, and the folder holds
+   `cube.geoadapt_v001.mesh.usd`, `.cloud.ply`, `.camera.usd`, `.camera.nk`, `.cache.usd` and
+   the provenance file: no `.npz` and nothing named `_comfyfarm_…`.
+4. In Houdini, load the OBJ and `mesh.usd` side by side (a File SOP for each, or a Sublayer in
+   Solaris): the two cubes are the same size in the same place. Play `cache.usd`: it sways
+   over frames 1001 to 1024. Look through `camera.usd`: the cube is in the middle of the frame
+   and the camera goes around it.
+5. In Nuke, paste `camera.nk` and read `cloud.ply` (ReadGeo): through the camera, the points
+   sit where Houdini shows them.
 
 #### Batch jobs
 
@@ -3436,8 +3467,8 @@ Alembic and no .bgeo among them: Houdini writes those when it publishes (step 6 
   a PLY and a GLB start as their format does, and that no file is empty; a run that fails
   either fails the job, since a DCC would refuse the file later with less to go on. It reads
   what a PLY's header (points, faces) and a text USD's (unit, up axis, frames, rate) say, which
-  win over the run's `.json`. Nothing is converted and no library opens the files: adapters
-  that write USD from arrays come with the `geo` runner environment (step 4).
+  win over the run's `.json`. Nothing is converted here and no library opens the files: an
+  output the farm writes itself, from arrays, is the next section.
 - **The record.** The job's `outputs.artifacts` has one `geometry` entry whose `outputs` list
   each output: `name`, `role`, `ext`, `file` and `file_posix` (a per-frame one's pattern, with
   `frames` and `count`), `bytes`, what was recorded of it, and `also` with the files beside it.
@@ -3455,6 +3486,71 @@ Alembic and no .bgeo among them: Houdini writes those when it publishes (step 6 
   that only make sense together, such as an OBJ with its texture maps.
 
 `geo_test` writes three of them from an OBJ: see *The geometry test* under *Process runner*.
+
+#### Geometry the farm writes from arrays
+
+A model gives numbers, not USD: points, faces, a camera's matrices. An output that says
+`adapt: {from: arrays}` is written by the farm from them (decision 0269), so no process carries
+its own USD writer, and every file comes out in the studio's unit, Y up, laid out the same way.
+
+```yaml
+writes:
+  geometry:
+    camera: {role: camera, ext: usd, also: [nk], adapt: {from: arrays}}
+    cloud:  {role: points, ext: ply, adapt: {from: arrays}}
+    mesh:   {role: mesh, ext: usd, adapt: {from: arrays}}
+    sim:    {role: cache, ext: usd, adapt: {from: arrays}}
+```
+
+- **What the run leaves.** For such an output, `job.json`'s `path` ends in `.npz`:
+  `<dir>/<prefix>_<output>.npz`, one NumPy file (`numpy.savez`) of *the farm's arrays*, always
+  in **metres, Y up, right-handed**, whatever the studio's unit:
+
+  | Array | For | What |
+  |---|---|---|
+  | `points` | geometry | `(points, 3)`; a cache's `(frames, points, 3)` |
+  | `faces` | a mesh, a cache | `(faces, 3)` or `(faces, 4)`, each face's points numbered from 0, counter-clockwise seen from outside; or a flat list with `face_counts`, the size of each face |
+  | `colors`, `normals`, `uvs` | geometry | one a point: `(points, 3)` colours 0 to 1 (or 0 to 255 as bytes), `(points, 3)`, `(points, 2)` |
+  | `camera_to_world` | a camera | `(frames, 4, 4)`: where the camera is each frame. It looks down its -Z with +Y up, as USD's, Nuke's and glTF's cameras do |
+  | `focal_px`, `width`, `height` | a camera | the focal length in pixels (one number, or one a frame) of an image this many pixels |
+  | `frames` | a cache, a camera | the frame number of each step; without it they count from `first_frame` |
+  | `fps` | a cache, a camera | frames a second |
+
+- **What the farm writes from them,** after the run, on the machine that ran it:
+
+  | `role` | `ext` from arrays | The file |
+  |---|---|---|
+  | `camera` | usd, usda, usdc | a `Camera` at `/camera`, its transform and focal length keyed on its frames, on a 36 mm wide filmback (the field of view is the job's). `also: [nk]` writes a Nuke `Camera2` beside it, as the Depth Anything 3 spike's |
+  | `points` | ply, usd, usda, usdc | a binary PLY, x y z and red green blue; or USD `Points` at `/geo/points` |
+  | `mesh` | usd, usda, usdc, obj, ply | a USD `Mesh` at `/geo/mesh`, not subdivided; or an OBJ, or a binary PLY with faces |
+  | `cache` | usd, usda, usdc; obj or ply with `per_frame: true` | one USD with the points keyed on the frames and the faces written once; or one OBJ or PLY a frame |
+
+  A `.usd` is USD's binary form. Positions are divided by the studio's unit
+  (`geometry.scene_unit`), and a USD says it in `metersPerUnit` with `upAxis = "Y"`: at Rodeo,
+  1 unit is a decimetre, and Houdini and Solaris read the file at the right size. With no
+  `scene_unit` set, the files are in metres. A GLB is never written (a provider's is passed
+  through as it came), and neither is Alembic or .bgeo.
+- **What it says of each file** goes into the job's record with no `.json` from the run: the
+  unit, the up axis, how many points and faces, the bounds, the frames and the rate. A `.json`
+  the run leaves beside the arrays is kept with it (a `note`, say). The record's `adapter` says
+  which build of the environment wrote the files.
+- **Arrays the farm can't write fail the job,** and the error says what is wrong with them for
+  whoever wrote the process: *the farm couldn't write the run's mesh from its arrays: faces
+  names point 11, and there are 8 (numbered from 0)*. The arrays are removed from the output
+  folder either way.
+- **The `geo` environment.** The adapter is a script of the farm (`comfyfarm/adapters/`) that
+  the agent runs in the `geo` runner environment (`environments/geo`: usd-core, numpy,
+  trimesh), so the farm's own Python needs none of them. A machine takes a job with such an
+  output only with `geo` built at its checkout's version, whatever environment the process
+  itself runs in: `agent --check` says *the environment geo isn't built on …: run `python -m
+  comfyfarm env install geo` there*, and the manager gives it no such job until it is.
+  Roll it out like any environment (`env publish geo`, `env rollout geo latest`); with
+  `evals.gate` on, the rollout runs the evals of every definition written in it.
+- Process definitions only, like the kind itself. Reading geometry into arrays for a process
+  (the input side) comes with step 7 of the plan.
+
+`geo_adapt_test` leaves arrays for all four roles: see *The geometry adapter test* under
+*Process runner*.
 
 #### Griptape Cloud
 
