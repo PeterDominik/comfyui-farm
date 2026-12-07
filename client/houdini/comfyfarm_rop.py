@@ -11,7 +11,8 @@ above it. So where the node is wired decides when the AI job runs:
                   \\-> AI Farm ---------+-> merge -> tractor_rdo       beside it, after the renders
 
 The node is a form (decision 0231): its AI Farm folder has the input, the workflow's settings
-as fields, and Publish when done, as the panel's submission form has them. The pipeline's Graph
+as fields (its other image inputs, a reference or a mask, as paths: decision 0277), and Publish
+when done, as the panel's submission form has them. The pipeline's Graph
 folder (the graph's path and its option rows) is hidden: the farm writes those rows from the form
 (POST /api/v1/automates/dispatch, the same rules and writer as a Daiquiri Automate's) when the
 node is made, when its Check button is pressed, and when Tractor submits (tractorSubmit runs the
@@ -99,7 +100,7 @@ ERROR = "error:"
 FORBIDDEN = "\"'$`\\;|&<>{}"     # as the farm's Daiquiri options (comfyfarm.shotgrid.automate)
 USER_DATA = "comfyfarm"
 PARM_PREFIX = "cf_p_"             # parm names of the workflow's settings
-# A workflow's other image inputs, as path fields (decision 0278): what the farm takes in one, as the panel's.
+# A workflow's other image inputs, as path fields (decision 0277): what the farm takes in one, as the panel's.
 FILE_TIP = ("A path, as the farm takes it: a file (/path/ref.1001.exr), or a sequence or movie with its frame "
             "after it (/path/x.%04d.exr 1001). It is read as it is when the job starts.")
 KINDS = {"string": "string", "text": "string", "int": "int", "float": "float", "bool": "bool", "choice": "choice",
@@ -640,7 +641,7 @@ def name_menu(node) -> list[str]:
 def form_specs(wf: dict) -> list[dict]:
     """The workflow's settings as the node's fields, in the workflow's order: {param, parm, kind,
     label, default, help, choices, min, max}. All but the input the node's Input gives (`input`, the
-    graph's --input): another image input (a reference image, a mask) is a path field (decision 0278).
+    graph's --input): another image input (a reference image, a mask) is a path field (decision 0277).
     A number with no default is a text field, so that empty still means the workflow's own."""
     out, used = [], set()
     for p in wf.get("params") or []:

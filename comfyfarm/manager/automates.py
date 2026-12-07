@@ -205,7 +205,7 @@ def dispatch_node(farm, spec: dict) -> dict:
     # The node's input names its frames, so a workflow that takes one image may run: the farm
     # refuses a range for it when the job is planned, saying which frame to name (decision 0208).
     # Its other image inputs (a reference image, a mask) are paths in the node's own fields: the graph
-    # passes them on as they are, and the farm checks them as it does a panel's (decision 0278).
+    # passes them on as they are, and the farm checks them as it does a panel's (decision 0277).
     why_not = _why_not(farm, wf, show, one_image=True, other_inputs=True) if wf is not None else None
     if wf is None or why_not:
         problems.append({"field": "workflow", "text": f"{spec.get('workflow') or 'That workflow'} can't run from "
@@ -290,7 +290,7 @@ def dispatch_node(farm, spec: dict) -> dict:
 
 
 def _other_inputs(wf, given: dict, problems: list) -> dict:
-    """The node's paths for the workflow's image inputs besides `input` (decision 0278): {param: path}.
+    """The node's paths for the workflow's image inputs besides `input` (decision 0277): {param: path}.
     Each is checked for the shell and to be on one line; a required one left empty is a problem. What
     the path names (a file, a sequence with its frame, a publish the graph looks up) the farm checks
     when the graph's job asks for the job, as it checks a panel's."""

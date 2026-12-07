@@ -542,7 +542,7 @@ class Form(FormBase):
         self.assertEqual([s["parm"] for s in twice], ["cf_p_a_b", "cf_p_a_b_"])
 
     def test_another_image_input_is_a_path_field(self):
-        """Decision 0278: a reference image (or a mask) is a path field of the node; `input` stays its Input."""
+        """Decision 0277: a reference image (or a mask) is a path field of the node; `input` stays its Input."""
         wan = {"name": "wan_animate2_distilled", "label": "Wan Animate 2", "params": [
             {"name": "input", "type": "sequence", "takes": "images", "required": True, "primary": True},
             {"name": "reference", "type": "sequence", "takes": "image", "label": "Reference image",

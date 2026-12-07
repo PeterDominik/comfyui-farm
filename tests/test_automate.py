@@ -543,7 +543,7 @@ class Manager(ManagerSetup):
         self.assertIn("no such workflow", no["problems"][0]["text"])
 
     def test_dispatch_takes_a_workflows_other_inputs(self):
-        """Decision 0278: a workflow that also needs a reference image runs from Houdini's node, which gives
+        """Decision 0277: a workflow that also needs a reference image runs from Houdini's node, which gives
         its path. A status flip still can't give one."""
         wf = self.farm.registry.workflows["ltx25_layout_render"]
         ref = next(p for p in wf.other_ports if p.required)
