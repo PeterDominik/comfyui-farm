@@ -1496,7 +1496,14 @@ own; DA3 Metric-Large's depth of a few frames says how many metres that is.
   layout, not a closed model of the set.
 - **Depth:** 32-bit float EXRs, one `Y` channel, the distance along the lens axis in the
   studio's scene unit (`geometry.scene_unit`; metres when the studio has set none), no preview
-  movie. A pixel's depth is how far the mesh's point there is from the camera.
+  movie. A pixel's depth is how far the mesh's point there is from the camera. The EXRs are the
+  size the farm worked at (at most 1920 on the longer side): Reformat them to a larger plate's
+  format before they go into it.
+- **In Nuke:** the depth is z, the distance itself, where Nuke's own depth is 1/z. On
+  DepthToPoints and DepthToPosition tick *invert depth* (Foundry's reference guide: "best used
+  when the depth channel is z, as opposed to 1/z"). With it off the points come out with near
+  and far swapped, and no multiplier puts them right. Nuke shows the `Y` channel as red: copy
+  it into `depth.Z`, and give the node the `.camera.nk`'s camera.
 - **The scale:** DA3 Metric-Large runs on the sampled frames one by one. Its output times the
   focal length in pixels over 300 is metres (Depth Anything 3's README); the focal length is the
   one the shot's own camera has. Each frame's ratio to the shot's depth is a median over its
@@ -1527,8 +1534,9 @@ own; DA3 Metric-Large's depth of a few frames says how many metres that is.
   on `rnd` on a shot with something of a known size in it. Load `.camera.usd`, `.cloud.ply` and
   `.mesh.usd` in Houdini: the camera moves through the cloud, the mesh sits in it, and the known
   thing measures right in decimetres. In Nuke, the `.camera.nk` with the depth EXRs through
-  DepthToPoints, or the `.mesh.usd` read with ReadGeo and seen through the camera, lines up
-  with the plate. Tell Claude what is off, and by how much.
+  DepthToPoints (*invert depth* ticked, see *In Nuke* above), or the `.mesh.usd` read with
+  ReadGeo and seen through the camera, lines up with the plate. Tell Claude what is off, and by
+  how much.
 
 ### Parameters for `flux2_klein_edit`
 
