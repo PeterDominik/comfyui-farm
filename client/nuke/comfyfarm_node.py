@@ -324,15 +324,32 @@ def _html(text: str) -> str:
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-# The workflow's picture on its node (decision 0228): above the knobs, and as the node's icon
-# in the DAG. Nuke reads them as files, so they are kept as PNGs on the artist's machine.
+# The workflow's picture on its node (decision 0228): at the top of its knobs, on the left of its name and
+# description, as the panels and the dashboard show a workflow (decision 0258). Not in the DAG: an icon there
+# sat over the node's label. Nuke reads pictures as files, so they are kept as PNGs on the artist's machine.
 PICTURES = os.path.join(os.path.expanduser("~"), ".nuke", "comfyfarm_pictures")
-PICTURE_WIDTH = 240          # in the Properties panel
-ICON_HEIGHT = 32             # in the DAG, left of the label
+PICTURE_WIDTH = 240          # the PNG kept, wide enough to scale down sharply
+HEADER_PICTURE = 150         # in the Properties panel, on the left
+ICON_HEIGHT = 32             # the icon file of 0228, no longer shown
+WRAP = 90                    # the description's lines: a Text_Knob doesn't wrap, so the header breaks them
 
 
 def picture_html(path: str | None) -> str:
-    return f'<img src="{_html(path)}" width="{PICTURE_WIDTH}">' if path else ""
+    return f'<img src="{_html(path)}" width="{HEADER_PICTURE}">' if path else ""
+
+
+def header_html(wf: dict, path: str | None = None) -> str:
+    """The node's header: the workflow's picture on the left, its name and description on the right."""
+    import textwrap
+    text = f"<b>{_html(wf.get('label') or wf.get('name') or '')}</b>"
+    desc = str(wf.get("description") or "").strip()
+    if desc:
+        lines = textwrap.wrap(" ".join(desc.split()), WRAP)
+        text += "<br><span style='color:#b8b8b8'>" + "<br>".join(_html(x) for x in lines) + "</span>"
+    if not path:
+        return text
+    return (f"<table cellspacing='0' cellpadding='0'><tr><td valign='top'>{picture_html(path)}</td>"
+            f"<td width='14'></td><td valign='top'>{text}</td></tr></table>")
 
 
 def picture_files(name: str, data: bytes | None, folder: str = PICTURES) -> tuple[str, str] | None:
@@ -385,9 +402,19 @@ def _apply_picture(node, files: tuple | None) -> None:
     if not files:
         return
     if "cf_picture" in node.knobs():
-        node["cf_picture"].setValue(picture_html(files[0]))
-    if "icon" in node.knobs():
-        node["icon"].setValue(files[1])
+        if "cf_header" in node.knobs():       # decision 0258: one header, picture and text side by side
+            node["cf_picture"].setValue(header_html(_wf_of(node), files[0]))
+        else:                                 # a node made before: its picture stays above its knobs
+            node["cf_picture"].setValue(picture_html(files[0]))
+    clear_icon(node)
+
+
+def clear_icon(node) -> None:
+    """Take 0228's picture off the node in the DAG, where it sat over the label. An icon the artist set
+    stays."""
+    if "icon" in node.knobs() and str(node["icon"].value()).replace("\\", "/").startswith(
+            PICTURES.replace("\\", "/")):
+        node["icon"].setValue("")
 
 
 def show_picture(node) -> None:
@@ -486,10 +513,10 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
         return k
 
     add(nuke.Tab_Knob("cf_tab", "AI Farm"))
-    add(nuke.Text_Knob("cf_picture", "", picture_html((_pictures.get(wf["name"]) or (None,))[0])))
-    add(nuke.Text_Knob(NODE_TAG, "Workflow", f"<b>{_html(wf.get('label') or wf['name'])}</b>"))
-    if wf.get("description"):
-        add(nuke.Text_Knob("cf_description", "", _html(wf["description"].strip())))
+    add(nuke.Text_Knob("cf_picture", "", header_html(wf, (_pictures.get(wf["name"]) or (None,))[0])))
+    add(_hidden("cf_header", "1"))             # the picture and the text side by side (decision 0258)
+    tag = add(nuke.Text_Knob(NODE_TAG, "Workflow", f"<b>{_html(wf.get('label') or wf['name'])}</b>"))
+    tag.setFlag(nuke.INVISIBLE)               # what makes it an AI Farm node; the header shows the name
     add(_hidden("cf_name", wf["name"]))
     add(_hidden("cf_provider", provider))      # its label's first line (decision 0054)
     add(_hidden("cf_schema", json.dumps(wf)))

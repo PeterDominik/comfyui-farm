@@ -522,9 +522,14 @@ class TheNode(Base):
             return (f"/home/a/.nuke/comfyfarm_pictures/{name}.png", f"/home/a/.nuke/comfyfarm_pictures/{name}_icon.png")
         with mock.patch.object(self.m, "picture_files", files):
             node = self.m.create_node(LAYOUT)
-            self.assertEqual(node["cf_picture"].value(),
-                             '<img src="/home/a/.nuke/comfyfarm_pictures/ltx25_layout_render.png" width="240">')
-            self.assertEqual(node["icon"].value(), "/home/a/.nuke/comfyfarm_pictures/ltx25_layout_render_icon.png")
+            header = node["cf_picture"].value()           # picture left, name and description right (0258)
+            self.assertTrue(header.startswith("<table cellspacing='0' cellpadding='0'><tr><td valign='top'>"
+                                              '<img src="/home/a/.nuke/comfyfarm_pictures/ltx25_layout_render.png" '
+                                              'width="150"></td>'), header)
+            self.assertIn("<td valign='top'><b>", header)
+            self.assertEqual(node["icon"].value(), "")                     # nothing over the label in the DAG
+            self.assertIn(1 << 1, node[self.m.NODE_TAG].flags)              # the header names the workflow
+            self.assertNotIn("cf_description", node.knobs())
             second = self.m.create_node(LAYOUT)               # asked once a session
             self.assertIn("ltx25_layout_render.png", second["cf_picture"].value())
             self.assertEqual(made, [("ltx25_layout_render", b"webp")])
@@ -532,11 +537,19 @@ class TheNode(Base):
             self.assertIn("ltx25_layout_render.png", node["cf_picture"].value())
         self.assertEqual(self.farm.pictures_asked, ["ltx25_layout_render"])
         self.assertEqual(self.m.picture_html(None), "")
+        # A node made before: its DAG icon from 0228 is taken off, an icon the artist set stays.
+        class Old(dict):
+            def knobs(self):
+                return self
+        for icon, left in ((self.m.PICTURES + "/x_icon.png", ""), ("/studio/icons/mine.png", "/studio/icons/mine.png")):
+            knob = Knob("icon", value=icon)
+            self.m.clear_icon(Old(icon=knob))
+            self.assertEqual(knob.value(), left)
         self.assertIsNone(self.m.picture_files("x", None, folder="/nonexistent"))
 
     def test_a_workflow_without_a_picture_keeps_a_plain_node(self):
         node = self.m.create_node(CHORD)
-        self.assertEqual((node["cf_picture"].value(), node["icon"].value()), ("", ""))
+        self.assertEqual((node["cf_picture"].value(), node["icon"].value()), ("<b>CHORD PBR</b>", ""))   # no picture: the name
         self.m._pictures.pop("unreachable", None)
         self.assertIsNone(self.m._pictures_of("unreachable"))
         self.assertNotIn("unreachable", self.m._pictures)        # asked again next time
