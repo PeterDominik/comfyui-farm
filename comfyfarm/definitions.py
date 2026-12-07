@@ -163,6 +163,7 @@ def _writes_to_manifest(writes: dict, runner: dict) -> tuple[dict | None, dict |
                     **{k: tr[k] for k in TEX_RUNNER_KEYS if k in tr and k != "maps"}, "maps": merged}
     kinds = {}
     for kind in (k for k in generic if k in w or k in ro):
+        _only(kind, "comfyui")
         _together(w, ro, kind, "writes", "runner.outputs", f"that it writes {kind}")
         kinds[kind] = A.by_kind(kind).head(w[kind])
         wiring = _section(ro[kind], f"runner.outputs.{kind}")
@@ -173,6 +174,15 @@ def _writes_to_manifest(writes: dict, runner: dict) -> tuple[dict | None, dict |
     if kinds and textures is not None:
         raise ValueError(f"writes.{next(iter(kinds))}: a texture set writes only its maps")
     return outputs or None, textures, preview, kinds
+
+
+def _only(kind: str, runner: str) -> None:
+    """A kind of output only some runners' definitions write yet (its handler's `runners`)."""
+    runners = getattr(A.by_kind(kind), "runners", None)
+    if runners and runner not in runners:
+        what = {"comfyui": "a ComfyUI workflow", "api": "an API definition", "process": "a process"}[runner]
+        raise ValueError(f"writes.{kind}: {what} can't write it yet; it is for definitions of runner.type: "
+                         f"{' or '.join(runners)}")
 
 
 def _block_keys(runner: dict, what: str, keys: tuple, example: str, optional: tuple = ()) -> None:
@@ -207,6 +217,9 @@ def _process_block(p: dict, runner: dict, kind: str = "process") -> dict:
     w = _section(p.get("writes"), "writes")
     generic = A.generic_kinds()
     _keys(w, "writes", ("frames", "preview", *generic))
+    for k in generic:
+        if k in w:
+            _only(k, kind)
     kinds = {kind: A.by_kind(kind).head(w[kind]) for kind in generic if kind in w}
     if kinds:
         m["writes"] = kinds             # the generic route (decision 0036)

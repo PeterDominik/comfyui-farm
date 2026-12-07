@@ -1,5 +1,6 @@
 """Inputs that are not images on the dashboard (static/files.js, decision 0264): what the
-Submit form says of such a field, its line under "Will write", its row in a job's details; and
+Submit form says of such a field, its line under "Will write", its row in a job's details; the
+geometry a job wrote, a row an output with what the farm recorded of it (decision 0265); and
 the page using them.
 
 The functions touch no page, so node runs them alone. Skipped where node isn't installed;
@@ -65,6 +66,29 @@ class Says(unittest.TestCase):
                                 ["body", "//srv/shows/x/body.%04d.obj 1001-1100"]])
         self.assertEqual(none, [])
 
+    def test_the_geometry_a_job_wrote(self):
+        """A row an output: what it is, where it is as artists see it, and what was recorded."""
+        artifact = {"kind": "geometry", "files": ["//srv/x/p.cloud.ply"], "outputs": [
+            {"name": "cloud", "role": "points", "ext": "ply", "file": "//srv/x/p.cloud.ply",
+             "file_posix": "/rdo/x/p.cloud.ply", "count": 1, "bytes": 1536, "points": 12000, "meters_per_unit": 0.1,
+             "up_axis": "Y"},
+            {"name": "sim", "role": "cache", "ext": "obj", "file": "//srv/x/p.sim.%04d.obj", "count": 100,
+             "bytes": 5 * 2 ** 20, "frames": "1001-1100", "first": 1001, "last": 1100, "faces": 1},
+            {"name": "cam", "role": "camera", "ext": "usd", "file": "/rdo/x/p.cam.usd", "count": 1, "bytes": 10,
+             "first": 1001, "last": 1040, "fps": 24, "also": ["//srv/x/p.cam.nk"], "also_posix": ["/rdo/x/p.cam.nk"],
+             "note": "solved from 40 frames"},
+            {"name": "odd", "role": "volume", "file": "/rdo/x/p.odd.vdb"}]}
+        rows, none, bare = self.run_js(["geometryRows", [artifact]], ["geometryRows", [{"kind": "geometry"}]],
+                                       ["geometryRows", [{"outputs": [{"file": "/x/a.usd"}]}]])
+        self.assertEqual(rows, [
+            ["Point cloud", "/rdo/x/p.cloud.ply", "12,000 points · 1 unit = 0.1 m · Y up · 1.5 KB"],
+            ["Cache", "//srv/x/p.sim.%04d.obj", "100 files, frames 1001-1100 · 1 face · 5.0 MB"],
+            ["Camera", "/rdo/x/p.cam.usd",
+             "frames 1001-1040 · 24 fps · 10 bytes · with p.cam.nk · solved from 40 frames"],
+            ["volume", "/rdo/x/p.odd.vdb", ""]])
+        self.assertEqual(none, [])
+        self.assertEqual(bare, [["Geometry", "/x/a.usd", ""]])
+
 
 class Page(unittest.TestCase):
     def setUp(self):
@@ -73,7 +97,8 @@ class Page(unittest.TestCase):
     def test_the_page_uses_them(self):
         self.assertIn('<script src="/files.js"></script>', self.html)
         self.assertLess(self.html.index('<script src="/files.js"></script>'), self.html.index("function renderForm()"))
-        for used in ("filePlaceholder(p)", "fileHint(p)", "esc(fileLine(x))", "fileRows(i, "):
+        for used in ("filePlaceholder(p)", "fileHint(p)", "esc(fileLine(x))", "fileRows(i, ",
+                     'a.kind === "geometry" && a.outputs', "geometryRows(a).map(([what, path, notes]) =>"):
             self.assertIn(used, self.html)
         # A path is never pre-filled from last time, as an image input's isn't.
         self.assertIn('p.type === "sequence" || p.type === "output_folder" || p.type === "file"', self.html)

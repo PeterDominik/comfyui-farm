@@ -34,7 +34,7 @@ class Seam(unittest.TestCase):
     def test_every_handler_is_a_file_named_by_its_kind(self):
         """A new kind of output is one module here, named by its key under writes:."""
         found = {h.kind: h for h in A.handlers()}
-        self.assertEqual(sorted(found), ["file", "frames", "model", "movie", "textures"])
+        self.assertEqual(sorted(found), ["file", "frames", "geometry", "model", "movie", "textures"])
         for kind, h in found.items():
             self.assertEqual(type(h).__module__, f"comfyfarm.artifacts.{kind}")
 
@@ -55,6 +55,7 @@ class Seam(unittest.TestCase):
         for name in ("ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "wan22_i2i"):
             self.assertEqual(kinds[name], ["frames"], name)
         self.assertEqual(kinds["gpu_test"], ["frames", "file"])     # frames first: they choose the folder
+        self.assertEqual(kinds["geo_test"], ["geometry"])
         self.assertEqual(A.for_definition(SimpleNamespace(frames_ext=None, textures=None, writes={})), [])
 
     def test_a_job_gets_its_kinds_from_the_job_alone(self):
@@ -65,6 +66,7 @@ class Seam(unittest.TestCase):
         self.assertEqual(kinds({"info": {}, "collect": {"preview": True}}), ["frames"])        # a video only
         self.assertEqual(kinds({"info": {"writes": {"file": {}}}, "collect": {"frames": {"ext": "png"}}}),
                          ["frames", "file"])
+        self.assertEqual(kinds({"info": {"writes": {"geometry": {"outputs": {}}}}, "collect": {}}), ["geometry"])
         self.assertEqual(kinds({"info": {}, "collect": {"frames": None, "preview": False, "movie": None}}), [])
         self.assertEqual(kinds({"info": None}), [])
 

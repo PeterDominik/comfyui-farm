@@ -68,7 +68,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/agent/` | The agent, one per ComfyUI: takes jobs from the manager, converts their inputs, hands them to its runner, writes the outputs |
 | `comfyfarm/runners/` | What runs a job on the GPU, behind one interface (`base.py`). `comfyui.py`: ComfyUI's client and websocket, its health, node definitions and environment. `comfyui_workflow.py`: a workflow's ComfyUI half, checking how it wires the graph and building the API JSON. `process.py`: the process runner and a process definition's half; `process_run.py`: the supervisor of each run (standard library only) |
 | `comfyfarm/fileio/` | Files in, files out: paths, inputs (sequences, UDIM tiles, movies; `files.py`: geometry, caches, cameras and other files, passed through), EXR/movie conversion, OCIO, output names, writing the outputs. Standard library only |
-| `comfyfarm/artifacts/` | Each kind of output the farm writes, one file each, named by its key under `writes:`: where its files go (the manager), and what the agent does before and after the run. `frames.py`: a frame sequence and its preview movie; `textures.py`: a texture set's EXR maps; on the generic route (`base.py`), `file.py` (other files, such as a report), `movie.py` (a video) and `model.py` (trained weights) |
+| `comfyfarm/artifacts/` | Each kind of output the farm writes, one file each, named by its key under `writes:`: where its files go (the manager), and what the agent does before and after the run. `frames.py`: a frame sequence and its preview movie; `textures.py`: a texture set's EXR maps; on the generic route (`base.py`), `file.py` (other files, such as a report), `movie.py` (a video), `model.py` (trained weights) and `geometry.py` (cameras, point clouds, meshes and caches, as named outputs) |
 | `comfyfarm/definitions.py` | A definition's head, as the manager uses it: reading `process.yaml` and `manifest.yaml`, parameters and validation, inputs and what it writes, the fingerprint |
 | `comfyfarm/catalog.py`, `providers/` | The menus, Provider > Task > Workflow: one file per provider in `providers/`, the tasks in `workflows/tasks.yaml`, and each definition's place checked against them (see *Menus: providers and tasks*) |
 | `comfyfarm/protocol.py` | Job states, and the messages between agents and the manager |
@@ -641,7 +641,7 @@ in `$COMFYFARM_JOB`):
 | `input`, `inputs` | the image inputs as the farm resolved them, with `files`: the files to read, in order (a converted EXR or movie's PNGs), and their frame `numbers` |
 | `files` | the inputs that are not images, by param (see *Inputs that are not images*): each as the farm resolved it (`takes`, `ext`, `first`, `last`, `bytes`), with `files`, the paths to read in frame order, and their frame `numbers` (`null` for one file). An input left empty is `null`. Only in the job of a definition that has such an input |
 | `output_dir`, `frames_prefix` | where its frames go and what they start with: `<frames_prefix>_00001.png`, ... |
-| `writes` | what it writes: `frames` (`ext`), and each other kind its definition says (`file`, see below) with its `dir`, `prefix` and `ext` |
+| `writes` | what it writes: `frames` (`ext`), and each other kind its definition says (`file`, see below) with its `dir`, `prefix` and `ext`; `geometry` with the file to write for each of its outputs (see *Geometry outputs*) |
 | `events`, `result`, `cancel` | the files it writes and watches (below) |
 | `seconds` | its time limit |
 | `resume_dir`, `preempt` | a batch job's: where it keeps what it resumes from, and its stop sign (see *Batch jobs*) |
@@ -669,7 +669,8 @@ webm, mkv or avi); in a job that writes no frames its MP4 is what the dashboard 
 `model` is trained weights, such as a LoRA (`ext`: safetensors, ckpt, pt, pth, bin or
 gguf), with each file's size in the outputs. It stays in the job's folder: putting it
 where ComfyUI reads models is a step of its own, for later. A new kind is one file in
-`comfyfarm/artifacts/`, a subclass of `base.Generic` naming its kind.
+`comfyfarm/artifacts/`, a subclass of `base.Generic` naming its kind. `geometry` is one too,
+with outputs of its own by name: see *Geometry outputs*.
 
 A small supervisor runs each command and keeps its time limit, also while the agent
 restarts. An agent that comes back finds its runs again by their folders. A run that went
@@ -710,6 +711,35 @@ Phase 3's gate, on each machine:
 5. Run the ComfyUI workflow again: it loads its models again, and finishes.
 
 To try a cancel or the time limit, give it *Seconds per frame*.
+
+#### The geometry test
+
+`geo_test` (`workflows/geo_test`, decision 0265) is the farm's own test of files that are not
+images, in and out (see *Inputs that are not images* and *Geometry outputs*). It reads an OBJ
+and writes it back as a point cloud (PLY), a mesh (USD) and, with *Frames* above 0, a cache of
+that many OBJs, one a frame. It uses no GPU and no library, and runs in the `gpu-test`
+environment, which every pilot machine has. Like the GPU test it is hidden from artists: the
+dashboard lists it under *Tests*, marked "hidden from artists", and the command line runs it.
+
+It has an eval (see *Evals*): a cube in, and its cloud, its mesh and two frames of cache out,
+counted. `python -m comfyfarm eval geo_test` on the manager's host runs it on every machine
+that may, and with `evals.gate` on, a rollout of `gpu-test` runs it beside the GPU test's.
+
+Step 3's gate, on one Linux and one Windows machine:
+
+1. Update the manager and the agents, and restart them (`process_runner: {enabled: true}` in
+   `agent.yaml`, as for the GPU test). `agent --check` should say *process geo_test: its
+   environment is built here*. `python -m comfyfarm eval geo_test` passes on each.
+2. In the manager's `config.yaml`, set `geometry: {scene_unit: 0.1}` (a decimetre).
+3. Put an OBJ on show storage (`workflows/geo_test/eval/cube.obj` will do) and submit `geo_test`
+   from the dashboard with its path and *Frames* 4. *Will write* names the first file before
+   you submit: `cube.geotest_v001.cloud.ply`.
+4. The job finishes with no warning, and its details list a point cloud, a mesh and a cache
+   with their paths and, under each, what the farm recorded: `8 points · 1 unit = 0.1 m · Y up`.
+   The folder holds `cube.geotest_v001.cloud.ply`, `.mesh.usd`, `.cache.1001.obj` to
+   `.cache.1004.obj` and the provenance file, and nothing named `_comfyfarm_…`.
+5. Open the USD and the PLY in Houdini (File SOP, or a Sublayer in Solaris): the cube is
+   there at the size it went in.
 
 #### Batch jobs
 
@@ -835,7 +865,7 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
 
 - **Submit:** pick the provider, the task and the workflow (ComfyUI Local › Masking › SAM3; see
   *Menus: providers and tasks*), fill in the form, check the destination line, submit. The
-  farm's hidden workflows (its GPU test) are listed too, marked "hidden from artists". An input
+  farm's hidden workflows (its GPU and geometry tests) are listed too, marked "hidden from artists". An input
   takes a path or a ShotGrid Version link (see *ShotGrid Version links*). A link to
   `/#submit?workflow=<name>&input=<path or Version link>` opens the form filled in, its provider
   and task picked. *Find a workflow…* searches every workflow's name, description, task and
@@ -3361,6 +3391,69 @@ params:
   step that exports it (step 7 of the plan).
 - Process definitions only. A ComfyUI graph or an outside provider can't be given one yet, and a
   definition that says so is refused when it loads. `eval.inputs` takes one as it takes an image.
+
+#### Geometry outputs
+
+A process can write cameras, point clouds, meshes and caches (decisions 0263, 0265). They are
+one kind of output, `geometry`, with each output named: a job that solves a shot writes its
+camera, its point cloud and its mesh as three outputs, and whoever loads them knows which is
+which.
+
+```yaml
+writes:
+  geometry:
+    camera: {role: camera, ext: usd, also: [nk]}
+    cloud:  {role: points, ext: ply}
+    mesh:   {role: mesh, ext: usd}
+    sim:    {role: cache, ext: obj, per_frame: true, required: false}
+```
+
+| `role` | What | `ext` |
+|---|---|---|
+| `camera` | a camera, one file holding its frames | usd, usda, usdc |
+| `points` | a point cloud | ply, usd, usda, usdc |
+| `mesh` | a mesh | usd, usda, usdc, obj, ply, glb |
+| `cache` | geometry over frames: one USD, or one file a frame (`per_frame: true`; an OBJ or PLY holds one frame, so a cache of them always is) | usd, usda, usdc, obj, ply |
+
+USD is the farm's interchange format and a point cloud is a PLY (Peter, 6 December). There is no
+Alembic and no .bgeo among them: Houdini writes those when it publishes (step 6 of the plan).
+
+- **`also`** lists the extensions of files that go with an output under its name, such as the
+  Nuke script beside a camera. **`required: false`** is an output a run may leave out; any
+  other that is missing fails the job.
+- **What the run is told.** `job.json`'s `writes.geometry` has `dir`, `prefix`, and under
+  `outputs` each output with the `path` to write: `<dir>/<prefix>_<output>.<ext>`, a per-frame
+  one's with `%04d` for the frame. A per-frame output is numbered with the shot's own frame
+  numbers; `first_frame` is where to start when the run has nothing better (the input's first
+  frame, else the studio's, 1001). A file that goes with an output is `<prefix>_<output>.<its
+  ext>`. `scene_unit` is the studio's unit in metres, when the manager's config has one.
+- **What the run may say of an output:** a `<prefix>_<output>.json` beside it, with any of
+  `meters_per_unit`, `up_axis` (X, Y or Z), `fps`, `first`, `last`, `points`, `faces`, `bounds`
+  (`[[x, y, z], [x, y, z]]`) and `note`. The farm keeps those it knows and removes the file.
+- **What the farm does with them.** Each file is renamed after the job, like frames:
+  `abc_0010.solve_v001.camera.usd`, `abc_0010.solve_v001.sim.1001.obj`. It checks that a USD,
+  a PLY and a GLB start as their format does, and that no file is empty; a run that fails
+  either fails the job, since a DCC would refuse the file later with less to go on. It reads
+  what a PLY's header (points, faces) and a text USD's (unit, up axis, frames, rate) say, which
+  win over the run's `.json`. Nothing is converted and no library opens the files: adapters
+  that write USD from arrays come with the `geo` runner environment (step 4).
+- **The record.** The job's `outputs.artifacts` has one `geometry` entry whose `outputs` list
+  each output: `name`, `role`, `ext`, `file` and `file_posix` (a per-frame one's pattern, with
+  `frames` and `count`), `bytes`, what was recorded of it, and `also` with the files beside it.
+  The dashboard shows a row an output in the job's details. The provenance file lists every
+  file, a frame at a time, so retention treats them as it treats frames.
+- **The studio's unit.** `geometry: {scene_unit: 0.1}` in the manager's `config.yaml` says one
+  scene unit is a decimetre. Unset by default. With it, runs are told the unit, and an output
+  recorded in another unit gets a warning on the job saying by how much to scale it.
+- **Without frames**, the geometry chooses the output folder and its version, as other files
+  do; the first output's name is what *Will write* shows. A run that writes files its
+  definition doesn't name gets a warning, and they are left where they are.
+- Process definitions only: a ComfyUI workflow or an outside provider that says
+  `writes.geometry` is refused when it loads. Not here yet: publishing (through Houdini, step
+  6), loading back into Houdini and Nuke (steps 7 and 8), and an output of several files
+  that only make sense together, such as an OBJ with its texture maps.
+
+`geo_test` writes three of them from an OBJ: see *The geometry test* under *Process runner*.
 
 #### Griptape Cloud
 

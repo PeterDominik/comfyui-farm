@@ -247,10 +247,11 @@ class Head(unittest.TestCase):
                          ["eval.inputs.g: run.py isn't in sim/", "eval.params: g is an input: give it in eval.inputs"])
         self.assertFalse(folder.joinpath("run.py").exists())
 
-    def test_no_definition_in_the_repo_changed(self):
-        """None takes such an input yet, so each keeps the request it made before."""
+    def test_no_other_definition_in_the_repo_changed(self):
+        """Only the farm's geometry test takes such an input yet (decision 0265), so each other
+        keeps the request it made before."""
         registry = DefinitionRegistry(REPO / "workflows")
-        self.assertEqual([n for n, wf in registry.workflows.items() if wf.files], [])
+        self.assertEqual([n for n, wf in registry.workflows.items() if wf.files], ["geo_test"])
         wf = registry.workflows["gpu_test"]
         self.assertNotIn("files", wf.request({}, None, "/out"))
         self.assertNotIn("file_takes", json.dumps(wf.schema()))
