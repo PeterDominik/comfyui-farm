@@ -1,0 +1,23 @@
+# The geometry adapters' environment (docs/plan.md, "Files that are not images", step 4): the
+# farm's own code that turns the arrays a job leaves into USD and PLY runs in it
+# (comfyfarm/adapters/). No GPU and no torch. A uv project, built by `python -m comfyfarm env
+# install geo` (docs/decisions/0024). After changing it, run `python -m comfyfarm env lock geo`
+# on a machine that reaches pypi.org and commit uv.lock with it.
+[project]
+name = "geo"
+version = "1"
+requires-python = "==3.12.*"
+dependencies = [
+    "usd-core==26.11",          # Pixar's USD, without its imaging: reads and writes .usd, .usda and .usdc
+    "numpy==2.5.2",             # as gpu-test has it: the arrays a process writes are read with the same one
+    "trimesh==5.2.2",           # reads OBJ, PLY and GLB: for the input adapters (step 7)
+]
+
+[tool.uv]
+package = false                 # an environment, not a package to install
+environments = ["sys_platform == 'linux'", "sys_platform == 'win32'"]   # what the farm runs on
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true                  # never the studio's mirror, whatever pip is told

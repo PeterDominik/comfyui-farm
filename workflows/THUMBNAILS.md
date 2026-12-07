@@ -251,6 +251,7 @@ flat-shaded mesh renderer, no photograph or model output in them, nothing with a
 | `gpu_test` | GPU test: a picture blurred, inverted and graded, in three bands |
 | `batch_test` | Batch test: progress bars counting steps (animated) |
 | `geo_test` | Geometry test: one cube as points, as a mesh's edges and shaded, in three bands |
+| `geo_adapt_test` | Geometry adapter test: rows of numbers (the arrays) beside the cube the farm writes from them, and the camera that looks at it |
 
 Every definition has one now; a new one without shows a blank card. To add or replace one, put a square picture of
 about 256–350 px in its folder as `thumbnail.webp` (or `.png`, `.jpg`) and add it here if it

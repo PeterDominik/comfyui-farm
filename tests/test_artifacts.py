@@ -56,6 +56,7 @@ class Seam(unittest.TestCase):
             self.assertEqual(kinds[name], ["frames"], name)
         self.assertEqual(kinds["gpu_test"], ["frames", "file"])     # frames first: they choose the folder
         self.assertEqual(kinds["geo_test"], ["geometry"])
+        self.assertEqual(kinds["geo_adapt_test"], ["geometry"])
         self.assertEqual(A.for_definition(SimpleNamespace(frames_ext=None, textures=None, writes={})), [])
 
     def test_a_job_gets_its_kinds_from_the_job_alone(self):

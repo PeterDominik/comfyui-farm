@@ -30,7 +30,8 @@ client = importlib.import_module("comfyfarm_client")
 TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures",
             "da3_shot_camera": "utility", "depth_anything3_normalized": "utility",
             "depth_anything3_raw": "utility", "multimatte": "masking", "birefnet_ll": "masking",
-            "flux2_klein_edit": "image-edit", "geo_test": "tests", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
+            "flux2_klein_edit": "image-edit", "geo_adapt_test": "tests", "geo_test": "tests", "gpu_test": "tests",
+            "ltx25_alpha_gen": "masking",
             "ltx25_layout_render": "video", "sam3_ltx_alpha": "masking", "sam3_mask": "masking",
             "sam31_mask": "masking", "wan22_i2i": "image-edit"}
 BEFORE = ("chord_pbr", "gpu_test", "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "wan22_i2i")
@@ -96,7 +97,7 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
                 self.assertIsNone(wf.provider_named)
                 self.assertIsNone(wf.family)
                 # The farm's own tests only: the template ports are shown too (decision 0259).
-                self.assertEqual(wf.hidden, name in ("gpu_test", "batch_test", "geo_test"))
+                self.assertEqual(wf.hidden, name in ("gpu_test", "batch_test", "geo_test", "geo_adapt_test"))
 
     def test_where_each_shows(self):
         cat = C.load()
@@ -331,7 +332,8 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(shown[-1], griptape[-1])
         self.assertIn(("fal.ai", "Image edit", "nano_banana2_edit_fal"), fal)
         tree = cat.tree(reg.workflows.values(), hidden=True)
-        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 3:], [("Python Local", "Tests", "batch_test"),
+        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 4:], [("Python Local", "Tests", "batch_test"),
+                                                                     ("Python Local", "Tests", "geo_adapt_test"),
                                                                      ("Python Local", "Tests", "geo_test"),
                                                                      ("Python Local", "Tests", "gpu_test"), *fal,
                                                                      *griptape])

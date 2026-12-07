@@ -796,7 +796,7 @@ convert:
         self.assertEqual([p["label"] for p in everything["providers"]], ["ComfyUI Local", "Python Local"])
         gpu = everything["providers"][1]["tasks"][0]
         self.assertEqual((gpu["label"], [w["name"] for w in gpu["workflows"]], [w["hidden"] for w in gpu["workflows"]]),
-                         ("Tests", ["batch_test", "geo_test", "gpu_test"], [True, True, True]))
+                         ("Tests", ["batch_test", "geo_adapt_test", "geo_test", "gpu_test"], [True] * 4))
         self.assertIn("    GPU test (process runner)  [gpu_test]  (hidden)", farm.menu_lines(everything))
         self.assertIn("function catalogPick", farm._request("GET", "/catalog.js", raw=True))   # the Submit pickers
 

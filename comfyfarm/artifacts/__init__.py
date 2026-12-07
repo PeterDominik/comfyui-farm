@@ -51,6 +51,18 @@ def by_kind(kind: str) -> Handler | None:
     return next((h for h in handlers() if h.kind == kind), None)
 
 
+def environments(wf) -> list[str]:
+    """The runner environments a definition's outputs are written in besides its runner's own
+    (decision 0269): a handler may name them (`environments(wf)`), as geometry does for the
+    outputs the farm writes from arrays. A machine needs each built to take the job."""
+    out: list[str] = []
+    for h in for_definition(wf):
+        for name in getattr(h, "environments", lambda _wf: ())(wf):
+            if name not in out:
+                out.append(name)
+    return out
+
+
 def generic_kinds() -> list[str]:
     """The kinds a definition writes through the generic route (base.Generic): writes.<kind>,
     and for ComfyUI the node that writes them (runner.outputs.<kind>)."""
@@ -85,4 +97,4 @@ def merge(into: dict, more: dict) -> dict:
 
 
 __all__ = ["Handler", "PlanContext", "PlanError", "PrepareError", "RunContext", "handlers", "for_definition",
-           "for_job", "by_kind", "generic_kinds", "merge", "resume_dir", "PROVENANCE", "RESUME"]
+           "for_job", "by_kind", "environments", "generic_kinds", "merge", "resume_dir", "PROVENANCE", "RESUME"]

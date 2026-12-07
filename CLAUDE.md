@@ -41,6 +41,7 @@ python -m comfyfarm standalone                                   # manager and a
 | `comfyfarm/protocol.py` | the only messages manager and agent exchange |
 | `comfyfarm/fileio/` | path mapping, EXR and movie conversion, versioned outputs |
 | `comfyfarm/artifacts/` | each kind of output, one handler file named by its `writes:` key: where it goes (manager), prepare and collect (agent); `base.Generic` is the route a new kind takes |
+| `comfyfarm/adapters/` | the farm's own converters between what a job leaves and the files a studio reads, run in the `geo` runner environment: `__init__.py` is the farm's half (is the environment built here, run a script in it), each other file a script of that environment (`geometry_out.py`: arrays to USD, PLY, OBJ and a camera's Nuke script) |
 | `comfyfarm/comfyenv/` | the farm's ComfyUI environment: spec, compare, sync |
 | `comfyfarm/envs/`, `environments/` | runner environments: uv projects in the repo, locked; published to the bank as releases; built and checked on each machine (`comfyfarm env`) |
 | `comfyfarm/publish/`, `comfyfarm/shotgrid/` | publishing through Daiquiri and Tractor; ShotGrid |
@@ -65,6 +66,9 @@ decision record first.
   `runners/comfyui_workflow.py`, used by agents and `comfyfarm check`.
 - Artifact handlers import neither the manager, the agent, a runner nor the web stack: both
   sides call them with a context.
+- `comfyfarm/adapters/__init__.py` imports neither side of the farm either: a handler calls
+  it. The scripts beside it run with `python -I` in the `geo` environment: the standard
+  library, numpy, usd-core and trimesh only, and nothing of the farm.
 - `catalog.py` imports neither the manager, the agent, a runner nor the web stack:
   `definitions.py` checks every definition's place in the menus against it.
 - `comfyfarm --help` works without the web stack.

@@ -84,6 +84,13 @@ class ProcessDefinition(Definition):
             ES.load(self.environment)
         except ES.SpecError as e:
             problems.append(f"runner.environment: {e}")
+        for name in self.environments:  # those its outputs are written in (an adapter's, decision 0269)
+            if name == self.environment:
+                continue
+            try:
+                ES.load(name)
+            except ES.SpecError as e:
+                problems.append(f"writes: the farm writes its outputs in the environment {name}: {e}")
         cmd = (self.process or {}).get("command")
         if not (isinstance(cmd, list) and cmd and all(isinstance(c, str) and c for c in cmd)):
             return problems + ['runner.command: needs to be a list of words, e.g. [python, "{definition}/run.py"]']
@@ -231,22 +238,24 @@ class ProcessRunner:
         for h in self.host.runs() if self.host else []:
             wf = self._definitions().get(h.job.get("workflow")) if getattr(h, "runner", None) is self else None
             if wf is not None and not getattr(h, "finished", False):
-                used.add(wf.environment)
+                used.update(wf.environments)    # its own, and the one its outputs are written in (0269)
         return used
 
     def _environment_problem(self, wf: ProcessDefinition) -> str | None:
-        """Why this machine has no current build of the definition's environment at the
-        version this checkout has (None: it has)."""
-        try:
-            spec = ES.load(wf.environment)
-        except ES.SpecError:
-            return None                 # the definition's own problem (broken), said once
-        have = EB.builds(self.envs_dir, spec.name)
-        if have.current == spec.fingerprint and have.info.get(spec.fingerprint, {}).get("ok"):
-            return None
-        what = "isn't built" if not have.current else f"is built at another version ({have.current})"
-        return (f"the environment {spec.name} {what} on {self.name}: run `python -m comfyfarm env install "
-                f"{spec.name}` there")
+        """Why this machine has no current build, at the version this checkout has, of the
+        definition's environment or of one its outputs are written in (None: it has them)."""
+        for name in wf.environments:
+            try:
+                spec = ES.load(name)
+            except ES.SpecError:
+                continue                # the definition's own problem (broken), said once
+            have = EB.builds(self.envs_dir, spec.name)
+            if have.current == spec.fingerprint and have.info.get(spec.fingerprint, {}).get("ok"):
+                continue
+            what = "isn't built" if not have.current else f"is built at another version ({have.current})"
+            return (f"the environment {spec.name} {what} on {self.name}: run `python -m comfyfarm env install "
+                    f"{spec.name}` there")
+        return None
 
     def processes(self) -> dict:
         """Each process definition of this checkout, what this machine lacks for it (the
