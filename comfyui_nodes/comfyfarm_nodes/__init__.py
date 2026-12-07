@@ -21,7 +21,7 @@ from comfyfarm.fileio import farmnodes as _farmnodes  # noqa: E402
 from .load_images import ComfyFarmLoadImage, ComfyFarmLoadImages  # noqa: E402
 from .pro_alpha import ComfyFarmProAlpha, ComfyFarmProAlphaPick  # noqa: E402
 from .da3_chunks import ComfyFarmDA3HeadChunks  # noqa: E402
-from .save_camera import ComfyFarmSaveCamera  # noqa: E402
+from .da3_geometry import ComfyFarmDA3Metres, ComfyFarmSampleFrames, ComfyFarmSaveDA3Geometry  # noqa: E402
 from .save_image import ComfyFarmSaveImage  # noqa: E402
 
 VERSION = _farmnodes.version(_REPO)
@@ -29,14 +29,17 @@ MARKER = _farmnodes.marker(VERSION, _REPO)
 
 NODE_CLASS_MAPPINGS = {"ComfyFarmLoadImage": ComfyFarmLoadImage, "ComfyFarmLoadImages": ComfyFarmLoadImages,
                        "ComfyFarmSaveImage": ComfyFarmSaveImage, "ComfyFarmProAlpha": ComfyFarmProAlpha,
-                       "ComfyFarmProAlphaPick": ComfyFarmProAlphaPick, "ComfyFarmSaveCamera": ComfyFarmSaveCamera,
-                       "ComfyFarmDA3HeadChunks": ComfyFarmDA3HeadChunks}
+                       "ComfyFarmProAlphaPick": ComfyFarmProAlphaPick,
+                       "ComfyFarmDA3HeadChunks": ComfyFarmDA3HeadChunks, "ComfyFarmSampleFrames": ComfyFarmSampleFrames,
+                       "ComfyFarmDA3Metres": ComfyFarmDA3Metres, "ComfyFarmSaveDA3Geometry": ComfyFarmSaveDA3Geometry}
 NODE_DISPLAY_NAME_MAPPINGS = {"ComfyFarmLoadImage": "AI Farm Load Image", "ComfyFarmLoadImages": "AI Farm Load Images",
                               "ComfyFarmSaveImage": "AI Farm Save Image",
                               "ComfyFarmProAlpha": "AI Farm Pro Alpha (SAM3 subject)",
                               "ComfyFarmProAlphaPick": "AI Farm Pro Alpha: pick (internal)",
-                              "ComfyFarmSaveCamera": "AI Farm Save Camera (Nuke)",
-                              "ComfyFarmDA3HeadChunks": "AI Farm DA3 Head Chunks"}
+                              "ComfyFarmDA3HeadChunks": "AI Farm DA3 Head Chunks",
+                              "ComfyFarmSampleFrames": "AI Farm Sample Frames",
+                              "ComfyFarmDA3Metres": "AI Farm DA3 Metres",
+                              "ComfyFarmSaveDA3Geometry": "AI Farm Save DA3 Geometry"}
 for _cls in NODE_CLASS_MAPPINGS.values():
     _cls.DESCRIPTION = f"{(_cls.DESCRIPTION or '').strip()} {MARKER}".strip()
 
