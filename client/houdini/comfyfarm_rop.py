@@ -1050,8 +1050,14 @@ def _header(hou, label: str, description: str | None) -> list:
     kinds = getattr(hou, "labelParmType", None)
 
     def row(parm: str, text: str, kind: str):
-        kw = {"label_param_type": getattr(kinds, kind)} if kinds is not None else {}
-        return hou.LabelParmTemplate(parm, "", column_labels=(text,), **kw)
+        # The type is set after: LabelParmTemplate's constructor takes no label_param_type, and a
+        # keyword it doesn't know stops the whole AI Farm folder from being made.
+        t = hou.LabelParmTemplate(parm, "", column_labels=(text,))
+        try:
+            t.setLabelParmType(getattr(kinds, kind))
+        except Exception:  # noqa: BLE001  an older Houdini: a plain label row still names the workflow
+            pass
+        return t
     return [row("cf_workflow", name, "Heading")] + ([row("cf_description", desc, "Message")] if desc else [])
 
 
@@ -1080,7 +1086,11 @@ def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = ()
                                     string_type=hou.stringParmType.FileReference,
                                     help="The frames, as the farm takes them: /path/x.%04d.exr 1001-1100")
     path_t.setConditional(hou.parmCondType.HideWhen, '{ cf_input != "path" }')
-    parts = _header(hou, workflow_label, description) + [section("cf_f_input", "Input", [menu, path_t] + _publish_rows(hou, one_image))]
+    try:
+        head = _header(hou, workflow_label, description)
+    except Exception:  # noqa: BLE001  the header must never cost the artist the form below it
+        head = [hou.LabelParmTemplate("cf_workflow", "Workflow", column_labels=(workflow_label,))]
+    parts = head + [section("cf_f_input", "Input", [menu, path_t] + _publish_rows(hou, one_image))]
     if settings:
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
