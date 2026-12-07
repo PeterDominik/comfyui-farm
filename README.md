@@ -2566,8 +2566,8 @@ each ShotGrid Version a row with its link as the input (see *ShotGrid Version li
 - **Columns:** the shot, the Version (a link to it) and its frames (for Variations, the
   variation and the input), then the workflow's own
   fields, as in the Submit form, then, for a workflow that publishes, *Publish*, *Step*,
-  *Nuke template*, *Description* and *Dry run*, then where the row writes and its state
-  (which stays in view on the right).
+  *Nuke template*, *Description* and *Dry run*, then where the row writes and its state, the
+  last column (scroll right for it on a narrow window; the shot stays pinned on the left).
 - **Fill:** the cell under each header sets that column for every ticked row. Any cell can
   still be changed per row; a cell that differs from its column is outlined. The table and
   the fill are kept in the browser, but only what you set in the fill yourself stays: the

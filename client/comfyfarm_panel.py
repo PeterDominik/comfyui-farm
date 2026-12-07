@@ -926,8 +926,26 @@ if QtWidgets is not None:
             self.kind = self.shot_box.itemData(index) or PanelModel.kind_of(self._items, self.shot_box.currentText())
             self._say_kind()
 
+        def _sync_item(self):
+            """The list's current item is the name's own, so the field shows its icon: Qt shows the current
+            item's, which is otherwise the list's first after a refill, or the one picked before typing."""
+            box, text = self.shot_box, self.shot_box.currentText()
+            want = next((i for i in range(box.count()) if box.itemText(i) == text.strip()
+                         and (not self.kind or box.itemData(i) == self.kind)), -1)
+            if box.currentIndex() == want:
+                return
+            edit = box.lineEdit()
+            cursor = edit.cursorPosition() if edit is not None else len(text)
+            box.blockSignals(True)
+            box.setCurrentIndex(want)
+            box.setEditText(text)
+            if edit is not None:
+                edit.setCursorPosition(cursor)
+            box.blockSignals(False)
+
         def _say_kind(self):
             """Under the field: what it holds, or that the farm will ask ShotGrid."""
+            self._sync_item()
             name, show = self.shot_box.currentText().strip(), self.show_box.currentText().strip()
             if name and self.kind:
                 text = f"{KIND_LABELS[self.kind]} of {show or 'the show'}"
