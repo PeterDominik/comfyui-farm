@@ -1104,8 +1104,8 @@ function bState(row) {
   if (same >= 0) s += ` <span class="warn" title="Both would run the same job">· same values as row ${same + 1}</span>`;
   if (bReady(row) && !batch.sending)
     s += ` <button class="small" type="button" data-send="${esc(row.key)}" title="Submit this row now">${row.job ? "Submit again" : "Submit"}</button>`;
-  // In a box of its own width (decision 0256): the State column stays pinned on the right, and
-  // a long message (a Version's whole code) would widen it over the Writes and Description cells.
+  // In a box of its own width (decision DNUM): a long message (a Version's whole code) wraps
+  // instead of widening the column.
   return `<div class="b-statebox">${s}${bJob(row)}</div>`;
 }
 // The table's columns in the order shown: Variations' varied ones first.
