@@ -375,6 +375,29 @@ class Policy:
                 raise Refused(f"{definition} can't run {where}: it uses {bad.get('file')}, licensed "
                               f"{bad.get('licence')}. {r.reason.rstrip('.')}. (Policy rule {r.name}.){ask}", r.name)
 
+    def production(self, definition: str, models: list[dict] | None) -> str | None:
+        """Why the licence rules keep `definition` off production, or None when a production show
+        may use it (decision 0267): the rules that apply to every show but the ones they leave
+        out (`shows: ["*"]` with `except: [rnd]`), as for a show no rule names. The panels and
+        right-click menus list only these. Show rules aren't asked: they are the show's, and the
+        menus already mark them. With the policy off, or not read yet, nothing is kept off."""
+        if not self.enabled:
+            return None
+        self.refresh()
+        rules = self.rules
+        if rules is None:
+            return None
+        for r in (r for r in rules.licences if r.matches("")):
+            if models is None:
+                if rules.unlisted_models == "deny":
+                    return f"{definition}'s process.yaml doesn't list its models and their licences."
+                return None
+            bad = r.offending(models)
+            if bad:
+                return (f"{definition} uses {bad.get('file')}, licensed {bad.get('licence')}: "
+                        f"{r.reason.rstrip('.')}. (Policy rule {r.name}.)")
+        return None
+
     def offsite(self, definition: str, show: str | None, provider, any_show: bool = False) -> None:
         """Raise Refused if the policy doesn't let `show` use `provider` (decision 0058). The
         farm's own providers are allowed unless a rule denies them. An outside one sends the
