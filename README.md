@@ -769,8 +769,10 @@ Step 4's gate, on one Linux and one Windows machine:
    Solaris): the two cubes are the same size in the same place. Play `cache.usd`: it sways
    over frames 1001 to 1024. Look through `camera.usd`: the cube is in the middle of the frame
    and the camera goes around it.
-5. In Nuke, paste `camera.nk` and read `cloud.ply` (ReadGeo): through the camera, the points
-   sit where Houdini shows them.
+5. In Nuke, *Import outputs* on the job (or paste `camera.nk` and read `mesh.usd` and
+   `cache.usd` with ReadGeo): through the camera, the cube sits where Houdini shows it.
+   `cloud.ply` is for Houdini, and for Nuke 17 and later, whose GeoImport reads a PLY; the
+   classic ReadGeo reads none.
 
 #### The geometry read test
 
@@ -984,6 +986,7 @@ import comfyfarm_client as farm
 job = farm.submit("ltx25_alpha_gen", {"input": ".../plate.%04d.png 1001-1158"})
 job = farm.wait(job["id"])                  # call from a thread inside a DCC
 farm.output_pattern(job)                    # /rdo/shows/.../<shot>_alpha_v001.%04d.png
+farm.outputs_of(job)                        # each thing it wrote: frames, maps, a camera, a mesh, a movie ...
 ```
 
 **Nuke:** see [Nuke panel](#nuke-panel) below.
@@ -994,9 +997,9 @@ The AI Farm panel is the dashboard's Submit and Queue inside Nuke, and publishin
 (*Publishing* below). The farm's machines, its address and the dashboard itself are on the
 dashboard (decision 0253); the panel only says, above its tabs, when it can't reach the farm. The form is built from the farm's workflow list, so it has the same fields as
 the web page and picks up manifest changes without a client update. It shows the same live
-destination line. Nuke stays usable while jobs run, and a Read node for each finished job is
-created next to its source. Jobs are submitted from the form, or from an AI Farm node
-(*AI Farm node* below).
+destination line. Nuke stays usable while jobs run, and each finished job's outputs are
+imported next to its source (*Import outputs* below). Jobs are submitted from the form, or
+from an AI Farm node (*AI Farm node* below).
 
 **Finding a workflow** works as on the dashboard: type in *Find a workflow* (each word is
 looked for in the name, label, description, task and provider) and pick from the list under
@@ -1018,6 +1021,33 @@ result (empty until a job fills it). Reads already named so are kept, not duplic
 the slapcomp on them and save it with *Save as Nuke Publish Template…* (*Publish templates*
 below): every publish, from the panel or a Daiquiri Automate, points them at the job's files.
 
+**Import outputs** (a finished job's right-click menu, a double-click on it, *AI Farm ▸ Import
+a finished job's outputs…*, and by itself when *Import the outputs when my jobs finish* is
+ticked) makes the node each of the job's files needs (decision 0274), in a row next to the
+node its input came from:
+
+| The job wrote | Nuke | Houdini |
+|---|---|---|
+| frames, a still | a Read | a File COP in `/img/comfyfarm` |
+| texture maps | a Read per map | a File COP per map |
+| a movie | a Read | nothing: copy its path from the job's menu |
+| a camera (`.usd` with its `.nk`) | the `.nk` pasted: an animated Camera | a Sublayer in `/stage` |
+| a mesh, a cache or a point cloud, USD | a ReadGeo | a Sublayer in `/stage` |
+| a mesh or a cache, OBJ (a cache is a file a frame) | a ReadGeo | a File SOP in a geo object in `/obj` |
+| a point cloud, PLY | a GeoImport in Nuke 17 and later; before that nothing | a File SOP in a geo object in `/obj` |
+| a GLB | nothing | a glTF SOP in a geo object in `/obj` |
+| anything else (a report, weights) | nothing | nothing |
+
+A node that already reads a file is selected, not made a second time, so the button is safe
+to press again. What gets no node is said in the panel's message line with the reason
+(*Not imported: the point cloud (this Nuke reads no .ply file; Nuke 17's GeoImport does, and
+Houdini)*), and the rest is imported all the same. Geometry comes in as the farm wrote it, in
+the studio's scene unit: nothing is scaled. Each node's label (Nuke) or comment (Houdini) names
+the job and the output. In Houdini the Sublayers are left unwired, for the artist to place in
+the stage. From Python it is `comfyfarm_nuke.import_outputs(job)` or
+`comfyfarm_houdini.import_outputs(job)`, which return the nodes, what was imported and what
+was left out.
+
 **Install:** each artist runs `python3 /rdo/bank/comfy_farm/client/nuke/install_for_me.py`
 once and restarts Nuke (*Deploying → Artists*). The manager keeps that copy of the client
 up to date, and the panel finds the manager through the `manager.json` next to it.
@@ -1033,8 +1063,10 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 - **From selected** takes the selected render ROP's image (Mantra, Karma, USD Render,
   RenderMan, Composite), a Fetch's source ROP, or a File COP's file, with the ROP's frame range.
   `$F4` and other frame expressions become the farm's `%04d`.
-- **A finished job** becomes a File COP in `/img/comfyfarm` (one per map for texture jobs), and
-  its menu in the Queue has **Open in RV**.
+- **Import outputs** (*Nuke panel* above has the table) gives a finished job's frames a File COP
+  in `/img/comfyfarm` (one per map for texture jobs), each USD it wrote (a camera, a mesh, a
+  cache) a Sublayer in `/stage`, and an OBJ or a PLY a File SOP in a geo object in `/obj`. The
+  job's menu in the Queue also has **Open in RV**, which plays the frames.
 - **Create node** makes an AI Farm dispatch node in the ROP network, wired from the selected
   node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
@@ -1252,9 +1284,10 @@ Install: *Deploying → Artists (Houdini)*.
 5. Follow the job on the *Queue* tab: everyone's jobs, like the dashboard, with the workflow,
    the machine running it (→ the one expected to take it, while queued) and when it should be
    done; tick *Only mine* or *Only active* to narrow it. When a job
-   finishes, a Read appears next to the source node (turn this off on the *Submit* tab).
-   Right-click a job to create its Read, copy the output path, reuse its input, cancel it,
-   run it again, or see the error. Double-click a finished job to create its Read. The
+   finishes, its outputs are imported next to the source node: a Read for frames, and for a
+   job that writes them a camera and a ReadGeo (turn this off on the *Submit* tab).
+   Right-click a job for *Import outputs*, to copy the output path, reuse its input, cancel it,
+   run it again, or see the error. Double-click a finished job to import its outputs. The
    *Publish* column shows where its publish is (*when done*, *Tractor 6505856*, *dry run
    passed*, *publish failed*: hover for the details).
 6. The *Machines* tab shows the farm's GPU machines and what each is running.
@@ -1567,8 +1600,8 @@ own; DA3 Metric-Large's depth of a few frames says how many metres that is.
   `.mesh.usd` in Houdini: the camera moves through the cloud, the mesh sits in it, and the known
   thing measures right in decimetres. In Nuke, the `.camera.nk` with the depth EXRs through
   DepthToPoints (*invert depth* ticked, see *In Nuke* above), or the `.mesh.usd` read with
-  ReadGeo and seen through the camera, lines up with the plate. Tell Claude what is off, and by
-  how much.
+  ReadGeo and seen through the camera, lines up with the plate. *Import outputs* on the job
+  brings all of them in, in Nuke and in Houdini. Tell Claude what is off, and by how much.
 
 ### Parameters for `flux2_klein_edit`
 
@@ -2530,7 +2563,7 @@ acescg_map1_noTile_defState_color01.1001.0000.exr
     1024×1024*).
   - For maps at the texture's own size, remove `work_resolution` from the manifest. They
     then have 1024² worth of detail, scaled up.
-- **Nuke:** *Create Read node* on a texture job makes one Read per map, in a row. UDIM
+- **Nuke:** *Import outputs* on a texture job makes one Read per map, in a row. UDIM
   tiles read as frames (1001, 1002, 1011, …), missing tiles show black.
 
 ### Large textures: sets of batches
