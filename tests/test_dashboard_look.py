@@ -126,7 +126,7 @@ class FourthRound(unittest.TestCase):
         self.assertIn("#batchTable .b-stick, #batchTable .b-end { background: var(--sunk); }", self.css)
 
     def test_batchs_state_is_not_pinned(self):
-        # Decision DNUM: pinned on the right, State covered the Writes and Description cells it scrolled past.
+        # Decision 0256: pinned on the right, State covered the Writes and Description cells it scrolled past.
         self.assertIn("#batchTable .b-end { background: var(--panel); }", self.css)
         self.assertNotRegex(self.css, r"\.b-end \{[^}]*position: sticky")
         self.assertIn("#batchTable .b-statebox { width: 320px;", self.css)

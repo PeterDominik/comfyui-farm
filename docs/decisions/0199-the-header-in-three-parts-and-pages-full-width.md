@@ -35,3 +35,5 @@ that class.
 
 On a wide screen a form's fields are wider than before; their help texts keep their own widths.
 `tests/test_dashboard_look.py` (`FourthRound`) holds this.
+
+Later: decision 0256 unpins the State cell; the shot stays pinned.

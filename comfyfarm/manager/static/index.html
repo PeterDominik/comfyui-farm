@@ -262,7 +262,7 @@
   #batchTable .b-stick { position: sticky; left: 0; background: var(--panel); z-index: 1; box-shadow: 1px 0 0 var(--line); }
   #batchTable tr.b-fill td { background: var(--sunk); border-bottom: 2px solid var(--line); }
   #batchTable tr.b-fill td.b-stick { background: var(--sunk); }
-  /* State is the last column, not pinned (decision DNUM): pinned on the right it covered the Writes and
+  /* State is the last column, not pinned (decision 0256): pinned on the right it covered the Writes and
      Description cells it scrolled past. The shot stays pinned on the left. */
   #batchTable .b-end { background: var(--panel); }
   #batchTable tr.b-fill td.b-end { background: var(--sunk); }
@@ -274,7 +274,7 @@
   #batchTable tr.b-off td:not(.b-stick):not(.b-end), #batchTable tr.b-off td.b-end > *,
   #batchTable tr.b-off td.b-stick .b-num, #batchTable tr.b-off td.b-stick b { opacity: .45; }
   #batchTable td.b-state { white-space: normal; font-size: 12px; }
-  /* State's box keeps it 320 px wide whatever the message, wrapping a long Version code (decision DNUM) */
+  /* State's box keeps it 320 px wide whatever the message, wrapping a long Version code (decision 0256) */
   #batchTable .b-statebox { width: 320px; white-space: normal; overflow-wrap: anywhere; }
   .b-fillnote { font-size: 11px; }
   #batchTable td.empty { white-space: normal; }
