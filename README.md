@@ -2949,9 +2949,9 @@ stops a machine from running the workflow. The pictures that came from ComfyUI's
 text to image, image edit, image and text to video, depth, normals and pose maps, upscalers (a new task,
 *Upscale and retime*) and more. Each `process.yaml` says which template and commit it came from.
 
-- They are `hidden: true`, and out of ShotGrid's right-click menu, until someone runs a first job of each on a
-  GPU: they were checked against ComfyUI 0.46.4's validation and `comfyfarm check`, not run. Take `hidden` and
-  `shotgrid: {menu: false}` off after a good job.
+- They are in artists' menus and, where they take an image, in ShotGrid's right-click menu (decision 0259). They
+  were checked against ComfyUI 0.46.4's validation and `comfyfarm check` and most have not yet run on a farm GPU,
+  so a first job of one may fail; say so to the farm's team. Until 6 December 2026 they were hidden (0204).
 - Each lists its models with their licences. Most licences aren't on production's allow list, so those
   workflows run on rnd only until the licence is reviewed and added to `policy.yaml`.
 - Their knobs are few: the prompt, a seed, the size or the clip's length, and where it matters the one
@@ -2971,7 +2971,7 @@ have the why.
 ```yaml
 id: wan22_i2i
 label: WAN 2.2 image to image
-task: image                   # in the menus: Provider > Task > Workflow
+task: image-edit              # in the menus: Provider > Task > Workflow
 requires: {vram_gb: 24}
 class: interactive            # or batch: a process definition's long job (see Batch jobs)
 targets: [pool]               # and/or tractor
@@ -3041,8 +3041,10 @@ hidden: true                  # kept out of artists' menus (gpu_test); the dashb
 
   Today there are `comfyui-local` (every `runner.type: comfyui` definition's),
   `python-local` (every `runner.type: process` one's) and `fal` (fal.ai, below).
-- **Tasks** are `workflows/tasks.yaml`, in menu order: Masking, Video, Image, Textures and
-  Tests.
+- **Tasks** are `workflows/tasks.yaml`, in menu order: Masking, Video, Image create, Image edit,
+  Image upscale, Textures, Upscale and retime, Utility and Tests. An image workflow that takes an
+  image is under Image edit, one that makes it from a prompt alone under Image create, and one that
+  makes a still sharper or larger under Image upscale (decision 0259).
 - **Checks.** An unknown task or provider, or a provider whose runner type isn't the
   definition's, turns the definition off with the reason. A definition with no task still
   loads.
@@ -3067,7 +3069,7 @@ process.yaml with `runner: {type: api}`:
 
 ```yaml
 id: nano_banana2_edit_fal
-task: image
+task: image-edit
 provider: fal                 # an API definition names its provider
 models: [{file: fal-ai/nano-banana-2/edit, licence: google-via-fal}]   # the model it uses there
 cost: {unit: image, price: 0.08, by: {param: resolution, factors: {"1K": 1, "2K": 1.5}}}
@@ -3122,11 +3124,11 @@ runner:
   one PNG, and no web or image search, fixed. `nano_banana_pro_edit_fal` is the same with
   Nano Banana Pro, at $0.15 an image, twice that at 4K (see *More fal.ai models*).
 - **Images from a prompt** (decision 0068). `nano_banana2_fal` and `nano_banana_pro_fal`
-  make an image from a prompt alone (fal.ai > Image > Nano Banana 2, Nano Banana Pro); see
+  make an image from a prompt alone (fal.ai > Image create > Nano Banana 2, Nano Banana Pro); see
   *Jobs with no input image*. `birefnet_v2_fal` cuts one image's subject out of its
   background, or gives its matte (fal.ai > Masking > BiRefNet background removal), for
   $0.000575 a compute second. `flux2_pro_fal` is FLUX.2 [pro] from a prompt, at six sizes
-  up to 2048 x 2048 (fal.ai > Image > FLUX 2 Pro), by the megapixel. By the token (decision
+  up to 2048 x 2048 (fal.ai > Image create > FLUX 2 Pro), by the megapixel. By the token (decision
   0071): `gpt_image2_fal` and `gpt_image2_edit_fal`, OpenAI's GPT Image 2 from a prompt and
   as an edit with an optional mask, at sizes up to 3840 x 2160; `nano_banana2_1_fal`, Nano
   Banana 2.1 from a prompt, about half Nano Banana 2's price.
@@ -3352,8 +3354,8 @@ model doesn't have is refused when it loads. A value that is wrong only for the 
 refused before anything is sent, so it costs nothing.
 
 Its workflows (decision 0217), under Griptape Cloud in the menus, are Griptape's gizmos' as the farm's
-definitions: Image > Nano Banana Pro, GPT Image and Seedream (each as a text one and an *edit* one that takes an
-input and up to three references) and Topaz enhance and upscale; Masking > Topaz matte and LTX alpha
+definitions: Image create and Image edit > Nano Banana Pro, GPT Image and Seedream (a text one under Image create, an
+*edit* one that takes an input and up to three references under Image edit); Image upscale > Topaz enhance and upscale; Masking > Topaz matte and LTX alpha
 generation. Their prices are placeholders from the providers' public lists. Only what a model makes is written:
 Nano Banana and Seedream make JPEGs, the others PNGs. Video > Seedance 2.0, Seedance 2.5, Kling Omni and Kling 4.0
 (decision 0219), each as text to video, start frame (and end frame) to video, and reference images to video, written as

@@ -18,7 +18,7 @@ description: >
   leaves Rodeo's network: it is sent to fal.ai, which keeps neither the job nor its result in
   its request history.
 tag: nanobanana21gen            # in the output file names: <shot>.nanobanana21gen_vNNN.1001.png
-task: image                     # in the menus: fal.ai > Image > Nano Banana 2.1
+task: image-create              # in the menus: fal.ai > Image create > Nano Banana 2.1
 provider: fal                   # providers/fal.yaml: off-site, through the gateway
 family: nano-banana-2.1         # the same model at other providers, for comparing prices (later)
 class: interactive

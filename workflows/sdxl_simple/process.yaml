@@ -5,7 +5,7 @@
 # (Comfy-Org/workflow_templates at 5812f5078c29, 2024-02-22), exported with ComfyUI 0.46.4's own
 # frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
 # on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
-# farm GPU: hidden until then.
+# farm GPU.
 
 id: sdxl_simple
 label: SDXL1.0 Text to Image (Simple)
@@ -15,8 +15,7 @@ description: >
   creative brainstorming, and rapid prototyping of visual ideas. Outputs an 8-bit PNG, numbered
   1001.
 tag: sdxlsimple                 # in the output file names: <source>.sdxlsimple_vNNN.<frame>.png
-task: image                     # in the menus: ComfyUI Local > Image > SDXL1.0 Text to Image (Simple)
-hidden: true                    # until it has run on a farm GPU; then take this line out
+task: image-create              # in the menus: ComfyUI Local > Image create > SDXL1.0 Text to Image (Simple)
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. CreativeML OpenRAIL++-M (SDXL): commercial use with

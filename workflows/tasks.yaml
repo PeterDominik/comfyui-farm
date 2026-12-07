@@ -9,15 +9,21 @@ masking:
 video:
   label: Video
   description: Shots and moving images made or remade.
-image:
-  label: Image
-  description: Stills made or remade.
+image-create:
+  label: Image create
+  description: Stills made from a prompt, with no image to start from.
+image-edit:
+  label: Image edit
+  description: Stills remade from an image you give it.
+image-upscale:
+  label: Image upscale
+  description: Stills made sharper and larger.
 textures:
   label: Textures
   description: Texture maps from images.
 upscale:
   label: Upscale and retime
-  description: Plates made sharper, larger or smoother (more frames).
+  description: Shots made sharper, larger or smoother (more frames).
 utility:
   label: Utility
   description: Passes worked out from a plate, such as depth, with nothing to set.

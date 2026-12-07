@@ -14,7 +14,7 @@ description: >
   puts back. The result is a PNG numbered like the input frame. The image leaves Rodeo's network: it is sent to
   fal.ai, which keeps it an hour.
 tag: seedvrupscaleimage         # in the output file names: <source>.seedvrupscaleimage_vNNN.<frame>.png
-task: image                     # in the menus: fal.ai > Image > SeedVR2 image upscale
+task: image-upscale             # in the menus: fal.ai > Image upscale > SeedVR2 image upscale
 provider: fal                   # providers/fal.yaml: off-site, through the gateway
 family: seedvr-upscale-image    # the same model at other providers, for comparing prices (later)
 class: interactive

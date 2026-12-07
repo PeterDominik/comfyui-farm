@@ -18,7 +18,7 @@ description: >
   result is a PNG, frame 1001, in the Output folder. The prompt leaves Rodeo's network: it is
   sent to fal.ai, which keeps neither the job nor its result in its request history.
 tag: nanobananaprogen           # in the output file names: <shot>.nanobananaprogen_vNNN.1001.png
-task: image                     # in the menus: fal.ai > Image > Nano Banana Pro
+task: image-create              # in the menus: fal.ai > Image create > Nano Banana Pro
 provider: fal                   # providers/fal.yaml: off-site, through the gateway
 family: nano-banana-pro         # the same model at other providers, for comparing prices (later)
 class: interactive

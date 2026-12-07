@@ -68,7 +68,7 @@ class TheDraft(unittest.TestCase):
         self.assertEqual(FD.check(d.text, d.name), [])                  # it loads, as the farm reads it
         y = loaded(d.text)
         self.assertEqual((y["id"], y["label"], y["task"], y["provider"], y["family"], y["class"]),
-                         ("nano_banana_pro_edit_fal", "Nano Banana Pro edit", "image", "fal",
+                         ("nano_banana_pro_edit_fal", "Nano Banana Pro edit", "image-edit", "fal",
                           "nano-banana-pro-edit", "interactive"))
         self.assertEqual(y["models"], [{"file": PRO, "licence": "fal-commercial"}])
         self.assertEqual(y["cost"], {"unit": "image", "price": 0.15, "quantity": 1})
@@ -189,7 +189,7 @@ class TheDraft(unittest.TestCase):
         """Decision 0068: no image in, so the Output folder is required: it says the job's show."""
         d = FD.draft(described("fal-ai/nano-banana-pro"), PRICE, "2026-11-26")
         y = loaded(d.text)
-        self.assertEqual((d.name, y["label"], y["task"]), ("nano_banana_pro_fal", "Nano Banana Pro", "image"))
+        self.assertEqual((d.name, y["label"], y["task"]), ("nano_banana_pro_fal", "Nano Banana Pro", "image-create"))
         self.assertEqual(list(y["params"])[:3], ["prompt", "seed", "aspect_ratio"])     # fal.ai's order
         self.assertEqual(y["params"]["output_path"]["required"], True)
         self.assertIn("with no input image, it says which show the job is for", y["params"]["output_path"]["help"])
