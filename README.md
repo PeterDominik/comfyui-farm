@@ -2869,7 +2869,8 @@ Automate that would publish to a step it fires on is refused: it would fire on i
 In `config.yaml` (`shotgrid.automate`): `graph` (the Automate's process, the farm's graph in
 the bank folder), `publish_types` (offered first), `statuses` (ticked on a new one) and
 `step_field` (the Version's step, for Try). The farm's graph, `comfyfarm_trigger` (in use
-since 8 November), takes these options: it queues `--workflow` on the Version (its `input`)
+since 8 November; its source is `graphs/comfyfarm_trigger/`, copied to the bank folder), takes
+these options: it queues `--workflow` on the Version (its `input`)
 with `--params` over the defaults, named `daiquiri <Version> <workflow>`, and asks for the
 result to be published with `--publishParams` when the job is done; `--dryRun` only plans it.
 

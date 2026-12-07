@@ -45,7 +45,7 @@ python -m comfyfarm standalone                                   # manager and a
 | `comfyfarm/envs/`, `environments/` | runner environments: uv projects in the repo, locked; published to the bank as releases; built and checked on each machine (`comfyfarm env`) |
 | `comfyfarm/publish/`, `comfyfarm/shotgrid/` | publishing through Daiquiri and Tractor; ShotGrid |
 | `client/` | the shared client and the panel; `nuke/` and `houdini/` adapt it to each DCC |
-| `graphs/` | the farm's own rdo_graph_core graphs, copied to the bank folder: `comfyfarm_houdini` (Houdini's dispatch node); Daiquiri's `comfyfarm_trigger` lives in the bank only |
+| `graphs/` | the farm's own rdo_graph_core graphs, copied to the bank folder: `comfyfarm_houdini` (Houdini's dispatch node) and `comfyfarm_trigger` (Daiquiri's), each with a `build.py` that writes its json. The repo is the source: the graphs that run are always copies of these folders in the bank folder, never edited there. What graphs are, how to use and build them: `docs/rodeo-graphs-llm-guide.md` |
 | `workflows/` | one folder per definition: `process.yaml` (or the older `manifest.yaml`) and the ComfyUI graph, or a process's code; `tasks.yaml`, the menus' tasks |
 | `deploy/` | per-machine install, start-up and update scripts |
 
