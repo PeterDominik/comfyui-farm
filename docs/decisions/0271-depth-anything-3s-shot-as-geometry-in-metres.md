@@ -89,3 +89,9 @@ metres for one image at a time and no camera.
 - The mesh is one frame, not the set: fusing a shot's frames into one surface is a later step, as is a cache
   (a mesh a frame). No fps is written: the farm doesn't know a sequence's rate.
 - Publishing the camera and the cloud (step 6) and loading them back in Houdini and Nuke (steps 7, 8) are next.
+
+Later: on the pilot (7 December) the job ran on a GPU end to end and the four load. Nuke's DepthToPoints and
+DepthToPosition read a depth as 1/z unless *invert depth* is ticked (Foundry's reference guide), and with it off
+the depth's points come out with near and far swapped. The EXRs stay z in the scene unit, the same unit as the
+camera beside them; the README says which box to tick, and that the EXRs are the working size, not a larger
+plate's.

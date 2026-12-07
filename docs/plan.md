@@ -190,9 +190,12 @@ Nuke's. One pull request a step:
    and they line up. Built (decision 0271): a ComfyUI graph writes the geometry kind (its node
    is given the job's folder and the studio's scene unit), three farm nodes scale the shot and
    leave the arrays, and `da3_shot_camera` writes the four in the studio's unit, with a warning
-   when the scale is a guess. Tested on a made-up shot, not on a GPU. Left: its gate on the
-   pilot (README, Parameters for `da3_shot_camera`), which also says whether Metric-Large's
-   metres rule (focal length over 300) holds for ComfyUI's copy of the model.
+   when the scale is a guess. Tested on a made-up shot. On the pilot (7 December) it ran on a
+   GPU end to end and the four load; in Nuke the depth needs DepthToPoints' *invert depth*
+   (README, Parameters for `da3_shot_camera`). Left of its gate: the scale. A full-CG aerial
+   shot came out about 163 times off its CG scene's size; a plate with a lidar scan is next,
+   which also says whether Metric-Large's metres rule (focal length over 300) holds for
+   ComfyUI's copy of the model.
 6. **Publishing through a Houdini graph.** The farm's files loaded into a .hip template by
    `update_and_render_houdini`, or a graph of the farm's, which writes the publish in the
    pipeline's format (a camera and a cache as Alembic). A dry run on Rodeo's network first;
