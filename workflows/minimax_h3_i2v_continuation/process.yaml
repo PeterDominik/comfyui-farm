@@ -5,7 +5,7 @@
 # (Comfy-Org/workflow_templates at 5812f5078c29, 2026-08-24), exported with ComfyUI 0.46.4's own
 # frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
 # on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
-# farm GPU: hidden until then.
+# farm GPU.
 
 id: minimax_h3_i2v_continuation
 label: Image to Video
@@ -16,8 +16,6 @@ description: >
   input's first frame.
 tag: minimaxh3i2vco             # in the output file names: <source>.minimaxh3i2vco_vNNN.<frame>.png
 task: video                     # in the menus: ComfyUI Local > Video > Image to Video
-hidden: true                    # until it has run on a farm GPU; then take this line out
-shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. MiniMax H3 licence: excludes some territories (US,

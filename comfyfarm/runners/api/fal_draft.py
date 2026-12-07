@@ -51,9 +51,9 @@ LEFT_OUT = ("history", "context", "return_history", "system_prompt", "thinking_l
             "multi_prompt", "elements", "codec", "bitrate_mode", "end_user_id", "enable_thinking")
 PROMPTS = ("prompt", "negative_prompt")
 FORMATS = ("png", "jpeg", "webp")
-TASKS = {"text-to-image": "image", "image-to-image": "image", "text-to-video": "video", "image-to-video": "video",
-         "video-to-video": "video", "reference-to-video": "video"}
-LIMITS = {"image": 10, "video": 30}                     # minutes at fal.ai, queue included
+TASKS = {"text-to-image": "image-create", "image-to-image": "image-edit", "text-to-video": "video",
+         "image-to-video": "video", "video-to-video": "video", "reference-to-video": "video"}
+LIMITS = {"image-create": 10, "image-edit": 10, "video": 30}                     # minutes at fal.ai, queue included
 OWNERS = ("fal-ai",)                                    # left out of a definition's name: fal.ai's own models
 WIDTH = 92
 INPUT_HELP = ("The image it starts from: a file, or a sequence or movie with the frame to use after it, e.g. "
@@ -453,11 +453,11 @@ def draft(model: dict, price: dict | None, today: str) -> Draft:
                 "they are sent to fal.ai, which keeps the inputs an hour." if inputs else "The prompt leaves Rodeo's "
                 "network: it is sent to fal.ai."), 0)
     L += [f"tag: {tag_for(name)}",
-          f"task: {task or 'image'}" + ("" if task else "                    # TODO: from fal.ai's category"),
+          f"task: {task or 'image-edit'}" + ("" if task else "                    # TODO: from fal.ai's category"),
           "provider: fal",
           f"family: {_q(endpoint.split('/', 1)[-1].replace('/', '-'))}",
           "class: interactive",
-          f"limits: {{max_minutes: {LIMITS.get(task or 'image', 10)}}}",
+          f"limits: {{max_minutes: {LIMITS.get(task or 'image-edit', 10)}}}",
           f"models: [{{file: {endpoint}, licence: {licence}}}]     # fal.ai's licence type for it",
           f"# What a job costs (decision 0059), from fal.ai's pricing API on {today}: review it against",
           "# the model's page.",

@@ -40,7 +40,7 @@ budgets:
 """
 
 EDIT = {   # an API definition, as nano_banana2_edit_fal will be
-    "id": "fal_edit", "label": "Image edit (fal)", "task": "image", "provider": "fal",
+    "id": "fal_edit", "label": "Image edit (fal)", "task": "image-edit", "provider": "fal",
     "family": "test-edit", "models": [{"file": "fal-ai/nano-banana-2/edit", "licence": "google-via-fal"}],
     "cost": {"unit": "image", "price": 0.08, "by": {"param": "resolution", "factors": {"1K": 1, "2K": 1.5}}},
     "params": {
@@ -87,7 +87,7 @@ class AnApiDefinition(Tmp):
         wf = self.definition(EDIT)
         self.assertEqual(wf.problems, [])
         self.assertEqual((wf.runner_type, wf.targets, wf.provider, wf.task, wf.template, wf.process),
-                         ("api", ["gateway"], "fal", "image", None, None))
+                         ("api", ["gateway"], "fal", "image-edit", None, None))
         self.assertEqual(wf.api, {"endpoint": "fal-ai/nano-banana-2/edit",
                                   "upload": {"input": "image_urls", "reference": "image_urls"},
                                   "send": {"prompt": "prompt", "resolution": "resolution"},

@@ -16,7 +16,7 @@ description: >
   and the prompt leave Rodeo's network: they are sent to Griptape Cloud, and on to ByteDance,
   outside Rodeo, on Rodeo's Griptape account.
 tag: gtseedreamedit              # in the output file names: <source>.gtseedreamedit_vNNN.<frame>.jpg
-task: image
+task: image-edit
 provider: griptape              # providers/griptape.yaml: off-site, through the gateway
 family: seedream-edit
 class: interactive

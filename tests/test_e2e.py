@@ -28,6 +28,7 @@ sys.path.insert(0, str(REPO / "tests"))
 from test_textures import exr_header, exr_sized, png_bytes
 
 from comfyfarm.fileio.tools import find_tool
+from tests.ported import PORTED
 
 # The farm's own lookup, so the fixtures are made with the ffmpeg that requirements.txt
 # installs (imageio-ffmpeg) when the machine has none on PATH, as on a CI runner.
@@ -785,7 +786,9 @@ convert:
         self.assertEqual((cat["show"], cat["errors"], cat["load_errors"]), ("bri3", [], {}))
         self.assertEqual([p["label"] for p in cat["providers"]], ["ComfyUI Local"])        # the tests are hidden
         tasks = {t["label"]: [w["name"] for w in t["workflows"]] for t in cat["providers"][0]["tasks"]}
-        self.assertEqual(list(tasks), ["Masking", "Video", "Image", "Textures", "Utility"])
+        self.assertEqual(list(tasks), ["Masking", "Video", "Image create", "Image edit", "Image upscale", "Textures",
+                                       "Upscale and retime", "Utility"])                  # the ports shown (0256)
+        tasks = {k: [w for w in v if w not in PORTED] for k, v in tasks.items()}
         self.assertEqual(sorted(tasks["Masking"]), ["birefnet_comfy", "birefnet_ll", "ltx25_alpha_gen", "multimatte", "sam31_mask",
                                                      "sam3_ltx_alpha", "sam3_mask"])
         self.assertTrue(all(w["allowed"] for t in cat["providers"][0]["tasks"] for w in t["workflows"]))  # policy off
@@ -961,7 +964,8 @@ convert:
             menu = json.loads(r.read())
         self.assertEqual((menu["farm_url"], menu["folders"], menu["publish"]),
                          ("http://wrk1125l.rodeofx.com:9090", ["AI Farm Open"], True))
-        self.assertEqual(sorted({(i["entity_type"], i["workflow"]) for i in menu["items"]}),
+        own = {(i["entity_type"], i["workflow"]) for i in menu["items"] if i["workflow"] not in PORTED}  # ports: sg_menu
+        self.assertEqual(sorted(own),
                          [(t, w) for t in ("Playlist", "Version")
                           for w in ("birefnet_comfy", "birefnet_ll", "chord_pbr", "depth_anything3_normalized",
                                     "depth_anything3_raw", "flux2_klein_edit", "ltx25_alpha_gen",

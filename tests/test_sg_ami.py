@@ -20,6 +20,7 @@ from pathlib import Path
 
 from comfyfarm.shotgrid import menu as M
 from comfyfarm.runners.comfyui_workflow import WorkflowRegistry
+from tests.ported import PORTED
 
 REPO = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("sg_ami", REPO / "tools" / "sg_ami.py")
@@ -31,6 +32,8 @@ FARM = "http://wrk1125l.rodeofx.com:9090"
 AMI = FARM + "/api/v1/shotgrid/ami"
 KEY = "s3cr3t-k3y"
 REGISTRY = WorkflowRegistry(REPO / "workflows")
+for _name in PORTED:            # the ports from ComfyUI's templates: pinned as a set in tests/test_sg_menu.py
+    REGISTRY.workflows.pop(_name)
 
 
 def menu(shows=None, menus=("open", "submit", "publish")):

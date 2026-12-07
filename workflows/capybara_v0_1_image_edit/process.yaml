@@ -5,7 +5,7 @@
 # (Comfy-Org/workflow_templates at 5812f5078c29, 2026-02-23), exported with ComfyUI 0.46.4's own
 # frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
 # on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
-# farm GPU: hidden until then.
+# farm GPU.
 
 id: capybara_v0_1_image_edit
 label: Capybara Image Edit
@@ -14,9 +14,7 @@ description: >
   Capybara model for tasks like style changes, object replacement, or time-of-day adjustments.
   Outputs an 8-bit PNG, numbered like the input frame.
 tag: capybarav01ima             # in the output file names: <source>.capybarav01ima_vNNN.<frame>.png
-task: image                     # in the menus: ComfyUI Local > Image > Capybara Image Edit
-hidden: true                    # until it has run on a farm GPU; then take this line out
-shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+task: image-edit                # in the menus: ComfyUI Local > Image edit > Capybara Image Edit
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. Tencent Hunyuan Community

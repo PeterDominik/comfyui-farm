@@ -5,7 +5,7 @@
 # (Comfy-Org/workflow_templates at 5812f5078c29, 2026-01-30), exported with ComfyUI 0.46.4's own
 # frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
 # on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
-# farm GPU: hidden until then.
+# farm GPU.
 
 id: qwen_image_edit_2511_lora_inflation
 label: Image Inflation Effect with INFL8 LoRA
@@ -13,9 +13,7 @@ description: >
   Upload an image and specify a subject. Generate an inflated version of that subject using the
   INFL8 LoRA for Qwen Image Edit. Outputs an 8-bit PNG, numbered like the input frame.
 tag: qwenimageedit2             # in the output file names: <source>.qwenimageedit2_vNNN.<frame>.png
-task: image                     # in the menus: ComfyUI Local > Image > Image Inflation Effect with INFL8 LoRA
-hidden: true                    # until it has run on a farm GPU; then take this line out
-shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
+task: image-edit                # in the menus: ComfyUI Local > Image edit > Image Inflation Effect with INFL8 LoRA
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared.

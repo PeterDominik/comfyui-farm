@@ -5,7 +5,7 @@
 # (Comfy-Org/workflow_templates at 5812f5078c29, 2025-03-01), exported with ComfyUI 0.46.4's own
 # frontend and converted for the farm (loaders, saver, previews, the artist's knobs as INPUT nodes)
 # on 4 December 2026. Validated by ComfyUI 0.46.4 against the studio's model list; not yet run on a
-# farm GPU: hidden until then.
+# farm GPU.
 
 id: flux_depth_lora_example
 label: Flux.1 Depth Lora
@@ -14,8 +14,6 @@ description: >
   like the input frame.
 tag: fluxdepthlorae             # in the output file names: <source>.fluxdepthlorae_vNNN.<frame>.png
 task: utility                   # in the menus: ComfyUI Local > Utility > Flux.1 Depth Lora
-hidden: true                    # until it has run on a farm GPU; then take this line out
-shotgrid: {menu: false}         # nor in ShotGrid's right-click menu until then
 
 # The weights it loads and their licence (decisions 0044, 0070, 0204). Licences policy.yaml doesn't
 # clear for production keep the workflow on rnd. Apache-2.0: cleared. CreativeML OpenRAIL-M (SD

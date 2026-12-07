@@ -25,9 +25,11 @@ def publishes(wf):          # as the publisher says while publishing is on: not 
 class Fit(unittest.TestCase):
     def test_the_farms_workflows(self):
         got = {wf.name: M.fit(wf, publishes(wf) is not None) for wf in REGISTRY.workflows.values()}
-        # The ports from ComfyUI's templates stay out of the menu until each has run on a GPU (decision 0204).
-        self.assertEqual({(f["open"], f["submit"], f["publish"]) for n, f in got.items() if n in PORTED},
-                         {(False, False, False)})
+        # The ports from ComfyUI's templates are in the menu (decision 0256), save those with no image to start
+        # from: there is nothing to start them from a Version (decision 0068).
+        self.assertEqual({n for n, f in got.items() if n in PORTED and not f["open"]},
+                         {n for n in PORTED if not REGISTRY.workflows[n].ports})
+        self.assertGreater(len({n for n, f in got.items() if n in PORTED and f["open"]}), 90)
         self.assertEqual({n: (f["open"], f["submit"], f["publish"]) for n, f in got.items() if n not in PORTED},
                          {"ltx25_alpha_gen": (True, True, True),          # one input, frames, nothing else needed
                           "chord_pbr": (True, False, False),              # Open only: says its manifest
@@ -111,7 +113,7 @@ class Shows(unittest.TestCase):
 
 class Items(unittest.TestCase):
     def test_the_menu(self):
-        wfs = list(REGISTRY.workflows.values())
+        wfs = [wf for wf in REGISTRY.workflows.values() if wf.name not in PORTED]     # the ports: Fit, as a set
         m = M.build(wfs, publishes, {"raa": "all", "bri3": ["ltx25_alpha_gen", "nope"]}, FARM + "/",
                     menus=("open", "submit", "publish"))
         self.assertEqual(m["problems"], ["show bri3: there's no workflow nope"])

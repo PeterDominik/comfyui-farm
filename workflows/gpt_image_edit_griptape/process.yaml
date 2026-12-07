@@ -16,7 +16,7 @@ description: >
   and the prompt leave Rodeo's network: they are sent to Griptape Cloud, and on to OpenAI, outside
   Rodeo, on Rodeo's Griptape account.
 tag: gtgptimageedit              # in the output file names: <source>.gtgptimageedit_vNNN.<frame>.png
-task: image
+task: image-edit
 provider: griptape              # providers/griptape.yaml: off-site, through the gateway
 family: gpt-image-edit
 class: interactive
