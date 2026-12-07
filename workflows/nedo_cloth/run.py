@@ -159,16 +159,19 @@ def number(x: float) -> str:
     return text
 
 
-def plan_text(fabric: dict, friction: float, dt: float, contact: float, iterations: int, substeps: int) -> str:
+def plan_text(fabric: dict, friction: float, dt: float, contact: float, iterations: int, substeps: int,
+              steps: int) -> str:
     """NeDO's plan for the scene: its own config.yaml (copied beside it) with the job's settings
-    over it. A state is saved every frame and measured every CHECK_FRAMES frames."""
+    over it. A state is saved every frame and measured every CHECK_FRAMES frames. The number of
+    steps is said, not left to NeDO's division of the body's time by the step."""
     material = dict(fabric, friction=friction)
     lines = ["base_config: config.yaml", "sequence: scene", "material:"]
     lines += [f"  {k}: {number(v)}" for k, v in material.items()]
     lines += ["physics:", f"  dt: {number(dt)}", f"  body_contact_radius: {number(contact)}",
               f"  body_contact_stiffness: {number(BODY_STIFFNESS)}",
               "solver:", f"  iterations: {int(iterations)}",
-              f"save_stride: {int(substeps)}", f"check_stride: {int(substeps) * CHECK_FRAMES}"]
+              f"steps: {int(steps)}", f"save_stride: {int(substeps)}",
+              f"check_stride: {int(substeps) * CHECK_FRAMES}"]
     return "\n".join(lines) + "\n"
 
 
@@ -346,9 +349,9 @@ def run(job: Job) -> int:
     np.savez(os.path.join(folder, "scene", "body.npz"), **solid)
     shutil.copyfile(os.path.join(UPSTREAM, "config.yaml"), os.path.join(folder, "config.yaml"))
     dt = 1.0 / (fps * substeps)
-    with open(os.path.join(folder, "plan.yaml"), "w", encoding="utf-8") as f:
-        f.write(plan_text(fabric, friction, dt, contact, iterations, substeps))
     steps = (len(frames) - 1) * substeps
+    with open(os.path.join(folder, "plan.yaml"), "w", encoding="utf-8") as f:
+        f.write(plan_text(fabric, friction, dt, contact, iterations, substeps, steps))
 
     started = time.monotonic()
     try:

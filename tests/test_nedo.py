@@ -88,7 +88,8 @@ with np.load(scene / "garment.npz") as g, np.load(scene / "body.npz") as b:
     assert g["rest"].shape == start.shape == g["cloth_velocities"].shape and len(g["component_id"]) == len(start)
     body_tris = b["body_triangles"]
 dt, save, check = plan["physics"]["dt"], plan["save_stride"], plan["check_stride"]
-steps = int(np.floor(float(times[-1] - times[0]) / dt + 1e-7))
+steps = plan.get("steps", int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)))
+assert steps == int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)), "the plan's steps aren't the body's time"
 out = args.output
 out.mkdir(parents=True, exist_ok=False)
 (out / "plan.yaml").write_text(args.config.read_text())
@@ -353,13 +354,14 @@ class TheScene(unittest.TestCase):
         """PyYAML reads 4e-06 as a word: the plan writes 4.0e-06, and every setting is one NeDO's
         config has."""
         R = self.R
-        plan = yaml.safe_load(R.plan_text(R.FABRICS["light"], 0.5, 1 / 288, 0.004, 15, 12))
+        plan = yaml.safe_load(R.plan_text(R.FABRICS["light"], 0.5, 1 / 288, 0.004, 15, 12, 1188))
         base = yaml.safe_load((NEDO / "upstream" / "config.yaml").read_text(encoding="utf-8"))
         self.assertEqual(plan["material"], {"density": 0.15, "tri_ke": 12.0, "tri_ka": 25.0, "edge_ke": 4e-06,
                                             "friction": 0.5})
         self.assertEqual(plan["physics"], {"dt": 1 / 288, "body_contact_radius": 0.004,
                                            "body_contact_stiffness": 2000.0})
-        self.assertEqual((plan["solver"], plan["save_stride"], plan["check_stride"]), ({"iterations": 15}, 12, 60))
+        self.assertEqual((plan["solver"], plan["steps"], plan["save_stride"], plan["check_stride"]),
+                         ({"iterations": 15}, 1188, 12, 60))
         self.assertEqual((plan["base_config"], plan["sequence"]), ("config.yaml", "scene"))
         for part in ("material", "physics", "solver"):
             self.assertLessEqual(set(plan[part]), set(base[part]), part)
