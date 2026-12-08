@@ -53,6 +53,23 @@ class ParmTuple:
         return self._v
 
 
+class OperationFailed(Exception):
+    """As hou raises it: what went wrong in instanceMessage(), while its str() and repr() can be
+    only the class (Peter's log, 7 December: "Import outputs failed for cfa46590: <hou.OperationFailed>")."""
+
+    def __init__(self, message):
+        super().__init__()
+        self._message = message
+
+    def instanceMessage(self):  # noqa: N802
+        return self._message
+
+    def __str__(self):
+        return "<hou.OperationFailed>"
+
+    __repr__ = __str__
+
+
 class NodeType:
     def __init__(self, name):
         self._name = name
@@ -95,8 +112,9 @@ class Node:
         return self.kids
 
     def createNode(self, type_name, name):  # noqa: N802
-        if type_name in self.hou.missing:
-            raise RuntimeError(f"Invalid node type name: {type_name}")   # hou.OperationFailed, in Houdini
+        allowed = self.hou.allowed.get(self._path)
+        if type_name in self.hou.missing or (allowed is not None and type_name not in allowed):
+            raise OperationFailed("Invalid node type name")
         # The parameter a node of each type keeps its file in: a File COP's and a File SOP's differ.
         parm = {"file": "file" if self._type.name() == "geo" else "filename1", "sublayer": "filepath1",
                 "gltf": self.hou.gltf_parm}.get(type_name)
@@ -123,7 +141,8 @@ class Node:
         self.comment = text
 
     def setGenericFlag(self, *a):  # noqa: N802
-        pass
+        if self.hou.flags_refused:
+            raise OperationFailed("Cannot set this flag")
 
     def layoutChildren(self):  # noqa: N802
         pass
@@ -140,6 +159,10 @@ def fake_hou(frame=1001, playbar=(1001, 1100)):
     h.nodeFlag = types.SimpleNamespace(DisplayComment=1)
     h.ui = types.SimpleNamespace(displayMessage=h.messages.append)
     h.missing, h.gltf_parm = set(), "filename"      # node types this Houdini lacks; its glTF SOP's file
+    # What a network takes: /img a Composite Network, whose type there is `img`; `cop2net` is its
+    # name in other networks, and /img refuses it.
+    h.allowed = {"/img": {"img"}}
+    h.flags_refused = False
     for path, type_name in (("/img", "img"), ("/stage", "stage"), ("/obj", "obj")):
         Node(h, path, type_name)
     return h
@@ -326,7 +349,7 @@ class HoudiniHost(unittest.TestCase):
         got = h.import_outputs(job)
         self.assertEqual([n.path() for n in got["nodes"]], ["/stage/job_ef56_mesh"])      # the rest goes on
         self.assertEqual([why for _i, why in got["skipped"]],
-                         ["Houdini couldn't make a gltf node for it: Invalid node type name: gltf"])
+                         ["Houdini couldn't make a gltf node for it: Invalid node type name"])
         self.assertEqual(hou.node("/obj").children(), [])
         self.assertNotIn("/obj/job_ef56_body", hou.nodes)
         hou.missing.clear()
@@ -339,6 +362,32 @@ class HoudiniHost(unittest.TestCase):
         got = h.import_outputs({**job, "short_id": "9a9a"})
         self.assertEqual(([n.path() for n in got["nodes"]], got["skipped"][0][1]),
                          (["/obj/job_9a9a_body"], "this scene has no /stage to load a USD in"))
+
+    def test_what_houdini_refuses_is_said_in_its_own_words_and_the_rest_comes_in(self):
+        """Peter's import of a da3_shot_camera job (7 December): /img refused the network the
+        frames go in, the error stopped the import after the first USD, and the log said only
+        <hou.OperationFailed>. Now the network is the type /img takes, a node Houdini refuses is
+        left out with what Houdini said, and the job's other files come in all the same."""
+        h, hou = self.host()
+        job = self.shot_camera_job()
+        got = h.import_outputs(job)
+        self.assertEqual((hou.node("/img/comfyfarm").type().name(), got["skipped"]), ("img", []))
+        h2, hou2 = self.host()
+        hou2.allowed["/img"] = set()                                # a Houdini whose /img takes no COP network
+        got = h2.import_outputs(job)
+        self.assertEqual([n.path() for n in got["nodes"]],
+                         ["/stage/job_ab12_camera", "/obj/job_ab12_cloud", "/stage/job_ab12_mesh"])
+        self.assertEqual([(i["kind"], why) for i, why in got["skipped"]],
+                         [("frames", "Houdini couldn't make a compositing network in /img for it: Invalid node "
+                                     "type name")])
+        h3, hou3 = self.host()
+        hou3.flags_refused = True                                   # anything else Houdini refuses on the way
+        got = h3.import_outputs(job)
+        self.assertEqual(got["nodes"], [])
+        self.assertEqual({why for _i, why in got["skipped"]}, {"Houdini couldn't make its node: Cannot set this flag"})
+        self.assertEqual(len(got["skipped"]), 4)                    # each file said, none stopping the others
+        self.assertEqual(farm.error_text(OperationFailed("")), "OperationFailed")    # nothing said: its class
+        self.assertEqual(farm.error_text(ValueError("bad")), "bad")
 
     def test_open_in_rv_plays_the_frames_through_the_studios_file_cop(self):
         h, hou = self.host()

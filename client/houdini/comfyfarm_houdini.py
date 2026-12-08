@@ -258,10 +258,16 @@ def selected_file(port: dict) -> tuple[str, str, str]:
 
 
 def _cop_network():
+    """/img/comfyfarm, the farm's compositing network, made the first time. In /img a COP
+    network is the type `img` (a Composite Network): `cop2net` is its name inside other networks,
+    and /img refuses it (Peter's import, 7 December)."""
     hou = _hou()
     net = hou.node(COP_NETWORK)
     if net is None:
-        net = hou.node("/img").createNode("cop2net", COP_NETWORK.rsplit("/", 1)[1])
+        try:
+            net = hou.node("/img").createNode("img", COP_NETWORK.rsplit("/", 1)[1])
+        except Exception as e:   # noqa: BLE001 - hou.OperationFailed and whatever else this Houdini says
+            raise _Skip(f"Houdini couldn't make a compositing network in /img for it: {farm.error_text(e)}") from None
     return net
 
 
@@ -292,7 +298,7 @@ def _made(parent, type_name: str, name: str, parm_name: str, path: str, numbered
     try:
         node = parent.createNode(type_name, name)
     except Exception as e:   # noqa: BLE001 - hou.OperationFailed and whatever else this Houdini says
-        raise _Skip(f"Houdini couldn't make a {type_name} node for it: {e}") from None
+        raise _Skip(f"Houdini couldn't make a {type_name} node for it: {farm.error_text(e)}") from None
     parm = node.parm(parm_name)
     if parm is None:
         node.destroy()
@@ -338,7 +344,7 @@ def _geo_object(job: dict, item: dict, label: str):
     try:
         geo = objects.createNode("geo", node_name(job, item))
     except Exception as e:   # noqa: BLE001
-        raise _Skip(f"Houdini couldn't make a geo object for it: {e}") from None
+        raise _Skip(f"Houdini couldn't make a geo object for it: {farm.error_text(e)}") from None
     try:
         sop = _made(geo, type_name, re.sub(r"\W", "_", item["name"] or "file"), parm_name, item["path"],
                     numbered=bool(item.get("per_frame")))
@@ -377,6 +383,9 @@ def import_outputs(job: dict, near: str | None = None) -> dict:
         except _Skip as e:
             result["skipped"].append((item, str(e)))
             continue
+        except Exception as e:   # noqa: BLE001 - one node Houdini refuses must not stop the job's others
+            result["skipped"].append((item, f"Houdini couldn't make its node: {farm.error_text(e)}"))
+            continue
         cops = cops or where[0] == "cop"
         result["nodes"].append(node)
         result["imported"].append(item)
@@ -403,7 +412,7 @@ def open_in_rv(job: dict) -> str | None:
             node, _new = _file_cop(job, frames, f"comfyfarm {job['short_id']}\n{job.get('workflow', '')}")
             FileCop2(node).openFileInRV()
             return None
-    except ImportError:
+    except (ImportError, _Skip):            # no studio helper, or no File COP to give it: rv itself
         pass
     rv = shutil.which("rv")
     if not rv:

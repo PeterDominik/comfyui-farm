@@ -1071,8 +1071,11 @@ node its input came from:
 A node that already reads a file is selected, not made a second time, so the button is safe
 to press again. What gets no node is said in the panel's message line with the reason
 (*Not imported: the point cloud (this Nuke reads no .ply file; Nuke 17's GeoImport does, and
-Houdini)*), and the rest is imported all the same. Geometry comes in as the farm wrote it, in
-the studio's scene unit: nothing is scaled. Each node's label (Nuke) or comment (Houdini) names
+Houdini)*), and the rest is imported all the same, also when Houdini refuses one node: the
+message gives what Houdini said. Geometry comes in as the farm wrote it, in the studio's scene
+unit: nothing is scaled. A ReadGeo of a USD has every item of the file loaded, as Nuke's own
+load dialog has them; pressing the button again loads one that holds the file and nothing of
+it, and leaves one whose items the artist picked. Each node's label (Nuke) or comment (Houdini) names
 the job and the output. In Houdini the Sublayers are left unwired, for the artist to place in
 the stage. From Python it is `comfyfarm_nuke.import_outputs(job)` or
 `comfyfarm_houdini.import_outputs(job)`, which return the nodes, what was imported and what

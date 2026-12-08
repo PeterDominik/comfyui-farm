@@ -490,6 +490,23 @@ def outputs_of(job: dict, posix: bool | None = None) -> list:
     return items
 
 
+def error_text(e: BaseException) -> str:
+    """What an error says, for the artist and the log. Houdini's errors keep it in
+    instanceMessage(), and their str() and repr() can be only the class (<hou.OperationFailed>)."""
+    said = ""
+    for name in ("instanceMessage", "description"):
+        f = getattr(e, name, None)
+        try:
+            said = (f() if callable(f) else "") or ""
+        except Exception:   # noqa: BLE001 - a DCC's error class may not have it filled in
+            said = ""
+        if said.strip():
+            break
+    said = said.strip() or str(e).strip()
+    kind = type(e).__name__
+    return said if said and said != f"<hou.{kind}>" else kind
+
+
 def _listed(words: list) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 

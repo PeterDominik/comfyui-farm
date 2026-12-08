@@ -193,11 +193,34 @@ def _geometry(item: dict) -> tuple[list, bool]:
         raise _Skip(f"Nuke has no node that reads a .{ext} file")
     node = _reading(classes, path)
     if node is not None:
+        _load_all(node, only_if_none=True)      # one made before this fix, holding the file and nothing of it
         return [node], False
     try:
-        return [getattr(nuke.nodes, make)(file=path)], True
+        node = getattr(nuke.nodes, make)(file=path)
     except Exception as e:   # noqa: BLE001 - whatever this Nuke says of a node it can't make
         raise _Skip(f"Nuke couldn't make a {make} node for it: {e}") from None
+    _load_all(node)
+    return [node], True
+
+
+def _load_all(node, only_if_none: bool = False) -> None:
+    """Every item of the file a ReadGeo reads, loaded and shown. A ReadGeo made from Python holds
+    the file and loads none of it: Nuke asks which items to load only when a file is opened from
+    its menu, so the Scenegraph tab lists the file with nothing loaded (Peter's import, 7 December).
+    Loading them is what that dialog does by default. `only_if_none`: leave a node the artist has
+    already loaded items in as it is."""
+    view = node.knobs().get("scene_view")
+    if view is None:                            # a GeoImport, or a ReadGeo of a format with no scenegraph
+        return
+    try:
+        node.forceValidate()                    # Nuke reads the file's scenegraph when the node is validated
+    except Exception:   # noqa: BLE001 - a node this Nuke can't validate yet still takes its items
+        pass
+    items = list(view.getAllItems() or [])
+    if not items or (only_if_none and list(view.getImportedItems() or [])):
+        return
+    view.setImportedItems(items)
+    view.setSelectedItems(items)
 
 
 def _camera(item: dict, label: str) -> tuple[list, bool]:
