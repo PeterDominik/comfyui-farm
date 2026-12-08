@@ -322,6 +322,49 @@ class TheScript(unittest.TestCase):
         self.assertEqual(a["points"][3:6].tolist(), [[10, 0, 0], [12, 0, 0], [10, 2, 0]])   # scaled, then moved
         self.assertEqual(a["points"][6:].tolist(), [[0, 0, 5], [1, 0, 5], [0, 1, 5]])       # the instance's
 
+    def test_where_each_point_came_from(self):
+        """For a result written back to the same prims (decision 0282): each prim's path and how
+        many of the points are its, in order, the file and the unit and up axis it was read in.
+        Not for an OBJ, a cache of a file a frame, or a file with a mesh inside an instance."""
+        np = self.np
+        stage = self.stage("layers.usd", unit=1.0, up="Z")
+        tri = [[0, 1, 2]]
+        self.UsdGeom.Xform.Define(stage, "/chr")
+        self.UsdGeom.Scope.Define(stage, "/chr/cloth")
+        self.mesh(stage, "/chr/cloth/shirt", [[0, 0, 0], [1, 0, 0], [0, 1, 0]], tri)
+        self.mesh(stage, "/chr/cloth/hidden", [[9, 9, 9]] * 3, tri).MakeInvisible()
+        self.mesh(stage, "/chr/cloth/jacket")
+        path = self.save(stage)
+        _said, a = self.read("geometry", path, usd_unit="studio")
+        self.assertEqual((a["prims"].tolist(), a["prim_points"].tolist()), (["/chr/cloth/shirt", "/chr/cloth/jacket"],
+                                                                            [3, 8]))
+        self.assertEqual((str(a["prims_from"]), float(a["prims_unit"]), str(a["prims_up"])),
+                         (os.path.abspath(path), 0.1, "Z"))
+        _said, c = self.read("cache", self.moving(unit=1.0))                             # a cache in one USD
+        self.assertEqual((c["prims"].tolist(), c["prim_points"].tolist(), float(c["prims_unit"])),
+                         (["/body"], [8], 1.0))
+        # Not for these: the arrays say nothing of where the points came from.
+        self.W.write_obj(str(self.tmp / "cube.obj"), self.points, np.full(6, 4), self.faces.reshape(-1))
+        frames = []
+        for n in (1001, 1002):
+            s = self.stage(f"body.{n}.usd", unit=1.0)
+            self.mesh(s, "/body", self.points + [0, n - 1001, 0])
+            frames.append(self.save(s))
+        stage = self.stage("instanced.usd", unit=1.0)
+        self.mesh(stage, "/a", [[0, 0, 0], [1, 0, 0], [0, 1, 0]], tri)
+        proto = self.UsdGeom.Xform.Define(stage, "/proto")
+        self.mesh(stage, "/proto/c", [[0, 0, 5], [1, 0, 5], [0, 1, 5]], tri)
+        proto.GetPrim().SetSpecifier(self.Sdf.SpecifierClass)
+        copy = stage.DefinePrim("/copy", "Xform")
+        copy.GetReferences().AddInternalReference("/proto")
+        copy.SetInstanceable(True)
+        for takes, files, more in (("geometry", [self.tmp / "cube.obj"], {}),
+                                   ("cache", frames, {"numbers": [1001, 1002], "first": 1001, "last": 1002}),
+                                   ("geometry", [self.save(stage)], {})):
+            with self.subTest(files=[os.path.basename(str(f)) for f in files]):
+                _said, x = self.read(takes, *files, **more)
+                self.assertEqual([k for k in x if k.startswith("prim")], [])
+
     def test_faces_the_other_way_round_are_turned(self):
         """A left-handed mesh's faces, and a mirrored mesh's, go clockwise seen from outside as
         the file has them: in the arrays every face goes counter-clockwise."""
@@ -639,6 +682,45 @@ class TheScript(unittest.TestCase):
         self.assertTrue(np.allclose(back["camera"]["focal_px"] / back["camera"]["width"],
                                     np.array([1000.0, 1100.0, 1200.0]) / 1920))
         self.assertEqual(float(back["camera"]["height"] / back["camera"]["width"]), 1080 / 1920)
+
+    def test_a_result_goes_back_to_the_prims_it_came_from(self):
+        """Decision 0282 from end to end: a garment of two meshes under a parent that moves and
+        doubles, in a Z-up file in metres, read; its points moved as a process would move them;
+        written back; the output layered over the file, as a stack has a cfx cache over the
+        model, and read again: every point is where the process put it."""
+        np = self.np
+        stage = self.stage("cloth.usd", unit=1.0, up="Z", frames=(1001, 1003))
+        chr_ = self.UsdGeom.Xform.Define(stage, "/chr")
+        move = chr_.AddTranslateOp()
+        move.Set(self.Gf.Vec3d(0, 0, 0), 1001)
+        move.Set(self.Gf.Vec3d(5, 0, 0), 1003)
+        chr_.AddScaleOp().Set(self.Gf.Vec3f(2, 2, 2))
+        self.mesh(stage, "/chr/shirt", [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], [[0, 1, 2, 3]])
+        self.mesh(stage, "/chr/jacket", [[0, 0, 1], [1, 0, 1], [0, 1, 1]], [[0, 1, 2]]).AddRotateZOp().Set(90.0)
+        source = self.save(stage)
+        _said, a = self.read("geometry", source)
+        put = np.stack([a["points"] + [0.1 * n, -0.05 * n, 0.02 * n] for n in range(3)]).astype(np.float32)
+        kept = {k: a[k] for k in ("faces", "face_counts", "prims", "prim_points", "prims_from", "prims_unit",
+                                  "prims_up") if k in a}
+        np.savez(self.tmp / "cloth.npz", points=put, frames=np.array([1001, 1002, 1003]), **kept)
+        request = self.tmp / "write.json"
+        request.write_text(json.dumps({"scene_unit": 0.1, "first_frame": 1001, "result": str(self.tmp / "wrote.json"),
+                                       "outputs": [{"name": "cloth", "role": "cache", "ext": "usd", "per_frame": False,
+                                                    "also": {}, "arrays": str(self.tmp / "cloth.npz"),
+                                                    "path": str(self.tmp / "sim.usd"),
+                                                    "sidecar": str(self.tmp / "sim.json")}]}), encoding="utf-8")
+        self.assertEqual(self.W.main(["geometry_out.py", str(request)]), 0)
+        wrote = json.loads((self.tmp / "wrote.json").read_text())["outputs"]["cloth"]
+        self.assertEqual((wrote["said"]["meters_per_unit"], wrote["said"]["up_axis"], wrote["said"]["prims"]),
+                         (1.0, "Z", 2))
+        stack = self.Sdf.Layer.CreateNew(str(self.tmp / "stack.usda"))
+        stack.subLayerPaths = [str(self.tmp / "sim.usd"), source]
+        stack.Save()
+        stacked = self.stage("shot.usda", unit=1.0, up="Z", frames=(1001, 1003))
+        stacked.GetRootLayer().subLayerPaths = [str(self.tmp / "stack.usda")]
+        said, back = self.read("cache", self.save(stacked))
+        self.assertEqual((said["frames"], back["prims"].tolist()), (3, ["/chr/shirt", "/chr/jacket"]))
+        self.assertTrue(np.allclose(back["points"], put, atol=1e-5), back["points"] - put)
 
 
 class Reads(WithGeo):

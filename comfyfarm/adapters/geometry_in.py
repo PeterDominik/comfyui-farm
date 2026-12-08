@@ -28,6 +28,13 @@ always in metres, Y up and right-handed, whatever the file's unit and up axis:
     frames      (frames,): a cache's frame numbers
     fps         a number, when the file says one
 
+  and where the points came from, when they are one USD's (decision 0282)
+    prims       (prims,) text: the path of each mesh (or point cloud) they came from, in order
+    prim_points (prims,): how many of the points are each one's, in the same order
+    prims_from  the USD's path; prims_unit, prims_up: the unit and up axis it was read in.
+                A process that keeps its points in order hands these back with its own, and
+                the farm writes its result to the same prims, in that file's space
+
   a camera
     camera_to_world   (frames, 4, 4), looking down its -Z with +Y up
     focal_px, width, height   its lens as the focal length in pixels of an image that size. A
@@ -85,8 +92,9 @@ class Read:
     """One frame of geometry as a file has it: points in the file's own unit and up axis
     turned to metres and Y up by `settle`."""
 
-    def __init__(self, points, counts=None, indices=None, colors=None):
+    def __init__(self, points, counts=None, indices=None, colors=None, prims=None):
         self.points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+        self.prims = prims                      # [(a USD prim's path, how many of the points are its)]
         self.counts = self.indices = None
         if counts is not None and len(counts):
             counts = np.asarray(counts, dtype=np.int32).reshape(-1)
@@ -328,11 +336,12 @@ class Shapes:
         """The scene at a frame (None: where nothing is keyed). `whole`: with its faces and
         colours, which a cache reads once."""
         time = self.Usd.TimeCode.Default() if frame is None else self.Usd.TimeCode(float(frame))
-        points, counts, indices, colors, offset = [], [], [], [], 0
+        points, counts, indices, colors, offset, parts = [], [], [], [], 0, []
         for prim in self.prims:
             p = self.UsdGeom.PointBased(prim).GetPointsAttr().Get(time)
             if p is None or not len(p):
                 continue
+            parts.append((str(prim.GetPath()), len(p)))
             m = np.array(self.UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(time), dtype=np.float64)
             local = np.array(p, dtype=np.float64).reshape(-1, 3)
             points.append(local @ m[:3, :3] + m[3, :3])         # USD's matrices act on row vectors
@@ -358,8 +367,11 @@ class Shapes:
             raise AdaptError(f"{_name(self.path)}: its geometry has no points" +
                              ("" if frame is None else f" at frame {frame:g}"))
         rgb = np.concatenate(colors) if colors and all(c is not None for c in colors) else None
+        # Where each point came from, for a result written back to the same prims: not when one
+        # is in an instance, since a layer over the file can't change what an instance holds.
+        where = None if any(p.IsInstanceProxy() for p in self.prims) else parts
         return Read(np.concatenate(points), np.concatenate(counts) if counts else None,
-                    np.concatenate(indices) if indices else None, rgb)
+                    np.concatenate(indices) if indices else None, rgb, where)
 
 
 def _stage_frames(stage) -> list[int] | None:
@@ -429,6 +441,17 @@ def _one_frame(path: str, scene_unit: float | None, frame: int | None = None,
     raise AdaptError(f"the farm reads no .{ext} into arrays (it reads usd, usda, usdc, obj, ply and glb)")
 
 
+def placed(read: Read, source: Source, path: str) -> dict:
+    """Where a USD's points came from (decision 0282): its prims, how many points each has,
+    and the file and the space it was read in. None of it for a file of another kind."""
+    if not read.prims:
+        return {}
+    return {"prims": np.array([p for p, _n in read.prims]),
+            "prim_points": np.array([n for _p, n in read.prims], dtype=np.int64),
+            "prims_from": np.array(os.path.abspath(path)), "prims_unit": np.float64(source.unit),
+            "prims_up": np.array(source.up)}
+
+
 def geometry(i: dict, scene_unit: float | None, max_gb: float | None,
              studio_unit: bool = False) -> tuple[dict, Source, list[int] | None]:
     """A geometry file, or a cache, as arrays, with what its file said and its frames."""
@@ -436,7 +459,8 @@ def geometry(i: dict, scene_unit: float | None, max_gb: float | None,
     if i["takes"] != "cache":
         read, source = _one_frame(files[0], scene_unit, None, studio_unit)
         _too_large(1, len(read.points), max_gb, _name(files[0]))
-        arrays = {"points": settle(read.points, source).astype(np.float32), **_faces(read)}
+        arrays = {"points": settle(read.points, source).astype(np.float32), **_faces(read),
+                  **placed(read, source, files[0])}
         if read.colors is not None:
             arrays["colors"] = read.colors
         return arrays, source, None
@@ -482,6 +506,8 @@ def geometry(i: dict, scene_unit: float | None, max_gb: float | None,
                                  f"points from frame to frame, only moved")
             points[n] = settle(read.points, source)
     arrays = {"points": points, **_faces(first), "frames": np.array(frames, dtype=np.int32)}
+    if not numbers:                             # one USD: a file a frame has no one file to go back to
+        arrays.update(placed(first, source, files[0]))
     if first.colors is not None:
         arrays["colors"] = first.colors
     return arrays, source, frames

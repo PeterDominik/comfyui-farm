@@ -20,6 +20,9 @@ is comfyfarm/adapters/__init__.py.
     colors      (points, 3): 0 to 1, or 0 to 255 as uint8
     normals     (points, 3), uvs (points, 2)
     fps         a number
+    prims, prim_points, prims_from, prims_unit, prims_up
+                where the points came from, as geometry_in.py leaves them for a USD it read
+                (decision 0282): the points go back to the same prims of that file, in its space
 
   a camera
     camera_to_world   (frames, 4, 4): where the camera is each frame; it looks down its -Z
@@ -32,6 +35,15 @@ is comfyfarm/adapters/__init__.py.
 when the studio has set none), which a USD also says in metersPerUnit, with upAxis Y. Beside
 each output a .json of what it holds, for the farm's record: the unit, the up axis, how many
 points and faces, its bounds, its frames.
+
+**Back where they came from** (decision 0282). Points that came from a USD's prims, and that a
+process kept in order, are written as a USD to the same prims: each a mesh at its own path with
+its points and extent on every frame, the file's faces, and its `name` and `path` primvars,
+under parents of the types the file gives them. Nothing else of the file is copied, and no
+transform is written: each mesh's points are in its own space, the file's transforms above and
+on it undone frame by frame, in the unit and up axis the file was read in. Layered over that
+file, as a studio stacks a cloth cache over the model, the transforms below apply once and the
+points land where the process put them.
 
 The request: {scene_unit, first_frame, result, outputs: [{name, role, ext, per_frame, arrays,
 path, sidecar, also: {nk: path}}]}. The result: {outputs: {name: {wrote: [...], said: {...}} or
@@ -49,6 +61,9 @@ import numpy as np
 
 FILMBACK = 36.0                         # mm, horizontal: only the field of view is the job's
 USD = ("usd", "usda", "usdc")
+Z_UP = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])     # as geometry_in.py turns a Z-up file
+# A mesh's primvars that go back with its points, as a cfx cache carries them (decision 0282).
+CARRIED = ("name", "path")
 
 
 class AdaptError(ValueError):
@@ -196,6 +211,38 @@ class Camera:
         self.focal_mm = FILMBACK * focal / width          # on a 36 mm wide filmback: the same field of view
 
 
+class Placed:
+    """Where an output's points came from (decision 0282): the prims of one USD, in order, and
+    the unit and up axis that file was read in."""
+
+    def __init__(self, arrays: dict, count: int):
+        paths = np.asarray(arrays["prims"]).reshape(-1)
+        numbers = _numbers(arrays.get("prim_points", []), "prim_points").reshape(-1)
+        if paths.dtype.kind != "U" or not len(paths) or len(numbers) != len(paths):
+            raise AdaptError("prims needs to be the prims' paths, with prim_points saying how many points each has")
+        if (numbers < 1).any() or int(numbers.sum()) != count:
+            raise AdaptError(f"prim_points adds up to {int(numbers.sum())} and there are {count} points")
+        bad = [str(x) for x in paths if not str(x).startswith("/")]
+        if bad:
+            raise AdaptError(f"prims names {bad[0]}, which is not a prim's path")
+        self.paths, self.points = [str(x) for x in paths], [int(n) for n in numbers]
+        self.starts = np.concatenate([[0], np.cumsum(numbers)[:-1]]).astype(np.int64)
+        self.source = str(np.asarray(arrays.get("prims_from", "")).reshape(-1)[0]) if "prims_from" in arrays else ""
+        if not self.source:
+            raise AdaptError("prims needs prims_from, the USD they are in")
+        self.unit = _scalar(arrays, "prims_unit")
+        if not self.unit or self.unit <= 0:
+            raise AdaptError("prims needs prims_unit, the metres a unit the file was read in")
+        self.up = str(np.asarray(arrays.get("prims_up", "Y")).reshape(-1)[0])
+        if self.up not in ("Y", "Z"):
+            raise AdaptError(f"prims_up is {self.up!r}: Y or Z")
+
+    def space(self, points: np.ndarray) -> np.ndarray:
+        """Points in metres, Y up, as they were in the file: its unit and up axis."""
+        p = points.astype(np.float64) / self.unit
+        return p @ Z_UP if self.up == "Z" else p
+
+
 # ---------------------------------------------------------------- writing
 def _whole(path: str, write) -> None:
     """Whole or not at all: written under another name with the same extension (USD picks its
@@ -249,6 +296,88 @@ def write_usd(path: str, g: Geometry, unit: float) -> None:
         _times(stage, g.frames if moving else [], g.fps)
         stage.GetRootLayer().Save()
     _whole(path, write)
+
+
+def write_in_place(path: str, g: Geometry, where: Placed) -> dict:
+    """The points back on the prims they came from (decision 0282): what it wrote, said."""
+    from pxr import Sdf, Usd, UsdGeom, Vt
+    name = os.path.basename(where.source)
+    try:
+        source = Usd.Stage.Open(where.source)
+    except Exception as e:  # noqa: BLE001  (pxr raises its own Tf.ErrorException)
+        said = str(e).strip().splitlines()
+        raise AdaptError(f"{name}, which the points came from, can't be opened as USD any more"
+                         + (f" ({said[-1][:200]})" if said else "")) from None
+    if source is None:
+        raise AdaptError(f"{name}, which the points came from, can't be opened as USD any more")
+    moving = len(g.frames) > 1
+    first = Usd.TimeCode(g.frames[0])
+    prims = []
+    for at, count in zip(where.paths, where.points):
+        prim = source.GetPrimAtPath(at)
+        if not prim or not prim.IsA(UsdGeom.PointBased):
+            raise AdaptError(f"{name} has no mesh at {at} any more: the file changed after the job read it")
+        held = UsdGeom.PointBased(prim).GetPointsAttr().Get(first)
+        if held is None or len(held) != count:
+            raise AdaptError(f"{name}'s {at} has {0 if held is None else len(held)} points and the result has "
+                             f"{count} for it: the file changed after the job read it")
+        prims.append(prim)
+    world = where.space(g.points)                       # (frames, points, 3), as the file had them
+    xf = UsdGeom.XformCache()
+    faces = 0
+
+    def write(part: str) -> None:
+        nonlocal faces
+        stage = Usd.Stage.CreateNew(part)
+        UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z if where.up == "Z" else UsdGeom.Tokens.y)
+        UsdGeom.SetStageMetersPerUnit(stage, where.unit)
+        for src in prims:                               # its parents, of the types the file gives them
+            for above in src.GetPath().GetPrefixes()[:-1]:
+                if not stage.GetPrimAtPath(above):
+                    stage.DefinePrim(above, source.GetPrimAtPath(above).GetTypeName())
+        roots = [p.GetName() for p in stage.GetPseudoRoot().GetChildren()]
+        named = source.GetDefaultPrim()             # the file's own, so a reference to this one finds the same prim
+        root = named.GetName() if named and named.GetName() in roots else roots[0]
+        stage.SetDefaultPrim(stage.GetPrimAtPath(f"/{root}"))
+        for src, start, count in zip(prims, where.starts, where.points):
+            dst = stage.DefinePrim(src.GetPath(), src.GetTypeName())
+            if src.IsA(UsdGeom.Mesh):
+                mesh = UsdGeom.Mesh(src)
+                for get in (mesh.GetFaceVertexCountsAttr, mesh.GetFaceVertexIndicesAttr):
+                    a = get()
+                    value = a.Get(first)
+                    if value is not None:
+                        dst.CreateAttribute(a.GetName(), a.GetTypeName(), False, a.GetVariability()).Set(value)
+                faces += len(mesh.GetFaceVertexCountsAttr().Get(first) or [])
+                for get in (mesh.GetOrientationAttr, mesh.GetSubdivisionSchemeAttr):
+                    a = get()                           # as the file says them, and only where it does
+                    if a.HasAuthoredValue():
+                        dst.CreateAttribute(a.GetName(), a.GetTypeName(), False, a.GetVariability()).Set(a.Get())
+            shape = UsdGeom.PointBased(dst)
+            points, extent = shape.CreatePointsAttr(), shape.CreateExtentAttr()
+            for frame, p in zip(g.frames, world):
+                xf.SetTime(Usd.TimeCode(frame))
+                undo = np.linalg.inv(np.array(xf.GetLocalToWorldTransform(src), dtype=np.float64))
+                own = (p[start:start + count] @ undo[:3, :3] + undo[3, :3]).astype(np.float32)
+                at = Usd.TimeCode(frame) if moving else Usd.TimeCode.Default()
+                points.Set(Vt.Vec3fArray.FromNumpy(own), at)
+                extent.Set(Vt.Vec3fArray.FromNumpy(np.stack([own.min(axis=0), own.max(axis=0)])), at)
+            given, made = UsdGeom.PrimvarsAPI(src), UsdGeom.PrimvarsAPI(dst)
+            for carried in CARRIED:
+                pv = given.GetPrimvar(carried)
+                if not pv or not pv.HasValue():
+                    continue
+                out = made.CreatePrimvar(carried, pv.GetTypeName(),
+                                         pv.GetInterpolation() if pv.HasAuthoredInterpolation() else "",
+                                         pv.GetElementSize() if pv.HasAuthoredElementSize() else -1)
+                out.Set(pv.Get(first))
+                if pv.IsIndexed():
+                    out.SetIndices(pv.GetIndices(first))
+        _times(stage, g.frames if moving else [], g.fps)
+        stage.GetRootLayer().Save()
+    _whole(path, write)
+    return {"meters_per_unit": where.unit, "up_axis": where.up, "prims": len(prims), "faces": faces,
+            "bounds": _bounds(world)}
 
 
 def _times(stage, frames: list, fps: float | None) -> None:
@@ -402,6 +531,12 @@ def adapt(o: dict, unit: float, first: int) -> dict:
         said.update(first=c.frames[0], last=c.frames[-1], **({"fps": c.fps} if c.fps else {}))
         return {"wrote": wrote, "said": said}
     g = Geometry(arrays, role, first)
+    if "prims" in arrays and ext in USD and not o.get("per_frame") and g.faces:
+        said = write_in_place(o["path"], g, Placed(arrays, g.count))
+        if len(g.frames) > 1:
+            said.update(first=g.frames[0], last=g.frames[-1])
+        said.update(points=g.count, **({"fps": g.fps} if g.fps else {}))
+        return {"wrote": [o["path"]], "said": said}
     g.points = g.points / np.float32(unit)                  # metres into the studio's unit
     if o.get("per_frame"):
         if ext in USD:

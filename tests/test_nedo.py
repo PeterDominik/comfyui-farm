@@ -343,6 +343,26 @@ class TheScene(unittest.TestCase):
         self.assertTrue(any(e["stage"].startswith("simulating: frame 100") for e in events), events)
         self.assertFalse((run / "sim").exists())                            # nothing of the scene is left
 
+    def test_the_garments_prims_go_around_nedo(self):
+        """Which prim each point came from (decision 0282) is not NeDO's: its scene has none of
+        it, and it is handed back beside the result, as the farm read it."""
+        np = self.np
+        placed = {"prims": np.array(["/skirt/front", "/skirt/back"]), "prim_points": np.array([3, 4]),
+                  "prims_from": np.array("/shows/rnd/skirt.usd"), "prims_unit": np.float64(0.1),
+                  "prims_up": np.array("Y")}
+        garment = {"points": self.points, "faces": self.quads, "triangles": self.triangles, **placed}
+        cloth, _kept = self.R.garment_scene(garment)
+        self.assertEqual(sorted(cloth), ["cloth_positions", "cloth_velocities", "component_id", "rest", "triangles"])
+        run = self.job(garment=garment)
+        code, result = self.go(run)
+        self.assertEqual((code, result.get("error")), (0, None))
+        with np.load(run / "out" / "p_cloth.npz") as z:
+            left = {k: z[k] for k in z.files}
+        self.assertEqual(sorted(left), ["faces", "fps", "frames", "points", "prim_points", "prims", "prims_from",
+                                        "prims_unit", "prims_up"])
+        for k, v in placed.items():
+            self.assertEqual(left[k].tolist(), v.tolist(), k)
+
     def test_the_scene_is_what_nedos_loader_reads(self):
         np, R = self.np, self.R
         cloth, kept = R.garment_scene({"points": self.points, "triangles": self.triangles})
@@ -520,6 +540,42 @@ class ThroughTheFarm(WithNedo):
             self.assertEqual([round(x, 4) for x in first], [float(n), round(15 - 0.1 * n, 4), 0.0])
         report = json.loads(Path(row["output_dir"], "skirt.nedo_v001.json").read_text())
         self.assertEqual((report["frames"], report["fps"], report["steps_a_frame"]), ([1001, 1003], 24.0, 4))
+
+    def test_a_garment_of_two_meshes_comes_back_to_its_prims(self):
+        """Decision 0282 through the farm: a USD garment of two meshes under a parent that is
+        moved, simulated as one cloth, comes back as the same two meshes at the same paths, in
+        their own space, with their name and path."""
+        from pxr import Gf, Sdf, Usd, UsdGeom
+        self.farm.cfg.geometry.scene_unit = 0.1
+        geo = Path(self.root, "shows/rnd/.published/abc/abc_0010/geo")
+        stage = Usd.Stage.CreateNew(str(geo / "layers.usda"))
+        UsdGeom.SetStageMetersPerUnit(stage, 0.1)
+        UsdGeom.SetStageUpAxis(stage, "Y")
+        skirt = UsdGeom.Xform.Define(stage, "/skirt")
+        skirt.AddTranslateOp().Set(Gf.Vec3d(0, 5, 0))
+        for n, (name, z) in enumerate((("inner", 0), ("outer", 1))):
+            mesh = UsdGeom.Mesh.Define(stage, f"/skirt/{name}")
+            mesh.CreatePointsAttr([(0, 10, z), (10, 10, z), (10, 10, z + 10), (0, 10, z + 10)])
+            mesh.CreateFaceVertexCountsAttr([4])
+            mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+            UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("name", Sdf.ValueTypeNames.StringArray, "constant").Set([name])
+        stage.GetRootLayer().Save()
+        job = self.farm.submit("nedo_cloth", {"garment": f"{self.at}/layers.usda",
+                                              "body": f"{self.at}/body.%04d.obj 1001-1003",
+                                              "weights": f"{self.at}/nedo.pt", "substeps": 4}, "ann")
+        row = self.done(job)
+        [cloth] = next(a for a in row["outputs"]["artifacts"] if a.get("outputs"))["outputs"]
+        self.assertEqual((cloth["points"], cloth["faces"], cloth["prims"], cloth["meters_per_unit"]), (8, 2, 2, 0.1))
+        out = Usd.Stage.Open(cloth["file"])
+        self.assertEqual([str(p.GetPath()) for p in out.Traverse()], ["/skirt", "/skirt/inner", "/skirt/outer"])
+        self.assertEqual(UsdGeom.Xformable(out.GetPrimAtPath("/skirt")).GetOrderedXformOps(), [])
+        outer = UsdGeom.Mesh(out.GetPrimAtPath("/skirt/outer"))
+        self.assertEqual(list(UsdGeom.PrimvarsAPI(outer).GetPrimvar("name").Get()), ["outer"])
+        # The stand-in moves the cloth with the body (1 dm a frame) and down 1 cm a frame; the
+        # points are in the mesh's own space, under /skirt's 5 dm.
+        for n, frame in enumerate((1001, 1002, 1003)):
+            first = outer.GetPointsAttr().Get(Usd.TimeCode(frame))[0]
+            self.assertEqual([round(x, 4) for x in first], [float(n), round(10 - 0.1 * n, 4), 1.0])
 
     def test_the_forms_summary_names_the_report_and_the_cache(self):
         s = self.farm.plan_summary(self.farm.plan("nedo_cloth", {"garment": f"{self.at}/skirt.obj",
