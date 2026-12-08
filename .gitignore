@@ -10,6 +10,10 @@ mock_output/
 .venv/
 venv/
 
+# Not a machine's config.yaml: NeDO's own default settings, copied with its entry point
+# (workflows/nedo_cloth/upstream/README.md). The rule above would leave it out of the repo.
+!workflows/nedo_cloth/upstream/config.yaml
+
 # python
 __pycache__/
 *.pyc

@@ -150,6 +150,48 @@ class Alone(Manager):
         self.desk.rollouts.act("demo", "rollback", "peter")
         self.assertEqual(self.wanted(), {"tor-flame02-a6000": "old", "wrk59467w-5090": "old", "wrk1125l-3090": None})
 
+    def test_a_release_for_linux_alone_leaves_the_windows_machine_out(self):
+        """NeDO's environment (decision 0276). The 5090 runs Windows: its install would refuse
+        the release and stop the rollout there, the machines after it never reached."""
+        from comfyfarm.manager import share
+        for m, tags in {"tor-flame02-a6000": ["linux"], "wrk59467w-5090": ["fast", "windows"]}.items():
+            self.desk.agents[m].tags = tags                 # the 3090 hasn't said what it runs: it stays
+        with self.assertRaises(RO.RolloutError) as e:
+            self.desk.rollouts.start("demo", "new", ["wrk59467w-5090", "tor-flame02-a6000"], "peter",
+                                     systems=["linux"])
+        self.assertEqual(str(e.exception), "demo is for Linux only, and wrk59467w-5090 runs Windows: leave it out")
+        r = self.desk.rollouts.start("demo", "new", None, "peter", systems=["linux"])
+        self.assertEqual(r["machines"], ["tor-flame02-a6000", "wrk1125l-3090"])
+        self.desk.rollouts.act("demo", "cancel", "peter")
+        r = self.desk.rollouts.start("demo", "new", None, "peter", systems=["linux", "windows"])
+        self.assertEqual(r["machines"], ORDER)
+        self.desk.rollouts.act("demo", "cancel", "peter")
+        self.desk.agents["tor-flame02-a6000"].tags = ["windows"]
+        self.desk.agents["wrk1125l-3090"].tags = ["windows"]
+        with self.assertRaises(RO.RolloutError) as e:
+            self.desk.rollouts.start("demo", "new", None, "peter", systems=["linux"])
+        self.assertEqual(str(e.exception), "demo is for Linux only, and no machine that has checked in runs it")
+        # `env want` the same way; taking it off a machine is for any machine.
+        self.desk.agents["tor-flame02-a6000"].tags = ["linux"]
+        self.assertEqual(self.desk.want_environment("demo", "new", None, "peter", systems=["linux"]),
+                         {"tor-flame02-a6000": "new"})
+        with self.assertRaises(ValueError) as e:
+            self.desk.want_environment("demo", "new", ["wrk59467w-5090"], "peter", systems=["linux"])
+        self.assertEqual(str(e.exception), "demo is for Linux only, and wrk59467w-5090 runs Windows: leave it out")
+        self.assertEqual(self.desk.want_environment("demo", None, ["wrk59467w-5090"], "peter", systems=["linux"]),
+                         {"wrk59467w-5090": None})
+        # What a release is for is read off the release in the bank: its pyproject.toml.
+        folder = self.bank / "environments" / "demo" / "abc"
+        folder.mkdir(parents=True)
+        (folder / "pyproject.toml").write_text(
+            '[project]\nname = "demo"\n[tool.uv]\nenvironments = ["sys_platform == \'linux\'"]\n', encoding="utf-8")
+        self.assertEqual(share.release_systems(self.cfg, "demo", "abc"), ["linux"])
+        (folder / "pyproject.toml").write_text(
+            '[project]\nname = "demo"\n[tool.uv]\nenvironments = ["sys_platform == \'linux\'", '
+            '"sys_platform == \'win32\'"]\n', encoding="utf-8")
+        self.assertEqual(share.release_systems(self.cfg, "demo", "abc"), ["linux", "windows"])
+        self.assertEqual(share.release_systems(self.cfg, "demo", "none-such"), [])
+
     def test_one_open_rollout_an_environment_and_it_outlives_the_manager(self):
         self.desk.rollouts.start("demo", "new", ["wrk1125l-3090", "tor-flame02-a6000"], "peter")
         with self.assertRaises(RO.RolloutError) as e:

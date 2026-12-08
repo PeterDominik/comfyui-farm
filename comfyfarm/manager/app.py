@@ -794,7 +794,8 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         _here(request)
         try:
             release = await asyncio.to_thread(share.release_fingerprint, cfg, name, req.release)
-            return desk.rollouts.start(name, release, req.machines, ident.user)
+            systems = await asyncio.to_thread(share.release_systems, cfg, name, release)
+            return desk.rollouts.start(name, release, req.machines, ident.user, systems=systems)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
 
@@ -860,14 +861,16 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """What the machines should have of an environment: a release, none (removed), or
         forget (no longer managed). From the manager's host only (`env want` there)."""
         _here(request)
-        release = None
+        release, systems = None, None
         if not req.forget and req.release and req.release.lower() != "none":
             try:
                 release = await asyncio.to_thread(share.release_fingerprint, cfg, name, req.release)
+                systems = await asyncio.to_thread(share.release_systems, cfg, name, release)
             except ValueError as e:
                 raise HTTPException(400, str(e)) from None
         try:
-            machines = desk.want_environment(name, release, req.machines, ident.user, forget=req.forget)
+            machines = desk.want_environment(name, release, req.machines, ident.user, forget=req.forget,
+                                             systems=systems)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         return {"name": name, "release": release, "forget": req.forget, "machines": machines}

@@ -98,7 +98,9 @@ configs match the behaviour, and the pull request says how it was tested and wha
 ## Things that bite
 
 - **Package index.** Studio machines default to an internal pip mirror. Every install
-  names `https://pypi.org/simple`, and torch comes from the PyTorch index.
+  names `https://pypi.org/simple`, and torch comes from the PyTorch index: PyPI's torch for
+  Windows has no CUDA. A runner environment locked for Linux alone may take PyPI's, whose
+  Linux wheel is a CUDA build (decision 0276; `tests/test_envs.py` checks the lock).
 - **Pipeline environment.** The farm's Python must not see the pipeline's `PYTHONPATH`
   and rez settings. Start-up scripts and `comfyenv/sync.py` strip them; new code that
   starts a Python must do the same.
@@ -107,7 +109,9 @@ configs match the behaviour, and the pull request says how it was tested and wha
 - **Shared folder.** Agents and clients find the manager through `manager.json` in the
   bank folder (`share.dir`). Whoever can write there is trusted.
 - **Two operating systems.** Agents run on Linux and on Windows. Agent code must work on
-  both, and paths go through `fileio/paths.py`.
+  both, and paths go through `fileio/paths.py`. A runner environment can be for one of them
+  (`environments/nedo`, Linux): its definitions ask for that system's tag, and a machine of
+  the other says it isn't for it.
 - **Provider keys.** Only on the gateway's machine, in the files `gateway.yaml` names; never
   in git, the bank folder, `job.json`, events or logs (`tests/test_api_runner.py` checks).
   Nothing goes to fal.ai itself unless `gateway.yaml` says `live: true` for it (decision

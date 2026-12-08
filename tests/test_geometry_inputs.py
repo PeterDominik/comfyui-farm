@@ -100,7 +100,7 @@ class Head(unittest.TestCase):
     def test_the_definitions_in_the_repo(self):
         registry = DefinitionRegistry(REPO / "workflows")
         self.assertEqual([n for n, wf in registry.workflows.items() if any(f.adapt for f in wf.files.values())],
-                         ["geo_read_test"])
+                         ["geo_read_test", "nedo_cloth"])
         wf = registry.workflows["geo_read_test"]
         self.assertEqual((wf.problems, wf.hidden, wf.environments, wf.file_port.name), ([], True, ["geo"], "geometry"))
         self.assertEqual(sorted(wf.eval["inputs"]), ["cache", "camera", "geometry"])

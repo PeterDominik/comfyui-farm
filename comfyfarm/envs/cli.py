@@ -60,6 +60,8 @@ def cmd_list(args) -> int:
             state = "built, current"
         elif have.current:
             state = f"this machine has {have.current}, an older version: run `env install {name}`"
+        elif not S.runs_here(spec):
+            state = f"for {S.systems(spec.platforms)} only: not for this machine"
         else:
             state = "not built here"
         lock = "LOCK OUT OF DATE" if spec.stale else "locked" if spec.locked else "NOT LOCKED"

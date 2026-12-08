@@ -59,6 +59,14 @@ from .syncs import Syncs
 
 log = logging.getLogger("comfyfarm")
 
+# The systems an agent tags itself with (agent.py), as a person says them.
+SYSTEMS = {"linux": "Linux", "windows": "Windows", "darwin": "macOS"}
+
+
+def said_systems(tags: list[str] | None) -> str:
+    said = [SYSTEMS.get(t, t) for t in tags or []]
+    return " and ".join(said) if len(said) < 3 else ", ".join(said[:-1]) + " and " + said[-1]
+
 # An agent that has called within this many seconds is alive. Its check-ins are held for
 # up to its heartbeat_wait (10 s), so this leaves room for two.
 ALIVE_SECONDS = 30.0
@@ -686,17 +694,37 @@ class Desk:
             out["sync"], a.want_sync = a.want_sync, None
         return out
 
+    def other_system(self, machines: list[str], systems: list[str] | None) -> dict[str, str]:
+        """Of these machines, those that run a system an environment isn't for, and which (its
+        release is locked for `systems`, as agents tag themselves: decision 0276). A machine
+        that hasn't said what it runs isn't one of them: its install would say."""
+        if not systems:
+            return {}
+        runs = {m: next((t for t in self.agents[m].tags if t in SYSTEMS), None) for m in machines if m in self.agents}
+        return {m: SYSTEMS[t] for m, t in runs.items() if t and t not in systems}
+
     def want_environment(self, name: str, release: str | None, machines: list[str] | None, by: str | None,
-                         forget: bool = False) -> dict[str, str | None]:
+                         forget: bool = False, systems: list[str] | None = None) -> dict[str, str | None]:
         """What these machines (default: every one the manager knows) should have of an
         environment: a release's fingerprint, None to remove it, or, with forget, nothing:
-        it is left as it is (decision 0030). Told to each in its next check-in reply."""
+        it is left as it is (decision 0030). Told to each in its next check-in reply. A release
+        for some systems only (`systems`) goes to the machines that run one: a machine named
+        that doesn't is refused."""
         names = list(machines) if machines else sorted(self.agents)
         unknown = [m for m in names if m not in self.agents]
         if unknown:
             raise ValueError(f"no machine {', '.join(unknown)} (known: {', '.join(sorted(self.agents)) or 'none'})")
         if not names:
             raise ValueError("no machine has checked in yet")
+        other = self.other_system(names, systems) if release and not forget else {}
+        if other:
+            only = said_systems(systems)
+            if machines:
+                raise ValueError(f"{name} is for {only} only, and " + ", ".join(
+                    f"{m} runs {s}" for m, s in sorted(other.items())) + ": leave it out")
+            names = [m for m in names if m not in other]
+            if not names:
+                raise ValueError(f"{name} is for {only} only, and no machine that has checked in runs it")
         for m in names:
             a = self.agents[m]
             if forget:

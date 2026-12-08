@@ -1,0 +1,34 @@
+# NeDO's environment (docs/plan.md, "Files that are not images", step 7; decision 0276): the
+# Neural Deformable Optimizer, a learned cloth solver (github.com/zhojyu/nedo, Apache-2.0), with
+# torch and NVIDIA Warp. The process workflows/nedo_cloth runs in it. Linux only, as NeDO's
+# README says. A uv project, built by `python -m comfyfarm env install nedo`
+# (docs/decisions/0024). After changing it, run `python -m comfyfarm env lock nedo` on a
+# machine that reaches pypi.org and github.com, and commit uv.lock with it.
+[project]
+name = "nedo-env"               # not "nedo": that is the solver's own package, below
+version = "1"
+requires-python = "==3.12.*"
+dependencies = [
+    "torch==2.14.1",            # PyPI's Linux wheel is the CUDA 13.0 build, the CUDA the farm's ComfyUI has
+    "warp-lang==1.18.0",        # NVIDIA Warp, the version NeDO pins; PyPI's wheel is its CUDA 13 build
+    "numpy==2.5.3",             # as NeDO pins them
+    "scipy==1.18.1",
+    "pyyaml==6.0.3",
+    "trimesh==5.1.1",
+    "nedo",                     # NeDO itself, at one commit (below)
+]
+
+[tool.uv]
+package = false                 # an environment, not a package to install
+environments = ["sys_platform == 'linux'"]      # NeDO runs on Linux only
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true                  # never the studio's mirror, whatever pip is told
+
+[tool.uv.sources]
+# The commit of 6 December 2026, NeDO's first release ("simplified": inference only). Its
+# package is the solver; the entry point that runs a scene is not in it, so the process
+# carries a copy (workflows/nedo_cloth/upstream).
+nedo = { git = "https://github.com/zhojyu/nedo", rev = "d8584335350e9171096d852378e55f47f60b82b8" }
