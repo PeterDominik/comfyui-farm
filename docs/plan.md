@@ -260,8 +260,13 @@ Nuke's. One pull request a step:
      Warp starting and the GPU waking up. First, measured: `launch.py` marks each part, the
      report says where the time went and the job's stages follow (`timings`). Then, if the
      start is worth it, a process kept loaded: up to a few idle minutes, freed when another
-     job needs the GPU, the next job of the same definition placed on its machine. Next for
-     NeDO after that: sewing panels together.
+     job needs the GPU, the next job of the same definition placed on its machine.
+   - **Out of GPU memory on 300 frames** (Peter, 8 December). NeDO puts the body's whole
+     animation on the card (frames × points); the result goes to the machine's memory. First
+     the numbers: launch.py watches the card's memory, the report keeps it, and an
+     out-of-memory error keeps torch's numbers. Then, if the body's frames are what fills it,
+     they stay in the machine's memory and the card gets two at a time. Next for NeDO after
+     that: sewing panels together.
 8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
    outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
    frames, a camera, a point cloud and a mesh as geometry. Built for both panels (decision
