@@ -233,7 +233,7 @@ Nuke's. One pull request a step:
      against a stand-in for NeDO's entry point: NeDO itself has not run on the farm. Left:
      the gate, on a Linux pilot machine (README, Parameters for `nedo_cloth`), which also
      says whether NeDO runs on the CUDA 13 builds of torch and Warp the environment takes
-     where its authors tested CUDA 12; pins and sewing, which the form doesn't ask for yet.
+     where its authors tested CUDA 12; sewing, which the form doesn't ask for yet (pins: below).
      First run on the pilot, 8 December: Peter's cloth dropped on a sphere from Houdini's
      panel draped as it should, on a Linux 3090 with the CUDA 13 builds.
    - **The garment's hierarchy.** A garment of several meshes is simulated as one cloth and
@@ -247,7 +247,14 @@ Nuke's. One pull request a step:
    - **NeDO's checkpoint off the form** (Peter, 8 December; decision 0283): a process's
      `models:` entry says where its weights are in the farm's weights folder,
      `<share.dir>/weights/<model>/<version>/`, the manager finds them there and the run gets
-     their path. Next for NeDO: pins from Vellum's `pintoanimation`.
+     their path.
+   - **Pins** (Peter, 8 December; decision 0284): a garment point whose `pintoanimation` is 1,
+     as Vellum names it, is held to the spot of the body nearest it at the first frame, through
+     NeDO's own attachments, with a pin stiffness on the form. The reader carries the primvar,
+     the writer puts it back with `name` and `path`, and Houdini's From selected exports it.
+     Built, tested against usd-core and the stand-in for NeDO. Left: its gate, a garment
+     with a pinned waistband or straps from Houdini, simulated on the pilot, the pins riding
+     the body. Next for NeDO: sewing panels together.
 8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
    outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
    frames, a camera, a point cloud and a mesh as geometry. Built for both panels (decision

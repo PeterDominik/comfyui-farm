@@ -1107,8 +1107,9 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 
   The file is written beside the scene, `<scene folder>/comfyfarm/<scene>/<node>.<date_time>.usd`, so
   save the scene on show storage first; each export is a new file, and none is removed. A SOP is
-  written in world space, in the scene's unit, with its point colours; a point cloud when it has no
-  primitive. The panel's message says what was written (*Exported /obj/coat/OUT to … (12,480 points,
+  written in world space, in the scene's unit, with its point colours and its pins (Vellum's
+  `pintoanimation` point attribute, an int or a float, as a primvar a point; decision 0284); a point
+  cloud when it has no primitive. The panel's message says what was written (*Exported /obj/coat/OUT to … (12,480 points,
   12,300 faces, 48 frames).*) or why not and what to do: packed primitives, as an Alembic loads, need
   an Unpack SOP first; curves and volumes a Convert SOP; a cache keeps its number of points; a LOP
   that changes over time is written with a USD ROP and picked with **Browse…**, or exported from the
