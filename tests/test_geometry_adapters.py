@@ -441,6 +441,7 @@ class TheScript(unittest.TestCase):
         named.SetIndices(Vt.IntArray([0]))
         api.CreatePrimvar("path", Sdf.ValueTypeNames.StringArray, "constant").Set(["/chr/cloth/shirt"])
         api.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, "vertex").Set([(0, 0)] * 4)
+        api.CreatePrimvar("pintoanimation", Sdf.ValueTypeNames.IntArray, "vertex").Set([1, 1, 0, 0])   # Vellum's pins
         jacket = UsdGeom.Mesh.Define(stage, "/chr/cloth/jacket")
         jacket.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(np.array([[0, 0, 1], [1, 0, 1], [0, 1, 1]], dtype=np.float32)))
         jacket.CreateFaceVertexCountsAttr([3])
@@ -498,10 +499,15 @@ class TheScript(unittest.TestCase):
         self.assertFalse(jacket.GetSubdivisionSchemeAttr().HasAuthoredValue())
         api = UsdGeom.PrimvarsAPI(shirt)
         self.assertEqual(sorted(p.GetPrimvarName() for p in api.GetPrimvars() if p.HasAuthoredValue()),
-                         ["name", "path"])                                                  # no UVs: a cfx cache's
+                         ["name", "path", "pintoanimation"])                                # no UVs: a cfx cache's
         self.assertEqual((api.GetPrimvar("name").GetInterpolation(), list(api.GetPrimvar("name").GetIndices())),
                          ("uniform", [0]))
         self.assertEqual(list(api.GetPrimvar("path").Get()), ["/chr/cloth/shirt"])
+        pins = api.GetPrimvar("pintoanimation")                                             # the pins, as they were
+        self.assertEqual((str(pins.GetTypeName()), pins.GetInterpolation(), list(pins.Get())),
+                         ("int[]", "vertex", [1, 1, 0, 0]))
+        self.assertEqual([p.GetPrimvarName() for p in UsdGeom.PrimvarsAPI(jacket).GetPrimvars()
+                          if p.HasAuthoredValue()], [])                                 # none where the file has none
         self.assertEqual(shirt.GetPointsAttr().GetTimeSamples(), [1001.0, 1002.0, 1003.0])
         self.assertEqual(shirt.GetExtentAttr().GetTimeSamples(), [1001.0, 1002.0, 1003.0])
         # On the first frame the process moved nothing: each mesh's points are the file's own.

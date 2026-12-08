@@ -62,8 +62,9 @@ import numpy as np
 FILMBACK = 36.0                         # mm, horizontal: only the field of view is the job's
 USD = ("usd", "usda", "usdc")
 Z_UP = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])     # as geometry_in.py turns a Z-up file
-# A mesh's primvars that go back with its points, as a cfx cache carries them (decision 0282).
-CARRIED = ("name", "path")
+# A mesh's primvars that go back with its points, as a cfx cache carries them (decision 0282),
+# and its pins as Vellum names them (decision 0284).
+CARRIED = ("name", "path", "pintoanimation")
 
 
 class AdaptError(ValueError):

@@ -53,8 +53,8 @@ UPSTREAM = {"infer.py": "57f03f9c297e4f3e21b2f41ecb8aa8fd7bc1ca83c5b2392d1729628
 
 # The stand-in for NeDO's infer.py. It reads what NeDO reads (plan.yaml over config.yaml, the
 # scene's two .npz) and writes what NeDO writes (rollout.npz, metrics.jsonl, result.json). The
-# cloth follows the body's first point and sinks 1 cm a frame. What the "checkpoint" holds says
-# how it misbehaves.
+# cloth follows the body's first point and sinks 1 cm a frame; a point attached to the body goes
+# where NeDO's own formula pulls it. What the "checkpoint" holds says how it misbehaves.
 FAKE_INFER = r'''
 import argparse, json, sys, time
 from pathlib import Path
@@ -87,6 +87,27 @@ with np.load(scene / "garment.npz") as g, np.load(scene / "body.npz") as b:
     assert start.dtype == np.float32 and body.dtype == np.float32 and tris.max() < len(start)
     assert g["rest"].shape == start.shape == g["cloth_velocities"].shape and len(g["component_id"]) == len(start)
     body_tris = b["body_triangles"]
+    pins = None
+    if "cloth_vertex_ids" in g.files:           # attachments, as nedo.scene.Scene.from_dir reads them
+        ids, on, bary, offset = g["cloth_vertex_ids"], g["body_vertex_ids"], g["barycentric"], g["local_offset"]
+        assert ids.ndim == 1 and on.shape == bary.shape == offset.shape == (len(ids), 3), "attachments' shapes"
+        assert ids.dtype == on.dtype == np.int64 and ids.max() < len(start) and on.max() < body.shape[1]
+        assert np.allclose(bary.sum(axis=1), 1, atol=1e-5) and (bary >= -1e-6).all(), "barycentric weights"
+        if plan.get("attachment_stiffness", 0.0):           # NeDO leaves them off without a stiffness
+            pins = (ids, on, bary.astype(np.float64), offset.astype(np.float64))
+
+
+def targets(vertices):
+    # nedo.scene.attachment_targets, in numpy: where an attached point is pulled to.
+    ids, on, bary, offset = pins
+    tri = vertices.astype(np.float64)[on]
+    unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
+    first = unit(tri[:, 1] - tri[:, 0])
+    normal = unit(np.cross(first, tri[:, 2] - tri[:, 0]))
+    basis = np.stack((first, np.cross(normal, first), normal), axis=-1)
+    return (tri * bary[..., None]).sum(1) + (basis @ offset[..., None])[..., 0]
+
+
 dt, save, check = plan["physics"]["dt"], plan["save_stride"], plan["check_stride"]
 steps = plan.get("steps", int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)))
 assert steps == int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)), "the plan's steps aren't the body's time"
@@ -98,6 +119,8 @@ for step in range(steps + 1):
     if step % save == 0:
         frame = step // save
         moved = start + (body[frame][0] - body[0][0]) + np.array([0, -0.01 * frame, 0], dtype=np.float32)
+        if pins is not None:                # an attached point goes where it is pulled, and doesn't sink
+            moved[pins[0]] = targets(body[frame])
         if "nan" in mode and frame == 2:
             moved = moved * np.float32("nan")
         positions.append(moved.astype(np.float32))
@@ -389,6 +412,122 @@ class TheScene(unittest.TestCase):
         for k, v in placed.items():
             self.assertEqual(left[k].tolist(), v.tolist(), k)
 
+    def test_the_spot_of_a_triangle_nearest_a_point(self):
+        """Ericson's regions, each once: inside, beside each edge, past each corner; a flat
+        triangle names no spot."""
+        np, R = self.np, self.R
+        a, b, c = np.array([0.0, 0, 0]), np.array([1.0, 0, 0]), np.array([0.0, 1, 0])
+        cases = {(0.2, 0.2, 1.0): (0.6, 0.2, 0.2), (-1, -1, 0): (1, 0, 0), (2, -0.5, 0): (0, 1, 0),
+                 (-0.5, 2, 0): (0, 0, 1), (0.5, -1, 0.3): (0.5, 0.5, 0), (-1, 0.25, 0): (0.75, 0, 0.25),
+                 (1, 1, -2): (0, 0.5, 0.5)}
+        p = np.array(list(cases), dtype=float)
+        n = len(p)
+        w = R.closest_on_triangles(p, np.tile(a, (n, 1)), np.tile(b, (n, 1)), np.tile(c, (n, 1)))
+        np.testing.assert_allclose(w, list(cases.values()), atol=1e-12)
+        self.assertTrue(np.isnan(R.closest_on_triangles(p[:1], a[None], b[None], (2 * b)[None])).all())
+
+    def test_the_nearest_spot_of_a_body_is_the_nearest_of_every_triangle(self):
+        """Not every triangle is tried for every point, and the spot found is the one trying
+        every triangle finds. A flat triangle is passed over, even nearest."""
+        np, R = self.np, self.R
+        rng = np.random.default_rng(284)
+        x, z = np.meshgrid(np.linspace(0, 1, 13), np.linspace(0, 1, 13))
+        vertices = np.stack([x, 0.1 * np.sin(6 * x) * np.cos(4 * z), z], axis=-1).reshape(-1, 3)
+        quads = np.array([[i * 13 + j, i * 13 + j + 1, (i + 1) * 13 + j + 1, (i + 1) * 13 + j]
+                          for i in range(12) for j in range(12)])
+        triangles = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+        # A flat triangle (three points in a line) just under the first point asked about.
+        vertices = np.concatenate([vertices, [[0.5, 0.3, 0.5], [0.6, 0.3, 0.5], [0.7, 0.3, 0.5]]])
+        triangles = np.concatenate([triangles, [[169, 170, 171]]])
+        points = np.concatenate([[[0.6, 0.31, 0.5]], rng.uniform([-0.3, -0.4, -0.3], [1.3, 0.4, 1.3], (60, 3))])
+        on, weights, spots = R.nearest_on_surface(points, vertices, triangles)
+        self.assertNotIn(len(triangles) - 1, on.tolist())
+        every = np.repeat(points, len(triangles) - 1, axis=0)
+        tris = np.tile(triangles[:-1], (len(points), 1))
+        w = R.closest_on_triangles(every, *(vertices[tris[:, k]] for k in range(3)))
+        far = np.linalg.norm(every - (w[..., None] * vertices[tris]).sum(axis=1), axis=1).reshape(len(points), -1)
+        np.testing.assert_allclose(np.linalg.norm(points - spots, axis=1), far.min(axis=1), atol=1e-9)
+        np.testing.assert_allclose((weights[..., None] * vertices[triangles[on]]).sum(axis=1), spots, atol=1e-12)
+        self.assertTrue((weights >= -1e-12).all() and np.allclose(weights.sum(axis=1), 1))
+
+    def turning_body(self):
+        """A body of one triangle that turns a quarter about Y over four frames as it moves 10 cm
+        a frame along X, and the turn and move of each frame."""
+        np = self.np
+
+        def turn(f):
+            a = np.pi / 2 * f / 3
+            return np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+        tri = np.array([[0, 0, 0], [1, 0, 0], [0, 0, 1]], dtype=float)
+        moves = [(turn(f), np.array([0.1 * f, 0, 0])) for f in range(4)]
+        body = {"points": np.stack([tri @ r.T + t for r, t in moves]), "faces": np.array([[0, 1, 2]]),
+                "triangles": np.array([[0, 1, 2]]), "frames": np.array([1001, 1002, 1003, 1004]),
+                "fps": np.float64(24.0)}
+        return body, moves
+
+    def test_pinned_points_go_where_the_body_takes_their_spot(self):
+        """Decision 0284: a point whose pintoanimation is 1 is held to the body triangle nearest
+        it at the first frame, at the distance and on the side it started: where the body turns
+        and moves that spot, the point goes, turned with it."""
+        np, R = self.np, self.R
+        body, moves = self.turning_body()
+        # Two of the strip's points pinned, a third not quite, and the point in no face (not simulated).
+        pins = np.array([0, 1, 0, 0, 0.4, 1, 1], dtype=np.float32)
+        garment = {"points": self.points, "faces": self.quads, "triangles": self.triangles, "pintoanimation": pins}
+        cloth, kept = R.garment_scene(garment)
+        solid, _frames = R.body_scene(body, 24.0)
+        attached, far = R.pin_scene(garment, kept, solid)
+        self.assertEqual(attached["cloth_vertex_ids"].tolist(), [1, 5])
+        self.assertEqual({k: (v.dtype, v.shape) for k, v in attached.items()},
+                         {"cloth_vertex_ids": (np.int64, (2,)), "body_vertex_ids": (np.int64, (2, 3)),
+                          "barycentric": (np.float32, (2, 3)), "local_offset": (np.float32, (2, 3))})
+        self.assertEqual(attached["barycentric"].tolist(), [[0, 1, 0], [0, 1, 0]])     # both nearest corner (1, 0, 0)
+        np.testing.assert_allclose(far, [1, 5 ** 0.5])
+        for f, (r, t) in enumerate(moves):
+            np.testing.assert_allclose(R.pin_targets(solid["vertices"][f], attached), self.points[[1, 5]] @ r.T + t,
+                                       atol=1e-6)
+        # Through NeDO's stand-in: they go there, the rest sinks as it does.
+        run = self.job(garment=garment, body=body)
+        code, result = self.go(run)
+        self.assertEqual((code, result.get("error")), (0, None))
+        with np.load(run / "out" / "p_cloth.npz") as z:
+            left = z["points"]
+        for f, (r, t) in enumerate(moves):
+            np.testing.assert_allclose(left[f, [1, 5]], self.points[[1, 5]] @ r.T + t, atol=1e-5)
+            np.testing.assert_allclose(left[f, 0], self.points[0] + t + [0, -0.01 * f, 0], atol=1e-6)
+        self.assertEqual(result["warnings"][1], "2 of the 2 pinned points are more than 5 cm from the body (the "
+                                                "furthest 223.6 cm): each is held that far from the body's nearest "
+                                                "spot, where it started. Check that the garment sits on the body's "
+                                                "first frame.")
+        self.assertIn("light fabric, 2 points pinned to the body;",
+                      json.loads((run / "out" / "p_cloth.json").read_text())["note"])
+        report = json.loads((run / "out" / "p_file.json").read_text())
+        self.assertEqual(report["pins"], {"points": 2, "stiffness": 1000.0, "furthest_mm": 2236.1})
+        run = self.job(garment=garment, body=body, pin_stiffness=250)
+        self.assertEqual(self.go(run)[0], 0)
+        self.assertEqual(json.loads((run / "out" / "p_file.json").read_text())["pins"]["stiffness"], 250.0)
+
+    def test_no_pins_is_no_attachments(self):
+        """A garment that pins nothing gives NeDO no attachments and its plan no stiffness, which
+        NeDO reads as none; the stiffness is in the plan only with them."""
+        np, R = self.np, self.R
+        body, _moves = self.turning_body()
+        solid, _frames = R.body_scene(body, 24.0)
+        for pins in (None, np.zeros(7, dtype=np.float32), np.array([0, 0, 0, 0, 0, 0, 1], dtype=np.float32)):
+            garment = {"points": self.points, "faces": self.quads, "triangles": self.triangles}
+            if pins is not None:
+                garment["pintoanimation"] = pins
+            _cloth, kept = R.garment_scene(garment)
+            self.assertEqual(R.pin_scene(garment, kept, solid)[0], {})
+        plan = yaml.safe_load(R.plan_text(R.FABRICS["light"], 0.5, 1 / 288, 0.004, 15, 12, 1188))
+        self.assertNotIn("attachment_stiffness", plan)
+        plan = yaml.safe_load(R.plan_text(R.FABRICS["light"], 0.5, 1 / 288, 0.004, 15, 12, 1188, 1000))
+        self.assertEqual(plan["attachment_stiffness"], 1000.0)
+        wrong = {"points": self.points, "faces": self.quads, "triangles": self.triangles,
+                 "pintoanimation": np.ones(3, dtype=np.float32)}
+        self.assertEqual(self.refused(garment=wrong), "The garment has 3 pintoanimation values for 7 points.")
+        self.assertIn("A pin stiffness of 0 holds nothing", self.refused(pin_stiffness=0))
+
     def test_the_scene_is_what_nedos_loader_reads(self):
         np, R = self.np, self.R
         cloth, kept = R.garment_scene({"points": self.points, "triangles": self.triangles})
@@ -578,7 +717,8 @@ class ThroughTheFarm(WithNedo):
     def test_a_garment_of_two_meshes_comes_back_to_its_prims(self):
         """Decision 0282 through the farm: a USD garment of two meshes under a parent that is
         moved, simulated as one cloth, comes back as the same two meshes at the same paths, in
-        their own space, with their name and path."""
+        their own space, with their name and path. A point one of them pins (decision 0284) goes
+        with the body and its pins come back too."""
         from pxr import Gf, Sdf, Usd, UsdGeom
         self.farm.cfg.geometry.scene_unit = 0.1
         geo = Path(self.root, "shows/rnd/.published/abc/abc_0010/geo")
@@ -593,6 +733,9 @@ class ThroughTheFarm(WithNedo):
             mesh.CreateFaceVertexCountsAttr([4])
             mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
             UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("name", Sdf.ValueTypeNames.StringArray, "constant").Set([name])
+            if name == "inner":
+                pins = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("pintoanimation", Sdf.ValueTypeNames.IntArray, "vertex")
+                pins.Set([1, 0, 0, 0])
         stage.GetRootLayer().Save()
         job = self.farm.submit("nedo_cloth", {"garment": f"{self.at}/layers.usda",
                                               "body": f"{self.at}/body.%04d.obj 1001-1003", "substeps": 4}, "ann")
@@ -602,13 +745,22 @@ class ThroughTheFarm(WithNedo):
         out = Usd.Stage.Open(cloth["file"])
         self.assertEqual([str(p.GetPath()) for p in out.Traverse()], ["/skirt", "/skirt/inner", "/skirt/outer"])
         self.assertEqual(UsdGeom.Xformable(out.GetPrimAtPath("/skirt")).GetOrderedXformOps(), [])
-        outer = UsdGeom.Mesh(out.GetPrimAtPath("/skirt/outer"))
+        inner, outer = (UsdGeom.Mesh(out.GetPrimAtPath(f"/skirt/{n}")) for n in ("inner", "outer"))
         self.assertEqual(list(UsdGeom.PrimvarsAPI(outer).GetPrimvar("name").Get()), ["outer"])
+        self.assertEqual(list(UsdGeom.PrimvarsAPI(inner).GetPrimvar("pintoanimation").Get()), [1, 0, 0, 0])
+        self.assertFalse(UsdGeom.PrimvarsAPI(outer).GetPrimvar("pintoanimation"))
         # The stand-in moves the cloth with the body (1 dm a frame) and down 1 cm a frame; the
-        # points are in the mesh's own space, under /skirt's 5 dm.
+        # points are in the mesh's own space, under /skirt's 5 dm. The pinned point goes with the
+        # body alone, 1.5 m above it.
         for n, frame in enumerate((1001, 1002, 1003)):
             first = outer.GetPointsAttr().Get(Usd.TimeCode(frame))[0]
             self.assertEqual([round(x, 4) for x in first], [float(n), round(10 - 0.1 * n, 4), 1.0])
+            pinned = inner.GetPointsAttr().Get(Usd.TimeCode(frame))[0]
+            self.assertEqual([round(x, 4) for x in pinned], [float(n), 10.0, 0.0])
+        self.assertIn("medium fabric, 1 point pinned to the body;", cloth["note"])
+        self.assertEqual(row["warnings"], ["The pinned point is 150.0 cm from the body: it is held that far from the "
+                                           "body's nearest spot, where it started. Check that the garment sits on the "
+                                           "body's first frame."])
 
     def test_its_checkpoint_comes_from_the_farms_weights_folder(self):
         """Decision 0283: the job names it, the run loads it and its report and provenance say

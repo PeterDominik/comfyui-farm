@@ -73,19 +73,40 @@ class Prim:
                 for n in self._points]
 
 
+class Attrib:
+    """A point attribute's type and size, as hou.Attrib says them."""
+
+    def __init__(self, hou, values):
+        kind = {"i": "Int", "f": "Float"}.get(values.dtype.kind, "String")
+        self._type, self._size = getattr(hou.attribData, kind), values.shape[1] if values.ndim == 2 else 1
+
+    def dataType(self):  # noqa: N802
+        return self._type
+
+    def size(self):
+        return self._size
+
+
 class Geometry:
-    def __init__(self, hou, points, faces=(), colors=None, others=()):
+    def __init__(self, hou, points, faces=(), colors=None, others=(), **attribs):
         import numpy as np
+        self._hou = hou
         self._attribs = {"P": np.asarray(points, dtype=np.float32)}
         if colors is not None:
             self._attribs["Cd"] = np.asarray(colors, dtype=np.float32)
+        self._attribs.update({k: np.asarray(v) for k, v in attribs.items()})
         self._prims = [Prim(hou, f) for f in faces] + [Prim(hou, (), kind, closed) for kind, closed in others]
 
     def pointFloatAttribValuesAsString(self, name):  # noqa: N802
-        return self._attribs[name].tobytes()
+        assert self._attribs[name].dtype.kind == "f", f"{name} isn't a float attribute"
+        return self._attribs[name].astype("float32").tobytes()
+
+    def pointIntAttribValuesAsString(self, name):  # noqa: N802  (Int32, as Houdini's default int_type)
+        assert self._attribs[name].dtype.kind == "i", f"{name} isn't an int attribute"
+        return self._attribs[name].astype("int32").tobytes()
 
     def findPointAttrib(self, name):  # noqa: N802
-        return name if name in self._attribs else None
+        return Attrib(self._hou, self._attribs[name]) if name in self._attribs else None
 
     def prims(self):
         return self._prims
@@ -152,6 +173,7 @@ def fake_hou(scene, frame=1001, playbar=(1001, 1004)):
     h.nodes = []
     h.primType = types.SimpleNamespace(**{n: Enum(n) for n in ("Polygon", "NURBSCurve", "PackedPrim", "AlembicRef",
                                                                  "Volume")})
+    h.attribData = types.SimpleNamespace(**{n: Enum(n) for n in ("Int", "Float", "String")})
     h.frame = lambda: frame
     h.fps = lambda: 24.0
     h.frameToTime = lambda f: (f - 1) / 24.0
@@ -279,6 +301,27 @@ class Exported(unittest.TestCase):
         read, arrays = self.read("geometry", value)
         self.assertTrue(read["colors"])
         self.np.testing.assert_allclose(arrays["colors"], colors, atol=1e-6)
+
+    def test_vellums_pins_come_along(self):
+        """Decision 0284: a SOP's `pintoanimation` point attribute, an int as Vellum makes it or a
+        float, is written as a primvar a point and read by the farm as the points' pins."""
+        np = self.np
+        for values, kind in (([1, 1, 0, 0, 0, 0, 0, 1], "int[]"), ([1.0, 0.75, 0.25, 0, 0, 0, 0, 0], "float[]")):
+            with self.subTest(kind=kind):
+                sop = self.sop(name=f"pinned_{kind[:-2]}", pintoanimation=np.array(values))
+                value, what = self.export(sop, "geometry")
+                self.assertEqual((what["pinned"], self.x.said(what)), (3 if kind == "int[]" else 2,
+                                                                       f"8 points, 6 faces, {what['pinned']} pinned"))
+                stage = self.Usd.Stage.Open(value)
+                primvar = self.UsdGeom.PrimvarsAPI(stage.GetDefaultPrim()).GetPrimvar("pintoanimation")
+                self.assertEqual((str(primvar.GetTypeName()), primvar.GetInterpolation()), (kind, "vertex"))
+                read, arrays = self.read("geometry", value)
+                self.assertEqual((read["pinned"], arrays["pintoanimation"].tolist()), (what["pinned"], values))
+        plain, _what = self.export(self.sop(name="plain"), "geometry")
+        self.assertNotIn("pintoanimation", self.read("geometry", plain)[1])
+        odd = self.sop(name="odd", pintoanimation=np.zeros((8, 3), dtype=np.float32))
+        self.assertIn("its pintoanimation point attribute isn't one number a point (Vellum's is an int, 1 for a "
+                      "pinned point)", self.refused(odd, "geometry"))
 
     def test_a_cache_over_the_playbars_frames(self):
         """The points rise a unit a frame and the object slides along X: both are in the file."""

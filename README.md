@@ -1107,8 +1107,9 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 
   The file is written beside the scene, `<scene folder>/comfyfarm/<scene>/<node>.<date_time>.usd`, so
   save the scene on show storage first; each export is a new file, and none is removed. A SOP is
-  written in world space, in the scene's unit, with its point colours; a point cloud when it has no
-  primitive. The panel's message says what was written (*Exported /obj/coat/OUT to … (12,480 points,
+  written in world space, in the scene's unit, with its point colours and its pins (Vellum's
+  `pintoanimation` point attribute, an int or a float, as a primvar a point; decision 0284); a point
+  cloud when it has no primitive. The panel's message says what was written (*Exported /obj/coat/OUT to … (12,480 points,
   12,300 faces, 48 frames).*) or why not and what to do: packed primitives, as an Alembic loads, need
   an Unpack SOP first; curves and volumes a Convert SOP; a cache keeps its number of points; a LOP
   that changes over time is written with a USD ROP and picked with **Browse…**, or exported from the
@@ -1679,6 +1680,7 @@ production (see *Its weights* below).
 | `substeps` | 12 | Solver steps between two frames, 2–60. 12 at 24 fps is close to NeDO's own step of 1/300 s; more for fast motion |
 | `friction` | 0.6 | Of the cloth on the body, 0–2 |
 | `contact_mm` | 4 | How far off the body's surface the cloth rests, in millimetres (1–30) |
+| `pin_stiffness` | 1000 | How hard a pinned point is held to its spot on the body, 1–100000: 1000 is what NeDO's own examples use. Nothing when the garment has no pins (see *Pins* below) |
 | `fps` | 24 | Used when the body's file states none (a file a frame). A USD from Houdini states its own |
 | `output_path` | show default | Root folder: `<this>/<shot>/<garment>.nedo_vNNN.cloth.usd`, with `<garment>.nedo_vNNN.json` beside it |
 
@@ -1692,8 +1694,8 @@ production (see *Its weights* below).
   garment it came from, point for point. The job's card says its frames, counts and unit.
   - *A garment from a USD* (decision 0282) comes back to its own prims: each mesh at the same
     path, under parents of the same types, with its faces, its points and extent on every
-    frame, and its `name` and `path` primvars, as a cfx cache carries them (no UVs, normals or
-    other primvars). The points are in each mesh's own space, the garment file's transforms
+    frame, and its `name`, `path` and `pintoanimation` primvars, as a cfx cache carries them
+    (no UVs, normals or other primvars). The points are in each mesh's own space, the garment file's transforms
     undone frame by frame, and the file writes no transform, in the unit and up axis the
     garment was read in: layered over the garment's file in the stack, as a payload over the
     model, it lines up and nothing moves twice. On its own it lines up only where the
@@ -1704,6 +1706,18 @@ production (see *Its weights* below).
   SHA-256 and whether it is NeDO's release, the settings, how long it took, and the worst of
   NeDO's own measures over the run (how far an edge stretched, how deep the cloth went into
   the body).
+- **Pins** (decision 0284): a garment point whose `pintoanimation` point attribute is 1, as
+  Vellum names it (0.5 or more counts), is held to the body: to the spot of the body nearest
+  it at the first frame, at the distance and on the side it started, so a waistband or a strap
+  goes where the body takes that spot, turned with it. It is NeDO's own attachment, a spring of
+  the job's `pin_stiffness` pulling the point there each step, so a pin can give a little
+  under load. In Houdini, a Vellum setup's `pintoanimation` is exported as it is by From
+  selected; in a USD it is a `pintoanimation` primvar a point (a value for the whole mesh pins
+  all of it; one given a face pins nothing, and the job says so). A mesh that says none pins
+  nothing. The job's card says how many points are pinned, its report how far the furthest
+  was from the body, and it warns of a pin more than 5 cm from the body, which is held that
+  far off. Pins hold to the body only, not to the garment's own animation, as the garment is
+  one frame.
 - **How it starts:** as the garment was given, at rest, on the body's first frame. A body that
   is already moving there is a jolt for the cloth: give the body a few frames of run-up, as for
   any cloth solver. One state is saved a frame.
@@ -1715,9 +1729,9 @@ production (see *Its weights* below).
 - **What it refuses, before NeDO starts:** a garment with no faces, a body with no faces or of
   one frame, frames missing from the body's range, points that are not numbers. A body whose
   point count changes over its frames is refused when the farm reads it.
-- **What it doesn't do yet:** pin points to the body (a waistband, straps) or sew panels
-  together, both of which NeDO's scene files can hold. A garment the body's shape doesn't hold
-  up slides off. Cloth against the body and against itself only.
+- **What it doesn't do yet:** sew panels together, which NeDO's scene files can hold. A
+  garment the body's shape doesn't hold up, and nothing pins, slides off. Cloth against the
+  body and against itself only.
 - **How:** the farm reads both inputs into arrays in metres, Y up, in the `geo` environment
   (see *Geometry the farm reads into arrays*). `workflows/nedo_cloth/run.py` writes them as a
   NeDO scene (`garment.npz`, `body.npz`) with a plan of the job's settings over NeDO's own
@@ -3875,6 +3889,8 @@ params:
   | `faces`, `face_counts` | a mesh, a cache | `(faces, 3)` or `(faces, 4)` when every face has as many points, else a flat list with `face_counts`; counter-clockwise seen from outside. None: a point cloud |
   | `triangles` | a mesh, a cache | `(triangles, 3)`: the same faces cut into triangles, for a process that wants those |
   | `colors` | geometry | `(points, 3)`, 0 to 1, when the file has one a point |
+  | `prims`, `prim_points`, `prims_from`, `prims_unit`, `prims_up` | geometry, a cache, from one USD | which mesh the points came from: each prim's path and how many of the points are its, in order, and the file and the unit and up axis it was read in. A process that keeps its points in order hands them back with its result, and the farm writes it to the same prims (decision 0282) |
+  | `pintoanimation` | geometry, a cache, from a USD | `(points,)`: how pinned each point is, as Vellum names it (1 pinned, 0 free), when a mesh of the file says it in a `pintoanimation` primvar a point; a mesh that says none gives 0s, and one given a face is left out with a note (decision 0284). `read.pinned` counts the points at 0.5 or more |
   | `camera_to_world` | a camera | `(frames, 4, 4)`, looking down its -Z with +Y up |
   | `focal_px`, `width`, `height` | a camera | its lens, as for an output. A USD camera names no image size, so the image is 1920 wide at the filmback's shape: only `focal_px / width`, the field of view, is the camera's. `focal_length`, `horizontal_aperture` and `vertical_aperture` are as the file says them |
   | `frames`, `fps` | a cache, a camera | the frame numbers read, and the file's rate when it says one |

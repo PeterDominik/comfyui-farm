@@ -20,8 +20,9 @@ description: >
   every frame: it gives back the garment over those frames as one USD cache, with the garment's
   own faces and point order, in the studio's scene unit. A garment of several meshes is simulated
   as one cloth, and from a USD each mesh comes back at its own path, in the garment file's space,
-  to layer over it. Cloth against the body and against itself; no pins and no sewing yet. On rnd
-  only: the solver's released weights are not cleared for production.
+  to layer over it. Cloth against the body and against itself; points pinned as Vellum pins them
+  (pintoanimation 1) are held to the body where they start. No sewing yet. On rnd only: the
+  solver's released weights are not cleared for production.
 tag: nedo                       # in the output file names: <garment>.nedo_vNNN.cloth.usd
 task: simulation                # in the menus: Python Local > Simulation > NeDO cloth simulation
 class: interactive
@@ -53,8 +54,9 @@ params:
     help: >
       The garment as it sits on the body at the body's first frame, not inside it. A mesh, or a
       USD of several (layers of cloth, a cloth publish): its faces and point order come back as
-      they are, and from a USD each mesh at its own path with its name and path. In Houdini:
-      select its SOP and click From selected.
+      they are, and from a USD each mesh at its own path with its name and path. Points whose
+      pintoanimation point attribute is 1, as Vellum names it, are pinned to the body. In
+      Houdini: select its SOP and click From selected.
 
   body:
     type: input
@@ -112,6 +114,17 @@ params:
     min: 1
     max: 30
     help: How far off the body's surface the cloth rests, in millimetres.
+
+  pin_stiffness:
+    type: float
+    label: Pin stiffness
+    default: 1000
+    min: 1
+    max: 100000
+    help: >
+      How hard a pinned point (pintoanimation 1 on the garment) is held to the spot of the body
+      it starts at: 1000 is what NeDO's own examples use. Lower lets pins slide; higher holds
+      them closer. Nothing when the garment has no pins.
 
   fps:
     type: float
