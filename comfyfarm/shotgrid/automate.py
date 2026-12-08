@@ -42,8 +42,9 @@ import math
 import re
 import shlex
 
-__all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "unsafe", "runs_from_a_flip", "form_params", "sequence_of",
-           "sequences", "context_of", "matches", "literal", "graph_options", "dispatch_pairs", "build", "fires",
+__all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "unsafe", "runs_from_a_flip", "runs_from_houdini", "input_param",
+           "form_params", "sequence_of", "sequences", "context_of", "matches", "literal", "graph_options",
+           "dispatch_pairs", "build", "fires",
            "shell_safe", "options_of", "spec_of"]
 
 # What a shell reads in a double-quoted string or around it. Some are safe inside the quotes,
@@ -90,7 +91,7 @@ def runs_from_a_flip(wf, provider=None, refused: str | None = None, one_image: b
     between a flip and the money, and the builder says what each match spends.
     `provider`: its catalog.Provider, no longer a reason; `refused`: why the policy refuses it on
     the show; `one_image`: a workflow that takes one image may run, as from Houdini's node, whose
-    input names its frame (decision 0208)."""
+    input names its frame (decision 0208). Houdini's node has its own rule: runs_from_houdini."""
     if not wf.enabled:
         return "it's disabled: " + "; ".join(wf.problems)
     if wf.shotgrid is False:
@@ -110,6 +111,24 @@ def runs_from_a_flip(wf, provider=None, refused: str | None = None, one_image: b
     if refused:
         return refused
     return None
+
+
+def runs_from_houdini(wf, refused: str | None = None) -> str | None:
+    """Why a workflow can't have Houdini's AI Farm node, or None (decision 0277). The node is a form: its
+    Input feeds the workflow's main input whatever its name, a workflow with none has no Input, and its
+    other inputs are fields. So only a workflow the farm can't run at all, or the show's policy refuses
+    (`refused`, policy.yaml), is left out."""
+    if not wf.enabled:
+        return "it's disabled: " + "; ".join(wf.problems)
+    return refused
+
+
+def input_param(wf) -> str | None:
+    """The param Houdini's node's Input feeds: the workflow's main image input, else its main file
+    (decision 0264), else None: a workflow that takes no input, a prompt alone (decision 0277)."""
+    if wf.port is not None:
+        return wf.port.name
+    return wf.file_port.name if getattr(wf, "file_port", None) is not None else None
 
 
 def form_params(wf) -> list[dict]:
@@ -205,7 +224,7 @@ def shell_safe(options: str, words: list[str]) -> bool:
 
 
 def graph_options(workflow: str, params: dict | None = None, publish: bool = False, publish_params: dict | None = None,
-                  dry_run: bool = False) -> tuple[str, list[str]]:
+                  dry_run: bool = False, input_param: str = "input") -> tuple[str, list[str]]:
     """The farm's graph's options (sg_options, or the end of a dispatchGraph line) for a job:
     `--workflow <name> [--params "<dict>"] [--publish [--publishParams "<dict>"]] [--dryRun]`,
     and the words a shell splits them into. `params` and `publish_params` are plain values
@@ -221,6 +240,12 @@ def graph_options(workflow: str, params: dict | None = None, publish: bool = Fal
     if unknown:
         raise ValueError(f"publishParams takes {', '.join(PUBLISH_KEYS)}, not {', '.join(unknown)}")
     words, parts = ["--workflow", workflow], ["--workflow", workflow]
+    if input_param != "input":
+        # Houdini's graph only (decision 0277): which param its --input feeds, `none` for no input.
+        if not _NAME.match(str(input_param or "")):
+            raise ValueError(f"{input_param!r} isn't a param's name")
+        words += ["--inputParam", input_param]
+        parts += ["--inputParam", input_param]
     if params:
         words += ["--params", literal(params)]
         parts += ["--params", f'"{literal(params)}"']
@@ -261,11 +286,12 @@ def _problem(field: str, text: str) -> dict:
     return {"field": field, "text": text}
 
 
-def _params(wf, given: dict, problems: list) -> dict:
+def _params(wf, given: dict, problems: list, skip: tuple = ()) -> dict:
     """The values that differ from the workflow's defaults, checked as a submit checks them and
-    for the shell: what --params says. A required one without a default must be given."""
+    for the shell: what --params says. A required one without a default must be given. `skip`:
+    params given another way (Houdini's node's Input, when it feeds a file input)."""
     out = {}
-    form = {p["name"] for p in form_params(wf)}
+    form = {p["name"] for p in form_params(wf)} - set(skip)
     for name in sorted(set(given) - form):
         problems.append(_problem(f"params.{name}", f"{wf.label} has no setting {name} an Automate can give."))
     for name, p in wf.params.items():

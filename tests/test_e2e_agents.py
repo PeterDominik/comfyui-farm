@@ -115,6 +115,7 @@ delete_comfy_history: false{launch[name]}
     @classmethod
     def tearDownClass(cls):
         os.environ.pop("FAKE_OIIOTOOL_LOG", None)
+        cls.say_if_the_manager_died()
         for p in [*cls.agents.values(), cls.manager, *cls.comfy.values()]:
             if p and p.poll() is None:
                 p.terminate()
@@ -146,6 +147,21 @@ delete_comfy_history: false{launch[name]}
         wait_http(f"http://127.0.0.1:{cls.port}/api/v1/health")
 
     @classmethod
+    def say_if_the_manager_died(cls):
+        """A manager that exited on its own says why only in its log, which the temp folder takes with it:
+        print its end, and the agents', so a CI failure names the cause."""
+        if cls.manager is None or cls.manager.poll() is None:
+            return
+        print(f"\nthe manager exited with {cls.manager.returncode}")
+        for name in ["manager.log", *(f"agent-{a}.out" for a in AGENTS)]:
+            try:
+                lines = (cls.tmp / name).read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            print(f"---- the end of {name}")
+            print("\n".join(lines[-80:]))
+
+    @classmethod
     def start_agent(cls, name):
         with open(cls.tmp / f"agent-{name}.out", "a") as log:
             cls.agents[name] = subprocess.Popen(
@@ -169,6 +185,8 @@ delete_comfy_history: false{launch[name]}
     def wait_agents_ready(cls, names=AGENTS, timeout=30):
         end = time.time() + timeout
         while time.time() < end:
+            if cls.manager is not None and cls.manager.poll() is not None:
+                cls.say_if_the_manager_died()
             ws = {w["name"]: w for w in farm.workers()}
             if all(n in ws and ws[n]["online"] and ws[n]["connected"] and ws[n]["checked"] for n in names):
                 return ws

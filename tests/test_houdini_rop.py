@@ -246,7 +246,7 @@ def fake_hou():
     h.LabelParmTemplate = label_template
     h.labelParmType = types.SimpleNamespace(Heading="heading", Label="label", Message="message")
     h.stringParmType = types.SimpleNamespace(NodeReference=1, FileReference=2)
-    h.fileType = types.SimpleNamespace(Directory=1)
+    h.fileType = types.SimpleNamespace(Directory=1, Image=2)
     h.menuType = types.SimpleNamespace(StringReplace=1)
     h.folderType = types.SimpleNamespace(Simple="simple")
     h.scriptLanguage = types.SimpleNamespace(Python="python")
@@ -489,6 +489,10 @@ SAM3 = {"name": "sam3_mask", "label": "SAM3 mask", "description": "Masks what th
     {"name": "output_path", "type": "output_folder", "label": "Output folder"}]}
 
 
+# The node's own check of a field the workflow needs (Peter, 7 December), said in place of the farm's.
+MISSING = "/out/aifarm_sam3_mask: Prompt is required, and it is empty. Fill it in on the node's AI Farm folder."
+
+
 class FormBase(Base):
     """A farm that answers from the form it is given, and a node made of SAM3's."""
 
@@ -540,6 +544,72 @@ class Form(FormBase):
         self.assertIn("the farm picks it", specs["output_path"]["help"])
         twice = R.form_specs({"params": [{"name": "a.b"}, {"name": "a-b"}]})
         self.assertEqual([s["parm"] for s in twice], ["cf_p_a_b", "cf_p_a_b_"])
+
+    def test_another_image_input_is_a_path_field(self):
+        """Decision 0277: a reference image (or a mask) is a path field of the node; `input` stays its Input."""
+        wan = {"name": "wan_animate2_distilled", "label": "Wan Animate 2", "params": [
+            {"name": "input", "type": "sequence", "takes": "images", "required": True, "primary": True},
+            {"name": "reference", "type": "sequence", "takes": "image", "label": "Reference image",
+             "required": True, "help": "Another image the model works from."},
+            {"name": "mask", "type": "sequence", "takes": "images", "label": "Mask", "required": False},
+            {"name": "prompt", "type": "text", "label": "Prompt", "required": True}]}
+        specs = {s["param"]: s for s in R.form_specs(wan)}
+        self.assertEqual(list(specs), ["reference", "mask", "prompt"])
+        self.assertEqual([(s["parm"], s["kind"], s["label"]) for s in specs.values()], [
+            ("cf_p_reference", "file", "Reference image *"), ("cf_p_mask", "file", "Mask"),
+            ("cf_p_prompt", "string", "Prompt *")])
+        self.assertTrue(specs["reference"]["help"].startswith("Another image the model works from. A path"))
+        self.assertIn("Empty: none.", specs["mask"]["help"])
+        # An older farm that doesn't mark the primary: `input` is still the node's Input.
+        old = {"params": [{"name": "input", "type": "sequence"}, {"name": "reference", "type": "sequence"}]}
+        self.assertEqual([s["param"] for s in R.form_specs(old)], ["reference"])
+        # The panel's Create node: its Reference image goes into the node's field, and to the farm.
+        ref = "/rdo/shows/bri3/render/ref.1009.exr"
+        node, _ = R.create(wan, raw={"input": "/plates/a.%04d.exr 1001-1080", "reference": ref, "prompt": "dance"},
+                           input_param="input", anchor=self.slap)
+        field = next(t for t in walk(node.group.entries) if t.name == "cf_p_reference")
+        self.assertEqual((field.kw["string_type"], field.kw["file_type"]), (self.h.stringParmType.FileReference, 2))
+        self.assertEqual(node.parm("cf_p_reference").eval(), ref)
+        self.assertEqual(self.asked[-1][0], ("wan_animate2_distilled", {"reference": ref, "mask": "",
+                                                                         "prompt": "dance"}))
+        self.assertIn(["params", repr({"reference": ref, "prompt": "dance"})], self.rows(node))
+
+    def test_a_workflow_that_takes_no_input(self):
+        """Decision 0277: a prompt alone makes a node with no Input; the graph gets `--inputParam none`."""
+        t2i = {"name": "flux_t2i", "label": "Flux", "params": [
+            {"name": "prompt", "type": "text", "label": "Prompt", "required": True}]}
+        self.assertIsNone(R.main_input(t2i))
+        answer = farm.dispatch_options.side_effect
+
+        def no_input(*a, **kw):
+            got = answer(*a, **kw)
+            got["input_param"] = None
+            if got["pairs"]:
+                got["pairs"] = got["pairs"][:1] + [["inputParam", "none"]] + got["pairs"][1:]
+            return got
+        farm.dispatch_options.side_effect = no_input
+        node, _ = R.create(t2i, raw={"prompt": "a snowman"}, input_param="input", anchor=self.slap)
+        names = [t.name for t in walk(node.group.entries)]
+        self.assertNotIn("cf_f_input", names)
+        self.assertNotIn("cf_input", names)
+        self.assertEqual(R.input_row(node), "none")
+        self.assertIn(["inputParam", "none"], self.rows(node))
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertIn("Input: none: the workflow takes no input", R.summary(node))
+        node.parm("cf_p_prompt").set("")
+        self.assertEqual(R.on_submit(node, []), [MISSING.replace("sam3_mask", "flux_t2i")])
+
+    def test_the_main_input_by_another_name(self):
+        geo = {"name": "geo_test", "params": [{"name": "geometry", "type": "file", "file_takes": "geometry",
+                                               "primary": True, "required": True},
+                                              {"name": "prompt", "type": "text", "required": True}]}
+        self.assertEqual(R.main_input(geo), "geometry")
+        self.assertEqual([s["param"] for s in R.form_specs(geo)], ["prompt"])
+        img = {"params": [{"name": "image", "type": "sequence", "takes": "image"},
+                          {"name": "style", "type": "sequence", "takes": "image"}]}
+        self.assertEqual(R.main_input(img), "image")
+        self.assertEqual([(s["param"], s["kind"]) for s in R.form_specs(img)], [("style", "file")])
+        self.assertEqual([s["param"] for s in R.form_specs(img, None)], ["image", "style"])
 
     def test_values_that_wont_do(self):
         spec = {"kind": "float", "default": 0.5}
@@ -598,7 +668,7 @@ class Form(FormBase):
         errors = []
         R.on_submit(node, errors)
         self.assertEqual([(e.node, e.shortMessage) for e in errors],
-                         [(node, "Prompt is required: SAM3 mask needs it.")])
+                         [(node, MISSING)])
         self.assertEqual(self.rows(node), [["input", ""], ["workflow", "sam3_mask"]])
         self.assertEqual(R.input_row(node), "error:/out/aifarm_sam3_mask: Prompt is required: SAM3 mask needs it.")
         node.parm("cf_p_prompt").set("people")
@@ -606,6 +676,12 @@ class Form(FormBase):
         self.assertEqual(len(self.rows(node)), 3)
         self.submitting()
         self.assertEqual(R.input_row(node), TAKES + " job=env.houdini.untitled:v4")
+
+    def test_a_required_field_left_empty_stops_the_submit_with_the_farm_away(self):
+        node, _ = self.make()
+        node.parm("cf_p_prompt").set("")
+        self.away = True
+        self.assertEqual(R.on_submit(node, [])[0], MISSING)
 
     def test_an_input_it_cant_work_out_stops_the_submit(self):
         node, _ = self.make()
@@ -764,7 +840,7 @@ class Form(FormBase):
         node, _ = self.make(raw={"input": ""})
         errors = []
         exec(R.HOOK, {}, {"node": node, "errors": errors})                    # noqa: S102  our own text
-        self.assertEqual([e.shortMessage for e in errors], ["Prompt is required: SAM3 mask needs it."])
+        self.assertEqual([e.shortMessage for e in errors], [MISSING])
         pipeline = types.ModuleType("rdo_houdini.errors")
 
         class NodeError(Exception):
@@ -803,8 +879,8 @@ class Form(FormBase):
 
     def test_the_check_button(self):
         node, _ = self.make(raw={"input": ""})
-        self.assertEqual(R.check_node(node), ["Prompt is required: SAM3 mask needs it."])
-        self.assertEqual(self.said, ["Prompt is required: SAM3 mask needs it."])
+        self.assertEqual(R.check_node(node), [MISSING])
+        self.assertEqual(self.said, [MISSING])
         node.parm("cf_p_prompt").set("people")
         node.parm("cf_publish").set(True)
         self.assertEqual(R.check_node(node), [])

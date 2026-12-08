@@ -30,6 +30,10 @@ twin for frames instead of a ShotGrid Version; comfyfarm_trigger, which Daiquiri
                                       file=<part of a file's name>      (a publish of several file sequences)
                                   A value of --params that starts with 'publish: project=' is looked up
                                   the same way (a workflow's other inputs).                        (required)
+    --inputParam <name>           the workflow's param --input feeds (decision 0277): its main input when that
+                                  isn't named input; `none` for a workflow that takes no input (a prompt
+                                  alone): --input is then left out of the job, and the job's show and shot
+                                  are the node's context                       (optional, input when left out)
     --params "{'prompt': '..'}"   more workflow params, a Python or JSON dict                      (optional)
     --publish                     publish the result when the job is done (the farm's defaults)    (optional)
     --publishParams "{..}"        changes to that publish: show, shot, step, template, description, dry_run.
@@ -73,6 +77,7 @@ ERROR = "error:"                                                   # the node's 
 RANGE = re.compile(r"^(.*\S)\s+(-?\d+(?:-\d+)?)$")                 # 'path first-last' or 'path frame'
 VERSION_DIR = re.compile(r"^v(\d+)$")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")                 # a show's or a shot's name
+NO_INPUT = "none"                                                  # --inputParam: the workflow takes no input
 PUBLISH = "publish:"                                               # the input is a published file, by name
 REFERENCE_KEYS = ("project", "sequence", "shot", "asset", "type", "name", "version", "frame", "file",
                   "job", "after", "by")
@@ -596,6 +601,11 @@ def execute(processInput, processArguments=None):
     workflow = _text(data.get("workflow"))
     if not workflow or workflow == PLACEHOLDER:
         raise ValueError("No workflow: the AI Farm node's Graph Options need --workflow <name>.")
+    target = _text(data.get("inputParam")) or "input"
+    if target == NO_INPUT:              # a workflow that takes no input (decision 0277): the node sends none
+        return _queue(data, workflow, None, {}, {})
+    if not re.match(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$", target):
+        raise ValueError("--inputParam %s isn't a param's name." % target)
     given = _text(data.get("input"))
     if given.startswith(ERROR):        # the node couldn't work out its input when Tractor submitted it
         why = given[len(ERROR):].strip().rstrip(".")
@@ -603,8 +613,6 @@ def execute(processInput, processArguments=None):
     if not given or given == PLACEHOLDER:
         raise ValueError("No input: the AI Farm node's Graph Options need --input <frames>.")
     extra = _dict(data.get("params"), "params")
-    publish = _publish_request(data)
-    dry_run = bool(data.get("dryRun"))
 
     _say("python %s on %s, farm at %s" % (sys.version.split()[0], socket.gethostname(), _base_url()))
     frames = latest(given[len(LATEST):].strip()) if given.startswith(LATEST) else given
@@ -613,8 +621,8 @@ def execute(processInput, processArguments=None):
     # Every input that names a publish is looked up here, once, as the job starts (decision 0230).
     sources, pipeline = {}, None
     # A param is one only when it reads as the node writes it, 'publish: project=...': a prompt may say more.
-    named = [("input", given)] + sorted((key, value.strip()) for key, value in extra.items()
-                                        if key != "input" and isinstance(value, STRING_TYPES)
+    named = [(target, given)] + sorted((key, value.strip()) for key, value in extra.items()
+                                       if key != target and isinstance(value, STRING_TYPES)
                                         and re.match(r"^%s\s*project=\S" % PUBLISH, value.strip()))
     for key, text in named:
         if not text.startswith(PUBLISH):
@@ -630,12 +638,26 @@ def execute(processInput, processArguments=None):
             _say("%s: v%d because %s" % (key, source["version"], source["how"]))
         _say("%s: %s" % (key, source["frames"]))
         sources[key] = source
-        if key == "input":
+        if key == target:
             frames = source["frames"]
         else:
             extra[key] = source["frames"]
     params = dict(extra)
-    params["input"] = frames
+    params[target] = frames
+    return _queue(data, workflow, frames, params, sources)
+
+
+def _queue(data, workflow, frames, params, sources):
+    """Ask the farm for the job (or, with dryRun, only its plan). `frames`: the input as the farm gets it,
+    None for a workflow that takes no input: the job's show and shot are then the node's context."""
+    if frames is None:
+        params = _dict(data.get("params"), "params")
+        _say("python %s on %s, farm at %s" % (sys.version.split()[0], socket.gethostname(), _base_url()))
+        _say("no input: %s takes none" % workflow)
+    publish = _publish_request(data)
+    dry_run = bool(data.get("dryRun"))
+    show = (_context_name(data.get("project")) or None) if frames is None else None
+    shot = (_context_name(data.get("entity")) or None) if frames is None else None
     # What each input was read from goes with the job, for its record and its provenance file (decision 0235):
     # the frames alone don't say which publish or version they are.
     told = dict((key, dict((k, v) for k, v in source.items() if k != "frames" and v not in (None, "")))
@@ -645,7 +667,7 @@ def execute(processInput, processArguments=None):
         _say("publish when done, asked for: %s" % json.dumps(publish))
 
     if dry_run:
-        body = {"workflow": workflow, "params": params, "show": None, "shot": None, "publish": publish}
+        body = {"workflow": workflow, "params": params, "show": show, "shot": shot, "publish": publish}
         if told:
             body["published_inputs"] = told
         answer = _call("/api/v1/plan", body)
@@ -658,8 +680,8 @@ def execute(processInput, processArguments=None):
         _say("dry run: the farm accepts it, nothing was queued")
         return {"dry_run": True, "workflow": workflow, "input": frames, "publish": publish, "sources": sources}
 
-    name = "houdini %s %s" % (os.path.basename(frames.split(" ")[0]), workflow)
-    body = {"workflow": workflow, "params": params, "name": name[:200], "priority": 0, "show": None, "shot": None,
+    name = "houdini %s %s" % (os.path.basename(frames.split(" ")[0]), workflow) if frames else "houdini " + workflow
+    body = {"workflow": workflow, "params": params, "name": name[:200], "priority": 0, "show": show, "shot": shot,
             "user": getpass.getuser(), "publish": publish}
     if told:
         body["published_inputs"] = told

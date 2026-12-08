@@ -47,7 +47,8 @@ class Graph(unittest.TestCase):
         g = json.loads(BUILD.text())
         values = {k: v[0]["_value"][0]["parameters"]["value"] for k, v in g["parameters"].items()}
         self.assertEqual(values, {"workflow": "REQUIRED", "input": "REQUIRED", "params": {}, "dryRun": False,
-                                  "publish": False, "publishParams": {}, "project": "", "entity": ""})
+                                  "publish": False, "publishParams": {}, "project": "", "entity": "",
+                                  "inputParam": "input"})
         self.assertNotIn("versionId", values)                                     # frames, not a Version
         nodes = {n["_id"]: n for n in g["topLevelNodes"]}
         run = [n for n in g["topLevelNodes"] if n.get("classDefinition") == "PythonProcess"][0]
@@ -122,6 +123,29 @@ class Execute(unittest.TestCase):
         self.assertNotIn("published_inputs", body)                                # a path: nothing to tell
         self.assertEqual(result["job"], "j1")
         self.assertIn("[comfyfarm_houdini] queued job j1", log)
+
+    def test_the_input_feeds_the_param_the_node_names(self):                  # decision 0277
+        self.run_graph(workflow="geo_test", input="/r/a.abc", inputParam="geometry", params="{}",
+                       project="bri3", entity="301011_0070")
+        body = self.calls[-1][1]
+        self.assertEqual(body["params"], {"geometry": "/r/a.abc"})
+        self.assertEqual((body["show"], body["shot"]), (None, None))              # the path says them
+        with self.assertRaises(ValueError):
+            self.run_graph(workflow="w", input="/r/a.exr", inputParam="a b")
+
+    def test_a_workflow_that_takes_no_input(self):                               # decision 0277
+        result, log = self.run_graph(workflow="flux_t2i", input="none", inputParam="none",
+                                     params="{'prompt': 'a snowman'}", project="bri3", entity="envSchool")
+        path, body = self.calls[-1]
+        self.assertEqual(path, "/api/v1/jobs")
+        self.assertEqual(body["params"], {"prompt": "a snowman"})                 # no input at all
+        self.assertEqual((body["show"], body["shot"], body["name"]), ("bri3", "envSchool", "houdini flux_t2i"))
+        self.assertEqual((result["job"], result["input"]), ("j1", None))
+        self.assertIn("no input: flux_t2i takes none", log)
+        self.run_graph(workflow="flux_t2i", input="none", inputParam="none", params="{}", dryRun=True,
+                       project="bri3", entity="envSchool")
+        self.assertEqual(self.calls[-1][0], "/api/v1/plan")
+        self.assertEqual(self.calls[-1][1]["show"], "bri3")
 
     def test_publish_takes_the_rop_context(self):
         self.run_graph(workflow="w", input="/r/x.exr", publish=True, publishParams={}, project="bri3",

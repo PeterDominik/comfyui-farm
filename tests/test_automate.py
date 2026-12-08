@@ -13,6 +13,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 from pathlib import Path
 
@@ -541,6 +542,58 @@ class Manager(ManagerSetup):
         self.assertIn("one image", AUT._why_not(self.farm, self.farm.registry.workflows["flux2_klein_edit"], None))
         no = AUT.dispatch_node(self.farm, {"workflow": "no_such_workflow"})
         self.assertIn("no such workflow", no["problems"][0]["text"])
+
+    def test_dispatch_takes_a_workflows_other_inputs(self):
+        """Decision 0277: a workflow that also needs a reference image runs from Houdini's node, which gives
+        its path. A status flip still can't give one."""
+        wf = self.farm.registry.workflows["ltx25_layout_render"]
+        ref = next(p for p in wf.other_ports if p.required)
+        label = wf.params[ref.name].label
+        self.assertIn("also needs", AUT._why_not(self.farm, wf, None))
+        needed = [n for n, p in wf.params.items() if p.required and p.default in (None, "") and n not in wf.ports]
+        given = {n: "dusk" for n in needed}
+        ok = AUT.dispatch_node(self.farm, {"workflow": wf.name, "params": {
+            **given, "input": "/x.%04d.exr", ref.name: " /rdo/shows/bri3/render/ref.%04d.exr 1009 "}})
+        self.assertEqual((ok["ok"], ok["problems"]), (True, []))
+        self.assertEqual(ok["params"][ref.name], "/rdo/shows/bri3/render/ref.%04d.exr 1009")
+        self.assertNotIn("input", ok["params"])                    # still the node's own row
+        self.assertIn(f"'{ref.name}': '/rdo/shows/bri3/render/ref.%04d.exr 1009'", dict(ok["pairs"])["params"])
+        missing = AUT.dispatch_node(self.farm, {"workflow": wf.name, "params": given})
+        self.assertEqual([p["field"] for p in missing["problems"]], [f"params.{ref.name}"])
+        self.assertIn(f"{label} is required", missing["problems"][0]["text"])
+        self.assertIsNotNone(missing["workflow"])                  # the node is still made, and says what it needs
+        for value, why in (("/r/$HOME/x.exr", "Daiquiri's shell"), (["/a.exr"], "must be a path")):
+            with self.subTest(value=value):
+                bad = AUT.dispatch_node(self.farm, {"workflow": wf.name, "params": {**given, ref.name: value}})
+                self.assertEqual([p["field"] for p in bad["problems"]], [f"params.{ref.name}"])
+                self.assertIn(why, bad["problems"][0]["text"])
+
+    def test_dispatch_takes_every_workflow_the_policy_allows(self):
+        """Decision 0277 (Peter: "allow all workflows to have nodes created"): a still, a texture
+        workflow, one kept out of ShotGrid, one with no input. Not one the farm can't run, or the
+        show's policy refuses."""
+        wfs = self.farm.registry.workflows
+        for name in ("chord_pbr", "da3_shot_camera", "flux2_klein_edit"):
+            with self.subTest(name=name):
+                self.assertIsNotNone(AUT._why_not(self.farm, wfs[name], None))        # a status flip still can't
+                wf = wfs[name]
+                needed = {n: "x" for n, p in wf.params.items() if p.required and p.default in (None, "")
+                          and n not in wf.ports and n != A.input_param(wf)}
+                d = AUT.dispatch_node(self.farm, {"workflow": name, "params": needed})
+                self.assertIsNotNone(d["workflow"], d["problems"])
+                self.assertEqual(d["input_param"], A.input_param(wf))
+        t2i = next(n for n, wf in wfs.items() if A.input_param(wf) is None and wf.enabled and not wf.hidden
+                   and "prompt" in wf.params and not self.farm.provider_off(wf))
+        d = AUT.dispatch_node(self.farm, {"workflow": t2i, "params": {"prompt": "a snowman"}})
+        self.assertIsNone(d["input_param"])
+        self.assertIn(["inputParam", "none"], d["pairs"])
+        self.assertNotIn("inputParam", [k for k, _ in AUT.dispatch_node(
+            self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"}})["pairs"]])
+        wf = wfs["sam3_mask"]
+        with mock.patch.object(type(wf), "enabled", new_callable=mock.PropertyMock, return_value=False):
+            off = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask"})
+        self.assertIn("disabled", off["problems"][0]["text"])
+        self.assertEqual(A.runs_from_houdini(wfs["sam3_mask"], "not on bri3"), "not on bri3")
 
     def test_dispatch_checks_where_it_publishes(self):
         """The node's submit asks what the graph's job would be refused when it asks for the job, after the

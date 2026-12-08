@@ -1150,7 +1150,7 @@ option rows) is hidden, because the farm writes those from the form.
 |---|---|
 | Header | the workflow's name as a heading and its description under it, as the panels and the dashboard name a workflow (decision 0260). No picture: Houdini's parameter pane shows text only. A node made before keeps its old Workflow row until it is made again |
 | Input | where the frames come from (the table below) |
-| Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs |
+| Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs. A workflow's other image inputs (a reference image, a mask) are path fields here too, as the farm takes them: a file, or a sequence or movie with its frame after it (decision 0277). The submit stops on any field marked `*` left empty, with the farm away too |
 | Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there |
 | Plan only | the graph's `--dryRun` (decision 0236): the graph job looks up its input, asks the farm whether it would take the job and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still run. For the first submit of a new set-up |
 | Check | what Tractor's submit would refuse in this node, said now |
@@ -1166,6 +1166,10 @@ keep their rows in sight and are left alone: make them again to get the form.
 
 The node has two inputs (decision 0237), and reads nothing off the nodes above it: a wire only
 says which jobs run first.
+
+The node is made for every workflow the show's policy allows (decision 0277). Its Input feeds the
+workflow's main input, whatever its name; a workflow that takes no input (a prompt alone) has no Input
+section, and its job takes its show and shot from the node's Context.
 
 | Input | What the farm gets |
 |---|---|
@@ -1278,7 +1282,8 @@ renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 b
 **The graph** is in the repository, `graphs/comfyfarm_houdini/`: the graph file (written by its
 `build.py`) and the script it runs, `resources/comfyfarm_houdini.py` (standard library, Python 2.7
 and 3, like `comfyfarm_trigger`'s). It takes `--workflow`, `--input` (frames, or `latest:` and
-frames: the newest `vN` folder beside the one in the path, when it runs), `--params`,
+frames: the newest `vN` folder beside the one in the path, when it runs), `--inputParam` (the param
+`--input` feeds, `input` when left out, `none` for a workflow that takes no input, decision 0277), `--params`,
 `--publish`, `--publishParams` and `--dryRun`; a publish's show and shot come from the node's
 ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` names a shot, an asset or
 a sequence (`shot`, with its `kind`; a `show` or `kind` without `shot` is left out, decision 0246). Installing
@@ -2407,7 +2412,7 @@ retention:
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
 | GET | `/api/v1/shotgrid/projects/{show}/entities?refresh=` | What a publish can go to: the shots, `sequences` (ShotGrid's and the shots') and `assets` `[{code, type, status}]` |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
-| POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`. Writes nothing |
+| POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`, and `input_param`, the param the node's Input feeds (null: none, decision 0277). Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
 | GET | `/api/v1/automates?show=` | Every Daiquiri Automate running the farm's graph (or one show's): `automates` `[{id, url, show, name, status, on, held, workflow, owner, mine, spec…}]` (`spec`: the form that wrote it), `can_publish`, `why` |

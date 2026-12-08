@@ -19,11 +19,13 @@ HERE = Path(__file__).resolve().parent
 DESCRIPTION = ("Queue an AI Farm job for frames a Houdini ROP network made, after its Tractor jobs "
                "(Houdini's AI Farm dispatch node). Options: --workflow <name> --input <frames, "
                "latest:<frames> or publish: project=.. asset=.. type=.. name=.. version=..> "
-               "[--params \"{...}\"] [--publish [--publishParams \"{...}\"]] [--dryRun]. "
+               "[--inputParam <param, or none>] [--params \"{...}\"] [--publish [--publishParams \"{...}\"]] "
+               "[--dryRun]. "
                "A publish is looked up with the pipeline when the job starts. "
                "Show and shot for a publish come from the node's context.")
 PARAMETERS = [("workflow", "REQUIRED"), ("input", "REQUIRED"), ("params", {}), ("dryRun", False),
-              ("publish", False), ("publishParams", {}), ("project", ""), ("entity", "")]
+              ("publish", False), ("publishParams", {}), ("project", ""), ("entity", ""),
+              ("inputParam", "input")]
 
 
 def graph() -> dict:
