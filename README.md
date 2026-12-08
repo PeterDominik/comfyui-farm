@@ -1674,7 +1674,6 @@ production (see *Its weights* below).
 |---|---|---|
 | `garment` | required | The garment as a mesh, one frame: USD, OBJ, PLY or GLB. As it sits on the body at the body's first frame, outside it. A USD of several meshes (layers of cloth) is simulated as one cloth and each mesh comes back at its own path |
 | `body` | required | What it lies on, animated: one USD with its points keyed on frames and a range (`body.usd 1001-1100`), or a file a frame (`body.%04d.obj 1001-1100`). The same points on every frame, every frame of the range |
-| `weights` | required | NeDO's checkpoint, a `.pt` on storage the farm reads |
 | `fabric` | medium | `light` (a thin dress), `medium` (NeDO's default) or `heavy` (a thick sheet): the weight and the stretch and bend stiffness of NeDO's own examples |
 | `iterations` | 15 | Solver iterations a step, 3–60. NeDO's own examples use between 5 and 40; more takes longer |
 | `substeps` | 12 | Solver steps between two frames, 2–60. 12 at 24 fps is close to NeDO's own step of 1/300 s; more for fast motion |
@@ -1736,14 +1735,18 @@ production (see *Its weights* below).
   machine with these, tell the pipeline team (decision 0276 says what changes). The first job
   on a machine compiles Warp's kernels, which takes a few minutes; the job says so.
 - **Its weights:** NeDO's repository holds one checkpoint, `checkpoints/2026-12-05.pt` (462
-  KB). Copy it to storage the farm's machines read and give its path as *NeDO checkpoint*; it
-  is not in this repository and the farm doesn't fetch it. NeDO's code is Apache-2.0, and the
+  KB). It isn't on the form (decision 0283): copy it, renamed, to the farm's weights folder in
+  the bank folder, `<share.dir>/weights/nedo/2026_12_05/nedo_2026_12_05.pt`
+  (`/rdo/bank/comfy_farm/weights/...` at Rodeo), where the definition's `models:` entry says
+  it is (`at`). A job is refused at submit when it isn't there, and a machine that can't read
+  it says so. It is not in this repository and the farm doesn't fetch it; the report names the
+  file and its SHA-256, and says whether it is NeDO's release. NeDO's code is Apache-2.0, and the
   checkpoint was trained on HOOD, ContourCraft and VTO-Dataset data, which rest on SMPL bodies
   and AMASS motion, licensed for research only. So the definition tags it
   `apache-2.0-noncommercial-training-data`, which `production-cleared-licences` doesn't take:
   a production show is refused, and its menus don't list the workflow. Legal says whether such
-  weights can be used on a show; a checkpoint Rodeo trains on its own data is another file to
-  give here, and a new licence tag to review.
+  weights can be used on a show; a checkpoint Rodeo trains on its own data is another folder
+  beside it, a change to the `models:` entry, and a new licence tag to review.
 - **Its gate, on the pilot** (step 7 of *Files that are not images* in `docs/plan.md`): on a
   Linux machine, `env install nedo` passes its check. From Houdini on `rnd`, a garment over a
   body with a few seconds of motion: the cache comes back, **Import outputs** loads it, and it
@@ -3337,7 +3340,12 @@ key in the wrong half is refused with a message saying where it goes.
 
 `class`, `targets`, `limits`, `models`, `eval` and `version` are optional. They are checked
 when the workflow loads. `models` (every weights file the workflow loads, with its licence)
-is what the farm's policy checks licences against (see *Policy*; `models: []` for none).
+is what the farm's policy checks licences against (see *Policy*; `models: []` for none). A
+process's entry may say `at`, where the file is in the farm's weights folder,
+`<share.dir>/weights` (decision 0283): `{file: nedo_2026_12_05.pt, licence: ..., at:
+nedo/2026_12_05/nedo_2026_12_05.pt}`. The manager finds it there when a job is planned (and
+refuses the job if it isn't), and job.json's `weights` gives the run its path on the machine,
+by file. The artist never types it.
 `eval` is the definition's reference job (see *Evals*). `class: batch` makes a process
 definition's jobs batch jobs (see *Batch jobs*). The others are not used yet.
 `python tools/manifest_to_process.py workflows/<name>` prints a manifest as a process.yaml

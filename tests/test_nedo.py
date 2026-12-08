@@ -140,7 +140,10 @@ class TheDefinition(unittest.TestCase):
         self.assertEqual((wf.wiring_problems, wf.problems), ([], []))
         self.assertEqual((wf.environment, wf.environments), ("nedo", ["nedo", "geo"]))      # geo: the farm's adapters
         self.assertEqual({k: (f.takes, bool(f.adapt)) for k, f in wf.files.items()},
-                         {"garment": ("geometry", True), "body": ("cache", True), "weights": ("file", False)})
+                         {"garment": ("geometry", True), "body": ("cache", True)})
+        # Its checkpoint isn't the artist's to give: the farm's weights folder holds it (decision 0283).
+        self.assertEqual(wf.weights, {"nedo_2026_12_05.pt": "nedo/2026_12_05/nedo_2026_12_05.pt"})
+        self.assertNotIn("weights", wf.params)
         self.assertEqual(wf.requires["tags"], ["linux"])                    # NeDO runs on Linux only
         head = yaml.safe_load((NEDO / "process.yaml").read_text(encoding="utf-8"))
         self.assertEqual(head["writes"], {"geometry": {"cloth": {"role": "cache", "ext": "usd",
@@ -158,17 +161,39 @@ class TheDefinition(unittest.TestCase):
 
     def test_its_weights_keep_it_on_rnd(self):
         """The checkpoint was trained on research-only data: production refuses it, rnd runs it."""
-        self.assertEqual(self.wf.models, [{"file": "nedo-2026-12-05.pt",
-                                           "licence": "apache-2.0-noncommercial-training-data"}])
+        self.assertEqual(self.wf.models, [{"file": "nedo_2026_12_05.pt",
+                                           "licence": "apache-2.0-noncommercial-training-data",
+                                           "at": "nedo/2026_12_05/nedo_2026_12_05.pt"}])
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         shutil.copy(REPO / "policy.example.yaml", tmp / "policy.yaml")
         known = set(DefinitionRegistry(REPO / "workflows").workflows)
         p = PO.Policy(True, str(tmp / "policy.yaml"), tmp / "policy.json", lambda: known)
-        with self.assertRaisesRegex(PO.Refused, "nedo_cloth can't run for show bri3: it uses nedo-2026-12-05.pt, "
+        with self.assertRaisesRegex(PO.Refused, "nedo_cloth can't run for show bri3: it uses nedo_2026_12_05.pt, "
                                                 "licensed apache-2.0-noncommercial-training-data"):
             p.check("nedo_cloth", "bri3", self.wf.models)
         p.check("nedo_cloth", "rnd", self.wf.models)
+
+    def test_where_its_weights_are_is_checked(self):
+        """models: `at` (decision 0283): a file inside the farm's weights folder, written with /,
+        and the file the entry is for."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for at, why in (
+                ("/rdo/bank/comfy_farm/weights/nedo_2026_12_05.pt", "`at` is a file inside the farm's weights folder"),
+                ("nedo\\2026_12_05\\nedo_2026_12_05.pt", "`at` is a file inside the farm's weights folder"),
+                ("../nedo/nedo_2026_12_05.pt", "`at` is a file inside the farm's weights folder"),
+                ("nedo/2026_12_05/", "`at` is a file inside the farm's weights folder"),
+                ("", "`at` is where it is in the farm's weights folder, e.g. nedo/2026_12_05/nedo_2026_12_05.pt"),
+                ("nedo/2026_12_05/other.pt", "`at` names other.pt, and the entry is for nedo_2026_12_05.pt: the same "
+                                             "file")):
+            with self.subTest(at=at):
+                folder = tmp / f"case{len(list(tmp.iterdir()))}"
+                shutil.copytree(NEDO, folder)
+                head = yaml.safe_load((folder / "process.yaml").read_text(encoding="utf-8"))
+                head["models"][0]["at"] = at
+                (folder / "process.yaml").write_text(yaml.safe_dump(head, sort_keys=False), encoding="utf-8")
+                self.assertIn(f"models: nedo_2026_12_05.pt: {why}", " | ".join(ProcessDefinition(folder).problems))
 
     def test_nedos_own_files_are_as_its_commit_has_them(self):
         for name, digest in UPSTREAM.items():
@@ -295,7 +320,8 @@ class TheScene(unittest.TestCase):
                         "fps": 30, **params},
              "files": {"garment": {"arrays": str(run / "inputs" / "garment.npz")},
                        "body": {"arrays": str(run / "inputs" / "body.npz")},
-                       "weights": {"files": [str(self.tmp / "nedo.pt")]}},
+                       },
+             "weights": {"nedo_2026_12_05.pt": str(self.tmp / "nedo.pt")},
              "writes": {"geometry": {"outputs": {"cloth": {"path": str(run / "out" / "p_cloth.npz")}}},
                         "file": {"dir": str(run / "out"), "prefix": "p_file", "ext": "json"}},
              "events": str(run / "events.jsonl"), "result": str(run / "result.json"), "cancel": str(run / "cancel")}
@@ -424,7 +450,9 @@ class TheScene(unittest.TestCase):
                       self.refused(garment={"points": bad, "faces": self.quads, "triangles": self.triangles}))
         run = self.job()
         os.remove(self.tmp / "nedo.pt")
-        self.assertIn("The NeDO checkpoint isn't there as this machine sees it", self.go(run)[1]["error"])
+        self.assertEqual(self.go(run)[1]["error"], "The farm gave this run no nedo_2026_12_05.pt it can read: the "
+                                                   "manager and this machine run different versions of the farm's "
+                                                   "code. Update both.")
         self.assertFalse((run / "sim").exists())
 
     def test_a_body_with_no_rate_takes_the_forms(self):
@@ -506,8 +534,15 @@ class WithNedo(WithGeo):
         for n in range(3):
             (geo / f"body.{1001 + n}.obj").write_text(
                 f"v {n} 0 0\nv {10 + n} 0 0\nv {n} 0 10\nf 1 2 3\n", encoding="utf-8")
-        (geo / "nedo.pt").write_bytes(b"good")
+        # NeDO's checkpoint, in the farm's weights folder in its bank folder (decision 0283).
+        self.checkpoint = Path(self.root, "bank/weights/nedo/2026_12_05/nedo_2026_12_05.pt")
+        self.checkpoint.parent.mkdir(parents=True)
+        self.checkpoint.write_bytes(b"good")
         self.at = "/rdo/shows/rnd/.published/abc/abc_0010/geo"
+
+    def setUp(self):
+        super().setUp()
+        self.farm.cfg.share.dir = str(Path(self.root, "bank"))
 
 
 @unittest.skipIf(Agent is None, "the agent needs httpx and websockets")
@@ -521,8 +556,7 @@ class ThroughTheFarm(WithNedo):
         from pxr import Usd, UsdGeom
         self.farm.cfg.geometry.scene_unit = 0.1
         job = self.farm.submit("nedo_cloth", {"garment": f"{self.at}/skirt.obj",
-                                              "body": f"{self.at}/body.%04d.obj 1001-1003",
-                                              "weights": f"{self.at}/nedo.pt", "substeps": 4}, "ann")
+                                              "body": f"{self.at}/body.%04d.obj 1001-1003", "substeps": 4}, "ann")
         row = self.done(job)
         self.assertEqual(row["warnings"], [])
         self.assertEqual(sorted(os.listdir(row["output_dir"])), ["skirt.nedo_v001.cloth.usd", "skirt.nedo_v001.json"])
@@ -561,8 +595,7 @@ class ThroughTheFarm(WithNedo):
             UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("name", Sdf.ValueTypeNames.StringArray, "constant").Set([name])
         stage.GetRootLayer().Save()
         job = self.farm.submit("nedo_cloth", {"garment": f"{self.at}/layers.usda",
-                                              "body": f"{self.at}/body.%04d.obj 1001-1003",
-                                              "weights": f"{self.at}/nedo.pt", "substeps": 4}, "ann")
+                                              "body": f"{self.at}/body.%04d.obj 1001-1003", "substeps": 4}, "ann")
         row = self.done(job)
         [cloth] = next(a for a in row["outputs"]["artifacts"] if a.get("outputs"))["outputs"]
         self.assertEqual((cloth["points"], cloth["faces"], cloth["prims"], cloth["meters_per_unit"]), (8, 2, 2, 0.1))
@@ -577,18 +610,52 @@ class ThroughTheFarm(WithNedo):
             first = outer.GetPointsAttr().Get(Usd.TimeCode(frame))[0]
             self.assertEqual([round(x, 4) for x in first], [float(n), round(10 - 0.1 * n, 4), 1.0])
 
+    def test_its_checkpoint_comes_from_the_farms_weights_folder(self):
+        """Decision 0283: the job names it, the run loads it and its report and provenance say
+        which. Not there as the manager sees it: refused before a machine takes the job. Not
+        there as the machine sees it: the job fails with where it looked."""
+        from comfyfarm.fileio.errors import SequenceError
+        self.farm.cfg.provenance.enabled = True
+        given = {"garment": f"{self.at}/skirt.obj", "body": f"{self.at}/body.%04d.obj 1001-1003", "substeps": 4}
+        job = self.farm.submit("nedo_cloth", given, "ann")
+        self.assertEqual(list(job["info"]["weights"]), ["nedo_2026_12_05.pt"])
+        self.assertTrue(os.path.samefile(job["info"]["weights"]["nedo_2026_12_05.pt"], self.checkpoint))
+        row = self.done(job)
+        report = json.loads(Path(row["output_dir"], "skirt.nedo_v001.json").read_text())
+        self.assertEqual(report["checkpoint"]["file"], "nedo_2026_12_05.pt")
+        doc = json.loads(Path(row["outputs"]["provenance"]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["inputs"]["weights"], job["info"]["weights"])
+        # Gone from the machine after the job was queued: the job fails, saying where it looked.
+        job = self.farm.submit("nedo_cloth", given, "ann")
+        self.checkpoint.rename(self.checkpoint.with_suffix(".away"))
+        self.beat()
+        self.until(lambda: self.store.get(job["id"])["status"] == "failed", what="the job to fail")
+        self.assertIn("gpu1 can't read nedo_cloth's weights, nedo_2026_12_05.pt: ", self.store.get(job["id"])["error"])
+        self.assertIn("isn't there as this machine sees it. Check that the machine has the farm's bank folder.",
+                      self.store.get(job["id"])["error"])
+        # Not there as the manager sees it, or no bank folder at all: refused at submit.
+        with self.assertRaises(SequenceError) as said:
+            self.farm.plan("nedo_cloth", given)
+        where = job["info"]["weights"]["nedo_2026_12_05.pt"]
+        self.assertEqual(str(said.exception), f"NeDO cloth simulation needs its weights, nedo_2026_12_05.pt, at "
+                                              f"{where} in the farm's weights folder, and it isn't there. The farm's "
+                                              f"admin copies it there (README, nedo_cloth).")
+        self.farm.cfg.share.dir = ""
+        with self.assertRaisesRegex(SequenceError, "NeDO cloth simulation loads its weights from the farm's weights "
+                                                   "folder, which is in the farm's bank folder, and this farm has "
+                                                   "none: set share.dir in the manager's config.yaml."):
+            self.farm.plan("nedo_cloth", given)
+
     def test_the_forms_summary_names_the_report_and_the_cache(self):
         s = self.farm.plan_summary(self.farm.plan("nedo_cloth", {"garment": f"{self.at}/skirt.obj",
-                                                                 "body": f"{self.at}/body.%04d.obj 1001-1003",
-                                                                 "weights": f"{self.at}/nedo.pt"}))
+                                                                 "body": f"{self.at}/body.%04d.obj 1001-1003"}))
         self.assertEqual([(a["kind"], a["name"]) for a in s["artifacts"]],
                          [("file", "skirt.nedo_v001*.json"), ("cache", "skirt.nedo_v001.cloth.usd")])
 
     def test_a_run_nedo_fails_fails_the_job_with_its_reason(self):
-        Path(self.root, "shows/rnd/.published/abc/abc_0010/geo/nedo.pt").write_bytes(b"oom")
+        self.checkpoint.write_bytes(b"oom")
         job = self.farm.submit("nedo_cloth", {"garment": f"{self.at}/skirt.obj",
-                                              "body": f"{self.at}/body.%04d.obj 1001-1003",
-                                              "weights": f"{self.at}/nedo.pt"}, "ann")
+                                              "body": f"{self.at}/body.%04d.obj 1001-1003"}, "ann")
         self.beat()
         self.until(lambda: self.store.get(job["id"])["status"] in ("done", "failed"), what="the job to end")
         row = self.store.get(job["id"])
