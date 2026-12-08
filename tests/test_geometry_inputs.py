@@ -365,6 +365,44 @@ class TheScript(unittest.TestCase):
                 _said, x = self.read(takes, *files, **more)
                 self.assertEqual([k for k in x if k.startswith("prim")], [])
 
+    def test_pins_as_vellum_names_them(self):
+        """Decision 0284: a `pintoanimation` primvar a point, as Houdini writes Vellum's point
+        attribute, comes in the arrays beside the points. A mesh that says none gives 0s, a value
+        for the whole mesh is every point's, and one given a face is said and left out."""
+        np, Sdf, UsdGeom = self.np, self.Sdf, self.UsdGeom
+        tri = [[0, 1, 2]]
+
+        def pins(prim, kind, interpolation, values):
+            UsdGeom.PrimvarsAPI(prim).CreatePrimvar("pintoanimation", kind, interpolation).Set(values)
+        stage = self.stage("pinned.usd", unit=0.1)
+        pins(self.mesh(stage, "/cloth/a", [[0, 0, 0], [1, 0, 0], [0, 1, 0]], tri), Sdf.ValueTypeNames.IntArray,
+             "vertex", [1, 0, 1])
+        self.mesh(stage, "/cloth/b", [[0, 0, 1], [1, 0, 1], [0, 1, 1]], tri)
+        pins(self.mesh(stage, "/cloth/c", [[0, 0, 2], [1, 0, 2], [0, 1, 2]], tri), Sdf.ValueTypeNames.FloatArray,
+             "constant", [1.0])
+        pins(self.mesh(stage, "/cloth/d", [[0, 0, 3], [1, 0, 3], [0, 1, 3]], tri), Sdf.ValueTypeNames.IntArray,
+             "uniform", [1])
+        said, a = self.read("geometry", self.save(stage))
+        self.assertEqual((a["pintoanimation"].dtype, a["pintoanimation"].tolist()),
+                         (np.float32, [1, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0]))
+        self.assertEqual((said["points"], said["pinned"]), (12, 5))
+        self.assertEqual(said["notes"], ["/cloth/d's pintoanimation is given a face, not a point, so none of its "
+                                         "points is pinned: make it a point attribute"])
+        # A cache: its pins as its first frame has them.
+        stage = self.stage("pinned_cache.usd", unit=0.1, frames=(1001, 1002))
+        body = self.mesh(stage, "/body", at=1001)
+        body.GetPointsAttr().Set(self.Vt.Vec3fArray.FromNumpy(self.points + 1), 1002)
+        pins(body, Sdf.ValueTypeNames.IntArray, "vertex", [1, 1, 0, 0, 0, 0, 0, 0])
+        said, c = self.read("cache", self.save(stage))
+        self.assertEqual((said["frames"], said["pinned"], c["pintoanimation"].tolist()),
+                         (2, 2, [1, 1, 0, 0, 0, 0, 0, 0]))
+        # None said: none in the arrays, and nothing said of them.
+        stage = self.stage("plain.usd", unit=0.1)
+        self.mesh(stage, "/m")
+        said, plain = self.read("geometry", self.save(stage))
+        self.assertNotIn("pintoanimation", plain)
+        self.assertNotIn("pinned", said)
+
     def test_faces_the_other_way_round_are_turned(self):
         """A left-handed mesh's faces, and a mirrored mesh's, go clockwise seen from outside as
         the file has them: in the arrays every face goes counter-clockwise."""

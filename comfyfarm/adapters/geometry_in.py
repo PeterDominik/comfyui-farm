@@ -25,6 +25,9 @@ always in metres, Y up and right-handed, whatever the file's unit and up axis:
                 with `face_counts`; counter-clockwise seen from outside. None: a point cloud
     triangles   (triangles, 3): the same faces cut into triangles, for a process that wants those
     colors      (points, 3), 0 to 1, when every point of the file has one
+    pintoanimation  (points,): how pinned each point is, as Vellum names it (1 pinned, 0 free),
+                when a USD's mesh says it (a `pintoanimation` primvar, decision 0284); a mesh
+                of the file that says none gives 0s
     frames      (frames,): a cache's frame numbers
     fps         a number, when the file says one
 
@@ -70,6 +73,7 @@ READS = {"geometry": USD + ("obj", "ply", "glb"), "cache": USD + ("obj", "ply"),
 WIDTH = 1920.0                          # the image a USD camera's lens is said for: it names none
 Z_UP = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])     # a Z-up world's (x, y, z) as Y-up's
 GB = 2 ** 30
+PINS = "pintoanimation"                 # Vellum's point attribute for a pinned point, as a USD primvar (0284)
 
 
 class AdaptError(ValueError):
@@ -92,9 +96,11 @@ class Read:
     """One frame of geometry as a file has it: points in the file's own unit and up axis
     turned to metres and Y up by `settle`."""
 
-    def __init__(self, points, counts=None, indices=None, colors=None, prims=None):
+    def __init__(self, points, counts=None, indices=None, colors=None, prims=None, pins=None):
         self.points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
         self.prims = prims                      # [(a USD prim's path, how many of the points are its)]
+        self.pins = pins                        # (points,) float32: each point's pintoanimation, or None
+        self.notes: list[str] = []
         self.counts = self.indices = None
         if counts is not None and len(counts):
             counts = np.asarray(counts, dtype=np.int32).reshape(-1)
@@ -115,6 +121,7 @@ class Source:
         self.unit, self.unit_from, self.up, self.fps, self.prims = unit, unit_from, up, fps, prims
         self.said = said                        # the unit the file says, where the studio's was taken instead
         self.frame: float | None = None         # the frame one frame of a moving file was read at
+        self.notes: list[str] = []              # what the artist should know of how it was read
 
 
 def settle(points: np.ndarray, source: Source) -> np.ndarray:
@@ -265,6 +272,29 @@ def _colors(prim, count: int, time):
     return rgb if len(rgb) == count and primvar.GetInterpolation() in ("vertex", "varying") else None
 
 
+def _pins(prim, count: int, time) -> tuple[np.ndarray | None, str | None]:
+    """How pinned each point is (a `pintoanimation` primvar, as Vellum names the point
+    attribute), or None when the prim says nothing of it. A value for the whole mesh is every
+    point's. One said per face is no point's: left out, with a note that says so."""
+    from pxr import UsdGeom
+    primvar = UsdGeom.PrimvarsAPI(prim).GetPrimvar(PINS)
+    value = primvar.ComputeFlattened(time) if primvar and primvar.HasValue() else None
+    if value is None or not len(value):
+        return None, None
+    try:
+        pins = np.array(value, dtype=np.float32).reshape(-1)
+    except (TypeError, ValueError):
+        return None, f"{prim.GetPath()}'s {PINS} isn't a number, so none of its points is pinned"
+    if primvar.GetInterpolation() == UsdGeom.Tokens.constant and len(pins) == 1:
+        return np.repeat(pins, count), None
+    if len(pins) == count and primvar.GetInterpolation() in (UsdGeom.Tokens.vertex, UsdGeom.Tokens.varying):
+        return pins, None
+    given = {UsdGeom.Tokens.uniform: "a face", UsdGeom.Tokens.faceVarying: "a face corner (a vertex attribute in "
+             "Houdini)"}.get(primvar.GetInterpolation(), f"as {len(pins)} values for {count} points")
+    return None, (f"{prim.GetPath()}'s {PINS} is given {given}, not a point, so none of its points is pinned: make "
+                  f"it a point attribute")
+
+
 # USD's shapes given by their size alone: no points, no faces (Houdini's Cone, Sphere, Cube LOPs write them).
 SIZED = ("Cube", "Sphere", "Cone", "Cylinder", "Capsule", "Plane", "Cylinder_1", "Capsule_1")
 
@@ -337,6 +367,7 @@ class Shapes:
         colours, which a cache reads once."""
         time = self.Usd.TimeCode.Default() if frame is None else self.Usd.TimeCode(float(frame))
         points, counts, indices, colors, offset, parts = [], [], [], [], 0, []
+        pins, notes = [], []
         for prim in self.prims:
             p = self.UsdGeom.PointBased(prim).GetPointsAttr().Get(time)
             if p is None or not len(p):
@@ -362,16 +393,26 @@ class Shapes:
                 indices.append(i + offset)
             if whole:
                 colors.append(_colors(prim, len(local), time))
+                pinned, note = _pins(prim, len(local), time)
+                pins.append((pinned, len(local)))
+                if note:
+                    notes.append(note)
             offset += len(local)
         if not points:
             raise AdaptError(f"{_name(self.path)}: its geometry has no points" +
                              ("" if frame is None else f" at frame {frame:g}"))
         rgb = np.concatenate(colors) if colors and all(c is not None for c in colors) else None
+        # Pins when a mesh says them: a mesh that says none pins nothing.
+        said = None
+        if any(p is not None for p, _n in pins):
+            said = np.concatenate([p if p is not None else np.zeros(n, dtype=np.float32) for p, n in pins])
         # Where each point came from, for a result written back to the same prims: not when one
         # is in an instance, since a layer over the file can't change what an instance holds.
         where = None if any(p.IsInstanceProxy() for p in self.prims) else parts
-        return Read(np.concatenate(points), np.concatenate(counts) if counts else None,
-                    np.concatenate(indices) if indices else None, rgb, where)
+        read = Read(np.concatenate(points), np.concatenate(counts) if counts else None,
+                    np.concatenate(indices) if indices else None, rgb, where, said)
+        read.notes = notes
+        return read
 
 
 def _stage_frames(stage) -> list[int] | None:
@@ -452,6 +493,13 @@ def placed(read: Read, source: Source, path: str) -> dict:
             "prims_up": np.array(source.up)}
 
 
+def _pinned(read: Read, source: Source) -> dict:
+    """The points' pins, when a mesh says them (decision 0284), and what the artist should
+    know of the ones that couldn't be read."""
+    source.notes += read.notes
+    return {} if read.pins is None else {PINS: read.pins.astype(np.float32)}
+
+
 def geometry(i: dict, scene_unit: float | None, max_gb: float | None,
              studio_unit: bool = False) -> tuple[dict, Source, list[int] | None]:
     """A geometry file, or a cache, as arrays, with what its file said and its frames."""
@@ -460,7 +508,7 @@ def geometry(i: dict, scene_unit: float | None, max_gb: float | None,
         read, source = _one_frame(files[0], scene_unit, None, studio_unit)
         _too_large(1, len(read.points), max_gb, _name(files[0]))
         arrays = {"points": settle(read.points, source).astype(np.float32), **_faces(read),
-                  **placed(read, source, files[0])}
+                  **placed(read, source, files[0]), **_pinned(read, source)}
         if read.colors is not None:
             arrays["colors"] = read.colors
         return arrays, source, None
@@ -508,6 +556,7 @@ def geometry(i: dict, scene_unit: float | None, max_gb: float | None,
     arrays = {"points": points, **_faces(first), "frames": np.array(frames, dtype=np.int32)}
     if not numbers:                             # one USD: a file a frame has no one file to go back to
         arrays.update(placed(first, source, files[0]))
+    arrays.update(_pinned(first, source))       # as the first frame says them
     if first.colors is not None:
         arrays["colors"] = first.colors
     return arrays, source, frames
@@ -603,6 +652,8 @@ def adapt(i: dict, scene_unit: float | None, max_gb: float | None, studio_unit: 
             read["triangles"] = int(len(arrays["triangles"]))
         if "colors" in arrays:
             read["colors"] = True
+        if PINS in arrays:
+            read["pinned"] = int((arrays[PINS] >= 0.5).sum())     # the points a pin holds, as a process counts them
     if source.fps:
         arrays["fps"] = np.float64(source.fps)
         read["fps"] = source.fps
@@ -613,7 +664,7 @@ def adapt(i: dict, scene_unit: float | None, max_gb: float | None, studio_unit: 
     read.update(takes=takes, meters_per_unit=source.unit, unit_from=source.unit_from, up_axis=source.up)
     if source.said is not None:
         read["file_meters_per_unit"] = source.said      # what it says, set aside for the studio's unit
-    notes = []
+    notes = list(source.notes)
     name = _name(i["files"][0])
     if source.unit_from == "file" and scene_unit and abs(source.unit - scene_unit) > 1e-9 * scene_unit:
         notes.append(f"{name} says {_unit_text(source.unit)} and the studio's scenes are {scene_unit:g} m a unit: "

@@ -7,7 +7,8 @@ selected node and fills in the path:
 
   a SOP, or a geo object (its display SOP)   its polygons, or its points when it has none, in
                                              world space: one frame for geometry, the playbar's
-                                             frames for a cache
+                                             frames for a cache; its colours (Cd) and its pins
+                                             (Vellum's pintoanimation, decision 0284) come along
   a camera object                            its place and lens over the playbar's frames
   a LOP                                      its stage as it stands, for geometry or a cache; its
                                              one camera, for a camera
@@ -35,6 +36,7 @@ import time
 FOLDER = "comfyfarm"            # beside the scene file
 EXPORTS = ("geometry", "cache", "camera")       # what an input takes that a node can be exported for
 MOVING = ("cache", "camera")                    # exported over the playbar's frames
+PINS = "pintoanimation"         # Vellum's point attribute for a pinned point: the farm reads it (decision 0284)
 
 
 class ExportError(ValueError):
@@ -75,11 +77,13 @@ def _stage(path: str, frames: list, fps: float):
 
 
 def write_geometry(path: str, name: str, frames: list, fps: float, points_at, counts=None, indices=None,
-                   colors=None) -> dict:
+                   colors=None, pins=None) -> dict:
     """One Mesh at /<name> (Points, with no faces), its points as `points_at(frame)` gives them
     ((N, 3) floats): keyed on each of several frames, a plain value for one. `counts` and
     `indices` are the faces as Houdini has them, wound clockwise, which the file says
-    (leftHanded), as Houdini's own USD does. Returns {points, faces, frames}.
+    (leftHanded), as Houdini's own USD does. `pins`, a number a point (ints or floats, as the
+    attribute is), is written as a `pintoanimation` primvar a point, as Houdini's own USD
+    writes a point attribute. Returns {points, faces, frames}, and `pinned` with pins.
 
     ExportError when the number of points changes from one frame to the next: a cache keeps
     its points (the farm reads it as one block, decision 0273)."""
@@ -112,8 +116,18 @@ def write_geometry(path: str, name: str, frames: list, fps: float, points_at, co
     if colors is not None and len(colors) == number:
         shown = prim.CreateDisplayColorPrimvar(UsdGeom.Tokens.vertex)
         shown.Set(Vt.Vec3fArray.FromNumpy(np.ascontiguousarray(colors, dtype=np.float32).reshape(-1, 3)))
+    what = {"points": number, "faces": faces, "frames": len(frames)}
+    if pins is not None and len(pins) == number:
+        from pxr import Sdf
+        pins = np.asarray(pins).reshape(-1)
+        whole = pins.dtype.kind in "iub"
+        primvar = UsdGeom.PrimvarsAPI(prim).CreatePrimvar(
+            PINS, Sdf.ValueTypeNames.IntArray if whole else Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.vertex)
+        primvar.Set(Vt.IntArray.FromNumpy(pins.astype(np.int32)) if whole
+                    else Vt.FloatArray.FromNumpy(pins.astype(np.float32)))
+        what["pinned"] = int((pins >= 0.5).sum())
     stage.GetRootLayer().Save()
-    return {"points": number, "faces": faces, "frames": len(frames)}
+    return what
 
 
 def write_camera(path: str, name: str, frames: list, fps: float, matrix_at, focal_at, aperture: tuple,
@@ -197,7 +211,8 @@ def said(what: dict) -> str:
     """What was exported, in a few words, for the panel's message line."""
     parts = []
     for key, one, many in (("meshes", "mesh", "meshes"), ("clouds", "point cloud", "point clouds"),
-                           ("points", "point", "points"), ("faces", "face", "faces"), ("frames", "frame", "frames")):
+                           ("points", "point", "points"), ("faces", "face", "faces"), ("frames", "frame", "frames"),
+                           ("pinned", "pinned", "pinned")):
         n = what.get(key)
         if n and not (key == "frames" and n == 1):
             parts.append(f"{n:,} {one if n == 1 else many}")
@@ -287,6 +302,22 @@ def topology(geo) -> tuple:
     return counts, indices, others
 
 
+def _pins(geo):
+    """The geometry's pins, Vellum's `pintoanimation` point attribute, as Houdini holds it (an
+    int, or a float), at the first frame: None when it has none."""
+    import numpy as np
+    hou = _hou()
+    attrib = geo.findPointAttrib(PINS)
+    if attrib is None:
+        return None
+    if attrib.size() != 1 or attrib.dataType() not in (hou.attribData.Int, hou.attribData.Float):
+        raise ExportError(f"its {PINS} point attribute isn't one number a point (Vellum's is an int, 1 for a pinned "
+                          f"point): fix it, or remove it if it isn't for pins")
+    if attrib.dataType() == hou.attribData.Int:
+        return np.frombuffer(geo.pointIntAttribValuesAsString(PINS), dtype=np.int32)
+    return np.frombuffer(geo.pointFloatAttribValuesAsString(PINS), dtype=np.float32)
+
+
 def export_sop(sop, path: str, frames: list, fps: float) -> dict:
     """A SOP's polygons (its points alone when it has no primitive) written as USD."""
     import numpy as np
@@ -304,7 +335,8 @@ def export_sop(sop, path: str, frames: list, fps: float) -> dict:
     colors = None
     if geo.findPointAttrib("Cd") is not None:
         colors = np.frombuffer(geo.pointFloatAttribValuesAsString("Cd"), dtype=np.float32).reshape(-1, 3)
-    what = write_geometry(path, sop.name(), frames, fps, lambda frame: _points(sop, frame), counts, indices, colors)
+    what = write_geometry(path, sop.name(), frames, fps, lambda frame: _points(sop, frame), counts, indices, colors,
+                          _pins(geo))
     if others:
         what["left_out"] = ", ".join(f"{n} {name}" for name, n in sorted(others.items()))
     return what
