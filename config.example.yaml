@@ -173,9 +173,12 @@ provenance:
 # Geometry a job writes: cameras, point clouds, meshes and caches (README, Geometry outputs;
 # decisions 0263, 0265). scene_unit is how many metres one unit of the studio's scenes is. A
 # job is told it, and a file that says another unit gets a warning with the scale to load it
-# at. Left out: nothing is compared.
+# at. Left out: nothing is compared. usd_unit is the unit a USD a job is given is read in
+# (decision 0279): file, the one it says (metersPerUnit), else scene_unit; studio, scene_unit
+# whatever it says. Houdini's USD ROP says 1 m a unit of a decimetre scene, so Rodeo says studio.
 # geometry:
 #   scene_unit: 0.1        # Rodeo's scenes: 1 unit = 1 decimetre
+#   usd_unit: studio       # file unless set; studio needs scene_unit
 
 # The farm's policy (README, Policy; decisions 0007, 0043): show rules in policy.yaml (start
 # from policy.example.yaml), read from the bank folder and checked when a job is planned. A
