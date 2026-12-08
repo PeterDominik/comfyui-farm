@@ -35,6 +35,26 @@ class Knob:
         self._v, self.from_user_text = v, True
 
 
+class SceneView:
+    """A ReadGeo's scene_view knob: the items of its file, those loaded and those shown. A node
+    made from Python loads none of them (Peter's import, 7 December)."""
+
+    def __init__(self, items):
+        self.all, self.imported, self.selected = list(items), [], []
+
+    def getAllItems(self):  # noqa: N802
+        return list(self.all)
+
+    def getImportedItems(self):  # noqa: N802
+        return list(self.imported)
+
+    def setImportedItems(self, items):  # noqa: N802
+        self.imported = list(items)
+
+    def setSelectedItems(self, items):  # noqa: N802
+        self.selected = list(items)
+
+
 class Node:
     def __init__(self, cls, name, x=0, y=0, **knobs):
         self._cls, self._name, self._x, self._y = cls, name, x, y
@@ -69,6 +89,9 @@ class Node:
     def setName(self, name):  # noqa: N802
         self._name = name
 
+    def forceValidate(self):  # noqa: N802
+        self.validated = True
+
 
 def fake_nuke(nodes, first=1001, last=1100, version=15):
     n = types.ModuleType("nuke")
@@ -86,6 +109,8 @@ def fake_nuke(nodes, first=1001, last=1100, version=15):
     def maker(cls):
         def make(**kw):
             node = Node(cls, f"{cls}{len(nodes) + 1}", **kw)
+            if cls == "ReadGeo2" and str(kw.get("file", "")).endswith(".usd"):
+                node._knobs["scene_view"] = SceneView(["/geo", "/geo/mesh"])     # a USD's items, none loaded
             nodes.append(node)
             return node
         return make
@@ -417,6 +442,11 @@ class NukeHelpers(unittest.TestCase):
         self.assertEqual(read["file"].value(), f"{base}.%04d.exr")
         self.assertEqual(fake.pasted, [f"{base}.camera.nk"])                     # its script, not its USD
         self.assertEqual(geo["file"].value(), f"{base}.mesh.usd")
+        # Every item of the USD loaded and shown, as Nuke's own load dialog does: made from Python,
+        # a ReadGeo holds the file and loads nothing of it (Peter's import, 7 December).
+        view = geo["scene_view"]
+        self.assertEqual((view.imported, view.selected, geo.validated), (["/geo", "/geo/mesh"], ["/geo", "/geo/mesh"],
+                                                                         True))
         self.assertEqual([n["label"].value() for n in got["nodes"]],
                          ["comfyfarm a1b2c3d4\nda3_shot_camera", "comfyfarm a1b2c3d4\ncamera", "comfyfarm a1b2c3d4\nmesh"])
         self.assertEqual([(n.xpos(), n.ypos()) for n in got["nodes"]], [(220, 200), (340, 200), (460, 200)])
@@ -429,6 +459,26 @@ class NukeHelpers(unittest.TestCase):
                          "(this Nuke reads no .ply file; Nuke 17's GeoImport does, and Houdini).")
         again = nk.import_outputs(job)                                           # nothing is made twice
         self.assertEqual((again["nodes"], len(nodes), len(fake.pasted)), (got["nodes"], 4, 1))
+
+    def test_a_readgeo_made_before_loads_its_items_and_one_the_artist_chose_is_left(self):
+        """A ReadGeo the import made before it loaded items (holding the file, nothing loaded) is
+        loaded when Import outputs is pressed again; one the artist has picked items in is not."""
+        nodes = []
+        nk, _ = self.load(nodes)
+        job, base = self.shot_camera_job(info={})
+        empty = Node("ReadGeo2", "ReadGeo1", file=f"{base}.mesh.usd")
+        empty._knobs["scene_view"] = SceneView(["/geo", "/geo/mesh", "/geo/proxy"])
+        nodes.append(empty)
+        got = nk.import_outputs(job)
+        self.assertIn(empty, got["nodes"])
+        self.assertEqual(empty["scene_view"].imported, ["/geo", "/geo/mesh", "/geo/proxy"])
+        empty["scene_view"].imported = ["/geo/mesh"]                 # the artist's own pick
+        nk.import_outputs(job)
+        self.assertEqual(empty["scene_view"].imported, ["/geo/mesh"])
+        obj = done_job(outputs={"geometry": {"outputs": [                 # an OBJ's ReadGeo has no scenegraph to load
+            {"name": "mesh", "role": "mesh", "ext": "obj", "file": "/o/c.mesh.obj"}]}})
+        node, = nk.import_outputs(obj)["nodes"]
+        self.assertNotIn("scene_view", node.knobs())
 
     def test_nuke_17_reads_the_point_cloud_too(self):
         nodes = []

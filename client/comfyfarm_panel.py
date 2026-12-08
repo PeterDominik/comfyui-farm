@@ -1904,8 +1904,9 @@ if QtWidgets is not None:
             try:
                 return host.import_outputs(job, near=self.model.sources.get(job["id"]))
             except Exception as e:   # noqa: BLE001 - the DCC's own errors, of any kind
-                host.log(f"[comfyfarm] Import outputs failed for {job.get('short_id')}: {e!r}")
-                unread = [(i, f"the import stopped: {e}") for i in farm.outputs_of(job)]
+                said = farm.error_text(e)
+                host.log(f"[comfyfarm] Import outputs failed for {job.get('short_id')}: {type(e).__name__}: {said}")
+                unread = [(i, f"the import stopped: {said}") for i in farm.outputs_of(job)]
                 return {"nodes": [], "imported": [], "skipped": unread}
 
         def _import(self, job):
