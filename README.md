@@ -3712,7 +3712,9 @@ params:
   comes out the wrong size and nothing else can tell.
 - **A file the farm can't read fails the job** before the command starts, with what is wrong
   for the artist: *The farm couldn't read Garment: garment.usd holds no mesh and no points the
-  farm reads*. An input may be at most 8 GB as arrays (200 frames of a million points are 2.2).
+  farm reads*, with what it holds instead and what to do. A USD shape given by its size alone
+  (a Cone, Sphere, Cube, Cylinder or Capsule, as Solaris's shape LOPs write them) has no points
+  or faces, so it is refused like curves and volumes: make it a polygon mesh in SOPs first. An input may be at most 8 GB as arrays (200 frames of a million points are 2.2).
 - **The arrays are the run's alone:** they sit in the run's folder and are removed when it
   ends, however it ended.
 - **The `geo` environment** is needed on the machine, as for an output the farm writes: a

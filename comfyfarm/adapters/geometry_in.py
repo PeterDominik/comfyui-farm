@@ -248,6 +248,47 @@ def _colors(prim, count: int, time):
     return rgb if len(rgb) == count and primvar.GetInterpolation() in ("vertex", "varying") else None
 
 
+# USD's shapes given by their size alone: no points, no faces (Houdini's Cone, Sphere, Cube LOPs write them).
+SIZED = ("Cube", "Sphere", "Cone", "Cylinder", "Capsule", "Plane", "Cylinder_1", "Capsule_1")
+
+
+def refusal(stage, name: str) -> str:
+    """Why a stage has nothing the farm reads, said with what it does hold and what to do: a
+    Cone from Solaris is a shape with no points, curves are curves, a mesh may be hidden."""
+    from pxr import Usd, UsdGeom
+    said = f"{name} holds no mesh and no points the farm reads (a USD's Mesh and Points prims)"
+    held: dict[str, list[str]] = {}
+    left_out = 0
+    for prim in stage.Traverse(Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)):
+        if not prim.IsA(UsdGeom.Gprim):
+            continue
+        if prim.IsA(UsdGeom.Mesh) or prim.IsA(UsdGeom.Points):
+            left_out += 1               # _seen() left it out: hidden, a guide or a proxy
+            continue
+        held.setdefault(prim.GetTypeName().replace("_1", ""), []).append(str(prim.GetPath()))
+    if not held:
+        if left_out:
+            return (f"{said}: its meshes are hidden, guides or proxies, which the farm leaves out as a render does. "
+                    f"Make the geometry visible, with its purpose default or render")
+        return f"{said}: it holds no geometry at all"
+    parts = []
+    for kind, paths in held.items():
+        curves = kind.endswith("Curves")
+        if len(paths) == 1:
+            what = "curves" if curves else "a volume" if kind == "Volume" else f"a {kind}"
+            parts.append(f"{what} ({paths[0]})")
+        else:
+            what = "curves" if curves else "volumes" if kind == "Volume" else f"{kind} prims"
+            parts.append(f"{len(paths)} {what} ({paths[0]} and {len(paths) - 1} more)")
+    text = f"{said}: it holds " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1])
+    sized = [k for k in held if k in SIZED]
+    if sized:
+        text += (f". A {' or a '.join(sized)} is a shape USD gives by its size alone, with no points or faces (what "
+                 f"Solaris's {sized[0]} LOP makes)")
+    return (text + ". Make it a polygon mesh before it is exported: in Houdini, polygons in SOPs, brought into "
+                   "Solaris with a SOP Import")
+
+
 class Shapes:
     """The meshes of a stage, or its point clouds when it has no mesh: what they are is read
     once, and where their points are at each frame asked for."""
@@ -260,8 +301,7 @@ class Shapes:
         if not self.prims:
             self.prims = [p for p in _seen(stage, UsdGeom.Points)]
         if not self.prims:
-            raise AdaptError(f"{_name(path)} holds no mesh and no points the farm reads (a USD's Mesh and Points "
-                             f"prims; curves and volumes it doesn't)")
+            raise AdaptError(refusal(stage, _name(path)))
         self.Usd, self.UsdGeom = Usd, UsdGeom
 
     def sampled(self) -> list[float]:

@@ -322,8 +322,31 @@ class TheScript(unittest.TestCase):
         stage = self.stage("curves.usd")
         self.UsdGeom.BasisCurves.Define(stage, "/hair")
         self.assertEqual(self.refused("geometry", self.save(stage)),
-                         "curves.usd holds no mesh and no points the farm reads (a USD's Mesh and Points prims; "
-                         "curves and volumes it doesn't)")
+                         "curves.usd holds no mesh and no points the farm reads (a USD's Mesh and Points prims): it "
+                         "holds curves (/hair). Make it a polygon mesh before it is exported: in Houdini, polygons "
+                         "in SOPs, brought into Solaris with a SOP Import")
+        # Peter's cone.usd of 7 December, as Solaris's Cone LOP and a USD ROP wrote it: a Cone, no points.
+        stage = self.stage("cone.usd", unit=1.0)
+        self.UsdGeom.Xform.Define(stage, "/geo")
+        self.UsdGeom.Cone.Define(stage, "/geo/cone1")
+        self.assertEqual(self.refused("geometry", self.save(stage)),
+                         "cone.usd holds no mesh and no points the farm reads (a USD's Mesh and Points prims): it "
+                         "holds a Cone (/geo/cone1). A Cone is a shape USD gives by its size alone, with no points "
+                         "or faces (what Solaris's Cone LOP makes). Make it a polygon mesh before it is exported: in "
+                         "Houdini, polygons in SOPs, brought into Solaris with a SOP Import")
+        stage = self.stage("shapes.usd")
+        for n in range(3):
+            self.UsdGeom.Sphere.Define(stage, f"/s{n}")
+        self.UsdGeom.BasisCurves.Define(stage, "/hair")
+        self.assertIn("it holds 3 Sphere prims (/s0 and 2 more) and curves (/hair). A Sphere is a shape",
+                      self.refused("geometry", self.save(stage)))
+        stage = self.stage("hidden.usd")
+        self.mesh(stage, "/m")
+        self.UsdGeom.Imageable(stage.GetPrimAtPath("/m")).MakeInvisible()
+        self.assertEqual(self.refused("geometry", self.save(stage)),
+                         "hidden.usd holds no mesh and no points the farm reads (a USD's Mesh and Points prims): its "
+                         "meshes are hidden, guides or proxies, which the farm leaves out as a render does. Make the "
+                         "geometry visible, with its purpose default or render")
         stage = self.stage("bad.usd")
         self.mesh(stage, "/m", faces=[[0, 1, 99]])
         self.assertEqual(self.refused("geometry", self.save(stage)),
@@ -717,7 +740,7 @@ class ThroughTheFarm(Reads):
         row = self.ended(self.farm.submit("geo_read_test", {"geometry": f"{self.at}/empty.usda"}, "ann"))
         self.assertEqual((row["status"], row["error"]), (
             "failed", "The farm couldn't read Geometry: empty.usda holds no mesh and no points the farm reads (a "
-                      "USD's Mesh and Points prims; curves and volumes it doesn't)."))
+                      "USD's Mesh and Points prims): it holds no geometry at all."))
 
     def test_its_eval_on_a_machine(self):
         """Its reference job (decision 0053), as a rollout of geo runs it: the cloth and the camera
