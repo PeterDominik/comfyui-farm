@@ -10,8 +10,9 @@ which is what NeDO works in. This script:
                            for pinned points cloth_vertex_ids, body_vertex_ids, barycentric, local_offset
        scene/body.npz      vertices (frames, points, 3), body_triangles, timestamps
      and a plan.yaml of the job's settings over NeDO's own config.yaml;
-  2. runs NeDO's own entry point on it, unchanged (upstream/infer.py: the solver's package is in
-     the `nedo` environment, pinned to one commit), following its metrics for the job's progress;
+  2. runs NeDO's own entry point on it, unchanged (upstream/infer.py's run_rollout, called by
+     launch.py, which times it: the solver's package is in the `nedo` environment, pinned to
+     one commit), following its metrics for the job's progress;
   3. takes the garment's points at each frame out of NeDO's rollout.npz and leaves them as the
      farm's arrays, with the garment's own faces: the farm writes the USD cache from them
      (decision 0269), in the studio's unit. A report of the solver's numbers goes beside it.
@@ -353,26 +354,63 @@ def why_it_stopped(log: str) -> str:
     return f"NeDO stopped: {last}"
 
 
-def simulate(job: Job, folder: str, weights: str, steps: int, frames: list[int]) -> str:
-    """NeDO's entry point on the scene in `folder`; returns its output folder. Its progress is
-    read off the metrics it writes; a cancel stops it."""
+# What NeDO is doing before it simulates, by the last mark launch.py has made: each a stage of
+# the job, so its timeline says how long each took.
+STARTING = {None: "NeDO is starting: Python, torch, Warp and NeDO loading",
+            "imported": "NeDO is starting: waking the GPU",
+            "gpu": "NeDO is laying out the cloth and the body on the GPU (the first run on a machine compiles "
+                   "its kernels, which takes a few minutes)"}
+
+
+def read_json(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def timings(launched: float, marks: dict, simulated: float | None) -> dict:
+    """Where a run's time went, in seconds: Python starting, its imports, the GPU waking up
+    (together what a new process costs, `start`), NeDO laying out the scene and its
+    simulation (NeDO's own count). Empty when the run never got that far."""
+    at = [launched] + [marks.get(k) for k in ("python", "imported", "gpu", "done")]
+    if any(t is None for t in at) or simulated is None:
+        return {}
+    python, imports, gpu, run = (b - a for a, b in zip(at, at[1:]))
+    return {k: round(v, 1) for k, v in {"python": python, "imports": imports, "gpu": gpu,
+                                        "start": python + imports + gpu, "setup": max(run - simulated, 0.0),
+                                        "simulation": simulated, "total": at[-1] - launched}.items()}
+
+
+def simulate(job: Job, folder: str, weights: str, steps: int, frames: list[int]) -> tuple[str, dict]:
+    """NeDO's entry point on the scene in `folder`; returns its output folder and where the
+    time went (timings()). Its progress is read off the marks launch.py makes and the metrics
+    NeDO writes; a cancel stops it."""
     out = os.path.join(folder, "out")       # NeDO makes it, and refuses one that is there
     log_path = os.path.join(folder, "nedo.log")
-    cmd = [sys.executable, "-u", os.path.join(UPSTREAM, "infer.py"), "--config", os.path.join(folder, "plan.yaml"),
-           "--weights", weights, "--output", out]
-    job.event(progress=0.03, stage="NeDO is starting (the first run on a machine compiles its kernels, which "
-                                   "takes a few minutes)")
-    said = -1
+    marked = os.path.join(folder, "timings.json")
+    cmd = [sys.executable, "-u", os.path.join(HERE, "launch.py"), "--config", os.path.join(folder, "plan.yaml"),
+           "--weights", weights, "--output", out, "--timings", marked, "--upstream", UPSTREAM]
+    said, starting = -1, "-"
 
     def say() -> None:
-        nonlocal said
+        nonlocal said, starting
         row = last_row(os.path.join(out, "metrics.jsonl"))
         if row and row.get("step", 0) != said:
             said = int(row["step"])
             frame = frames[min(said * (len(frames) - 1) // max(steps, 1), len(frames) - 1)]
             job.event(progress=0.05 + 0.85 * min(said / max(steps, 1), 1.0),
                       stage=f"simulating: frame {frame} of {frames[0]}-{frames[-1]}")
+        elif said < 0:
+            marks = read_json(marked)
+            last = next((k for k in ("gpu", "imported") if k in marks), None)
+            if last != starting:
+                starting = last
+                job.event(progress={None: 0.03, "imported": 0.04, "gpu": 0.05}[last], stage=STARTING[last])
 
+    launched = time.time()
     with open(log_path, "wb") as log:
         child = subprocess.Popen(cmd, cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         while child.poll() is None:
@@ -391,7 +429,11 @@ def simulate(job: Job, folder: str, weights: str, steps: int, frames: list[int])
     print(text[-6000:], flush=True)         # into the run's log.txt, which a failed run keeps
     if child.returncode != 0:
         raise Stop(why_it_stopped(text))
-    return out
+    simulated = read_json(os.path.join(out, "result.json")).get("seconds")
+    took = timings(launched, read_json(marked), float(simulated) if isinstance(simulated, (int, float)) else None)
+    if took:
+        print(f"Where the time went (s): {json.dumps(took)}", flush=True)
+    return out, took
 
 
 # ---------------------------------------------------------------- what comes back
@@ -511,7 +553,7 @@ def run(job: Job) -> int:
 
     started = time.monotonic()
     try:
-        out = simulate(job, folder, weights, steps, frames)
+        out, took = simulate(job, folder, weights, steps, frames)
         seconds = time.monotonic() - started
         job.event(progress=0.92, stage="reading what NeDO simulated")
         try:
@@ -562,7 +604,8 @@ def run(job: Job) -> int:
                      "furthest_mm": round(float(far.max()) * 1000, 1)} if pins else {"points": 0},
             "garment": {"points": int(len(kept)), "triangles": int(len(cloth["triangles"]))},
             "body": {"points": int(solid["vertices"].shape[1]), "triangles": int(len(solid["body_triangles"]))},
-            "seconds": round(seconds, 1), "saved_steps": [int(s) for s in saved[[0, -1]]], "worst": worst,
+            "seconds": round(seconds, 1), "timings": took,
+            "saved_steps": [int(s) for s in saved[[0, -1]]], "worst": worst,
             "warnings": job.warnings})
     if job.warnings:
         job.result(warnings=job.warnings)

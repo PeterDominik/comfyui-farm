@@ -51,93 +51,106 @@ UPSTREAM = {"infer.py": "57f03f9c297e4f3e21b2f41ecb8aa8fd7bc1ca83c5b2392d1729628
             "config.yaml": "ec03e87dacf2a5aedc15b710d8910f86d2b89dae9a366ad61a7f20b7d4e815d2",
             "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"}
 
-# The stand-in for NeDO's infer.py. It reads what NeDO reads (plan.yaml over config.yaml, the
-# scene's two .npz) and writes what NeDO writes (rollout.npz, metrics.jsonl, result.json). The
+# The stand-in for NeDO's infer.py, with its run_rollout as launch.py calls it. It reads what NeDO
+# reads (plan.yaml over config.yaml, the scene's two .npz) and writes what NeDO writes
+# (rollout.npz, metrics.jsonl, result.json with the simulation's seconds). The
 # cloth follows the body's first point and sinks 1 cm a frame; a point attached to the body goes
 # where NeDO's own formula pulls it. What the "checkpoint" holds says how it misbehaves.
 FAKE_INFER = r'''
 import argparse, json, sys, time
 from pathlib import Path
+from types import SimpleNamespace
 import numpy as np
 import yaml
 
-p = argparse.ArgumentParser()
-for a in ("--config", "--weights", "--output"):
-    p.add_argument(a, type=Path, required=True)
-args = p.parse_args()
-mode = args.weights.read_bytes().decode()
-plan = yaml.safe_load(args.config.read_text())
-base = yaml.safe_load((args.config.parent / plan["base_config"]).read_text())
-for part in ("material", "physics", "solver"):
-    unknown = set(plan.get(part) or {}) - set(base[part])
-    assert not unknown, f"{part}: NeDO's config has no {sorted(unknown)}"
-    for k, v in (plan.get(part) or {}).items():
-        assert isinstance(v, (int, float)) and not isinstance(v, bool), f"{part}.{k} is {v!r}, not a number"
-if "oom" in mode:
-    print("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.")
-    sys.exit(1)
-if "broken" in mode:
-    print("Traceback (most recent call last):\n  ...\nRuntimeError: Warp CUDA error 700: an illegal memory access")
-    sys.exit(1)
-scene = (args.config.parent / plan["sequence"]).resolve()
-with np.load(scene / "garment.npz") as g, np.load(scene / "body.npz") as b:
-    assert set(g.files) >= {"rest", "cloth_positions", "cloth_velocities", "triangles", "component_id"}, g.files
-    assert set(b.files) >= {"vertices", "body_triangles", "timestamps"}, b.files
-    start, tris, body, times = g["cloth_positions"], g["triangles"], b["vertices"], b["timestamps"]
-    assert start.dtype == np.float32 and body.dtype == np.float32 and tris.max() < len(start)
-    assert g["rest"].shape == start.shape == g["cloth_velocities"].shape and len(g["component_id"]) == len(start)
-    body_tris = b["body_triangles"]
-    pins = None
-    if "cloth_vertex_ids" in g.files:           # attachments, as nedo.scene.Scene.from_dir reads them
-        ids, on, bary, offset = g["cloth_vertex_ids"], g["body_vertex_ids"], g["barycentric"], g["local_offset"]
-        assert ids.ndim == 1 and on.shape == bary.shape == offset.shape == (len(ids), 3), "attachments' shapes"
-        assert ids.dtype == on.dtype == np.int64 and ids.max() < len(start) and on.max() < body.shape[1]
-        assert np.allclose(bary.sum(axis=1), 1, atol=1e-5) and (bary >= -1e-6).all(), "barycentric weights"
-        if plan.get("attachment_stiffness", 0.0):           # NeDO leaves them off without a stiffness
-            pins = (ids, on, bary.astype(np.float64), offset.astype(np.float64))
+
+def run_rollout(config_path, checkpoint_path, output_dir):
+    args = SimpleNamespace(config=Path(config_path), weights=Path(checkpoint_path), output=Path(output_dir))
+    mode = args.weights.read_bytes().decode()
+    plan = yaml.safe_load(args.config.read_text())
+    base = yaml.safe_load((args.config.parent / plan["base_config"]).read_text())
+    for part in ("material", "physics", "solver"):
+        unknown = set(plan.get(part) or {}) - set(base[part])
+        assert not unknown, f"{part}: NeDO's config has no {sorted(unknown)}"
+        for k, v in (plan.get(part) or {}).items():
+            assert isinstance(v, (int, float)) and not isinstance(v, bool), f"{part}.{k} is {v!r}, not a number"
+    if "oom" in mode:
+        print("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.")
+        sys.exit(1)
+    if "broken" in mode:
+        print("Traceback (most recent call last):\n  ...\nRuntimeError: Warp CUDA error 700: an illegal memory access")
+        sys.exit(1)
+    scene = (args.config.parent / plan["sequence"]).resolve()
+    with np.load(scene / "garment.npz") as g, np.load(scene / "body.npz") as b:
+        assert set(g.files) >= {"rest", "cloth_positions", "cloth_velocities", "triangles", "component_id"}, g.files
+        assert set(b.files) >= {"vertices", "body_triangles", "timestamps"}, b.files
+        start, tris, body, times = g["cloth_positions"], g["triangles"], b["vertices"], b["timestamps"]
+        assert start.dtype == np.float32 and body.dtype == np.float32 and tris.max() < len(start)
+        assert g["rest"].shape == start.shape == g["cloth_velocities"].shape and len(g["component_id"]) == len(start)
+        body_tris = b["body_triangles"]
+        pins = None
+        if "cloth_vertex_ids" in g.files:           # attachments, as nedo.scene.Scene.from_dir reads them
+            ids, on, bary, offset = g["cloth_vertex_ids"], g["body_vertex_ids"], g["barycentric"], g["local_offset"]
+            assert ids.ndim == 1 and on.shape == bary.shape == offset.shape == (len(ids), 3), "attachments' shapes"
+            assert ids.dtype == on.dtype == np.int64 and ids.max() < len(start) and on.max() < body.shape[1]
+            assert np.allclose(bary.sum(axis=1), 1, atol=1e-5) and (bary >= -1e-6).all(), "barycentric weights"
+            if plan.get("attachment_stiffness", 0.0):           # NeDO leaves them off without a stiffness
+                pins = (ids, on, bary.astype(np.float64), offset.astype(np.float64))
+
+    def targets(vertices):
+        # nedo.scene.attachment_targets, in numpy: where an attached point is pulled to.
+        ids, on, bary, offset = pins
+        tri = vertices.astype(np.float64)[on]
+        unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
+        first = unit(tri[:, 1] - tri[:, 0])
+        normal = unit(np.cross(first, tri[:, 2] - tri[:, 0]))
+        basis = np.stack((first, np.cross(normal, first), normal), axis=-1)
+        return (tri * bary[..., None]).sum(1) + (basis @ offset[..., None])[..., 0]
+
+    dt, save, check = plan["physics"]["dt"], plan["save_stride"], plan["check_stride"]
+    steps = plan.get("steps", int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)))
+    assert steps == int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)), "the plan's steps aren't the body's time"
+    out = args.output
+    out.mkdir(parents=True, exist_ok=False)
+    (out / "plan.yaml").write_text(args.config.read_text())
+    started = time.monotonic()
+    positions, saved = [], []
+    for step in range(steps + 1):
+        if step % save == 0:
+            frame = step // save
+            moved = start + (body[frame][0] - body[0][0]) + np.array([0, -0.01 * frame, 0], dtype=np.float32)
+            if pins is not None:                # an attached point goes where it is pulled, and doesn't sink
+                moved[pins[0]] = targets(body[frame])
+            if "nan" in mode and frame == 2:
+                moved = moved * np.float32("nan")
+            positions.append(moved.astype(np.float32))
+            saved.append(step)
+        if step and (step % check == 0 or step == steps):
+            row = {"step": step, "time": step * dt, "edge_max": 1.2, "edge_p99": 1.05,
+                   "bad_edge_fraction": 0.2 if "stretch" in mode else 0.0, "body_max_depth_mm": 0.4}
+            with (out / "metrics.jsonl").open("a") as f:
+                f.write(json.dumps(row) + "\n")
+            if "slow" in mode:
+                time.sleep(60)
+    if "short" in mode:
+        positions, saved = positions[:-1], saved[:-1]
+    np.savez(out / "rollout.npz", positions=np.stack(positions), body_positions=body[: len(positions)], faces=tris,
+             body_faces=body_tris, component_id=np.zeros(len(start), dtype=np.int64), saved_steps=np.array(saved),
+             times=np.array(saved) * dt, dt=dt * save, metadata_json="{}")
+    (out / "result.json").write_text(json.dumps({"status": "complete", "steps": steps,
+                                                "seconds": round(time.monotonic() - started, 3)}))
 
 
-def targets(vertices):
-    # nedo.scene.attachment_targets, in numpy: where an attached point is pulled to.
-    ids, on, bary, offset = pins
-    tri = vertices.astype(np.float64)[on]
-    unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
-    first = unit(tri[:, 1] - tri[:, 0])
-    normal = unit(np.cross(first, tri[:, 2] - tri[:, 0]))
-    basis = np.stack((first, np.cross(normal, first), normal), axis=-1)
-    return (tri * bary[..., None]).sum(1) + (basis @ offset[..., None])[..., 0]
+def main():
+    p = argparse.ArgumentParser()
+    for a in ("--config", "--weights", "--output"):
+        p.add_argument(a, type=Path, required=True)
+    args = p.parse_args()
+    run_rollout(args.config, args.weights, args.output)
 
 
-dt, save, check = plan["physics"]["dt"], plan["save_stride"], plan["check_stride"]
-steps = plan.get("steps", int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)))
-assert steps == int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)), "the plan's steps aren't the body's time"
-out = args.output
-out.mkdir(parents=True, exist_ok=False)
-(out / "plan.yaml").write_text(args.config.read_text())
-positions, saved = [], []
-for step in range(steps + 1):
-    if step % save == 0:
-        frame = step // save
-        moved = start + (body[frame][0] - body[0][0]) + np.array([0, -0.01 * frame, 0], dtype=np.float32)
-        if pins is not None:                # an attached point goes where it is pulled, and doesn't sink
-            moved[pins[0]] = targets(body[frame])
-        if "nan" in mode and frame == 2:
-            moved = moved * np.float32("nan")
-        positions.append(moved.astype(np.float32))
-        saved.append(step)
-    if step and (step % check == 0 or step == steps):
-        row = {"step": step, "time": step * dt, "edge_max": 1.2, "edge_p99": 1.05,
-               "bad_edge_fraction": 0.2 if "stretch" in mode else 0.0, "body_max_depth_mm": 0.4}
-        with (out / "metrics.jsonl").open("a") as f:
-            f.write(json.dumps(row) + "\n")
-        if "slow" in mode:
-            time.sleep(60)
-if "short" in mode:
-    positions, saved = positions[:-1], saved[:-1]
-np.savez(out / "rollout.npz", positions=np.stack(positions), body_positions=body[: len(positions)], faces=tris,
-         body_faces=body_tris, component_id=np.zeros(len(start), dtype=np.int64), saved_steps=np.array(saved),
-         times=np.array(saved) * dt, dt=dt * save, metadata_json="{}")
-(out / "result.json").write_text(json.dumps({"status": "complete", "steps": steps}))
+if __name__ == "__main__":
+    main()
 '''
 
 
@@ -634,6 +647,28 @@ class TheScene(unittest.TestCase):
         code, result = self.go(run)
         self.assertEqual((code, result), (0, {}))
         self.assertFalse((run / "out" / "p_cloth.npz").exists())
+
+    def test_where_a_runs_time_went(self):
+        """launch.py marks Python up, NeDO imported and the GPU awake; NeDO counts its simulation.
+        The report splits the run's time by them, and the job's stages follow the marks, so its
+        timeline says how long each took. What a kept process would save is `start`."""
+        R = self.R
+        marks = {"python": 100.5, "imported": 108.0, "gpu": 110.0, "done": 140.0}
+        self.assertEqual(R.timings(100.0, marks, 25.0), {"python": 0.5, "imports": 7.5, "gpu": 2.0, "start": 10.0,
+                                                          "setup": 5.0, "simulation": 25.0, "total": 40.0})
+        self.assertEqual(R.timings(100.0, {"python": 100.5}, None), {})     # a run that stopped early says none
+        run = self.job()
+        self.assertEqual(self.go(run)[0], 0)
+        took = json.loads((run / "out" / "p_file.json").read_text())["timings"]
+        self.assertEqual(sorted(took), ["gpu", "imports", "python", "setup", "simulation", "start", "total"])
+        self.assertAlmostEqual(took["start"], took["python"] + took["imports"] + took["gpu"], delta=0.11)
+        self.assertGreaterEqual(took["total"] + 0.11, took["start"] + took["setup"] + took["simulation"])
+        stages = [e["stage"] for e in map(json.loads, (run / "events.jsonl").read_text().splitlines())]
+        starting = [st for st in stages if st.startswith("NeDO is")]
+        self.assertEqual(starting[0], "NeDO is starting: Python, torch, Warp and NeDO loading")
+        self.assertEqual(starting, [st for st in R.STARTING.values() if st in starting])     # in order, once each
+        simulating = min(i for i, st in enumerate(stages) if st.startswith("simulating"))
+        self.assertLess(stages.index(starting[-1]), simulating)
 
     def test_the_released_checkpoint_is_known_by_its_hash(self):
         self.assertEqual(len(self.R.RELEASED), 64)
