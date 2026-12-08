@@ -8,8 +8,8 @@
 # The solver's code is Apache-2.0 (github.com/zhojyu/nedo, pinned to one commit by the `nedo`
 # environment; its entry point is copied in upstream/). Its released checkpoint is not cleared
 # for production: it was trained on body and motion data licensed for research only, so the
-# licence rules keep this to rnd (models: below). The checkpoint is not in this repo: it is a
-# file the artist names.
+# licence rules keep this to rnd (models: below). The checkpoint is not in this repo: the farm
+# finds it in its weights folder (models: below, decision 0283).
 # Full reference: "Parameters for `nedo_cloth`" in README.md.
 
 id: nedo_cloth
@@ -34,8 +34,12 @@ shotgrid: false                 # not in ShotGrid's right-click menu
 # its Apache-2.0, but trained it on HOOD, ContourCraft and VTO-Dataset, which rest on SMPL bodies
 # and AMASS motion: research use only. Whether weights trained on them carry that is legal's to
 # say; until then they are tagged like ViTMatte's (docs/licences.md) and run on rnd only.
+# Where it is (decision 0283): `at` in the farm's weights folder, <share.dir>/weights, so
+# /rdo/bank/comfy_farm/weights/nedo/2026_12_05/nedo_2026_12_05.pt at Rodeo: checkpoints/2026-12-05.pt
+# of github.com/zhojyu/nedo, renamed. Not in this repo; a new version is a new folder and a change here.
 models:
-  - {file: nedo-2026-12-05.pt, licence: apache-2.0-noncommercial-training-data}
+  - {file: nedo_2026_12_05.pt, licence: apache-2.0-noncommercial-training-data,
+     at: nedo/2026_12_05/nedo_2026_12_05.pt}
 
 params:
   garment:
@@ -64,17 +68,6 @@ params:
       1001-1100), or a file a frame. The same points on every frame, every frame of the range,
       and normals pointing out. In Houdini: select its SOP (an Alembic needs an Unpack SOP
       first) and click From selected, which takes the playbar's frames.
-
-  weights:
-    type: input
-    takes: file
-    accepts: [pt]
-    label: NeDO checkpoint
-    required: true
-    max_gb: 1
-    help: >
-      NeDO's weights, a .pt file on storage the farm reads: checkpoints/2026-12-05.pt of
-      github.com/zhojyu/nedo. Not cleared for production (README, Parameters for nedo_cloth).
 
   fabric:
     type: choice

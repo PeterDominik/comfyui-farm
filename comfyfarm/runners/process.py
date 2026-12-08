@@ -30,6 +30,10 @@ the command starts, by the farm's adapter in its own environment: job.json's fil
 also has `arrays`, a NumPy .npz in the run's folder with the file as the farm's arrays (metres,
 Y up), and `read`, what they hold. The arrays are gone when the run ends.
 
+A process's weights (decision 0283) are not the artist's to give: its process.yaml's models:
+entries say where each is in the farm's weights folder (`at`), the manager finds it there, and
+job.json's `weights` names each by its file: {"nedo_2026_12_05.pt": "<path on this machine>"}.
+
 It stops when job.json's `cancel` file appears. A batch job (decision 0063) also has a
 `resume_dir`, a folder beside its outputs that it keeps what it resumes from in, and stops when
 its `preempt` file appears, having saved there: the run that resumes it, maybe on another
@@ -321,6 +325,8 @@ class ProcessRunner:
             "inputs": {k: with_files(v) for k, v in (request.get("inputs") or {}).items()},
             # The inputs that are not images, by param (decision 0264): only for a definition that has any.
             **({"files": {k: with_paths(v) for k, v in request["files"].items()}} if request.get("files") else {}),
+            # Its weights from the farm's weights folder, by file (decision 0283).
+            **({"weights": dict(request["weights"])} if request.get("weights") else {}),
             "output_dir": request.get("out_dir"), "frames_prefix": request.get("frames_prefix"),
             "writes": {**({"frames": {"ext": wf.frames_ext}} if wf.frames_ext else {}),
                        **(request.get("writes") or {})},
@@ -335,6 +341,10 @@ class ProcessRunner:
                 label = getattr(wf.params.get(name), "label", "") or name
                 raise RunRejected(f"{self.name} can't read {label}: {missing} isn't there as this machine sees "
                                   f"it. Check the path, and that the machine has that storage.")
+        for name, path in (job.get("weights") or {}).items():
+            if not os.path.isfile(path):
+                raise RunRejected(f"{self.name} can't read {wf.name}'s weights, {name}: {path} isn't there as this "
+                                  f"machine sees it. Check that the machine has the farm's bank folder.")
         spec = {"command": wf.argv(python, run), "seconds": seconds, "grace": self.pc.grace_seconds,
                 "preempt": self.pc.preempt_seconds,
                 "env": {"COMFYFARM_JOB": str(run / "job.json"), "COMFYFARM_RUN": str(run), "PYTHONUNBUFFERED": "1"}}
