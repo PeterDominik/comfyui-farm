@@ -54,7 +54,7 @@ class FileInput:
     shot: str | None = None
     seq_name: str | None = None
     source: str = ""                # its name without frame number and extension: names the outputs
-    # The farm reads it for the run (decision 0273): {to: arrays, scene_unit}. None: the run
+    # The farm reads it for the run (decision 0273): {to: arrays, scene_unit[, usd_unit: studio] (0279)}. None: the run
     # reads the file itself, and a job says nothing of it.
     adapt: dict | None = None
 

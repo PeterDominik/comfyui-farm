@@ -127,6 +127,20 @@ class Head(unittest.TestCase):
         self.assertEqual(f.as_dict()["adapt"], {"to": "arrays", "scene_unit": 0.1})
         self.assertEqual(F.files_of(f.as_dict()), (["/s/x.usd"], None))
 
+    def test_the_studios_unit_for_every_usd_needs_the_studios_unit(self):
+        """geometry.usd_unit (decision 0279): off, as "file", unless the studio says "studio",
+        which means nothing without the unit itself."""
+        from pydantic import ValidationError
+        from comfyfarm.config import GeometryConfig
+        self.assertEqual(GeometryConfig().usd_unit, "file")
+        self.assertEqual(GeometryConfig(scene_unit=0.1, usd_unit="studio").usd_unit, "studio")
+        with self.assertRaises(ValidationError) as e:
+            GeometryConfig(usd_unit="studio")
+        self.assertIn("geometry.usd_unit: studio reads every USD in the studio's unit, and geometry.scene_unit, "
+                      "that unit, is not set: set it (Rodeo: 0.1)", str(e.exception))
+        with self.assertRaises(ValidationError):
+            GeometryConfig(scene_unit=0.1, usd_unit="metres")
+
 
 @unittest.skipUnless(LIBRARIES, NEEDS)
 class TheScript(unittest.TestCase):
@@ -178,11 +192,12 @@ class TheScript(unittest.TestCase):
         return stage.GetRootLayer().realPath
 
     # ---- the script
-    def ask(self, *inputs, unit=0.1, max_gb=8.0) -> dict:
+    def ask(self, *inputs, unit=0.1, max_gb=8.0, usd_unit="file") -> dict:
         shutil.rmtree(self.tmp / "in", ignore_errors=True)          # what an earlier read of the test left
         request = self.tmp / "request.json"
-        request.write_text(json.dumps({"scene_unit": unit, "max_gb": max_gb, "inputs": list(inputs),
-                                       "result": str(self.tmp / "result.json")}), encoding="utf-8")
+        request.write_text(json.dumps({"scene_unit": unit, "usd_unit": usd_unit, "max_gb": max_gb,
+                                       "inputs": list(inputs), "result": str(self.tmp / "result.json")}),
+                           encoding="utf-8")
         self.assertEqual(self.R.main(["geometry_in.py", str(request)]), 0)
         self.assertEqual([n for n in os.listdir(self.tmp / "in") if ".part" in n] if (self.tmp / "in").is_dir() else [],
                          [])                                            # whole files only
@@ -192,9 +207,9 @@ class TheScript(unittest.TestCase):
         return {"name": name, "takes": takes, "files": [str(f) for f in files], "numbers": numbers, "first": first,
                 "last": last, "arrays": str(self.tmp / "in" / f"{name}.npz")}
 
-    def read(self, takes: str, *files, unit=0.1, **more):
+    def read(self, takes: str, *files, unit=0.1, usd_unit="file", **more):
         """One input read: (what the script said of it, its arrays)."""
-        said = self.ask(self.input("g", takes, *files, **more), unit=unit)["g"]
+        said = self.ask(self.input("g", takes, *files, **more), unit=unit, usd_unit=usd_unit)["g"]
         self.assertNotIn("error", said, said)
         with self.np.load(self.tmp / "in" / "g.npz", allow_pickle=False) as z:
             return said["read"], {k: z[k] for k in z.files}
@@ -243,6 +258,45 @@ class TheScript(unittest.TestCase):
         self.mesh(stage, "/cube")
         said, _a = self.read("geometry", self.save(stage))
         self.assertEqual((said["unit_from"], said.get("notes")), ("file", None))
+
+    def test_the_studio_can_read_every_usd_in_its_unit(self):
+        """geometry.usd_unit: studio (decision 0279). Houdini's USD ROP says 1 m a unit of a scene
+        in decimetres: read as it says, the cube comes out ten times too large; read in the
+        studio's unit, as it was made. Its up axis is still its own."""
+        stage = self.stage("cone.usd", unit=1.0, up="Y")
+        self.mesh(stage, "/cone")
+        path = self.save(stage)
+        said, a = self.read("geometry", path)                                   # as the file says
+        self.assertTrue(self.np.allclose(a["points"], self.points))             # 1 m a side: ten times too large
+        self.assertNotIn("file_meters_per_unit", said)
+        said, a = self.read("geometry", path, usd_unit="studio")
+        self.assertEqual((said["meters_per_unit"], said["unit_from"], said["file_meters_per_unit"], said["up_axis"]),
+                         (0.1, "studio", 1.0, "Y"))
+        self.assertTrue(self.np.allclose(a["points"], self.points * 0.1))
+        self.assertEqual(said["notes"], ["cone.usd says 1 unit = 1 m and was read in the studio's unit, 0.1 m a "
+                                         "unit, as the farm reads every USD (geometry.usd_unit: studio)"])
+        # Z up, centimetres: the unit is the studio's, the axis the file's.
+        stage = self.stage("z.usd", unit=0.01, up="Z")
+        self.mesh(stage, "/z", [[0, 0, 10], [1, 0, 10], [0, 1, 10]], [[0, 1, 2]])
+        said, a = self.read("geometry", self.save(stage), usd_unit="studio")
+        self.assertEqual((said["meters_per_unit"], said["file_meters_per_unit"], said["up_axis"]), (0.1, 0.01, "Z"))
+        self.assertTrue(self.np.allclose(a["points"][0], [0, 1.0, 0]))           # 10 units up, Y in the arrays
+        # One in the studio's unit already, and one that says none: nothing to say.
+        stage = self.stage("dm.usd", unit=0.1)
+        self.mesh(stage, "/dm")
+        said, _a = self.read("geometry", self.save(stage), usd_unit="studio")
+        self.assertEqual((said["unit_from"], said["file_meters_per_unit"], said.get("notes")), ("studio", 0.1, None))
+        stage = self.stage("none.usda")
+        self.mesh(stage, "/none")
+        said, _a = self.read("geometry", self.save(stage), usd_unit="studio")
+        self.assertEqual((said["unit_from"], "file_meters_per_unit" in said, said.get("notes")),
+                         ("studio", False, None))
+        # A studio that has set no unit has none to read them in: each is read as it says.
+        said, a = self.read("geometry", path, unit=None, usd_unit="studio")
+        self.assertEqual((said["meters_per_unit"], said["unit_from"]), (1.0, "file"))
+        # An OBJ is in the studio's unit and a GLB in metres, as before: the setting is a USD's.
+        said, _a = self.read("geometry", CUBE, usd_unit="studio")
+        self.assertEqual((said["meters_per_unit"], said["unit_from"]), (0.1, "studio"))
 
     def test_every_mesh_of_a_usd_together(self):
         """Each under its own transforms, the faces of the second numbered after the first's
@@ -322,8 +376,31 @@ class TheScript(unittest.TestCase):
         stage = self.stage("curves.usd")
         self.UsdGeom.BasisCurves.Define(stage, "/hair")
         self.assertEqual(self.refused("geometry", self.save(stage)),
-                         "curves.usd holds no mesh and no points the farm reads (a USD's Mesh and Points prims; "
-                         "curves and volumes it doesn't)")
+                         "curves.usd holds no mesh and no points the farm reads (a USD's Mesh and Points prims): it "
+                         "holds curves (/hair). Make it a polygon mesh before it is exported: in Houdini, polygons "
+                         "in SOPs, brought into Solaris with a SOP Import")
+        # Peter's cone.usd of 7 December, as Solaris's Cone LOP and a USD ROP wrote it: a Cone, no points.
+        stage = self.stage("cone.usd", unit=1.0)
+        self.UsdGeom.Xform.Define(stage, "/geo")
+        self.UsdGeom.Cone.Define(stage, "/geo/cone1")
+        self.assertEqual(self.refused("geometry", self.save(stage)),
+                         "cone.usd holds no mesh and no points the farm reads (a USD's Mesh and Points prims): it "
+                         "holds a Cone (/geo/cone1). A Cone is a shape USD gives by its size alone, with no points "
+                         "or faces (what Solaris's Cone LOP makes). Make it a polygon mesh before it is exported: in "
+                         "Houdini, polygons in SOPs, brought into Solaris with a SOP Import")
+        stage = self.stage("shapes.usd")
+        for n in range(3):
+            self.UsdGeom.Sphere.Define(stage, f"/s{n}")
+        self.UsdGeom.BasisCurves.Define(stage, "/hair")
+        self.assertIn("it holds 3 Sphere prims (/s0 and 2 more) and curves (/hair). A Sphere is a shape",
+                      self.refused("geometry", self.save(stage)))
+        stage = self.stage("hidden.usd")
+        self.mesh(stage, "/m")
+        self.UsdGeom.Imageable(stage.GetPrimAtPath("/m")).MakeInvisible()
+        self.assertEqual(self.refused("geometry", self.save(stage)),
+                         "hidden.usd holds no mesh and no points the farm reads (a USD's Mesh and Points prims): its "
+                         "meshes are hidden, guides or proxies, which the farm leaves out as a render does. Make the "
+                         "geometry visible, with its purpose default or render")
         stage = self.stage("bad.usd")
         self.mesh(stage, "/m", faces=[[0, 1, 99]])
         self.assertEqual(self.refused("geometry", self.save(stage)),
@@ -499,6 +576,16 @@ class TheScript(unittest.TestCase):
         said, a = self.read("camera", self.save(stage), first=1001, last=1004)     # given frames, it holds them
         self.assertEqual((a["camera_to_world"].shape, a["frames"].tolist()), ((4, 4, 4), [1001, 1002, 1003, 1004]))
 
+    def test_a_camera_in_the_studios_unit(self):
+        """The read test's camera says centimetres: in the studio's unit its place is ten times
+        further out, its lens the same."""
+        said, a = self.read("camera", EVAL / "camera.usda", usd_unit="studio")
+        self.assertEqual((said["meters_per_unit"], said["file_meters_per_unit"], said["focal_length"]),
+                         (0.1, 0.01, [35.0, 35.0]))
+        self.assertTrue(self.np.allclose(a["camera_to_world"][:, :3, 3], [[10.0, 15.0, 50.0], [11.0, 15.0, 50.0],
+                                                                          [12.0, 15.0, 50.0]]))
+        self.assertTrue(self.np.allclose(a["focal_px"], 35.0 / 36.0 * 1920))
+
     def test_a_camera_it_cant_read(self):
         stage = self.stage("none.usd")
         self.mesh(stage, "/m")
@@ -618,7 +705,8 @@ class TheRunner(Reads):
         [(script, request, envs, machine)] = asked
         root = str(self.root).replace("\\", "/")
         self.assertEqual((script, machine, Path(envs)), (adapters.GEOMETRY_IN, "gpu1", Path(self.builds)))
-        self.assertEqual((request["scene_unit"], request["max_gb"]), (0.1, adapters.ARRAYS_GB))
+        self.assertEqual((request["scene_unit"], request["usd_unit"], request["max_gb"]),
+                         (0.1, "file", adapters.ARRAYS_GB))
         [one] = request["inputs"]                                           # the body is the run's own to read
         self.assertEqual((one["name"], one["takes"], one["files"], one["numbers"], one["first"]),
                          ("garment", "geometry", [f"{root}/shows/xyz/.published/abc/abc_0010/geo/cloth.usda"], None,
@@ -632,6 +720,20 @@ class TheRunner(Reads):
         # What the adapter noted of how it read the file is the job's to show.
         self.assertEqual(row["warnings"], ["cloth.usda says 1 unit = 0.01 m and so on"])
         self.assertFalse(Path(garment["arrays"]).parent.exists())           # gone with the run
+
+    def test_the_studio_reads_every_usd_in_its_unit(self):
+        """geometry.usd_unit: studio (decision 0279) is frozen into the job at submit, and the
+        adapter is told it."""
+        asked = self.adapter()
+        self.farm.cfg.geometry.scene_unit = 0.1
+        self.farm.cfg.geometry.usd_unit = "studio"
+        job = self.farm.submit("sim", {"garment": f"{self.at}/cloth.usda"}, "ann")
+        told = self.store.get(job["id"], with_prompt=True)["request"]["files"]
+        self.assertEqual(told["garment"]["adapt"], {"to": "arrays", "scene_unit": 0.1, "usd_unit": "studio"})
+        self.farm.cfg.geometry.usd_unit = "file"                            # changed after: the job keeps its own
+        self.assertEqual(self.done(job)["status"], "done")
+        [(_script, request, _envs, _machine)] = asked
+        self.assertEqual((request["scene_unit"], request["usd_unit"]), (0.1, "studio"))
 
     def test_a_file_the_adapter_cant_read_fails_the_job_for_the_artist(self):
         self.adapter(error="cloth.usda holds no mesh and no points the farm reads")
@@ -695,6 +797,29 @@ class ThroughTheFarm(Reads):
         self.assertEqual((seen["geometry"]["read"]["frame"], seen["cache"]["read"]["frames"],
                           seen["camera"]["read"]["camera"]), (1001, 2, "/shotcam"))
 
+    def test_a_usd_from_houdini_comes_back_as_it_was_made(self):
+        """Houdini's USD ROP says 1 m a unit of a scene in decimetres (Peter's cone, 2026-12-07):
+        read as it says, the mesh comes back ten times too large; with geometry.usd_unit:
+        studio, as it was made (decision 0279)."""
+        geo = Path(self.root, "shows/xyz/.published/abc/abc_0010/geo/box.usda")
+        geo.write_text('#usda 1.0\n(\n    metersPerUnit = 1\n    upAxis = "Y"\n)\n\ndef Mesh "box"\n{\n'
+                       '    int[] faceVertexCounts = [3]\n    int[] faceVertexIndices = [0, 1, 2]\n'
+                       '    point3f[] points = [(0, 0, 0), (20, 0, 0), (0, 10, 0)]\n}\n', encoding="utf-8")
+        self.farm.cfg.geometry.scene_unit = 0.1
+        row = self.done(self.farm.submit("geo_read_test", {"geometry": f"{self.at}/box.usda"}, "ann"))
+        [mesh] = row["outputs"]["artifacts"][0]["outputs"]
+        self.assertEqual(mesh["bounds"], [[0.0, 0.0, 0.0], [200.0, 100.0, 0.0]])        # what Peter scaled by 0.1
+        self.assertEqual(row["warnings"], ["box.usda says 1 unit = 1 m and the studio's scenes are 0.1 m a unit: it "
+                                           "was read as the file says"])
+        self.farm.cfg.geometry.usd_unit = "studio"
+        row = self.done(self.farm.submit("geo_read_test", {"geometry": f"{self.at}/box.usda"}, "ann"))
+        [mesh] = row["outputs"]["artifacts"][0]["outputs"]
+        self.assertEqual((mesh["bounds"], mesh["meters_per_unit"]), ([[0.0, 0.0, 0.0], [20.0, 10.0, 0.0]], 0.1))
+        self.assertEqual(mesh["note"], "read from box.usda: 1 unit = 0.1 m (the studio's scene unit, the file says "
+                                       "1 unit = 1 m), Y up")
+        self.assertEqual(row["warnings"], ["box.usda says 1 unit = 1 m and was read in the studio's unit, 0.1 m a "
+                                           "unit, as the farm reads every USD (geometry.usd_unit: studio)"])
+
     def test_an_obj_and_a_point_cloud(self):
         self.farm.cfg.geometry.scene_unit = 0.1
         row = self.done(self.farm.submit("geo_read_test", {"geometry": f"{self.at}/cube.obj"}, "ann"))
@@ -717,7 +842,7 @@ class ThroughTheFarm(Reads):
         row = self.ended(self.farm.submit("geo_read_test", {"geometry": f"{self.at}/empty.usda"}, "ann"))
         self.assertEqual((row["status"], row["error"]), (
             "failed", "The farm couldn't read Geometry: empty.usda holds no mesh and no points the farm reads (a "
-                      "USD's Mesh and Points prims; curves and volumes it doesn't)."))
+                      "USD's Mesh and Points prims): it holds no geometry at all."))
 
     def test_its_eval_on_a_machine(self):
         """Its reference job (decision 0053), as a rollout of geo runs it: the cloth and the camera

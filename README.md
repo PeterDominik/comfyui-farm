@@ -803,8 +803,13 @@ step 4, and nothing new is installed):
    shot's camera as *Camera*: `cache.usd` moves as the original does over the same frames, and
    through `camera.usd` the picture is the one through the original camera.
 
-What step 3 says of Rodeo's own USDs is the thing to look at: whether they say `metersPerUnit`
-(Houdini's default is 1), and whether the warning appears.
+What step 3 said of Rodeo's own USDs (Peter, 7 December): Houdini's USD ROP says
+`metersPerUnit = 1` of a decimetre scene, so the mesh came back ten times too large, with the
+warning. With `geometry: {scene_unit: 0.1, usd_unit: studio}` in the manager's `config.yaml`
+(decision 0279) it comes back the same size, and the job's details say `1 unit = 0.1 m (the
+studio's scene unit, the file says 1 unit = 1 m)`. A Solaris shape LOP (Cone, Sphere, Cube)
+writes a shape with no points, which the farm refuses: make polygons in SOPs and bring them in
+with a SOP Import.
 
 #### Batch jobs
 
@@ -3762,10 +3767,17 @@ params:
   (`geometry.scene_unit`) with Y up; a GLB is metres, as glTF says. When a file's unit isn't
   the studio's the job gets a warning (*garment.usd says 1 unit = 1 m and the studio's scenes
   are 0.1 m a unit: it was read as the file says*), since a file that states the wrong unit
-  comes out the wrong size and nothing else can tell.
+  comes out the wrong size and nothing else can tell. A studio whose USDs say a unit its scenes
+  don't use sets `geometry.usd_unit: studio` (decision 0279): every USD is then read in
+  `geometry.scene_unit`, whatever it says, its up axis still its own, and the job says what the
+  file said (*cone.usd says 1 unit = 1 m and was read in the studio's unit, 0.1 m a unit, as the
+  farm reads every USD*). Houdini's USD ROP says 1 m a unit whatever the scene's is, so Rodeo
+  turns it on. An OBJ, a PLY and a GLB are read as before.
 - **A file the farm can't read fails the job** before the command starts, with what is wrong
   for the artist: *The farm couldn't read Garment: garment.usd holds no mesh and no points the
-  farm reads*. An input may be at most 8 GB as arrays (200 frames of a million points are 2.2).
+  farm reads*, with what it holds instead and what to do. A USD shape given by its size alone
+  (a Cone, Sphere, Cube, Cylinder or Capsule, as Solaris's shape LOPs write them) has no points
+  or faces, so it is refused like curves and volumes: make it a polygon mesh in SOPs first. An input may be at most 8 GB as arrays (200 frames of a million points are 2.2).
 - **The arrays are the run's alone:** they sit in the run's folder and are removed when it
   ends, however it ended.
 - **The `geo` environment** is needed on the machine, as for an output the farm writes: a
