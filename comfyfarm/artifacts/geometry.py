@@ -15,7 +15,7 @@ name (a Nuke script beside a camera's USD). An output is expected unless `requir
 The run writes each into the folder the job gives it, named <prefix>_<output>.<ext>, a
 per-frame one <prefix>_<output>.<frame>.<ext> with the shot's own frame numbers. Beside any of
 them it may leave <prefix>_<output>.json saying what the file holds: meters_per_unit, up_axis,
-fps, first, last, points, faces, bounds, note; a `warning` there is one the job gives (a scale
+fps, first, last, points, faces, prims, bounds, note; a `warning` there is one the job gives (a scale
 that is a guess). The farm names the files after the job (plate.geotest_v001.cloud.ply), checks
 that each starts as its format does, reads what a PLY's or a text USD's own header says, and
 keeps a record of each output for the job's details.
@@ -25,7 +25,8 @@ farm: the run leaves <prefix>_<output>.npz, the farm's arrays in metres, Y up
 (comfyfarm/adapters/geometry_out.py), and after the run the agent's adapter writes the output's
 file from it in the studio's scene unit, in the `geo` runner environment. A machine without
 that environment built can't take the job. An output without it is written by the run as
-before.
+before. Points a process kept from a USD it was given go back to that file's prims, in its
+space and unit (decision 0NNN).
 
 **From a ComfyUI graph** (decision 0271). A process reads the folder and each output's path in
 job.json. A graph's node is given them: runner.outputs.geometry names the node, its input for
@@ -66,7 +67,7 @@ MAGIC = {"usd": (b"PXR-USDC", b"#usda 1.0"), "usdc": (b"PXR-USDC",), "usda": (b"
          "ply": (b"ply\n", b"ply\r\n"), "glb": (b"glTF",)}
 # What a run may say of an output in its .json, and what each has to be.
 META = {"meters_per_unit": (int, float), "up_axis": (str,), "fps": (int, float), "first": (int,), "last": (int,),
-        "points": (int,), "faces": (int,), "bounds": (list,), "note": (str,), "warning": (str,)}
+        "points": (int,), "faces": (int,), "prims": (int,), "bounds": (list,), "note": (str,), "warning": (str,)}
 ROLE_TEXT = {"camera": "a camera", "points": "a point cloud", "mesh": "a mesh", "cache": "a cache"}
 
 
