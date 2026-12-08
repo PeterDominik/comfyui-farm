@@ -27,6 +27,9 @@ upscale:
 utility:
   label: Utility
   description: Passes worked out from a plate, such as depth, with nothing to set.
+simulation:
+  label: Simulation
+  description: Cloth moved by a solver, from geometry you give it.
 tests:
   label: Tests
   description: The farm's own tests, hidden from artists.

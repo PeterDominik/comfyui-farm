@@ -38,3 +38,6 @@ places: "From selected", the file browsers, the Read node for a finished job, Nu
 - A new DCC is an adapter module and an install, not a second panel. Its tests use a stand-in
   module, like Nuke's (`tests/test_houdini.py`); the panel's Qt widget itself is only run in a DCC.
 - The ROP node: decision 0092.
+
+Later: the adapter's `load_result` is `import_outputs`, which makes the node each of a job's files needs and
+says what it left out (decision 0274).

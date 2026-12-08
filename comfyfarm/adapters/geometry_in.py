@@ -38,12 +38,14 @@ always in metres, Y up and right-handed, whatever the file's unit and up axis:
 
 **Units and up.** A USD says its own: metersPerUnit and upAxis. One that says no unit, and an
 OBJ or a PLY, which can't, are taken in the studio's scene unit (request.scene_unit metres a
-unit; 1 when the studio has set none) with Y up. A GLB is metres with Y up, as glTF says.
+unit; 1 when the studio has set none) with Y up. A GLB is metres with Y up, as glTF says. With
+request.usd_unit "studio" (decision 0279) every USD is read in the studio's unit, whatever it
+says: its up axis is still its own.
 
 Normals and UVs are not read: a process that needs them reads the file, whose path it still has.
 
-The request: {scene_unit, max_gb, result, inputs: [{name, takes, files: [...], numbers: [...] or
-None, first, last, arrays}]}. `numbers` are a per-frame cache's frames, one a file; `first` and
+The request: {scene_unit, usd_unit, max_gb, result, inputs: [{name, takes, files: [...], numbers:
+[...] or None, first, last, arrays}]}. `numbers` are a per-frame cache's frames, one a file; `first` and
 `last` the frames the artist gave after one file. The result: {inputs: {name: {read: {...}} or
 {error: "..."}}}: `read` is what the arrays hold, for the job's record, and its `notes` what the
 artist should know of how it was read."""
@@ -100,8 +102,10 @@ class Read:
 class Source:
     """What a file said of itself, and what was taken where it said nothing."""
 
-    def __init__(self, unit: float, unit_from: str, up: str, fps: float | None = None, prims: int = 1):
+    def __init__(self, unit: float, unit_from: str, up: str, fps: float | None = None, prims: int = 1,
+                 said: float | None = None):
         self.unit, self.unit_from, self.up, self.fps, self.prims = unit, unit_from, up, fps, prims
+        self.said = said                        # the unit the file says, where the studio's was taken instead
         self.frame: float | None = None         # the frame one frame of a moving file was read at
 
 
@@ -198,18 +202,23 @@ def open_stage(path: str):
     return stage
 
 
-def stage_source(stage, scene_unit: float | None) -> Source:
-    """The unit and up axis a stage says, and the studio's where it says none."""
+def stage_source(stage, scene_unit: float | None, studio_unit: bool = False) -> Source:
+    """The unit and up axis a stage says, and the studio's unit where it says none. With
+    studio_unit the studio's unit is taken whatever the stage says (decision 0279): a studio
+    whose USDs say a unit its scenes don't use (Houdini's USD ROP says 1 m a unit)."""
     from pxr import UsdGeom
+    said = None
     if stage.HasAuthoredMetadata(UsdGeom.Tokens.metersPerUnit):
-        unit, unit_from = float(UsdGeom.GetStageMetersPerUnit(stage)), "file"
+        said = float(UsdGeom.GetStageMetersPerUnit(stage))
+    if said is not None and not (studio_unit and scene_unit):
+        unit, unit_from, said = said, "file", None
     else:
         unit, unit_from = float(scene_unit or 1.0), "studio" if scene_unit else "none"
     if not unit > 0:
         raise AdaptError(f"it says 1 unit = {unit:g} m (metersPerUnit), which no scene has")
     up = str(UsdGeom.GetStageUpAxis(stage)) if stage.HasAuthoredMetadata(UsdGeom.Tokens.upAxis) else "Y"
     fps = float(stage.GetTimeCodesPerSecond()) if stage.HasAuthoredMetadata("timeCodesPerSecond") else None
-    return Source(unit, unit_from, up, fps)
+    return Source(unit, unit_from, up, fps, said=said)
 
 
 def _seen(stage, kind):
@@ -248,6 +257,47 @@ def _colors(prim, count: int, time):
     return rgb if len(rgb) == count and primvar.GetInterpolation() in ("vertex", "varying") else None
 
 
+# USD's shapes given by their size alone: no points, no faces (Houdini's Cone, Sphere, Cube LOPs write them).
+SIZED = ("Cube", "Sphere", "Cone", "Cylinder", "Capsule", "Plane", "Cylinder_1", "Capsule_1")
+
+
+def refusal(stage, name: str) -> str:
+    """Why a stage has nothing the farm reads, said with what it does hold and what to do: a
+    Cone from Solaris is a shape with no points, curves are curves, a mesh may be hidden."""
+    from pxr import Usd, UsdGeom
+    said = f"{name} holds no mesh and no points the farm reads (a USD's Mesh and Points prims)"
+    held: dict[str, list[str]] = {}
+    left_out = 0
+    for prim in stage.Traverse(Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)):
+        if not prim.IsA(UsdGeom.Gprim):
+            continue
+        if prim.IsA(UsdGeom.Mesh) or prim.IsA(UsdGeom.Points):
+            left_out += 1               # _seen() left it out: hidden, a guide or a proxy
+            continue
+        held.setdefault(prim.GetTypeName().replace("_1", ""), []).append(str(prim.GetPath()))
+    if not held:
+        if left_out:
+            return (f"{said}: its meshes are hidden, guides or proxies, which the farm leaves out as a render does. "
+                    f"Make the geometry visible, with its purpose default or render")
+        return f"{said}: it holds no geometry at all"
+    parts = []
+    for kind, paths in held.items():
+        curves = kind.endswith("Curves")
+        if len(paths) == 1:
+            what = "curves" if curves else "a volume" if kind == "Volume" else f"a {kind}"
+            parts.append(f"{what} ({paths[0]})")
+        else:
+            what = "curves" if curves else "volumes" if kind == "Volume" else f"{kind} prims"
+            parts.append(f"{len(paths)} {what} ({paths[0]} and {len(paths) - 1} more)")
+    text = f"{said}: it holds " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1])
+    sized = [k for k in held if k in SIZED]
+    if sized:
+        text += (f". A {' or a '.join(sized)} is a shape USD gives by its size alone, with no points or faces (what "
+                 f"Solaris's {sized[0]} LOP makes)")
+    return (text + ". Make it a polygon mesh before it is exported: in Houdini, polygons in SOPs, brought into "
+                   "Solaris with a SOP Import")
+
+
 class Shapes:
     """The meshes of a stage, or its point clouds when it has no mesh: what they are is read
     once, and where their points are at each frame asked for."""
@@ -260,8 +310,7 @@ class Shapes:
         if not self.prims:
             self.prims = [p for p in _seen(stage, UsdGeom.Points)]
         if not self.prims:
-            raise AdaptError(f"{_name(path)} holds no mesh and no points the farm reads (a USD's Mesh and Points "
-                             f"prims; curves and volumes it doesn't)")
+            raise AdaptError(refusal(stage, _name(path)))
         self.Usd, self.UsdGeom = Usd, UsdGeom
 
     def sampled(self) -> list[float]:
@@ -356,13 +405,14 @@ def _too_large(frames: int, points: int, max_gb: float | None, what: str) -> Non
                          f"farm reads up to {max_gb:g} GB: give fewer frames, or a lighter cache")
 
 
-def _one_frame(path: str, scene_unit: float | None, frame: int | None = None) -> tuple[Read, Source]:
+def _one_frame(path: str, scene_unit: float | None, frame: int | None = None,
+               studio_unit: bool = False) -> tuple[Read, Source]:
     """One file as one frame of geometry. A USD that moves is read at `frame`, or with none
     given at its first: the one its frame range starts on, else the first it is keyed on."""
     ext = _ext(path)
     if ext in USD:
         stage = open_stage(path)
-        source = stage_source(stage, scene_unit)
+        source = stage_source(stage, scene_unit, studio_unit)
         shapes = Shapes(stage, path)
         source.prims = len(shapes.prims)
         keys = shapes.sampled()
@@ -379,23 +429,24 @@ def _one_frame(path: str, scene_unit: float | None, frame: int | None = None) ->
     raise AdaptError(f"the farm reads no .{ext} into arrays (it reads usd, usda, usdc, obj, ply and glb)")
 
 
-def geometry(i: dict, scene_unit: float | None, max_gb: float | None) -> tuple[dict, Source, list[int] | None]:
+def geometry(i: dict, scene_unit: float | None, max_gb: float | None,
+             studio_unit: bool = False) -> tuple[dict, Source, list[int] | None]:
     """A geometry file, or a cache, as arrays, with what its file said and its frames."""
     files, numbers = i["files"], i.get("numbers")
     if i["takes"] != "cache":
-        read, source = _one_frame(files[0], scene_unit)
+        read, source = _one_frame(files[0], scene_unit, None, studio_unit)
         _too_large(1, len(read.points), max_gb, _name(files[0]))
         arrays = {"points": settle(read.points, source).astype(np.float32), **_faces(read)}
         if read.colors is not None:
             arrays["colors"] = read.colors
         return arrays, source, None
     if numbers:                                 # one file a frame
-        first, source = _one_frame(files[0], scene_unit, numbers[0])
+        first, source = _one_frame(files[0], scene_unit, numbers[0], studio_unit)
         _too_large(len(files), len(first.points), max_gb, "the cache")
         points = np.empty((len(files), len(first.points), 3), dtype=np.float32)
         points[0] = settle(first.points, source)
         for n, (path, number) in enumerate(zip(files[1:], numbers[1:]), 1):
-            read, said = _one_frame(path, scene_unit, number)
+            read, said = _one_frame(path, scene_unit, number, studio_unit)
             if len(read.points) != len(first.points):
                 raise AdaptError(f"frame {number} has {len(read.points):,} points and frame {numbers[0]} has "
                                  f"{len(first.points):,}: a cache the farm reads keeps its points from frame to "
@@ -408,7 +459,7 @@ def geometry(i: dict, scene_unit: float | None, max_gb: float | None) -> tuple[d
             raise AdaptError(f"{_name(path)} is one .{_ext(path)} file, which holds one frame: a cache is one USD "
                              f"with its frames, or a file a frame (name.####.{_ext(path)})")
         stage = open_stage(path)
-        source = stage_source(stage, scene_unit)
+        source = stage_source(stage, scene_unit, studio_unit)
         shapes = Shapes(stage, path)
         source.prims = len(shapes.prims)
         frames = _asked(i) or _stage_frames(stage)
@@ -436,14 +487,14 @@ def geometry(i: dict, scene_unit: float | None, max_gb: float | None) -> tuple[d
     return arrays, source, frames
 
 
-def camera(i: dict, scene_unit: float | None) -> tuple[dict, Source, list[int] | None, dict]:
+def camera(i: dict, scene_unit: float | None, studio_unit: bool = False) -> tuple[dict, Source, list[int] | None, dict]:
     """A USD's camera as arrays: where it is each frame, and its lens."""
     from pxr import Usd, UsdGeom
     path = i["files"][0]
     if _ext(path) not in USD:
         raise AdaptError(f"a camera is read from USD, not .{_ext(path)}")
     stage = open_stage(path)
-    source = stage_source(stage, scene_unit)
+    source = stage_source(stage, scene_unit, studio_unit)
     found = [p for p in _seen(stage, UsdGeom.Camera)]
     default = stage.GetDefaultPrim()
     if len(found) > 1 and default and default.IsA(UsdGeom.Camera):
@@ -503,7 +554,7 @@ def _bounds(points: np.ndarray) -> list:
     return [[round(float(x), 6) for x in flat.min(axis=0)], [round(float(x), 6) for x in flat.max(axis=0)]]
 
 
-def adapt(i: dict, scene_unit: float | None, max_gb: float | None) -> dict:
+def adapt(i: dict, scene_unit: float | None, max_gb: float | None, studio_unit: bool = False) -> dict:
     """Read one input into its arrays file: what the arrays hold, for the job's record."""
     takes = i["takes"]
     if takes not in READS:
@@ -515,10 +566,10 @@ def adapt(i: dict, scene_unit: float | None, max_gb: float | None) -> dict:
             raise AdaptError(f"the farm reads no .{_ext(path)} into arrays for an input that takes {takes} (it "
                              f"reads {', '.join(READS[takes])})")
     if takes == "camera":
-        arrays, source, frames, more = camera(i, scene_unit)
+        arrays, source, frames, more = camera(i, scene_unit, studio_unit)
         read = {**more}
     else:
-        arrays, source, frames = geometry(i, scene_unit, max_gb)
+        arrays, source, frames = geometry(i, scene_unit, max_gb, studio_unit)
         read = {"points": int(arrays["points"].shape[-2]), "bounds": _bounds(arrays["points"]),
                 "prims": source.prims}
         if "faces" in arrays:
@@ -534,11 +585,16 @@ def adapt(i: dict, scene_unit: float | None, max_gb: float | None) -> dict:
     elif source.frame is not None:
         read["frame"] = source.frame            # one frame of a file that moves: the one read
     read.update(takes=takes, meters_per_unit=source.unit, unit_from=source.unit_from, up_axis=source.up)
+    if source.said is not None:
+        read["file_meters_per_unit"] = source.said      # what it says, set aside for the studio's unit
     notes = []
     name = _name(i["files"][0])
     if source.unit_from == "file" and scene_unit and abs(source.unit - scene_unit) > 1e-9 * scene_unit:
         notes.append(f"{name} says {_unit_text(source.unit)} and the studio's scenes are {scene_unit:g} m a unit: "
                      f"it was read as the file says")
+    if source.said is not None and abs(source.said - source.unit) > 1e-9 * source.unit:
+        notes.append(f"{name} says {_unit_text(source.said)} and was read in the studio's unit, {source.unit:g} m a "
+                     f"unit, as the farm reads every USD (geometry.usd_unit: studio)")
     if source.unit_from == "none":
         notes.append(f"{name} says no unit and the farm has no scene unit set (geometry.scene_unit): its numbers "
                      f"were taken as metres")
@@ -566,11 +622,12 @@ def main(argv: list[str]) -> int:
         request = json.load(f)
     unit = request.get("scene_unit")
     unit = float(unit) if unit else None
+    studio_unit = request.get("usd_unit") == "studio"     # every USD in the studio's unit (decision 0279)
     max_gb = request.get("max_gb")
     inputs = {}
     for i in request.get("inputs") or []:
         try:
-            inputs[i["name"]] = {"read": adapt(i, unit, max_gb)}
+            inputs[i["name"]] = {"read": adapt(i, unit, max_gb, studio_unit)}
         except AdaptError as e:
             inputs[i["name"]] = {"error": str(e)}
         except MemoryError:

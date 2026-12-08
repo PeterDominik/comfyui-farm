@@ -47,7 +47,7 @@ where it was already known (ViTMatte).
 | newbie-license | NewBie-Image | **no** | `newbie-nc-1.0` (its workflow also needs jina-clip, CC BY-NC) |
 | cc-by-nc-4.0 | jina-clip v2 | **no** | non-commercial |
 | ubisoft-…-research-only-copyleft | CHORD | **no** | research only |
-| apache-2.0-noncommercial-training-data | ViTMatte Composition-1k | **no** | trained on Adobe's non-commercial matting set |
+| apache-2.0-noncommercial-training-data | ViTMatte Composition-1k; NeDO's checkpoint of 2026-12-05 | **no** | ViTMatte: trained on Adobe's non-commercial matting set. NeDO (added with decision 0276, after this review): trained on HOOD, ContourCraft and VTO-Dataset, which rest on SMPL bodies and AMASS motion, research use only ([its repository](https://github.com/zhojyu/nedo)) |
 | ltx-2-community-license | LTX-2.x | **no, on any show** | paid licence from Lightricks at Rodeo's size |
 | tencent-hunyuan-community | HunyuanVideo 1.5 (and Kandinsky 5 video's VAE) | **not yet** | no cap at Rodeo's size, but not licensed for use in the EU, UK or South Korea; legal to decide whether every studio that would run or use it is outside them |
 | cogvideox-license | CogVideoX VAE; VOID (built on CogVideoX-Fun 5B) | **not yet** | free commercial use once Rodeo registers with Zhipu, under 1M service visits a month |
@@ -101,3 +101,7 @@ still need a `providers:` rule per show.
 - **newbie-license** (1): NewBie Exp0.1 Anime Generation (`newbieimage_exp0_1_t2i`)
 - **pixeldit-license** (1): PixelDiT Text to Image (`pixeldit_t2i`)
 - **ubisoft-machine-learning-license-research-only-copyleft** (1): CHORD PBR maps from a diffuse texture (`chord_pbr`)
+
+Added since the review: NeDO cloth simulation (`nedo_cloth`, decision 0276), a process and not a ComfyUI
+workflow, is rnd only by **apache-2.0-noncommercial-training-data**. Its checkpoint is a file the artist
+names, not one the farm holds; a checkpoint trained on data Rodeo may use would need its own licence tag.

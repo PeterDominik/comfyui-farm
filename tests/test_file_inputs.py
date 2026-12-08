@@ -248,11 +248,11 @@ class Head(unittest.TestCase):
         self.assertFalse(folder.joinpath("run.py").exists())
 
     def test_no_other_definition_in_the_repo_changed(self):
-        """Only the farm's three geometry tests take such an input yet (decisions 0265, 0269,
-        0273), so each other keeps the request it made before."""
+        """Only the farm's three geometry tests and NeDO take such an input yet (decisions 0265,
+        0269, 0273, 0276), so each other keeps the request it made before."""
         registry = DefinitionRegistry(REPO / "workflows")
         self.assertEqual([n for n, wf in registry.workflows.items() if wf.files],
-                         ["geo_adapt_test", "geo_read_test", "geo_test"])
+                         ["geo_adapt_test", "geo_read_test", "geo_test", "nedo_cloth"])
         wf = registry.workflows["gpu_test"]
         self.assertNotIn("files", wf.request({}, None, "/out"))
         self.assertNotIn("file_takes", json.dumps(wf.schema()))

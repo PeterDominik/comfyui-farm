@@ -76,14 +76,14 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
-| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters |
+| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
-| `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install |
+| `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install; `comfyfarm_export.py`: a SOP, a camera or a LOP written as the USD a job reads |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
 | `deploy/comfyui/` | The farm's ComfyUI: `environment.yaml` (versions, node packs, models) and `extra_model_paths.yaml` (see *The farm's ComfyUI*) |
 | `deploy/shotgrid/menu.yaml` | Which shows have the farm in ShotGrid's right-click menu, and the address it posts to (see *ShotGrid right-click*) |
@@ -497,10 +497,10 @@ small uv project (decision 0024):
 
 | File | What |
 |---|---|
-| `pyproject.toml` | Python and the packages, pinned; PyPI as the index, and PyTorch's index for torch only |
+| `pyproject.toml` | Python and the packages, pinned; PyPI as the index, and PyTorch's index for torch only (an environment for Linux alone may take PyPI's torch, see *An environment for one system*) |
 | `.python-version` | The Python version uv installs (its own, whatever the machine has) |
 | `env.yaml` | What it is, and the command that checks a build (`python` is the build's own) |
-| `uv.lock` | Every package, with its hashes, for Linux and Windows. Made with `env lock`, committed |
+| `uv.lock` | Every package, with its hashes, for Linux and Windows (or the one system the environment is for). Made with `env lock`, committed |
 
 ```bash
 python -m comfyfarm env list                  # the repo's environments, and what this machine has built
@@ -527,6 +527,31 @@ both files together.
 A build with torch takes about 4.6 GB on Linux and 2.9 GB on Windows. uv hard-links packages
 from its cache (`data/envs/.uv-cache`), so a second build with the same torch costs little;
 if a disk can't, uv copies, and `env install` says so.
+
+#### An environment for one system
+
+`pyproject.toml`'s `[tool.uv] environments` says which systems uv locks the environment for:
+Linux and Windows for `gpu-test` and `geo`, Linux alone for `nedo`, whose solver runs nowhere
+else (decision 0276). On another system such an environment is not built, and the farm says
+so instead of failing on a missing wheel:
+
+- `env install nedo` on Windows: *nedo is for Linux only (its pyproject.toml's environments),
+  and this machine runs Windows: it isn't built here*. `env list` says *for Linux only: not for
+  this machine*.
+- A Windows machine's agent reports the definitions that run in it as ones it can't run, with
+  that reason, and never takes their jobs. Such a definition also asks for the system itself
+  (`requires: {tags: [linux]}`: every agent carries its system as a tag).
+- `env want` and `env rollout` with no `--machine` go to the machines that run it. A machine
+  named that runs another system is refused (*nedo is for Linux only, and wrk59467w-5090 runs
+  Windows: leave it out*): its install would fail, and a rollout would stop there.
+
+Two more things `nedo` is the first to do. A package can come from a git repository at one
+commit (`[tool.uv.sources] nedo = { git = "...", rev = "<commit>" }`): the lock holds the
+commit, and a commit changed without locking again is *LOCK OUT OF DATE* like any other
+change. `env lock` and `env install` then need github.com as well as pypi.org, and git on the
+machine. And an environment for Linux alone may take torch from PyPI instead of PyTorch's
+index: PyPI's torch for Linux is a CUDA build (for Windows it has none, which is why the rule
+is there), and `tests/test_envs.py` checks that the locked torch is one.
 
 #### Releases
 
@@ -769,8 +794,10 @@ Step 4's gate, on one Linux and one Windows machine:
    Solaris): the two cubes are the same size in the same place. Play `cache.usd`: it sways
    over frames 1001 to 1024. Look through `camera.usd`: the cube is in the middle of the frame
    and the camera goes around it.
-5. In Nuke, paste `camera.nk` and read `cloud.ply` (ReadGeo): through the camera, the points
-   sit where Houdini shows them.
+5. In Nuke, *Import outputs* on the job (or paste `camera.nk` and read `mesh.usd` and
+   `cache.usd` with ReadGeo): through the camera, the cube sits where Houdini shows it.
+   `cloud.ply` is for Houdini, and for Nuke 17 and later, whose GeoImport reads a PLY; the
+   classic ReadGeo reads none.
 
 #### The geometry read test
 
@@ -801,8 +828,13 @@ step 4, and nothing new is installed):
    shot's camera as *Camera*: `cache.usd` moves as the original does over the same frames, and
    through `camera.usd` the picture is the one through the original camera.
 
-What step 3 says of Rodeo's own USDs is the thing to look at: whether they say `metersPerUnit`
-(Houdini's default is 1), and whether the warning appears.
+What step 3 said of Rodeo's own USDs (Peter, 7 December): Houdini's USD ROP says
+`metersPerUnit = 1` of a decimetre scene, so the mesh came back ten times too large, with the
+warning. With `geometry: {scene_unit: 0.1, usd_unit: studio}` in the manager's `config.yaml`
+(decision 0279) it comes back the same size, and the job's details say `1 unit = 0.1 m (the
+studio's scene unit, the file says 1 unit = 1 m)`. A Solaris shape LOP (Cone, Sphere, Cube)
+writes a shape with no points, which the farm refuses: make polygons in SOPs and bring them in
+with a SOP Import.
 
 #### Batch jobs
 
@@ -984,6 +1016,7 @@ import comfyfarm_client as farm
 job = farm.submit("ltx25_alpha_gen", {"input": ".../plate.%04d.png 1001-1158"})
 job = farm.wait(job["id"])                  # call from a thread inside a DCC
 farm.output_pattern(job)                    # /rdo/shows/.../<shot>_alpha_v001.%04d.png
+farm.outputs_of(job)                        # each thing it wrote: frames, maps, a camera, a mesh, a movie ...
 ```
 
 **Nuke:** see [Nuke panel](#nuke-panel) below.
@@ -994,9 +1027,9 @@ The AI Farm panel is the dashboard's Submit and Queue inside Nuke, and publishin
 (*Publishing* below). The farm's machines, its address and the dashboard itself are on the
 dashboard (decision 0253); the panel only says, above its tabs, when it can't reach the farm. The form is built from the farm's workflow list, so it has the same fields as
 the web page and picks up manifest changes without a client update. It shows the same live
-destination line. Nuke stays usable while jobs run, and a Read node for each finished job is
-created next to its source. Jobs are submitted from the form, or from an AI Farm node
-(*AI Farm node* below).
+destination line. Nuke stays usable while jobs run, and each finished job's outputs are
+imported next to its source (*Import outputs* below). Jobs are submitted from the form, or
+from an AI Farm node (*AI Farm node* below).
 
 **Finding a workflow** works as on the dashboard: type in *Find a workflow* (each word is
 looked for in the name, label, description, task and provider) and pick from the list under
@@ -1018,6 +1051,33 @@ result (empty until a job fills it). Reads already named so are kept, not duplic
 the slapcomp on them and save it with *Save as Nuke Publish Template…* (*Publish templates*
 below): every publish, from the panel or a Daiquiri Automate, points them at the job's files.
 
+**Import outputs** (a finished job's right-click menu, a double-click on it, *AI Farm ▸ Import
+a finished job's outputs…*, and by itself when *Import the outputs when my jobs finish* is
+ticked) makes the node each of the job's files needs (decision 0274), in a row next to the
+node its input came from:
+
+| The job wrote | Nuke | Houdini |
+|---|---|---|
+| frames, a still | a Read | a File COP in `/img/comfyfarm` |
+| texture maps | a Read per map | a File COP per map |
+| a movie | a Read | nothing: copy its path from the job's menu |
+| a camera (`.usd` with its `.nk`) | the `.nk` pasted: an animated Camera | a Sublayer in `/stage` |
+| a mesh, a cache or a point cloud, USD | a ReadGeo | a Sublayer in `/stage` |
+| a mesh or a cache, OBJ (a cache is a file a frame) | a ReadGeo | a File SOP in a geo object in `/obj` |
+| a point cloud, PLY | a GeoImport in Nuke 17 and later; before that nothing | a File SOP in a geo object in `/obj` |
+| a GLB | nothing | a glTF SOP in a geo object in `/obj` |
+| anything else (a report, weights) | nothing | nothing |
+
+A node that already reads a file is selected, not made a second time, so the button is safe
+to press again. What gets no node is said in the panel's message line with the reason
+(*Not imported: the point cloud (this Nuke reads no .ply file; Nuke 17's GeoImport does, and
+Houdini)*), and the rest is imported all the same. Geometry comes in as the farm wrote it, in
+the studio's scene unit: nothing is scaled. Each node's label (Nuke) or comment (Houdini) names
+the job and the output. In Houdini the Sublayers are left unwired, for the artist to place in
+the stage. From Python it is `comfyfarm_nuke.import_outputs(job)` or
+`comfyfarm_houdini.import_outputs(job)`, which return the nodes, what was imported and what
+was left out.
+
 **Install:** each artist runs `python3 /rdo/bank/comfy_farm/client/nuke/install_for_me.py`
 once and restarts Nuke (*Deploying → Artists*). The manager keeps that copy of the client
 up to date, and the panel finds the manager through the `manager.json` next to it.
@@ -1033,8 +1093,29 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 - **From selected** takes the selected render ROP's image (Mantra, Karma, USD Render,
   RenderMan, Composite), a Fetch's source ROP, or a File COP's file, with the ROP's frame range.
   `$F4` and other frame expressions become the farm's `%04d`.
-- **A finished job** becomes a File COP in `/img/comfyfarm` (one per map for texture jobs), and
-  its menu in the Queue has **Open in RV**.
+- **From selected on an input that takes geometry, a cache or a camera** exports the selected node as
+  the USD the job reads (decision 0275) and fills in its path:
+
+  | Selected | Geometry | A cache | A camera |
+  |---|---|---|---|
+  | a SOP, or a geo object (its display SOP) | its polygons at the current frame | the same over the playbar's frames | no |
+  | a camera object | no | no | its place and lens over the playbar's frames |
+  | a LOP | its stage as it stands | its stage, when it doesn't change over time | its one camera |
+
+  The file is written beside the scene, `<scene folder>/comfyfarm/<scene>/<node>.<date_time>.usd`, so
+  save the scene on show storage first; each export is a new file, and none is removed. A SOP is
+  written in world space, in the scene's unit, with its point colours; a point cloud when it has no
+  primitive. The panel's message says what was written (*Exported /obj/coat/OUT to … (12,480 points,
+  12,300 faces, 48 frames).*) or why not and what to do: packed primitives, as an Alembic loads, need
+  an Unpack SOP first; curves and volumes a Convert SOP; a cache keeps its number of points; a LOP
+  that changes over time is written with a USD ROP and picked with **Browse…**, or exported from the
+  SOP it comes from. Nothing is cooked through a ROP and no node is made. From Python it is
+  `comfyfarm_export.export(node, "geometry")` (or `"cache"`, `"camera"`), which returns the field's
+  text and what was written.
+- **Import outputs** (*Nuke panel* above has the table) gives a finished job's frames a File COP
+  in `/img/comfyfarm` (one per map for texture jobs), each USD it wrote (a camera, a mesh, a
+  cache) a Sublayer in `/stage`, and an OBJ or a PLY a File SOP in a geo object in `/obj`. The
+  job's menu in the Queue also has **Open in RV**, which plays the frames.
 - **Create node** makes an AI Farm dispatch node in the ROP network, wired from the selected
   node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
@@ -1257,9 +1338,10 @@ Install: *Deploying → Artists (Houdini)*.
 5. Follow the job on the *Queue* tab: everyone's jobs, like the dashboard, with the workflow,
    the machine running it (→ the one expected to take it, while queued) and when it should be
    done; tick *Only mine* or *Only active* to narrow it. When a job
-   finishes, a Read appears next to the source node (turn this off on the *Submit* tab).
-   Right-click a job to create its Read, copy the output path, reuse its input, cancel it,
-   run it again, or see the error. Double-click a finished job to create its Read. The
+   finishes, its outputs are imported next to the source node: a Read for frames, and for a
+   job that writes them a camera and a ReadGeo (turn this off on the *Submit* tab).
+   Right-click a job for *Import outputs*, to copy the output path, reuse its input, cancel it,
+   run it again, or see the error. Double-click a finished job to import its outputs. The
    *Publish* column shows where its publish is (*when done*, *Tractor 6505856*, *dry run
    passed*, *publish failed*: hover for the details).
 6. The *Machines* tab shows the farm's GPU machines and what each is running.
@@ -1572,8 +1654,88 @@ own; DA3 Metric-Large's depth of a few frames says how many metres that is.
   `.mesh.usd` in Houdini: the camera moves through the cloud, the mesh sits in it, and the known
   thing measures right in decimetres. In Nuke, the `.camera.nk` with the depth EXRs through
   DepthToPoints (*invert depth* ticked, see *In Nuke* above), or the `.mesh.usd` read with
-  ReadGeo and seen through the camera, lines up with the plate. Tell Claude what is off, and by
-  how much.
+  ReadGeo and seen through the camera, lines up with the plate. *Import outputs* on the job
+  brings all of them in, in Nuke and in Houdini. Tell Claude what is off, and by how much.
+
+### Parameters for `nedo_cloth` (on rnd)
+
+Python Local › Simulation › NeDO cloth simulation: a garment simulated on an animated body by
+NeDO, the Neural Deformable Optimizer, a learned cloth solver from DUT and NVIDIA
+([zhojyu/nedo](https://github.com/zhojyu/nedo); decision 0276). The garment comes back over
+the body's frames as one USD cache with its own faces and point order, in the studio's scene
+unit. It is a process, not a ComfyUI workflow: it runs on a Linux machine with the `nedo`
+runner environment, and on `rnd` only, since NeDO's released weights are not cleared for
+production (see *Its weights* below).
+
+| Param | Default | Notes |
+|---|---|---|
+| `garment` | required | The garment as a mesh, one frame: USD, OBJ, PLY or GLB. As it sits on the body at the body's first frame, outside it |
+| `body` | required | What it lies on, animated: one USD with its points keyed on frames and a range (`body.usd 1001-1100`), or a file a frame (`body.%04d.obj 1001-1100`). The same points on every frame, every frame of the range |
+| `weights` | required | NeDO's checkpoint, a `.pt` on storage the farm reads |
+| `fabric` | medium | `light` (a thin dress), `medium` (NeDO's default) or `heavy` (a thick sheet): the weight and the stretch and bend stiffness of NeDO's own examples |
+| `iterations` | 15 | Solver iterations a step, 3–60. NeDO's own examples use between 5 and 40; more takes longer |
+| `substeps` | 12 | Solver steps between two frames, 2–60. 12 at 24 fps is close to NeDO's own step of 1/300 s; more for fast motion |
+| `friction` | 0.6 | Of the cloth on the body, 0–2 |
+| `contact_mm` | 4 | How far off the body's surface the cloth rests, in millimetres (1–30) |
+| `fps` | 24 | Used when the body's file states none (a file a frame). A USD from Houdini states its own |
+| `output_path` | show default | Root folder: `<this>/<shot>/<garment>.nedo_vNNN.cloth.usd`, with `<garment>.nedo_vNNN.json` beside it |
+
+- **From Houdini:** in the AI Farm panel on `rnd`, pick the workflow, select the garment's SOP
+  and click **From selected** on *Garment*, then the body's SOP and **From selected** on
+  *Body*, which takes the playbar's frames (see *Houdini panel*; an Alembic body needs an
+  Unpack SOP first). The exports are in world space, so the two sit as the scene has them.
+  When the job is done, **Import outputs** loads the cache.
+- **What comes back:** `.cloth.usd`, one Mesh at `/geo/mesh` with the garment's faces as they
+  were given (quads stay quads) and its points keyed on the body's frames, in the garment's
+  own point order: it lies over the garment it came from, point for point. The job's card says
+  its frames, counts and unit. `.json` is a report: the solver's commit, the checkpoint's
+  SHA-256 and whether it is NeDO's release, the settings, how long it took, and the worst of
+  NeDO's own measures over the run (how far an edge stretched, how deep the cloth went into
+  the body).
+- **How it starts:** as the garment was given, at rest, on the body's first frame. A body that
+  is already moving there is a jolt for the cloth: give the body a few frames of run-up, as for
+  any cloth solver. One state is saved a frame.
+- **What it warns of:** more than 1 % of the cloth's edges stretched past four times their
+  length at some point (NeDO's own mark of a run gone wrong: more steps a frame or more
+  iterations help); the cloth deeper in the body than twice the contact distance; a garment or
+  a body smaller than 2 cm or larger than 30 m as the farm read it, which is a file in another
+  unit than it says; points of the garment that no face uses, which stay where they were.
+- **What it refuses, before NeDO starts:** a garment with no faces, a body with no faces or of
+  one frame, frames missing from the body's range, points that are not numbers. A body whose
+  point count changes over its frames is refused when the farm reads it.
+- **What it doesn't do yet:** pin points to the body (a waistband, straps) or sew panels
+  together, both of which NeDO's scene files can hold. A garment the body's shape doesn't hold
+  up slides off. Cloth against the body and against itself only.
+- **How:** the farm reads both inputs into arrays in metres, Y up, in the `geo` environment
+  (see *Geometry the farm reads into arrays*). `workflows/nedo_cloth/run.py` writes them as a
+  NeDO scene (`garment.npz`, `body.npz`) with a plan of the job's settings over NeDO's own
+  `config.yaml`, and runs NeDO's entry point on it as a child: `upstream/infer.py`, copied
+  unchanged from NeDO's repository under its Apache-2.0 licence, with the solver's package
+  installed from the same commit by the environment. It follows NeDO's `metrics.jsonl` for the
+  job's progress, takes the garment's points at each frame out of `rollout.npz`, and leaves
+  them as arrays the farm writes as USD in the studio's unit (see *Geometry the farm writes
+  from arrays*). A failed run keeps NeDO's log and its plan in the run's folder.
+- **Machines:** a Linux machine with an NVIDIA GPU, with both environments built: `python -m
+  comfyfarm env install geo` and `env install nedo` (about 6 GB; it needs pypi.org and
+  github.com, and git). The environment takes torch 2.14.1 and Warp 1.18.0 as PyPI has them for
+  Linux, which are CUDA 13 builds (the CUDA the farm's ComfyUI runs); Warp's needs an NVIDIA
+  driver of the R580 series or newer. NeDO's authors tested CUDA 12 builds: if NeDO fails on a
+  machine with these, tell the pipeline team (decision 0276 says what changes). The first job
+  on a machine compiles Warp's kernels, which takes a few minutes; the job says so.
+- **Its weights:** NeDO's repository holds one checkpoint, `checkpoints/2026-12-05.pt` (462
+  KB). Copy it to storage the farm's machines read and give its path as *NeDO checkpoint*; it
+  is not in this repository and the farm doesn't fetch it. NeDO's code is Apache-2.0, and the
+  checkpoint was trained on HOOD, ContourCraft and VTO-Dataset data, which rest on SMPL bodies
+  and AMASS motion, licensed for research only. So the definition tags it
+  `apache-2.0-noncommercial-training-data`, which `production-cleared-licences` doesn't take:
+  a production show is refused, and its menus don't list the workflow. Legal says whether such
+  weights can be used on a show; a checkpoint Rodeo trains on its own data is another file to
+  give here, and a new licence tag to review.
+- **Its gate, on the pilot** (step 7 of *Files that are not images* in `docs/plan.md`): on a
+  Linux machine, `env install nedo` passes its check. From Houdini on `rnd`, a garment over a
+  body with a few seconds of motion: the cache comes back, **Import outputs** loads it, and it
+  lies on the body through the range in the scene's unit, with the garment's own points. Tell
+  Claude what the job's report and warnings say, and what NeDO's log says if it fails.
 
 ### Parameters for `flux2_klein_edit`
 
@@ -2535,7 +2697,7 @@ acescg_map1_noTile_defState_color01.1001.0000.exr
     1024×1024*).
   - For maps at the texture's own size, remove `work_resolution` from the manifest. They
     then have 1024² worth of detail, scaled up.
-- **Nuke:** *Create Read node* on a texture job makes one Read per map, in a row. UDIM
+- **Nuke:** *Import outputs* on a texture job makes one Read per map, in a row. UDIM
   tiles read as frames (1001, 1002, 1011, …), missing tiles show black.
 
 ### Large textures: sets of batches
@@ -3191,7 +3353,7 @@ hidden: true                  # kept out of artists' menus (gpu_test); the dashb
   Today there are `comfyui-local` (every `runner.type: comfyui` definition's),
   `python-local` (every `runner.type: process` one's) and `fal` (fal.ai, below).
 - **Tasks** are `workflows/tasks.yaml`, in menu order: Masking, Video, Image create, Image edit,
-  Image upscale, Textures, Upscale and retime, Utility and Tests. An image workflow that takes an
+  Image upscale, Textures, Upscale and retime, Utility, Simulation and Tests. An image workflow that takes an
   image is under Image edit, one that makes it from a prompt alone under Image create, and one that
   makes a still sharper or larger under Image upscale (decision 0259).
 - **Checks.** An unknown task or provider, or a provider whose runner type isn't the
@@ -3510,9 +3672,10 @@ params:
   takes the job checks it can read each before it starts the command. The job keeps them in its
   info (`files`, `files_posix`) and its provenance file lists them (`inputs.files`).
 - **On the dashboard** the field shows which extensions it takes, the *Will write* block
-  lists each file with its frames and size, and a job's details show their paths. In Nuke and
-  Houdini it is a text field for the path for now: picking geometry in Houdini comes with the
-  step that exports it (step 7 of the plan).
+  lists each file with its frames and size, and a job's details show their paths. In the Nuke and
+  Houdini panels it is the path with **Browse…**, and in Houdini **From selected**, which exports
+  the selected SOP, camera or LOP as USD (*Houdini panel*). Houdini's dispatch node doesn't take
+  one yet (step 7 of the plan).
 - Process definitions only. A ComfyUI graph or an outside provider can't be given one yet, and a
   definition that says so is refused when it loads. `eval.inputs` takes one as it takes an image.
 
@@ -3714,10 +3877,17 @@ params:
   (`geometry.scene_unit`) with Y up; a GLB is metres, as glTF says. When a file's unit isn't
   the studio's the job gets a warning (*garment.usd says 1 unit = 1 m and the studio's scenes
   are 0.1 m a unit: it was read as the file says*), since a file that states the wrong unit
-  comes out the wrong size and nothing else can tell.
+  comes out the wrong size and nothing else can tell. A studio whose USDs say a unit its scenes
+  don't use sets `geometry.usd_unit: studio` (decision 0279): every USD is then read in
+  `geometry.scene_unit`, whatever it says, its up axis still its own, and the job says what the
+  file said (*cone.usd says 1 unit = 1 m and was read in the studio's unit, 0.1 m a unit, as the
+  farm reads every USD*). Houdini's USD ROP says 1 m a unit whatever the scene's is, so Rodeo
+  turns it on. An OBJ, a PLY and a GLB are read as before.
 - **A file the farm can't read fails the job** before the command starts, with what is wrong
   for the artist: *The farm couldn't read Garment: garment.usd holds no mesh and no points the
-  farm reads*. An input may be at most 8 GB as arrays (200 frames of a million points are 2.2).
+  farm reads*, with what it holds instead and what to do. A USD shape given by its size alone
+  (a Cone, Sphere, Cube, Cylinder or Capsule, as Solaris's shape LOPs write them) has no points
+  or faces, so it is refused like curves and volumes: make it a polygon mesh in SOPs first. An input may be at most 8 GB as arrays (200 frames of a million points are 2.2).
 - **The arrays are the run's alone:** they sit in the run's folder and are removed when it
   ends, however it ended.
 - **The `geo` environment** is needed on the machine, as for an output the farm writes: a

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -284,8 +285,20 @@ class ProvenanceConfig(BaseModel):
 class GeometryConfig(BaseModel):
     """Geometry a job writes (decisions 0263, 0265). scene_unit: how many metres one unit of the
     studio's scenes is (Rodeo: 0.1, a decimetre). A job is told it, and a file that says another
-    unit gets a warning with the scale to load it at. None: not said, and nothing is compared."""
+    unit gets a warning with the scale to load it at. None: not said, and nothing is compared.
+    usd_unit: the unit a USD a job is given is read in (decision 0279). "file": the one it says
+    (metersPerUnit), else scene_unit. "studio": scene_unit whatever it says, for a studio whose
+    USDs say a unit its scenes don't use (Houdini's USD ROP says 1 m a unit in Rodeo's
+    decimetre scenes)."""
     scene_unit: float | None = Field(default=None, gt=0)
+    usd_unit: Literal["file", "studio"] = "file"
+
+    @model_validator(mode="after")
+    def _studio_unit(self):
+        if self.usd_unit == "studio" and not self.scene_unit:
+            raise ValueError("geometry.usd_unit: studio reads every USD in the studio's unit, and "
+                             "geometry.scene_unit, that unit, is not set: set it (Rodeo: 0.1)")
+        return self
 
 
 class PolicyConfig(BaseModel):

@@ -71,7 +71,11 @@ class Rollouts:
         return cur if cur and ((env.get("builds") or {}).get(cur) or {}).get("ok") else None
 
     # ---------------------------------------------------------------- changing
-    def start(self, name: str, release: str, machines: list[str] | None, by: str | None) -> dict:
+    def start(self, name: str, release: str, machines: list[str] | None, by: str | None,
+              systems: list[str] | None = None) -> dict:
+        """`systems`: what the release is locked for, as agents tag themselves, when it isn't
+        every system (decision 0276). The machines that run another are left out; one named is
+        refused, as its install would stop the rollout there."""
         if self.open(name):
             raise RolloutError(f"a rollout of {name} is open ({self.open(name)['state']}): resume, roll it back or "
                                f"cancel it first")
@@ -86,6 +90,17 @@ class Rollouts:
                                f"environments")
         if not names:
             raise RolloutError("no machine has checked in yet")
+        other = self.desk.other_system(names, systems)
+        if other:
+            from .desk import said_systems          # desk imports this module
+            only = said_systems(systems)
+            if machines:
+                raise RolloutError(f"{name} is for {only} only, and " + ", ".join(
+                    f"{m} runs {s}" for m, s in sorted(other.items())) + ": leave it out")
+            names = [m for m in names if m not in other]
+            if not names:
+                raise RolloutError(f"{name} is for {only} only, and no machine that has checked in runs it")
+            log.info("rollout of %s %s: for %s only, so not to %s", name, release, only, ", ".join(sorted(other)))
         order = self.order(names)
         gate = self.desk.evals.definitions(environment=name) if self.desk.cfg.evals.gate else []
         r = {"id": uuid.uuid4().hex[:12], "name": name, "release": release, "machines": order,

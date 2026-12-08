@@ -1,6 +1,7 @@
 """Houdini's side of the panel (client/houdini) with a stand-in `hou` module: frame patterns
-from evaluated paths, "From selected" on render ROPs, Fetches and File COPs, File COPs for
-finished jobs, the install's package file, and the panel picking its host.
+from evaluated paths, "From selected" on render ROPs, Fetches and File COPs, Import outputs
+(File COPs, Sublayers and File SOPs for a finished job's files), the install's package file,
+and the panel picking its host.
 
     python -m unittest tests.test_houdini -v
 """
@@ -94,9 +95,29 @@ class Node:
         return self.kids
 
     def createNode(self, type_name, name):  # noqa: N802
-        n = Node(self.hou, f"{self._path}/{name}", type_name, filename1="")
+        if type_name in self.hou.missing:
+            raise RuntimeError(f"Invalid node type name: {type_name}")   # hou.OperationFailed, in Houdini
+        # The parameter a node of each type keeps its file in: a File COP's and a File SOP's differ.
+        parm = {"file": "file" if self._type.name() == "geo" else "filename1", "sublayer": "filepath1",
+                "gltf": self.hou.gltf_parm}.get(type_name)
+        n = Node(self.hou, f"{self._path}/{name}", type_name, **({parm: ""} if parm else {}))
+        n.parent = self
         self.kids.append(n)
         return n
+
+    def destroy(self):
+        self.parent.kids.remove(self)
+        for path in [p for p in self.hou.nodes if p == self._path or p.startswith(self._path + "/")]:
+            del self.hou.nodes[path]
+
+    def moveToGoodPosition(self):  # noqa: N802
+        self.moved = True
+
+    def setDisplayFlag(self, on):  # noqa: N802
+        self.shown = on
+
+    def setRenderFlag(self, on):  # noqa: N802
+        self.rendered = on
 
     def setComment(self, text):  # noqa: N802
         self.comment = text
@@ -118,7 +139,9 @@ def fake_hou(frame=1001, playbar=(1001, 1100)):
     h.playbar = types.SimpleNamespace(frameRange=lambda: playbar)
     h.nodeFlag = types.SimpleNamespace(DisplayComment=1)
     h.ui = types.SimpleNamespace(displayMessage=h.messages.append)
-    Node(h, "/img", "img")
+    h.missing, h.gltf_parm = set(), "filename"      # node types this Houdini lacks; its glTF SOP's file
+    for path, type_name in (("/img", "img"), ("/stage", "stage"), ("/obj", "obj")):
+        Node(h, path, type_name)
     return h
 
 
@@ -146,6 +169,22 @@ class HoudiniCore(unittest.TestCase):
         self.assertEqual(self.h.houdini_pattern("/r/x.####.exr"), "/r/x.$F4.exr")
         self.assertEqual(self.h.houdini_pattern("/r/x.%d.exr"), "/r/x.$F.exr")
         self.assertEqual(self.h.rv_pattern("/r/x.%04d.exr"), "/r/x.@@@@.exr")
+
+    def test_where_each_output_goes(self):
+        """Frames to COPs, USD to the stage, the formats that are geometry alone to SOPs."""
+        def goes(kind, ext):
+            return self.h.where_it_goes({"kind": kind, "ext": ext})
+        self.assertEqual([goes(k, "exr") for k in ("frames", "map", "image")], [("cop", "file")] * 3)
+        self.assertEqual([goes(k, "usd") for k in ("camera", "mesh", "points", "cache")], [("lop", "sublayer")] * 4)
+        self.assertEqual((goes("mesh", "usdc"), goes("cache", "usda")), (("lop", "sublayer"), ("lop", "sublayer")))
+        self.assertEqual([goes("points", "ply"), goes("mesh", "obj"), goes("cache", "obj"), goes("mesh", "glb")],
+                         [("sop", "file"), ("sop", "file"), ("sop", "file"), ("sop", "gltf")])
+        self.assertEqual([goes("movie", "mp4"), goes("file", "json"), goes("camera", "abc"), goes("mesh", "stl")],
+                         [None] * 4)
+        job = {"short_id": "ab12"}
+        self.assertEqual([self.h.node_name(job, {"kind": k, "name": n}) for k, n in
+                          (("frames", ""), ("map", "base color"), ("camera", "camera"), ("mesh", ""))],
+                         ["job_ab12", "ab12_base_color", "job_ab12_camera", "job_ab12"])
 
 
 class HoudiniHost(unittest.TestCase):
@@ -185,23 +224,148 @@ class HoudiniHost(unittest.TestCase):
         job = {"id": "j1", "short_id": "ab12", "status": "done", "workflow": "sam3_mask",
                "outputs": {"frame_pattern": "/out/x.%04d.png", "frame_pattern_posix": "/out/x.%04d.png",
                            "first": 1001, "last": 1010}}
-        node = h.load_result(job)
+        got = h.import_outputs(job)
+        node, = got["nodes"]
         self.assertEqual(node.path(), "/img/comfyfarm/job_ab12")
         self.assertEqual(node.parm("filename1").unexpandedString(), "/out/x.$F4.png")
+        self.assertEqual(node.comment, "comfyfarm ab12\nsam3_mask")
         self.assertTrue(node.selected)
-        self.assertIs(h.load_result(job), node)                     # already there: selected, not made again
+        self.assertEqual(farm.import_text(job, got), "ab12: imported the frames.")
+        self.assertEqual(h.import_outputs(job)["nodes"], [node])    # already there: selected, not made again
         self.assertEqual(len(hou.node("/img/comfyfarm").children()), 1)
-        h.load_result({"short_id": "cd34", "status": "running"})
-        self.assertIn("no finished frames", hou.messages[-1])
+        running = {"short_id": "cd34", "status": "running"}
+        got = h.import_outputs(running)
+        self.assertEqual(got, {"nodes": [], "imported": [], "skipped": []})
+        self.assertEqual(farm.import_text(running, got), "Job cd34 has no finished outputs (running).")
+        self.assertEqual(hou.messages, [])                          # the panel says it: no dialog
 
     def test_texture_jobs_get_a_cop_per_map(self):
         h, hou = self.host()
         job = {"id": "j2", "short_id": "ef56", "status": "done",
                "outputs": {"maps": {"basecolor": {"pattern": "/t/bc.%04d.png"},
                                     "normal": {"pattern": "/t/n.%04d.png"}}}}
-        h.load_result(job)
+        got = h.import_outputs(job)
         self.assertEqual(sorted(n.name() for n in hou.node("/img/comfyfarm").children()),
                          ["ef56_basecolor", "ef56_normal"])
+        self.assertEqual(farm.import_text(job, got), "ef56: imported 2 maps.")
+
+    # ---- Import outputs (decision 0274): the node each of a job's files needs
+    RECORDS = [
+        {"name": "camera", "role": "camera", "ext": "usd", "file": "//srv/o/s.camera.usd",
+         "file_posix": "/o/s.camera.usd", "also": ["//srv/o/s.camera.nk"], "also_posix": ["/o/s.camera.nk"],
+         "first": 1001, "last": 1012},
+        {"name": "cloud", "role": "points", "ext": "ply", "file": "//srv/o/s.cloud.ply", "file_posix": "/o/s.cloud.ply"},
+        {"name": "mesh", "role": "mesh", "ext": "usd", "file": "//srv/o/s.mesh.usd", "file_posix": "/o/s.mesh.usd"}]
+
+    def shot_camera_job(self):
+        """A job as da3_shot_camera leaves it: depth frames, a camera, a point cloud and a mesh."""
+        return {"id": "j3", "short_id": "ab12", "status": "done", "workflow": "da3_shot_camera",
+                "outputs": {"frame_pattern": "//srv/o/s.%04d.exr", "frame_pattern_posix": "/o/s.%04d.exr",
+                            "first": 1001, "last": 1012, "geometry": {"outputs": self.RECORDS}}}
+
+    def test_a_job_of_frames_a_camera_a_cloud_and_a_mesh(self):
+        h, hou = self.host()
+        Node(hou, "/out/karma1", "karma").selected = True
+        job = self.shot_camera_job()
+        got = h.import_outputs(job)
+        self.assertEqual([n.path() for n in got["nodes"]],
+                         ["/img/comfyfarm/job_ab12", "/stage/job_ab12_camera", "/obj/job_ab12_cloud",
+                          "/stage/job_ab12_mesh"])
+        frames, camera, cloud, mesh = got["nodes"]
+        self.assertEqual([n.type().name() for n in got["nodes"]], ["file", "sublayer", "geo", "sublayer"])
+        self.assertEqual(camera.parm("filepath1").unexpandedString(), "/o/s.camera.usd")     # as this machine sees it
+        self.assertEqual(mesh.parm("filepath1").unexpandedString(), "/o/s.mesh.usd")
+        sop, = cloud.children()                                     # a File SOP in a geo object of its own
+        self.assertEqual((sop.path(), sop.type().name(), sop.parm("file").unexpandedString()),
+                         ("/obj/job_ab12_cloud/cloud", "file", "/o/s.cloud.ply"))
+        self.assertTrue(sop.shown and sop.rendered)                 # the object shows what it reads
+        self.assertEqual([n.comment for n in got["nodes"]],
+                         ["comfyfarm ab12\nda3_shot_camera", "comfyfarm ab12\ncamera", "comfyfarm ab12\ncloud",
+                          "comfyfarm ab12\nmesh"])
+        # The artist's own networks are not laid out again: each new node finds a free place.
+        self.assertTrue(camera.moved and cloud.moved and mesh.moved)
+        self.assertTrue(all(n.selected for n in got["nodes"]) and not hou.node("/out/karma1").selected)
+        self.assertEqual(got["skipped"], [])
+        self.assertEqual(farm.import_text(job, got),
+                         "ab12: imported the frames, the camera, the point cloud and the mesh.")
+        again = h.import_outputs(job)                               # nothing is made twice
+        self.assertEqual(again["nodes"], got["nodes"])
+        self.assertEqual([len(hou.node(p).children()) for p in ("/img/comfyfarm", "/stage", "/obj")], [1, 2, 1])
+
+    def test_a_cache_of_a_file_a_frame_a_glb_and_what_houdini_gets_no_node_for(self):
+        h, hou = self.host()
+        job = {"id": "j4", "short_id": "cd34", "status": "done", "workflow": "geo_test", "outputs": {
+            "geometry": {"outputs": [
+                {"name": "cache", "role": "cache", "ext": "obj", "file": "/o/c.cache.%04d.obj", "first": 1001,
+                 "last": 1024},
+                {"name": "sim", "role": "cache", "ext": "usd", "file": "/o/c#1.sim.usd", "first": 1001, "last": 1024}]},
+            "movie": {"files": ["/o/c.mp4"]}, "file": {"files": ["/o/c.glb", "/o/c.json", "/o/c.png"]}}}
+        got = h.import_outputs(job)
+        self.assertEqual([n.path() for n in got["nodes"]],
+                         ["/obj/job_cd34_cache", "/stage/job_cd34_sim", "/obj/job_cd34", "/img/comfyfarm/job_cd34"])
+        cache, sim, glb, still = got["nodes"]
+        self.assertEqual(cache.children()[0].parm("file").unexpandedString(), "/o/c.cache.$F4.obj")
+        self.assertEqual(sim.parm("filepath1").unexpandedString(), "/o/c#1.sim.usd")   # one file: its name as it is
+        self.assertEqual((glb.children()[0].type().name(), glb.children()[0].parm("filename").unexpandedString()),
+                         ("gltf", "/o/c.glb"))
+        self.assertEqual(still.parm("filename1").unexpandedString(), "/o/c.png")
+        self.assertEqual([(os.path.basename(i["path"]), why) for i, why in got["skipped"]], [
+            ("c.mp4", "Houdini has no node here for a movie: copy its path from the job's menu"),
+            ("c.json", "no node reads a .json file")])
+        self.assertEqual(farm.import_text(job, got),
+                         "cd34: imported 2 caches, the mesh and the image. Not imported: the movie (Houdini has no "
+                         "node here for a movie: copy its path from the job's menu); c.json (no node reads a .json "
+                         "file).")
+
+    def test_a_node_this_houdini_cannot_make_is_said_and_nothing_is_left_half_made(self):
+        h, hou = self.host()
+        job = {"id": "j5", "short_id": "ef56", "status": "done", "outputs": {
+            "geometry": {"outputs": [{"name": "body", "role": "mesh", "ext": "glb", "file": "/o/b.glb"},
+                                     {"name": "mesh", "role": "mesh", "ext": "usd", "file": "/o/b.usd"}]}}}
+        hou.missing.add("gltf")
+        got = h.import_outputs(job)
+        self.assertEqual([n.path() for n in got["nodes"]], ["/stage/job_ef56_mesh"])      # the rest goes on
+        self.assertEqual([why for _i, why in got["skipped"]],
+                         ["Houdini couldn't make a gltf node for it: Invalid node type name: gltf"])
+        self.assertEqual(hou.node("/obj").children(), [])
+        self.assertNotIn("/obj/job_ef56_body", hou.nodes)
+        hou.missing.clear()
+        hou.gltf_parm = "gltf_file"                                  # the type is there, its parameter isn't
+        got = h.import_outputs(job)
+        self.assertEqual(got["skipped"][0][1], "this Houdini's gltf node has no filename parameter to take the file")
+        self.assertEqual(hou.node("/obj").children(), [])
+        del hou.nodes["/stage"]                                      # a scene without a stage
+        hou.gltf_parm = "filename"
+        got = h.import_outputs({**job, "short_id": "9a9a"})
+        self.assertEqual(([n.path() for n in got["nodes"]], got["skipped"][0][1]),
+                         (["/obj/job_9a9a_body"], "this scene has no /stage to load a USD in"))
+
+    def test_open_in_rv_plays_the_frames_through_the_studios_file_cop(self):
+        h, hou = self.host()
+        played = []
+        helper = types.ModuleType("rdo_houdini.nodeDefaults.nodes")
+        helper.FileCop2 = lambda node: types.SimpleNamespace(openFileInRV=lambda: played.append(node.path()))
+        with mock.patch.dict(sys.modules, {"rdo_houdini": types.ModuleType("rdo_houdini"),
+                                           "rdo_houdini.nodeDefaults": types.ModuleType("rdo_houdini.nodeDefaults"),
+                                           "rdo_houdini.nodeDefaults.nodes": helper}):
+            self.assertIsNone(h.open_in_rv(self.shot_camera_job()))
+            self.assertEqual(played, ["/img/comfyfarm/job_ab12"])
+            self.assertEqual([len(hou.node(p).children()) for p in ("/stage", "/obj")], [0, 0])   # the frames alone
+            geometry_only = {"short_id": "cd34", "status": "done", "outputs": {"geometry": {"outputs": self.RECORDS}}}
+            self.assertEqual(h.open_in_rv(geometry_only), "Job cd34 has no finished frames.")
+
+    def test_the_menu_command_says_only_what_was_left_out(self):
+        h, hou = self.host()
+        hou.ui.readInput = lambda *a, **kw: (0, " ab12 ")
+        with mock.patch.object(farm, "get", return_value=self.shot_camera_job()) as get:
+            h.load_job()
+        get.assert_called_once_with("ab12")
+        self.assertEqual((hou.messages, len(hou.node("/stage").children())), ([], 2))
+        job = {"short_id": "cd34", "status": "done", "outputs": {"movie": {"files": ["/o/c.mp4"]}}}
+        with mock.patch.object(farm, "get", return_value=job):
+            h.load_job()
+        self.assertEqual(hou.messages, ["AI Farm: cd34: nothing was imported. Not imported: the movie (Houdini has no "
+                                        "node here for a movie: copy its path from the job's menu)."])
 
 
 class Install(unittest.TestCase):
@@ -253,7 +417,7 @@ class PanelHost(unittest.TestCase):
             panel = importlib.import_module("comfyfarm_panel")
             self.assertEqual(panel.host.__name__, "comfyfarm_houdini")
             for name in ("LOAD_LABEL", "AUTO_LOAD_LABEL", "SELECT_TIP", "selected_sequences", "selection_hint",
-                         "browse_sequence", "browse_folder", "load_result", "log", "create_node"):
+                         "browse_sequence", "browse_folder", "import_outputs", "log", "create_node"):
                 self.assertTrue(hasattr(panel.host, name), name)
 
     def test_nuke_comes_first_and_has_the_same_adapter(self):
@@ -266,7 +430,7 @@ class PanelHost(unittest.TestCase):
             panel = importlib.import_module("comfyfarm_panel")
             self.assertEqual(panel.host.__name__, "comfyfarm_nuke")
             for name in ("LOAD_LABEL", "AUTO_LOAD_LABEL", "SELECT_TIP", "selected_sequences", "selection_hint",
-                         "browse_sequence", "browse_folder", "load_result", "log", "create_node"):
+                         "browse_sequence", "browse_folder", "import_outputs", "log", "create_node"):
                 self.assertTrue(hasattr(panel.host, name), name)
 
     def test_outside_a_dcc_there_is_no_host(self):

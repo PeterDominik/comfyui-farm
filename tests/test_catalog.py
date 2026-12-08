@@ -32,8 +32,8 @@ TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "te
             "depth_anything3_raw": "utility", "multimatte": "masking", "birefnet_ll": "masking",
             "flux2_klein_edit": "image-edit", "geo_adapt_test": "tests", "geo_read_test": "tests",
             "geo_test": "tests", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
-            "ltx25_layout_render": "video", "sam3_ltx_alpha": "masking", "sam3_mask": "masking",
-            "sam31_mask": "masking", "wan22_i2i": "image-edit"}
+            "ltx25_layout_render": "video", "nedo_cloth": "simulation", "sam3_ltx_alpha": "masking",
+            "sam3_mask": "masking", "sam31_mask": "masking", "wan22_i2i": "image-edit"}
 BEFORE = ("chord_pbr", "gpu_test", "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "wan22_i2i")
 
 
@@ -71,10 +71,11 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
                          [("ComfyUI Local", "comfyui", "pool", False), ("Python Local", "process", "pool", False),
                           ("fal.ai", "api", "gateway", True), ("Griptape Cloud", "api", "gateway", True)])
         self.assertEqual(list(cat.tasks), ["masking", "video", "image-create", "image-edit", "image-upscale", "textures",
-                                           "upscale", "utility", "tests"])
+                                           "upscale", "utility", "simulation", "tests"])
         self.assertEqual([t.label for t in cat.tasks.values()], ["Masking", "Video", "Image create", "Image edit",
                                                                   "Image upscale", "Textures",
-                                                                  "Upscale and retime", "Utility", "Tests"])
+                                                                  "Upscale and retime", "Utility", "Simulation",
+                                                                  "Tests"])
 
     def test_every_definition_has_a_task_and_its_runners_provider(self):
         reg = DefinitionRegistry(REPO / "workflows")
@@ -169,7 +170,7 @@ class DefinitionPlaceTests(Tmp):
     def test_an_unknown_task_turns_it_off(self):
         wf = self.definition(task="relight")
         self.assertEqual(wf.problems, ["task: relight isn't in workflows/tasks.yaml (it has masking, video, image-create, "
-                                       "image-edit, image-upscale, textures, upscale, utility, tests)"])
+                                       "image-edit, image-upscale, textures, upscale, utility, simulation, tests)"])
         self.assertFalse(wf.enabled)
 
     def test_no_task_is_allowed(self):
@@ -321,7 +322,8 @@ class TreeTests(unittest.TestCase):
             ("ComfyUI Local", "Image edit", "wan22_i2i"),
             ("ComfyUI Local", "Textures", "chord_pbr"),
             ("ComfyUI Local", "Utility", "da3_shot_camera"),
-            ("ComfyUI Local", "Utility", "depth_anything3_normalized"), ("ComfyUI Local", "Utility", "depth_anything3_raw")])
+            ("ComfyUI Local", "Utility", "depth_anything3_normalized"), ("ComfyUI Local", "Utility", "depth_anything3_raw"),
+            ("Python Local", "Simulation", "nedo_cloth")])           # the farm's tests are hidden (0054)
         # fal.ai's last (its order: 30), each under its task: as many as are reviewed in.
         self.assertEqual(sorted(fal), sorted(("fal.ai", cat.tasks[wf.task].label, n) for n, wf in reg.workflows.items()
                                              if wf.runner_type == "api" and wf.provider == "fal"))
@@ -333,7 +335,8 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(shown[-1], griptape[-1])
         self.assertIn(("fal.ai", "Image edit", "nano_banana2_edit_fal"), fal)
         tree = cat.tree(reg.workflows.values(), hidden=True)
-        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 5:], [("Python Local", "Tests", "batch_test"),
+        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 6:], [("Python Local", "Simulation", "nedo_cloth"),
+                                                                     ("Python Local", "Tests", "batch_test"),
                                                                      ("Python Local", "Tests", "geo_adapt_test"),
                                                                      ("Python Local", "Tests", "geo_read_test"),
                                                                      ("Python Local", "Tests", "geo_test"),
@@ -351,7 +354,8 @@ class TreeTests(unittest.TestCase):
             "provider": "comfyui-local", "family": None, "offsite": False, "hidden": False, "thumbnail": True, "enabled": True,
             "problems": [], "allowed": True, "reason": None, "rule": None, "production": True,
             "production_reason": None, "siblings": []})
-        self.assertTrue(tree[1]["tasks"][0]["workflows"][0]["hidden"])
+        self.assertEqual([(t["label"], [(w["name"], w["hidden"]) for w in t["workflows"]][0]) for t in tree[1]["tasks"]],
+                         [("Simulation", ("nedo_cloth", False)), ("Tests", ("batch_test", True))])
 
     def test_by_label_and_in_the_catalogues_order(self):
         cat = C.load()
@@ -451,8 +455,9 @@ class CheckTests(unittest.TestCase):
             bad = cli.check_catalog() + cli.check_workflows(DefinitionRegistry(REPO / "workflows"))
         self.assertEqual(bad, 0)
         text = out.getvalue()
-        self.assertIn("[ ok ] menus: 4 provider(s) (ComfyUI Local, Python Local, fal.ai, Griptape Cloud), 9 task(s) "
-                      "(Masking, Video, Image create, Image edit, Image upscale, Textures, Upscale and retime, Utility, Tests)", text)
+        self.assertIn("[ ok ] menus: 4 provider(s) (ComfyUI Local, Python Local, fal.ai, Griptape Cloud), 10 task(s) "
+                      "(Masking, Video, Image create, Image edit, Image upscale, Textures, Upscale and retime, Utility, "
+                      "Simulation, Tests)", text)
         self.assertIn("workflow sam3_ltx_alpha (", text)
         self.assertIn("in the menus under ComfyUI Local > Masking", text)
         self.assertIn("in the menus under Python Local > Tests (hidden from artists)", text)

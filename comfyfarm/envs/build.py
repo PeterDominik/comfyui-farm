@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import spec as S
 from .spec import Spec
 
 PYPI = "https://pypi.org/simple"        # the studio's own mirror can hold old versions (CLAUDE.md)
@@ -169,6 +170,9 @@ def install(spec: Spec, root: Path, uv: list[str], force: bool = False, log=prin
     """Build this machine's copy, check it, make it current (the one before becomes previous).
     Returns its farm-env.json, which says where it came from (`origin`: a release, or this
     checkout). BuildError with what failed; the current build stays."""
+    if not S.runs_here(spec):
+        raise BuildError(f"{spec.name} is for {S.systems(spec.platforms)} only (its pyproject.toml's environments), "
+                         f"and this machine runs {S.systems([sys.platform])}: it isn't built here")
     if not spec.locked:
         raise BuildError(f"{spec.name} has no uv.lock: run `python -m comfyfarm env lock {spec.name}` on a machine "
                          f"that reaches pypi.org, and commit environments/{spec.name}/uv.lock")

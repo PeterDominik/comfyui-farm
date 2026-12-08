@@ -81,6 +81,8 @@ def read_as(given: dict) -> str:
     read = given.get("read") or {}
     unit = {"file": "as the file says", "studio": "the studio's scene unit, the file says none",
             "format": "as its format says", "none": "taken as metres"}.get(read.get("unit_from"), "")
+    if read.get("file_meters_per_unit") is not None:     # the studio reads every USD in its unit (decision 0279)
+        unit = f"the studio's scene unit, the file says 1 unit = {read['file_meters_per_unit']:g} m"
     frames = f", frames {read['first']}-{read['last']}" if read.get("first") is not None else ""
     return (f"read from {os.path.basename(given['files'][0])}: 1 unit = {read.get('meters_per_unit'):g} m "
             f"({unit}), {read.get('up_axis')} up{frames}")

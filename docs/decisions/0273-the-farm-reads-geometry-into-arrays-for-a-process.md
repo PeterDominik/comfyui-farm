@@ -74,6 +74,8 @@ where that goes into one place, on the input side.
 - Whether Rodeo's own USDs say `metersPerUnit: 0.1` is not known (Houdini's default is 1). If they state a unit
   that isn't theirs, every job warns and comes out ten times off: the pilot's first export shows it, and the
   answer then is a studio setting that takes the studio's unit over the file's, not a change to this.
+  Later: the pilot showed it (Houdini's USD ROP says 1 m a unit), and decision 0279 is that setting,
+  `geometry.usd_unit: studio`.
 - trimesh, in `geo` since 0269, is used now: PLY and GLB. It gives triangles, so a PLY's quads arrive cut; an
   OBJ's and a USD's faces arrive as they are. `requirements-dev.txt` gets trimesh at `geo`'s version for the
   script's tests.

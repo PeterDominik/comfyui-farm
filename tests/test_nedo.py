@@ -1,0 +1,544 @@
+"""NeDO cloth (workflows/nedo_cloth, decision 0276): the definition and its environment, the
+scene its process lays out for NeDO, and a job of it through the farm.
+
+NeDO itself needs a GPU, torch and Warp, so nothing here runs it: a stand-in for its entry
+point (upstream/infer.py) reads the scene and the plan the process wrote as NeDO's loader
+does, and leaves a rollout in NeDO's form. What NeDO makes of a garment is the pilot's to show.
+
+    python -m unittest tests.test_nedo -v
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import tomllib
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_envs import UV, make  # noqa: E402
+from test_geometry_adapters import LIBRARIES, NEEDS, WithGeo  # noqa: E402
+from test_process_runner import Agent  # noqa: E402
+
+from comfyfarm import catalog as C  # noqa: E402
+from comfyfarm.definitions import DefinitionRegistry  # noqa: E402
+from comfyfarm.envs import build as EB  # noqa: E402
+from comfyfarm.envs import spec as ES  # noqa: E402
+from comfyfarm.manager import policy as PO  # noqa: E402
+from comfyfarm.runners.process import ProcessDefinition, ProcessRunner  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+NEDO = REPO / "workflows" / "nedo_cloth"
+NUMPY = importlib.util.find_spec("numpy") is not None
+
+# NeDO's files as its commit has them (line endings aside): a change to one is a change to the
+# solver's entry point, and needs the commit it comes from named in the environment too.
+UPSTREAM = {"infer.py": "57f03f9c297e4f3e21b2f41ecb8aa8fd7bc1ca83c5b2392d17296286c884a149",
+            "examples/scenes.py": "57e60b7a787b76ee566ce09889d4d87b0e5ba89a53aef92c127a8b54ef7ccea6",
+            "examples/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "config.yaml": "ec03e87dacf2a5aedc15b710d8910f86d2b89dae9a366ad61a7f20b7d4e815d2",
+            "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"}
+
+# The stand-in for NeDO's infer.py. It reads what NeDO reads (plan.yaml over config.yaml, the
+# scene's two .npz) and writes what NeDO writes (rollout.npz, metrics.jsonl, result.json). The
+# cloth follows the body's first point and sinks 1 cm a frame. What the "checkpoint" holds says
+# how it misbehaves.
+FAKE_INFER = r'''
+import argparse, json, sys, time
+from pathlib import Path
+import numpy as np
+import yaml
+
+p = argparse.ArgumentParser()
+for a in ("--config", "--weights", "--output"):
+    p.add_argument(a, type=Path, required=True)
+args = p.parse_args()
+mode = args.weights.read_bytes().decode()
+plan = yaml.safe_load(args.config.read_text())
+base = yaml.safe_load((args.config.parent / plan["base_config"]).read_text())
+for part in ("material", "physics", "solver"):
+    unknown = set(plan.get(part) or {}) - set(base[part])
+    assert not unknown, f"{part}: NeDO's config has no {sorted(unknown)}"
+    for k, v in (plan.get(part) or {}).items():
+        assert isinstance(v, (int, float)) and not isinstance(v, bool), f"{part}.{k} is {v!r}, not a number"
+if "oom" in mode:
+    print("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.")
+    sys.exit(1)
+if "broken" in mode:
+    print("Traceback (most recent call last):\n  ...\nRuntimeError: Warp CUDA error 700: an illegal memory access")
+    sys.exit(1)
+scene = (args.config.parent / plan["sequence"]).resolve()
+with np.load(scene / "garment.npz") as g, np.load(scene / "body.npz") as b:
+    assert set(g.files) >= {"rest", "cloth_positions", "cloth_velocities", "triangles", "component_id"}, g.files
+    assert set(b.files) >= {"vertices", "body_triangles", "timestamps"}, b.files
+    start, tris, body, times = g["cloth_positions"], g["triangles"], b["vertices"], b["timestamps"]
+    assert start.dtype == np.float32 and body.dtype == np.float32 and tris.max() < len(start)
+    assert g["rest"].shape == start.shape == g["cloth_velocities"].shape and len(g["component_id"]) == len(start)
+    body_tris = b["body_triangles"]
+dt, save, check = plan["physics"]["dt"], plan["save_stride"], plan["check_stride"]
+steps = plan.get("steps", int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)))
+assert steps == int(np.floor(float(times[-1] - times[0]) / dt + 1e-7)), "the plan's steps aren't the body's time"
+out = args.output
+out.mkdir(parents=True, exist_ok=False)
+(out / "plan.yaml").write_text(args.config.read_text())
+positions, saved = [], []
+for step in range(steps + 1):
+    if step % save == 0:
+        frame = step // save
+        moved = start + (body[frame][0] - body[0][0]) + np.array([0, -0.01 * frame, 0], dtype=np.float32)
+        if "nan" in mode and frame == 2:
+            moved = moved * np.float32("nan")
+        positions.append(moved.astype(np.float32))
+        saved.append(step)
+    if step and (step % check == 0 or step == steps):
+        row = {"step": step, "time": step * dt, "edge_max": 1.2, "edge_p99": 1.05,
+               "bad_edge_fraction": 0.2 if "stretch" in mode else 0.0, "body_max_depth_mm": 0.4}
+        with (out / "metrics.jsonl").open("a") as f:
+            f.write(json.dumps(row) + "\n")
+        if "slow" in mode:
+            time.sleep(60)
+if "short" in mode:
+    positions, saved = positions[:-1], saved[:-1]
+np.savez(out / "rollout.npz", positions=np.stack(positions), body_positions=body[: len(positions)], faces=tris,
+         body_faces=body_tris, component_id=np.zeros(len(start), dtype=np.int64), saved_steps=np.array(saved),
+         times=np.array(saved) * dt, dt=dt * save, metadata_json="{}")
+(out / "result.json").write_text(json.dumps({"status": "complete", "steps": steps}))
+'''
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def stand_in(folder: Path) -> Path:
+    """NeDO's upstream folder with the stand-in as its infer.py, and NeDO's real config.yaml."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "infer.py").write_text(FAKE_INFER, encoding="utf-8")
+    shutil.copyfile(NEDO / "upstream" / "config.yaml", folder / "config.yaml")
+    return folder
+
+
+class TheDefinition(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.wf = ProcessDefinition(NEDO)
+
+    def test_it_loads_and_says_what_it_reads_and_writes(self):
+        wf = self.wf
+        self.assertEqual((wf.wiring_problems, wf.problems), ([], []))
+        self.assertEqual((wf.environment, wf.environments), ("nedo", ["nedo", "geo"]))      # geo: the farm's adapters
+        self.assertEqual({k: (f.takes, bool(f.adapt)) for k, f in wf.files.items()},
+                         {"garment": ("geometry", True), "body": ("cache", True), "weights": ("file", False)})
+        self.assertEqual(wf.requires["tags"], ["linux"])                    # NeDO runs on Linux only
+        head = yaml.safe_load((NEDO / "process.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(head["writes"], {"geometry": {"cloth": {"role": "cache", "ext": "usd",
+                                                                 "adapt": {"from": "arrays"}}},
+                                          "file": {"ext": "json"}})
+        self.assertFalse(head.get("hidden"))                                # in the panels, where geometry is picked
+
+    def test_it_is_in_the_menus_under_simulation(self):
+        cat = C.current()
+        self.assertEqual(cat.errors, [])
+        tree = cat.tree([self.wf], lambda wf: None, False)
+        self.assertEqual([(p["label"], [(t["label"], [w["name"] for w in t["workflows"]]) for t in p["tasks"]])
+                          for p in tree if p["tasks"]],
+                         [("Python Local", [("Simulation", ["nedo_cloth"])])])
+
+    def test_its_weights_keep_it_on_rnd(self):
+        """The checkpoint was trained on research-only data: production refuses it, rnd runs it."""
+        self.assertEqual(self.wf.models, [{"file": "nedo-2026-12-05.pt",
+                                           "licence": "apache-2.0-noncommercial-training-data"}])
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        shutil.copy(REPO / "policy.example.yaml", tmp / "policy.yaml")
+        known = set(DefinitionRegistry(REPO / "workflows").workflows)
+        p = PO.Policy(True, str(tmp / "policy.yaml"), tmp / "policy.json", lambda: known)
+        with self.assertRaisesRegex(PO.Refused, "nedo_cloth can't run for show bri3: it uses nedo-2026-12-05.pt, "
+                                                "licensed apache-2.0-noncommercial-training-data"):
+            p.check("nedo_cloth", "bri3", self.wf.models)
+        p.check("nedo_cloth", "rnd", self.wf.models)
+
+    def test_nedos_own_files_are_as_its_commit_has_them(self):
+        for name, digest in UPSTREAM.items():
+            with self.subTest(name):
+                self.assertEqual(sha(NEDO / "upstream" / name), digest)
+        self.assertIn("Apache License", (NEDO / "upstream" / "LICENSE").read_text(encoding="utf-8"))
+
+    def test_the_process_and_the_environment_name_one_commit(self):
+        run = (NEDO / "run.py").read_text(encoding="utf-8")
+        project = tomllib.loads((REPO / "environments" / "nedo" / "pyproject.toml").read_text(encoding="utf-8"))
+        source = project["tool"]["uv"]["sources"]["nedo"]
+        self.assertEqual(source["git"], "https://github.com/zhojyu/nedo")
+        self.assertIn(f'COMMIT = "{source["rev"]}"', run)
+        self.assertIn(source["rev"], (NEDO / "upstream" / "README.md").read_text(encoding="utf-8"))
+        lock = tomllib.loads((REPO / "environments" / "nedo" / "uv.lock").read_text(encoding="utf-8"))
+        [solver] = [p for p in lock["package"] if p["name"] == "nedo"]
+        self.assertEqual(solver["source"]["git"], f"{source['git']}?rev={source['rev']}#{source['rev']}")
+
+
+class TheEnvironment(unittest.TestCase):
+    """environments/nedo: for Linux only, with torch's CUDA build from PyPI (decision 0276)."""
+
+    def test_it_is_for_linux_and_says_so_on_another_system(self):
+        spec = ES.load("nedo")
+        self.assertEqual((spec.platforms, spec.locked, spec.stale), (["linux"], True, None))
+        self.assertTrue(ES.runs_here(spec, "linux"))
+        self.assertFalse(ES.runs_here(spec, "win32"))
+        self.assertEqual(ES.load("geo").platforms, ["linux", "win32"])
+        self.assertEqual((ES.systems(["linux"]), ES.systems(["linux", "win32"])), ("Linux", "Linux and Windows"))
+        with mock.patch.object(sys, "platform", "win32"), self.assertRaises(EB.BuildError) as e:
+            EB.install(spec, Path(tempfile.gettempdir()) / "never-built", ["uv"], log=lambda _m: None)
+        self.assertEqual(str(e.exception), "nedo is for Linux only (its pyproject.toml's environments), and this "
+                                           "machine runs Windows: it isn't built here")
+        self.assertEqual((ES.tags(["linux"]), ES.tags(["linux", "win32"])), (["linux"], ["linux", "windows"]))
+
+    def test_a_windows_machines_agent_says_why_it_cant_run_it(self):
+        """What the manager and the dashboard show for nedo_cloth on that machine: no install helps."""
+        runner = SimpleNamespace(name="wrk59467w-5090", envs_dir=Path(tempfile.gettempdir()) / "never-built")
+        wf = SimpleNamespace(environments=["nedo", "geo"])
+        with mock.patch.object(sys, "platform", "win32"):
+            self.assertEqual(ProcessRunner._environment_problem(runner, wf),
+                             "the environment nedo is for Linux only, and wrk59467w-5090 runs Windows")
+        with mock.patch.object(sys, "platform", "linux"):
+            self.assertEqual(ProcessRunner._environment_problem(runner, wf),
+                             "the environment nedo isn't built on wrk59467w-5090: run `python -m comfyfarm env "
+                             "install nedo` there")
+
+    def test_env_list_says_it_on_a_windows_machine(self):
+        from comfyfarm.envs import cli as EC
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sys, "platform", "win32"), \
+                mock.patch.object(EC, "_where", lambda _a: (Path(tmp), None)), redirect_stdout(out):
+            EC.cmd_list(SimpleNamespace())
+        [line] = [x for x in out.getvalue().splitlines() if x.startswith("nedo ")]
+        self.assertTrue(line.endswith("locked  for Linux only: not for this machine"), line)
+
+    def test_its_torch_is_a_cuda_build(self):
+        """PyPI's torch for Linux is the CUDA build, and the lock shows it: it brings cuDNN."""
+        lock = tomllib.loads((REPO / "environments" / "nedo" / "uv.lock").read_text(encoding="utf-8"))
+        [torch] = [p for p in lock["package"] if p["name"] == "torch"]
+        self.assertEqual(torch["source"], {"registry": "https://pypi.org/simple"})
+        self.assertTrue(any(d["name"].startswith("nvidia-cudnn-cu") for d in torch["dependencies"]))
+        self.assertTrue(all(w["url"].split("-")[-1].startswith(("manylinux", "linux")) or "manylinux" in w["url"]
+                            for w in torch["wheels"]))
+
+    def test_a_commit_changed_without_locking_again_is_said(self):
+        project = {"project": {"name": "demo", "dependencies": ["nedo", "numpy==2.5.3"]},
+                   "tool": {"uv": {"sources": {"nedo": {"git": "https://github.com/zhojyu/nedo", "rev": "abc123"}}}}}
+        lock = {"package": [{"name": "demo", "source": {"virtual": "."}, "metadata": {"requires-dist": [
+            {"name": "nedo", "git": "https://github.com/zhojyu/nedo?rev=abc123"},
+            {"name": "numpy", "specifier": "==2.5.3"}]}}]}
+        self.assertIsNone(ES.lock_differs(project, lock))
+        project["tool"]["uv"]["sources"]["nedo"]["rev"] = "def456"
+        self.assertEqual(ES.lock_differs(project, lock), "nedo changed (the commit it comes from)")
+        project["tool"]["uv"]["sources"] = {}
+        self.assertEqual(ES.lock_differs(project, lock), "nedo changed (the commit it comes from)")
+
+
+def the_process():
+    spec = importlib.util.spec_from_file_location("nedo_cloth_run", NEDO / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@unittest.skipUnless(NUMPY, "the process needs numpy")
+class TheScene(unittest.TestCase):
+    """What run.py lays out for NeDO, by hand: no farm, and the stand-in for NeDO."""
+
+    @classmethod
+    def setUpClass(cls):
+        import numpy as np
+        cls.np, cls.R = np, the_process()
+
+    def setUp(self):
+        np = self.np
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        # A strip of cloth: two quads, six points, and a seventh point no face uses.
+        self.points = np.array([[0, 1, 0], [1, 1, 0], [2, 1, 0], [0, 2, 0], [1, 2, 0], [2, 2, 0], [9, 9, 9]],
+                               dtype=float)
+        self.quads = np.array([[0, 1, 4, 3], [1, 2, 5, 4]])
+        self.triangles = np.array([[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]])
+        # A body of one triangle that moves 10 cm along X a frame, over frames 1001-1004.
+        tri = np.array([[0, 0, 0], [1, 0, 0], [0, 0, 1]], dtype=float)
+        self.body = np.stack([tri + [0.1 * f, 0, 0] for f in range(4)])
+        self.patch = mock.patch.object(self.R, "UPSTREAM", str(stand_in(self.tmp / "upstream")))
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def job(self, weights=b"good", garment=None, body=None, **params) -> Path:
+        np = self.np
+        run = self.tmp / "run"
+        shutil.rmtree(run, ignore_errors=True)
+        (run / "inputs").mkdir(parents=True)
+        (run / "out").mkdir()
+        g = {"points": self.points, "faces": self.quads, "triangles": self.triangles} if garment is None else garment
+        b = {"points": self.body, "faces": np.array([[0, 1, 2]]), "triangles": np.array([[0, 1, 2]]),
+             "frames": np.array([1001, 1002, 1003, 1004]), "fps": np.float64(24.0)} if body is None else body
+        np.savez(run / "inputs" / "garment.npz", **g)
+        np.savez(run / "inputs" / "body.npz", **b)
+        (self.tmp / "nedo.pt").write_bytes(weights)
+        d = {"params": {"fabric": "light", "iterations": 5, "substeps": 4, "friction": 0.5, "contact_mm": 4,
+                        "fps": 30, **params},
+             "files": {"garment": {"arrays": str(run / "inputs" / "garment.npz")},
+                       "body": {"arrays": str(run / "inputs" / "body.npz")},
+                       "weights": {"files": [str(self.tmp / "nedo.pt")]}},
+             "writes": {"geometry": {"outputs": {"cloth": {"path": str(run / "out" / "p_cloth.npz")}}},
+                        "file": {"dir": str(run / "out"), "prefix": "p_file", "ext": "json"}},
+             "events": str(run / "events.jsonl"), "result": str(run / "result.json"), "cancel": str(run / "cancel")}
+        (run / "job.json").write_text(json.dumps(d), encoding="utf-8")
+        return run
+
+    def go(self, run: Path) -> tuple[int, dict]:
+        with mock.patch.dict(os.environ, {"COMFYFARM_JOB": str(run / "job.json")}), \
+                mock.patch("builtins.print"):
+            code = self.R.main()
+        result = json.loads((run / "result.json").read_text()) if (run / "result.json").exists() else {}
+        return code, result
+
+    def test_a_garment_and_a_body_come_back_as_a_cache(self):
+        np = self.np
+        run = self.job()
+        code, result = self.go(run)
+        self.assertEqual((code, result.get("error")), (0, None))
+        with np.load(run / "out" / "p_cloth.npz") as z:
+            left = {k: z[k] for k in z.files}
+        self.assertEqual(sorted(left), ["faces", "fps", "frames", "points"])
+        self.assertEqual((left["points"].shape, left["frames"].tolist(), float(left["fps"])),
+                         ((4, 7, 3), [1001, 1002, 1003, 1004], 24.0))       # the body's own rate, not the form's
+        self.assertTrue((left["faces"] == self.quads).all())                # the garment's quads, not triangles
+        # Frame by frame: where the stand-in put the cloth, in the garment's own point order.
+        for f in range(4):
+            moved = self.points[:6] + [0.1 * f, -0.01 * f, 0]
+            self.assertTrue(np.allclose(left["points"][f, :6], moved, atol=1e-6), f)
+            self.assertTrue(np.allclose(left["points"][f, 6], [9, 9, 9]))  # the point in no face stays
+        self.assertEqual(result["warnings"], ["1 of the garment's points are in no face: they were left where they "
+                                              "are."])
+        note = json.loads((run / "out" / "p_cloth.json").read_text())["note"]
+        self.assertEqual(note, "NeDO, 5 iterations, 4 steps a frame at 24 fps, light fabric; it starts as the garment "
+                               "was given, at frame 1001")
+        report = json.loads((run / "out" / "p_file.json").read_text())
+        self.assertEqual((report["solver"]["commit"], report["frames"], report["steps_a_frame"], report["iterations"]),
+                         (self.R.COMMIT, [1001, 1004], 4, 5))
+        self.assertEqual((report["garment"], report["body"], report["saved_steps"]),
+                         ({"points": 6, "triangles": 4}, {"points": 3, "triangles": 1}, [0, 12]))
+        self.assertEqual(report["checkpoint"]["is"], "not NeDO's release of 2026-12-05")
+        self.assertAlmostEqual(report["dt"], 1 / 96)
+        self.assertEqual(report["worst"]["edge_max"], 1.2)
+        events = [json.loads(ln) for ln in (run / "events.jsonl").read_text().splitlines()]
+        self.assertEqual(events[-1]["progress"], 1.0)
+        self.assertTrue(any(e["stage"].startswith("simulating: frame 100") for e in events), events)
+        self.assertFalse((run / "sim").exists())                            # nothing of the scene is left
+
+    def test_the_scene_is_what_nedos_loader_reads(self):
+        np, R = self.np, self.R
+        cloth, kept = R.garment_scene({"points": self.points, "triangles": self.triangles})
+        self.assertEqual(kept.tolist(), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(sorted(cloth), ["cloth_positions", "cloth_velocities", "component_id", "rest", "triangles"])
+        self.assertEqual((cloth["rest"].dtype, cloth["triangles"].dtype, cloth["rest"].shape),
+                         (np.float32, np.int64, (6, 3)))
+        self.assertFalse(cloth["cloth_velocities"].any())
+        # Points in no face are left out, and the faces renumbered to what is left.
+        shifted, kept = R.garment_scene({"points": self.points[::-1].copy(), "triangles": 6 - self.triangles})
+        self.assertEqual((kept.tolist(), shifted["triangles"].min(), shifted["triangles"].max()),
+                         ([1, 2, 3, 4, 5, 6], 0, 5))
+        solid, frames = R.body_scene({"points": self.body, "triangles": np.array([[0, 1, 2]]),
+                                      "frames": np.array([1001, 1002, 1003, 1004])}, 24.0)
+        self.assertEqual((sorted(solid), frames),
+                         (["body_triangles", "timestamps", "vertices"], [1001, 1002, 1003, 1004]))
+        self.assertTrue(np.allclose(solid["timestamps"], [0, 1 / 24, 2 / 24, 3 / 24]))
+        self.assertEqual((solid["vertices"].shape, solid["vertices"].dtype), ((4, 3, 3), np.float32))
+
+    def test_the_plan_reads_back_as_numbers(self):
+        """PyYAML reads 4e-06 as a word: the plan writes 4.0e-06, and every setting is one NeDO's
+        config has."""
+        R = self.R
+        plan = yaml.safe_load(R.plan_text(R.FABRICS["light"], 0.5, 1 / 288, 0.004, 15, 12, 1188))
+        base = yaml.safe_load((NEDO / "upstream" / "config.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(plan["material"], {"density": 0.15, "tri_ke": 12.0, "tri_ka": 25.0, "edge_ke": 4e-06,
+                                            "friction": 0.5})
+        self.assertEqual(plan["physics"], {"dt": 1 / 288, "body_contact_radius": 0.004,
+                                           "body_contact_stiffness": 2000.0})
+        self.assertEqual((plan["solver"], plan["steps"], plan["save_stride"], plan["check_stride"]),
+                         ({"iterations": 15}, 1188, 12, 60))
+        self.assertEqual((plan["base_config"], plan["sequence"]), ("config.yaml", "scene"))
+        for part in ("material", "physics", "solver"):
+            self.assertLessEqual(set(plan[part]), set(base[part]), part)
+        self.assertEqual([R.number(x) for x in (4e-06, 0.001, 2000.0, 1e-07)],
+                         ["4.0e-06", "0.001", "2000.0", "1.0e-07"])
+        for fabric in R.FABRICS.values():
+            self.assertEqual(sorted(fabric), ["density", "edge_ke", "tri_ka", "tri_ke"])
+
+    def refused(self, **kw) -> str:
+        code, result = self.go(self.job(**kw))
+        self.assertEqual(code, 1)
+        return result["error"]
+
+    def test_what_it_cant_simulate_is_said_before_nedo_starts(self):
+        np = self.np
+        body = {"points": self.body, "faces": np.array([[0, 1, 2]]), "triangles": np.array([[0, 1, 2]]),
+                "frames": np.array([1001, 1002, 1003, 1004])}
+        self.assertEqual(self.refused(garment={"points": self.points}),
+                         "The garment is a point cloud: NeDO needs its faces. Give a mesh.")
+        self.assertIn("The body is one frame: give a cache with the frames to simulate",
+                      self.refused(body={**body, "points": self.body[0], "frames": np.array([1001])}))
+        self.assertEqual(self.refused(body={**body, "frames": np.array([1001, 1002, 1004, 1005])}),
+                         "The body's frames don't follow one another (1002 to 1004): give every frame of the range.")
+        self.assertIn("The body has no faces", self.refused(body={"points": self.body, "frames": body["frames"]}))
+        bad = self.points.copy()
+        bad[2, 1] = np.nan
+        self.assertIn("The garment has points that are not numbers",
+                      self.refused(garment={"points": bad, "faces": self.quads, "triangles": self.triangles}))
+        run = self.job()
+        os.remove(self.tmp / "nedo.pt")
+        self.assertIn("The NeDO checkpoint isn't there as this machine sees it", self.go(run)[1]["error"])
+        self.assertFalse((run / "sim").exists())
+
+    def test_a_body_with_no_rate_takes_the_forms(self):
+        np = self.np
+        body = {"points": self.body, "faces": np.array([[0, 1, 2]]), "triangles": np.array([[0, 1, 2]]),
+                "frames": np.array([1001, 1002, 1003, 1004])}
+        run = self.job(body=body, fps=30)
+        self.assertEqual(self.go(run)[0], 0)
+        report = json.loads((run / "out" / "p_file.json").read_text())
+        self.assertEqual((report["fps"], round(1 / report["dt"])), (30.0, 120))
+
+    def test_what_nedo_says_when_it_stops_is_said_for_the_artist(self):
+        self.assertEqual(self.refused(weights=b"oom"), "NeDO ran out of GPU memory: fewer faces on the garment or the "
+                                                       "body, or a machine with a larger card.")
+        self.assertEqual(self.refused(weights=b"broken"),
+                         "NeDO stopped: RuntimeError: Warp CUDA error 700: an illegal memory access")
+        self.assertIn("The simulation fell apart at frame 1003", self.refused(weights=b"nan"))
+        self.assertEqual(self.refused(weights=b"short"), "NeDO saved 3 states of 6 points; the job is 4 frames of 6. "
+                                                         "Nothing was written.")
+        run = self.tmp / "run"
+        self.assertFalse((run / "out" / "p_cloth.npz").exists())
+        # A failed run keeps NeDO's log and its plan to look at, and not the copies of the geometry.
+        self.assertTrue((run / "sim" / "nedo.log").exists() and (run / "sim" / "plan.yaml").exists())
+        self.assertFalse((run / "sim" / "scene").exists() or (run / "sim" / "out" / "rollout.npz").exists())
+
+    def test_a_cloth_that_stretched_and_a_garment_in_the_wrong_unit_are_warned_of(self):
+        run = self.job(weights=b"stretch", garment={"points": self.points * 100, "faces": self.quads,
+                                                     "triangles": self.triangles})
+        code, result = self.go(run)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(result["warnings"]), 3)
+        self.assertIn("The garment is 200 m across as the farm read it, which isn't a garment's size",
+                      result["warnings"][0])
+        self.assertIn("20% of the cloth's edges stretched to more than 4 times their length", result["warnings"][2])
+
+    def test_a_cancel_stops_nedo(self):
+        import threading
+        run = self.job(weights=b"slow")
+        threading.Timer(1.5, lambda: (run / "cancel").touch()).start()
+        code, result = self.go(run)
+        self.assertEqual((code, result), (0, {}))
+        self.assertFalse((run / "out" / "p_cloth.npz").exists())
+
+    def test_the_released_checkpoint_is_known_by_its_hash(self):
+        self.assertEqual(len(self.R.RELEASED), 64)
+        self.assertEqual(self.R.sha256(str(NEDO / "upstream" / "config.yaml")),
+                         hashlib.sha256((NEDO / "upstream" / "config.yaml").read_bytes()).hexdigest())
+
+
+class WithNedo(WithGeo):
+    """The harness's machine with stand-ins for `geo` and `nedo` built: the process runs with the
+    tests' own Python, and NeDO's entry point is the stand-in."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        make(cls.envs, "nedo", deps=("numpy==2.5.3",), check=["python", "-c", "import numpy"])
+        with mock.patch.dict(os.environ, {"FAKE_BUILDER_LOG": ""}):
+            EB.lock(ES.load("nedo"), UV, cls.builds)
+            EB.install(ES.load("nedo"), cls.builds, UV, log=lambda _m: None)
+        real = EB.current_python
+        patch = mock.patch.object(EB, "current_python", lambda root, name: (
+            Path(sys.executable) if name == "nedo" and real(root, name) else real(root, name)))
+        patch.start()
+        cls.addClassCleanup(patch.stop)
+
+    def definitions(self):
+        shutil.copytree(NEDO, self.workflows / "nedo_cloth")
+        stand_in(self.workflows / "nedo_cloth" / "upstream")
+        # The tests' machine is whatever runs them: the definition's own asks for Linux.
+        path = self.workflows / "nedo_cloth" / "process.yaml"
+        head = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(head.pop("requires"), {"tags": ["linux"]})
+        path.write_text(yaml.safe_dump(head, sort_keys=False), encoding="utf-8")
+        geo = Path(self.root, "shows/rnd/.published/abc/abc_0010/geo")
+        geo.mkdir(parents=True)
+        # A square of cloth 1 m a side at 1.5 m, in decimetres, and a body triangle that moves 1 dm a frame.
+        (geo / "skirt.obj").write_text("v 0 15 0\nv 10 15 0\nv 10 15 10\nv 0 15 10\nf 1 2 3 4\n", encoding="utf-8")
+        for n in range(3):
+            (geo / f"body.{1001 + n}.obj").write_text(
+                f"v {n} 0 0\nv {10 + n} 0 0\nv {n} 0 10\nf 1 2 3\n", encoding="utf-8")
+        (geo / "nedo.pt").write_bytes(b"good")
+        self.at = "/rdo/shows/rnd/.published/abc/abc_0010/geo"
+
+
+@unittest.skipIf(Agent is None, "the agent needs httpx and websockets")
+@unittest.skipUnless(LIBRARIES, NEEDS)
+class ThroughTheFarm(WithNedo):
+    """A job of nedo_cloth as the repo has it, NeDO's entry point aside: the farm reads the
+    garment and the body, the process lays out the scene and takes the rollout, and the farm
+    writes the cache."""
+
+    def test_a_garment_on_a_body_comes_back_as_a_usd_cache_in_the_studios_unit(self):
+        from pxr import Usd, UsdGeom
+        self.farm.cfg.geometry.scene_unit = 0.1
+        job = self.farm.submit("nedo_cloth", {"garment": f"{self.at}/skirt.obj",
+                                              "body": f"{self.at}/body.%04d.obj 1001-1003",
+                                              "weights": f"{self.at}/nedo.pt", "substeps": 4}, "ann")
+        row = self.done(job)
+        self.assertEqual(row["warnings"], [])
+        self.assertEqual(sorted(os.listdir(row["output_dir"])), ["skirt.nedo_v001.cloth.usd", "skirt.nedo_v001.json"])
+        [cloth] = next(a for a in row["outputs"]["artifacts"] if a.get("outputs"))["outputs"]     # beside the report
+        self.assertEqual((cloth["role"], cloth["points"], cloth["faces"], cloth["first"], cloth["last"],
+                          cloth["meters_per_unit"], cloth["up_axis"]), ("cache", 4, 1, 1001, 1003, 0.1, "Y"))
+        self.assertEqual(cloth["note"], "NeDO, 15 iterations, 4 steps a frame at 24 fps, medium fabric; it starts as "
+                                        "the garment was given, at frame 1001")
+        stage = Usd.Stage.Open(cloth["file"])
+        mesh = UsdGeom.Mesh(stage.GetPrimAtPath("/geo/mesh"))
+        self.assertEqual(list(mesh.GetFaceVertexCountsAttr().Get()), [4])           # the garment's quad
+        # The stand-in moves the cloth with the body (1 dm a frame) and down 1 cm a frame: in decimetres.
+        for n, frame in enumerate((1001, 1002, 1003)):
+            first = mesh.GetPointsAttr().Get(Usd.TimeCode(frame))[0]
+            self.assertEqual([round(x, 4) for x in first], [float(n), round(15 - 0.1 * n, 4), 0.0])
+        report = json.loads(Path(row["output_dir"], "skirt.nedo_v001.json").read_text())
+        self.assertEqual((report["frames"], report["fps"], report["steps_a_frame"]), ([1001, 1003], 24.0, 4))
+
+    def test_the_forms_summary_names_the_report_and_the_cache(self):
+        s = self.farm.plan_summary(self.farm.plan("nedo_cloth", {"garment": f"{self.at}/skirt.obj",
+                                                                 "body": f"{self.at}/body.%04d.obj 1001-1003",
+                                                                 "weights": f"{self.at}/nedo.pt"}))
+        self.assertEqual([(a["kind"], a["name"]) for a in s["artifacts"]],
+                         [("file", "skirt.nedo_v001*.json"), ("cache", "skirt.nedo_v001.cloth.usd")])
+
+    def test_a_run_nedo_fails_fails_the_job_with_its_reason(self):
+        Path(self.root, "shows/rnd/.published/abc/abc_0010/geo/nedo.pt").write_bytes(b"oom")
+        job = self.farm.submit("nedo_cloth", {"garment": f"{self.at}/skirt.obj",
+                                              "body": f"{self.at}/body.%04d.obj 1001-1003",
+                                              "weights": f"{self.at}/nedo.pt"}, "ann")
+        self.beat()
+        self.until(lambda: self.store.get(job["id"])["status"] in ("done", "failed"), what="the job to end")
+        row = self.store.get(job["id"])
+        self.assertEqual(row["status"], "failed")
+        self.assertIn("NeDO ran out of GPU memory", row["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -54,7 +54,8 @@ shows:
 # Rodeo's (decision 0070, Peter, 26 November 2026). Rodeo uses no model that needs a licence it
 # doesn't hold, even through a provider's API. A model whose licence comes with using it
 # through a provider's API may go to production. A licence not cleared for production (CHORD's
-# research-only weights, ViTMatte's weights trained on non-commercial data) runs on rnd only.
+# research-only weights, ViTMatte's and NeDO's weights trained on non-commercial data) runs on
+# rnd only.
 # A licence no definition carried before is refused on production until it is added here.
 licences:
   - name: production-cleared-licences
