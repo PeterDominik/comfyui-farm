@@ -7,12 +7,13 @@ $COMFYFARM_URL. An AI Farm menu opens the panel (also a Python Panel tab, "AI Fa
 
 Artist workflow: the same form as in Nuke. "From selected" takes the selected render ROP's
 output (Karma, Mantra, RenderMan, USD Render ...), a Fetch's source ROP, or a File COP, with
-the ROP's frame range. When a job is done, a File COP reads its frames in /img/comfyfarm,
-and "Open in RV" plays them.
+the ROP's frame range. When a job is done its outputs are imported (Import outputs): a File
+COP reads its frames in /img/comfyfarm, a Sublayer in /stage each USD (a camera, a mesh, a
+cache), a File SOP in /obj an OBJ or a PLY; and "Open in RV" plays the frames.
 
 Layout of this file:
   the core     everything that doesn't need Houdini: frame patterns from two evaluated
-               paths, farm inputs, File COP patterns (unit-tested)
+               paths, farm inputs, File COP patterns, where each output goes (unit-tested)
   the host     what the panel calls (comfyfarm_panel.load_host), and the menu commands
 """
 
@@ -26,8 +27,8 @@ import subprocess
 import comfyfarm_client as farm
 
 # What the panel calls this DCC's things (the host adapter, comfyfarm_panel.load_host).
-LOAD_LABEL = "Create File COP"
-AUTO_LOAD_LABEL = "Create a File COP when my jobs finish"
+LOAD_LABEL = "Import outputs"
+AUTO_LOAD_LABEL = "Import the outputs when my jobs finish"
 SELECT_TIP = "render ROP's output (or a Fetch's, or a File COP's file)"
 
 IMAGE_EXTENSIONS = (".exr", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".dpx", ".hdr", ".pic", ".tga", ".bmp")
@@ -38,6 +39,13 @@ IMAGE_PARMS = ("vm_picture", "picture", "outputimage", "ri_display_0", "ri_displ
                "filename", "file")
 FETCH_TYPES = ("fetch",)
 COP_NETWORK = "/img/comfyfarm"
+# Where a job's geometry goes (decision 0274): USD is Solaris's, as a layer on the stage; the
+# formats that are geometry and nothing else go to SOPs, each in a geo object of its own.
+STAGE, OBJECTS = "/stage", "/obj"
+USD = ("usd", "usda", "usdc")
+# A SOP for each of the other formats: (its type, the parameter that holds the file).
+SOPS = {"obj": ("file", "file"), "ply": ("file", "file"), "abc": ("file", "file"), "fbx": ("file", "file"),
+        "glb": ("gltf", "filename"), "gltf": ("gltf", "filename")}
 
 
 # ============================================================== the core (no Houdini)
@@ -90,6 +98,30 @@ def _key(path: str | None) -> str:
     """Compare paths regardless of slashes and frame token style."""
     path = (path or "").replace("\\", "/").split(" ")[0]
     return re.sub(r"%0?\d*d|#+|@+|\$F\d*|\$\{F\d*\}", "#", path).lower()
+
+
+def where_it_goes(item: dict) -> tuple[str, str] | None:
+    """Where Import outputs puts one of a job's outputs (comfyfarm_client.outputs_of): ('cop',
+    'file') for frames, a map or a still; ('lop', 'sublayer') for a USD; ('sop', <its SOP>) for
+    the other geometry formats. None: Houdini gets no node for it (a movie, a report)."""
+    if item["kind"] in ("frames", "map", "image"):
+        return "cop", "file"
+    if item["kind"] in ("camera", "mesh", "points", "cache"):
+        if item["ext"] in USD:
+            return "lop", "sublayer"
+        if item["ext"] in SOPS and item["kind"] != "camera":
+            return "sop", SOPS[item["ext"]][0]
+    return None
+
+
+def node_name(job: dict, item: dict) -> str:
+    """A node's name for one output of a job: job_ab12 for its frames, ab12_basecolor for a
+    map, job_ab12_camera for a named output."""
+    if item["kind"] == "map":
+        name = f"{job['short_id']}_{item['name']}"
+    else:
+        name = f"job_{job['short_id']}" + (f"_{item['name']}" if item["name"] else "")
+    return re.sub(r"\W", "_", name)
 
 
 # ============================================================== the host (needs Houdini)
@@ -196,51 +228,129 @@ def _cop_network():
     return net
 
 
-def _file_cop(net, name: str, pattern: str, label: str):
-    """The File COP reading `pattern`: the one already there, else a new one."""
-    wanted = _key(pattern)
-    for n in net.children():
-        parm = n.parm("filename1")
-        if n.type().name() == "file" and parm is not None and _key(parm.unexpandedString()) == wanted:
-            return n, False
-    node = net.createNode("file", name)
-    node.parm("filename1").set(houdini_pattern(pattern))
+class _Skip(Exception):
+    """An output Houdini gets no node for; the text is why, for the artist."""
+
+
+def _labelled(node, label: str):
     node.setComment(label)
     node.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+    return node
+
+
+def _reading(nodes, type_name: str, parm_name: str, path: str):
+    """The node of this type among `nodes` whose parameter already holds the file, or None."""
+    wanted = _key(path)
+    for n in nodes:
+        parm = n.parm(parm_name)
+        if n.type().name() == type_name and parm is not None and _key(parm.unexpandedString()) == wanted:
+            return n
+    return None
+
+
+def _made(parent, type_name: str, name: str, parm_name: str, path: str, numbered: bool = False):
+    """A new node of this type under `parent` reading the file (`numbered`: a file a frame, its
+    pattern written as Houdini reads it). A type this Houdini doesn't have, or one whose
+    parameter is named otherwise, is said rather than left half made."""
+    try:
+        node = parent.createNode(type_name, name)
+    except Exception as e:   # noqa: BLE001 - hou.OperationFailed and whatever else this Houdini says
+        raise _Skip(f"Houdini couldn't make a {type_name} node for it: {e}") from None
+    parm = node.parm(parm_name)
+    if parm is None:
+        node.destroy()
+        raise _Skip(f"this Houdini's {type_name} node has no {parm_name} parameter to take the file")
+    parm.set(houdini_pattern(path) if numbered else path)
+    return node
+
+
+def _file_cop(job: dict, item: dict, label: str):
+    """The File COP reading frames, a map or a still in /img/comfyfarm: the one already there,
+    else a new one."""
+    net = _cop_network()
+    node = _reading(net.children(), "file", "filename1", item["path"])
+    if node is not None:
+        return node, False
+    node = _made(net, "file", node_name(job, item), "filename1", item["path"], numbered=item["first"] is not None)
+    return _labelled(node, label), True
+
+
+def _sublayer(job: dict, item: dict, label: str):
+    """A Sublayer LOP in /stage for a USD: a camera, a mesh, a cache or points. It is left
+    unwired: where it goes in the stage is the artist's."""
+    stage = _hou().node(STAGE)
+    if stage is None:
+        raise _Skip(f"this scene has no {STAGE} to load a USD in")
+    node = _reading(stage.children(), "sublayer", "filepath1", item["path"])
+    if node is not None:
+        return node, False
+    node = _labelled(_made(stage, "sublayer", node_name(job, item), "filepath1", item["path"],
+                           numbered=bool(item.get("per_frame"))), label)
+    node.moveToGoodPosition()
     return node, True
 
 
-def load_result(job: dict, near: str | None = None):
-    """A finished job's frames in File COPs in /img/comfyfarm (one per map for texture jobs);
-    the one already reading them is selected instead. `near` isn't used: COPs live apart from
-    the ROPs the input came from."""
+def _geo_object(job: dict, item: dict, label: str):
+    """A geo object in /obj holding the SOP that reads the file (a File SOP for an OBJ or a
+    PLY, by its frame pattern for a cache of a file a frame)."""
+    type_name, parm_name = SOPS[item["ext"]]
+    objects = _hou().node(OBJECTS)
+    for geo in objects.children():
+        if geo.type().name() == "geo" and _reading(geo.children(), type_name, parm_name, item["path"]) is not None:
+            return geo, False
+    try:
+        geo = objects.createNode("geo", node_name(job, item))
+    except Exception as e:   # noqa: BLE001
+        raise _Skip(f"Houdini couldn't make a geo object for it: {e}") from None
+    try:
+        sop = _made(geo, type_name, re.sub(r"\W", "_", item["name"] or "file"), parm_name, item["path"],
+                    numbered=bool(item.get("per_frame")))
+    except _Skip:
+        geo.destroy()
+        raise
+    sop.setDisplayFlag(True)            # the object shows what it reads
+    sop.setRenderFlag(True)
+    _labelled(geo, label).moveToGoodPosition()
+    return geo, True
+
+
+def import_outputs(job: dict, near: str | None = None) -> dict:
+    """Import outputs: the node each of a finished job's files needs (decision 0274). Frames,
+    each map of a texture job and a still get a File COP in /img/comfyfarm; a USD (a camera, a
+    mesh, a cache, points) a Sublayer in /stage; an OBJ or a PLY a File SOP in a geo object in
+    /obj. A node that already reads a file is selected, not made again. `near` isn't used: none
+    of these lives beside the ROP the input came from. Returns {nodes, imported: [output],
+    skipped: [(output, why)]} (comfyfarm_client.outputs_of's items): comfyfarm_client.import_text
+    says it in words."""
     hou = _hou()
-    out = job.get("outputs") or {}
+    result = {"nodes": [], "imported": [], "skipped": []}
     if job.get("status") != "done":
-        hou.ui.displayMessage(f"AI Farm: job {job.get('short_id')} has no finished frames ({job.get('status')}).")
-        return None
-    posix = farm.POSIX
-    if out.get("maps"):
-        items = [(f"{job['short_id']}_{ch}", (m.get("pattern_posix") if posix else None) or m["pattern"], ch)
-                 for ch, m in out["maps"].items()]
-    else:
-        pattern = farm.output_pattern(job)
-        if not pattern:
-            hou.ui.displayMessage(f"AI Farm: job {job.get('short_id')} has no frames.")
-            return None
-        items = [(f"job_{job['short_id']}", pattern, job.get("workflow", ""))]
-    net = _cop_network()
-    nodes = []
-    for name, pattern, what in items:
-        node, _new = _file_cop(net, re.sub(r"\W", "_", name), pattern.replace("\\", "/"),
-                               f"comfyfarm {job['short_id']}\n{what}")
-        nodes.append(node)
-    net.layoutChildren()
-    for n in hou.selectedNodes():
-        n.setSelected(False)
-    for n in nodes:
-        n.setSelected(True)
-    return nodes[0] if nodes else None
+        return result
+    cops = False
+    for item in farm.outputs_of(job):
+        label = f"comfyfarm {job['short_id']}\n{item['name'] or job.get('workflow', '')}"
+        where = where_it_goes(item)
+        try:
+            if where is None:
+                if item["kind"] == "movie":
+                    raise _Skip("Houdini has no node here for a movie: copy its path from the job's menu")
+                raise _Skip(f"no node reads a .{item['ext']} file" if item["ext"] else "no node reads it")
+            make = {"cop": _file_cop, "lop": _sublayer, "sop": _geo_object}[where[0]]
+            node, _new = make(job, item, label)
+        except _Skip as e:
+            result["skipped"].append((item, str(e)))
+            continue
+        cops = cops or where[0] == "cop"
+        result["nodes"].append(node)
+        result["imported"].append(item)
+    if cops:
+        _cop_network().layoutChildren()     # the farm's own network: the others are the artist's
+    if result["nodes"]:
+        for n in hou.selectedNodes():
+            n.setSelected(False)
+        for n in result["nodes"]:
+            n.setSelected(True)
+    return result
 
 
 def open_in_rv(job: dict) -> str | None:
@@ -251,8 +361,9 @@ def open_in_rv(job: dict) -> str | None:
         return f"Job {job.get('short_id')} has no finished frames."
     try:
         from rdo_houdini.nodeDefaults.nodes import FileCop2   # the pipeline's "Open in RV" (dispatch_nuke_rdo)
-        node = load_result(job)
-        if node is not None:
+        frames = next((i for i in farm.outputs_of(job) if i["kind"] in ("frames", "map")), None)
+        if frames is not None:
+            node, _new = _file_cop(job, frames, f"comfyfarm {job['short_id']}\n{job.get('workflow', '')}")
             FileCop2(node).openFileInRV()
             return None
     except ImportError:
@@ -308,7 +419,7 @@ def show_panel():
 
 
 def load_job() -> None:
-    """Menu command: a File COP for a finished job, by its id."""
+    """Menu command: a finished job's outputs imported, by its id."""
     hou = _hou()
     button, job_id = hou.ui.readInput("AI Farm job id", buttons=("OK", "Cancel"), close_choice=1)
     if button != 0 or not job_id.strip():
@@ -321,4 +432,6 @@ def load_job() -> None:
     if job["status"] != "done":
         hou.ui.displayMessage(farm.describe(job))
         return
-    load_result(job)
+    result = import_outputs(job)
+    if result["skipped"] or not result["imported"]:     # all of it came in: the nodes say so themselves
+        hou.ui.displayMessage("AI Farm: " + farm.import_text(job, result))

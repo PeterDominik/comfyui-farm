@@ -31,6 +31,9 @@ class Knob:
     def setValue(self, v):  # noqa: N802 (Nuke naming)
         self._v = v
 
+    def fromUserText(self, v):  # noqa: N802 - Nuke also reads a still's or a movie's range off the file
+        self._v, self.from_user_text = v, True
+
 
 class Node:
     def __init__(self, cls, name, x=0, y=0, **knobs):
@@ -67,9 +70,10 @@ class Node:
         self._name = name
 
 
-def fake_nuke(nodes, first=1001, last=1100):
+def fake_nuke(nodes, first=1001, last=1100, version=15):
     n = types.ModuleType("nuke")
     n.messages = []
+    n.NUKE_VERSION_MAJOR = version
     root = types.SimpleNamespace(firstFrame=lambda: first, lastFrame=lambda: last)
     n.root = lambda: root
     n.frame = lambda: 1050.0                   # the viewer's current frame
@@ -79,11 +83,31 @@ def fake_nuke(nodes, first=1001, last=1100):
     n.filename = lambda node: node["file"].value()
     n.message = n.messages.append
 
-    def read(**kw):
-        node = Node("Read", f"Read{len(nodes) + 1}", **kw)
+    def maker(cls):
+        def make(**kw):
+            node = Node(cls, f"{cls}{len(nodes) + 1}", **kw)
+            nodes.append(node)
+            return node
+        return make
+
+    class Nodes:                               # nuke.nodes: a maker for any class this Nuke has
+        def __getattr__(self, cls):
+            if cls not in n.classes:
+                raise RuntimeError(f"unknown node class {cls}")   # as Nuke raises it, when called
+            return maker(cls)
+    n.classes = {"Read", "ReadGeo2"} | ({"GeoImport"} if version >= 14 else set())
+    n.nodes = Nodes()
+    n.pasted = []
+
+    def paste(path):                           # nuke.nodePaste: the script's nodes, selected
+        if "gone" in path:
+            raise RuntimeError(f"{path}: No such file or directory")
+        n.pasted.append(path)
+        node = Node("Camera2", f"farm_camera{len(n.pasted)}")
+        node.selected = True
         nodes.append(node)
         return node
-    n.nodes = types.SimpleNamespace(Read=read)
+    n.nodePaste = paste
     return n
 
 
@@ -277,20 +301,24 @@ class NukeHelpers(unittest.TestCase):
         plate.selected = True                               # an EXR sequence is fine
         self.assertEqual(nk.selected_sequences(), [("Plate", f"{exr} 1003-1100")])
 
-    def test_create_read_next_to_its_source_once(self):
+    def test_frames_get_a_read_next_to_their_source_once(self):
         src = Node("Read", "Plate", x=100, y=200, file=SEQ.replace("%04d", "####"), first=1001, last=1012)
         nodes = [src]
         nk, _ = self.load(nodes)
-        read = nk.create_read(done_job())
+        got = nk.import_outputs(done_job())
+        read, = got["nodes"]
+        self.assertEqual([i["kind"] for i in got["imported"]], ["frames"])
+        self.assertEqual(got["skipped"], [])
         self.assertEqual(read["file"].value(), farm.output_pattern(done_job()))
         self.assertEqual((read["first"].value(), read["last"].value()), (1001, 1012))
         self.assertEqual((read.xpos(), read.ypos()), (220, 200))   # found by its path
-        self.assertIn("a1b2c3d4", read["label"].value())
-        self.assertTrue(read.selected)
-        self.assertIs(nk.create_read(done_job()), read)          # not a second one
+        self.assertEqual(read["label"].value(), "comfyfarm a1b2c3d4\nltx25_alpha_gen")   # Save as template reads it
+        self.assertTrue(read.selected and not src.selected)
+        self.assertEqual(nk.import_outputs(done_job())["nodes"], [read])          # not a second one
         self.assertEqual(len(nodes), 2)
         v3 = done_job(short_id="ffff0000", outputs=dict(done_job()["outputs"], frame_pattern_posix="/rdo/v3.%04d.png"))
-        self.assertEqual(nk.create_read(v3).xpos(), 340)        # next to the earlier result, not on it
+        self.assertEqual(nk.import_outputs(v3)["nodes"][0].xpos(), 340)   # next to the earlier result, not on it
+        self.assertEqual(farm.import_text(v3, nk.import_outputs(v3)), "ffff0000: imported the frames.")
 
     def test_texture_job_gets_a_read_per_map(self):
         tex = "/rdo/shows/xyz/_asset/rockA/cg/textures/src/rockA_diffuse.%04d.png"
@@ -303,29 +331,38 @@ class NukeHelpers(unittest.TestCase):
         maps["nrm02"].update(first=1001, last=1003, files=3)   # no gaps: no black frames needed
         job = done_job(info={"input": {"raw": tex}, "input_posix": tex},
                        outputs={"maps": maps, "frame_pattern_posix": maps["color01"]["pattern_posix"], "files": 9})
-        first = nk.create_read(job)
+        got = nk.import_outputs(job)
         reads = [n for n in nodes if n is not src]
         self.assertEqual([r["file"].value() for r in reads], [m["pattern_posix"] for m in maps.values()])
-        self.assertIs(first, reads[0])
+        self.assertEqual(got["nodes"], reads)
+        self.assertEqual(farm.import_text(job, got), "a1b2c3d4: imported 3 maps.")
         self.assertEqual([r.xpos() for r in reads], [120, 240, 360])     # in a row next to the diffuse Read
         self.assertEqual(reads[0]["on_error"].value(), "black")           # tiles 1003-1010 don't exist
         self.assertNotIn("on_error", reads[1].knobs())
         self.assertIn("bmp02", reads[2]["label"].value())
         self.assertTrue(all(r.selected for r in reads))
-        nk.create_read(job)
+        nk.import_outputs(job)
         self.assertEqual(len(nodes), 4)                                   # already read in: no duplicates
 
     def test_windows_reads_use_the_farm_paths(self):
         src = Node("Read", "Plate", x=100, y=200, file=SEQ.replace("%04d", "####"), first=1001, last=1012)
         nodes = [src]
-        nk, _ = self.load(nodes, posix=False)
-        read = nk.create_read(done_job())
+        nk, fake = self.load(nodes, posix=False)
+        read, = nk.import_outputs(done_job())["nodes"]
         self.assertEqual(read["file"].value(), done_job()["outputs"]["frame_pattern"])
         base = "/rdo/shows/xyz/out/rockA_diffuse.chord_v001/acescg_map1_noTile_defState_"
         maps = {"color01": {"pattern": "//srv" + base[4:] + "color01.%04d.0000.exr",
                             "pattern_posix": f"{base}color01.%04d.0000.exr", "first": 1001, "last": 1001, "files": 1}}
-        reads = nk.create_map_reads(done_job(outputs={"maps": maps}))
+        reads = nk.import_outputs(done_job(outputs={"maps": maps}))["nodes"]
         self.assertEqual([r["file"].value() for r in reads], [maps["color01"]["pattern"]])
+        # A camera's script and a mesh, as a Windows machine sees them.
+        job = done_job(outputs={"geometry": {"outputs": [
+            {"name": "camera", "role": "camera", "ext": "usd", "file": "//srv/o/s.camera.usd",
+             "file_posix": "/rdo/o/s.camera.usd", "also": ["//srv/o/s.camera.nk"], "also_posix": ["/rdo/o/s.camera.nk"]},
+            {"name": "mesh", "role": "mesh", "ext": "usd", "file": "\\\\srv\\o\\s.mesh.usd",
+             "file_posix": "/rdo/o/s.mesh.usd"}]}})
+        _cam, geo = nk.import_outputs(job)["nodes"]
+        self.assertEqual((fake.pasted, geo["file"].value()), (["//srv/o/s.camera.nk"], "//srv/o/s.mesh.usd"))
 
     def test_panel_expression_needs_no_imports(self):
         # Nuke builds the panel by evaluating this text in __main__, which hasn't imported
@@ -335,14 +372,128 @@ class NukeHelpers(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"comfyfarm_panel": types.SimpleNamespace(ComfyFarmPanel=widget_class)}):
             self.assertIs(eval(nk.PANEL_WIDGET, {"__builtins__": __builtins__}), widget_class)
 
-    def test_create_read_near_named_node_and_unfinished_job(self):
+    def test_import_near_a_named_node_and_an_unfinished_job(self):
         other = Node("Write", "WritePre", x=-50, y=10, file="/x/y.%04d.png")
         nodes = [other]
         nk, fake = self.load(nodes)
-        read = nk.create_read(done_job(info={}), near="WritePre")
+        read, = nk.import_outputs(done_job(info={}), near="WritePre")["nodes"]
         self.assertEqual((read.xpos(), read.ypos()), (70, 10))
-        self.assertIsNone(nk.create_read(done_job(status="failed", outputs={})))
-        self.assertTrue(fake.messages)
+        failed = done_job(status="failed", outputs={})
+        got = nk.import_outputs(failed)
+        self.assertEqual(got, {"nodes": [], "imported": [], "skipped": []})
+        self.assertEqual(farm.import_text(failed, got), "Job a1b2c3d4 has no finished outputs (failed).")
+        self.assertEqual(farm.import_text(done_job(outputs={}), nk.import_outputs(done_job(outputs={}))),
+                         "Job a1b2c3d4 has no outputs to import.")
+        self.assertEqual(len(nodes), 2)
+        self.assertFalse(fake.messages)                     # the panel says it: no dialog over the artist's work
+
+    # ---- Import outputs (decision 0274): the node each of a job's files needs
+    def shot_camera_job(self, **kw):
+        """A job as da3_shot_camera leaves it: depth frames, a camera with its Nuke script, a
+        point cloud and a mesh."""
+        base = "/rdo/shows/xyz/out/abc_0010.pre.v1.da3cam_v001"
+        records = [
+            {"name": "camera", "role": "camera", "ext": "usd", "file": f"//srv{base[4:]}.camera.usd",
+             "file_posix": f"{base}.camera.usd", "also": [f"//srv{base[4:]}.camera.nk"],
+             "also_posix": [f"{base}.camera.nk"], "first": 1001, "last": 1012},
+            {"name": "cloud", "role": "points", "ext": "ply", "file": f"//srv{base[4:]}.cloud.ply",
+             "file_posix": f"{base}.cloud.ply", "points": 5000},
+            {"name": "mesh", "role": "mesh", "ext": "usd", "file": f"//srv{base[4:]}.mesh.usd",
+             "file_posix": f"{base}.mesh.usd"}]
+        outputs = {"frame_pattern": f"//srv{base[4:]}.%04d.exr", "frame_pattern_posix": f"{base}.%04d.exr",
+                   "first": 1001, "last": 1012, "preview": None,
+                   "geometry": {"files": [r["file"] for r in records], "files_posix": [r["file_posix"] for r in records],
+                                "outputs": records}}
+        return done_job(workflow="da3_shot_camera", outputs=outputs, **kw), base
+
+    def test_a_job_of_frames_a_camera_a_cloud_and_a_mesh(self):
+        src = Node("Read", "Plate", x=100, y=200, file=SEQ, first=1001, last=1012)
+        nodes = [src]
+        nk, fake = self.load(nodes)
+        job, base = self.shot_camera_job()
+        got = nk.import_outputs(job)
+        read, camera, geo = got["nodes"]
+        self.assertEqual([n.Class() for n in got["nodes"]], ["Read", "Camera2", "ReadGeo2"])
+        self.assertEqual(read["file"].value(), f"{base}.%04d.exr")
+        self.assertEqual(fake.pasted, [f"{base}.camera.nk"])                     # its script, not its USD
+        self.assertEqual(geo["file"].value(), f"{base}.mesh.usd")
+        self.assertEqual([n["label"].value() for n in got["nodes"]],
+                         ["comfyfarm a1b2c3d4\nda3_shot_camera", "comfyfarm a1b2c3d4\ncamera", "comfyfarm a1b2c3d4\nmesh"])
+        self.assertEqual([(n.xpos(), n.ypos()) for n in got["nodes"]], [(220, 200), (340, 200), (460, 200)])
+        self.assertTrue(all(n.selected for n in got["nodes"]) and not src.selected)
+        # Nuke 15 reads no PLY: the cloud is left out, and the message says why.
+        self.assertEqual([(i["name"], why) for i, why in got["skipped"]],
+                         [("cloud", "this Nuke reads no .ply file; Nuke 17's GeoImport does, and Houdini")])
+        self.assertEqual(farm.import_text(job, got),
+                         "a1b2c3d4: imported the frames, the camera and the mesh. Not imported: the point cloud "
+                         "(this Nuke reads no .ply file; Nuke 17's GeoImport does, and Houdini).")
+        again = nk.import_outputs(job)                                           # nothing is made twice
+        self.assertEqual((again["nodes"], len(nodes), len(fake.pasted)), (got["nodes"], 4, 1))
+
+    def test_nuke_17_reads_the_point_cloud_too(self):
+        nodes = []
+        nk, _ = self.load(nodes, version=17)
+        job, base = self.shot_camera_job(info={})
+        got = nk.import_outputs(job)
+        self.assertEqual([n.Class() for n in got["nodes"]], ["Read", "Camera2", "GeoImport", "ReadGeo2"])
+        self.assertEqual(got["nodes"][2]["file"].value(), f"{base}.cloud.ply")
+        self.assertEqual(got["skipped"], [])
+        # No node in the script is the job's source: a row from where Nuke put the first.
+        self.assertEqual([(n.xpos(), n.ypos()) for n in got["nodes"]], [(0, 0), (120, 0), (240, 0), (360, 0)])
+        self.assertEqual(farm.import_text(job, got),
+                         "a1b2c3d4: imported the frames, the camera, the point cloud and the mesh.")
+
+    def test_geometry_alone_a_cache_of_a_file_a_frame_and_what_nuke_cannot_read(self):
+        nodes = []
+        nk, fake = self.load(nodes)
+        fake.classes.discard("ReadGeo2")                      # a Nuke without it says so, and the rest goes on
+        job = done_job(outputs={"geometry": {"outputs": [
+            {"name": "mesh", "role": "mesh", "ext": "usd", "file": "/o/c.mesh.usd"}]}})
+        got = nk.import_outputs(job)
+        self.assertEqual(got["nodes"], [])
+        self.assertIn("Nuke couldn't make a ReadGeo2 node for it: unknown node class ReadGeo2", got["skipped"][0][1])
+        self.assertEqual(farm.import_text(job, got).split(":")[1], " nothing was imported. Not imported")
+        fake.classes.add("ReadGeo2")
+        records = [{"name": "cache", "role": "cache", "ext": "obj", "file": "/o/c.cache.%04d.obj", "first": 1001,
+                    "last": 1024, "frames": "1001-1024"},
+                   {"name": "camera", "role": "camera", "ext": "usd", "file": "/o/c.camera.usd"},
+                   {"name": "old", "role": "camera", "ext": "usd", "file": "/o/c.old.usd", "also": ["/o/gone.nk"]},
+                   {"name": "body", "role": "mesh", "ext": "glb", "file": "/o/c.body.glb"}]
+        job = done_job(outputs={"geometry": {"outputs": records}, "movie": {"files": ["/o/c.mp4"]},
+                                "file": {"files": ["/o/c.json", "/o/c.png"]}})
+        got = nk.import_outputs(job)
+        self.assertEqual([(n.Class(), n["file"].value()) for n in got["nodes"]],
+                         [("ReadGeo2", "/o/c.cache.%04d.obj"), ("Read", "/o/c.mp4"), ("Read", "/o/c.png")])
+        self.assertTrue(got["nodes"][1]["file"].from_user_text)                 # Nuke reads the movie's range itself
+        self.assertNotIn("first", got["nodes"][1].knobs())
+        spaced = done_job(outputs={"movie": {"files": ["/o/my shot/c.mp4"]}})    # a space would be read as a range
+        read, = nk.import_outputs(spaced)["nodes"]
+        self.assertEqual((read["file"].value(), hasattr(read["file"], "from_user_text")), ("/o/my shot/c.mp4", False))
+        self.assertEqual([(i["name"] or i["ext"], why) for i, why in got["skipped"]], [
+            ("camera", "it has no Nuke script (.nk) beside it; a Camera node can read its file"),
+            ("old", "its Nuke script couldn't be pasted: /o/gone.nk: No such file or directory"),
+            ("body", "Nuke has no node that reads a .glb file"),
+            ("json", "no node reads a .json file")])
+        self.assertIn("imported the cache, the movie and the image. Not imported: the camera (it has no",
+                      farm.import_text(job, got))
+        self.assertIn("; c.json (no node reads a .json file).", farm.import_text(job, got))
+
+    def test_the_menu_command_says_only_what_was_left_out(self):
+        nk, fake = self.load([])
+        job, _base = self.shot_camera_job()
+        fake.getInput = lambda title: " a1b2c3d4 "
+        with mock.patch.object(farm, "get", return_value=done_job()) as get:
+            nk.load_job()
+        get.assert_called_once_with("a1b2c3d4")
+        self.assertEqual(fake.messages, [])                  # all of it came in: the Read says so itself
+        with mock.patch.object(farm, "get", return_value=job):
+            nk.load_job()
+        self.assertEqual(len(fake.messages), 1)
+        self.assertTrue(fake.messages[0].startswith("AI Farm: a1b2c3d4: imported the frames, the camera and the mesh. "
+                                                    "Not imported: the point cloud"))
+        with mock.patch.object(farm, "get", return_value=done_job(status="running", progress=0.5, user="ann")):
+            nk.load_job()
+        self.assertIn("running", fake.messages[-1])
 
 
 class FakeFarm:
@@ -774,6 +925,95 @@ class PanelMenus(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClientOutputs(unittest.TestCase):
+    """farm.outputs_of: each thing a finished job wrote, for a DCC's Import outputs (decision
+    0274), and the sentences said of an import."""
+
+    def test_each_kind_as_this_machine_sees_it(self):
+        out = {"frame_pattern": "//srv/o/s.%04d.exr", "frame_pattern_posix": "/o/s.%04d.exr", "first": 1001, "last": 1012,
+               "preview": "//srv/o/s.mp4", "preview_posix": "/o/s.mp4",          # the frames' preview: not an output
+               "geometry": {"files": ["x"], "outputs": [
+                   {"name": "camera", "role": "camera", "ext": "usd", "file": "\\\\srv\\o\\s.camera.usd",
+                    "file_posix": "/o/s.camera.usd", "also": ["\\\\srv\\o\\s.camera.nk"],
+                    "also_posix": ["/o/s.camera.nk"], "first": 1001, "last": 1012},
+                   {"name": "cache", "role": "cache", "ext": "obj", "file": "//srv/o/s.cache.%04d.obj",
+                    "file_posix": "/o/s.cache.%04d.obj", "first": 1001, "last": 1003},
+                   {"name": "odd", "role": "volume", "ext": "vdb", "file": "/o/s.vdb"}]},     # a role of a later farm
+               "movie": {"files": ["//srv/o/s.mov"], "files_posix": ["/o/s.mov"]},
+               "file": {"files": ["//srv/o/s.glb", "//srv/o/s.json", "//srv/o/s.png"],
+                        "files_posix": ["/o/s.glb", "/o/s.json", "/o/s.png"]},
+               "model": {"files": ["//srv/o/s.safetensors"], "files_posix": ["/o/s.safetensors"]}}
+        job = {"short_id": "ab12", "status": "done", "outputs": out}
+        items = farm.outputs_of(job, posix=True)
+        self.assertEqual([(i["kind"], i["name"], i["path"], i["ext"]) for i in items], [
+            ("frames", "", "/o/s.%04d.exr", "exr"), ("camera", "camera", "/o/s.camera.usd", "usd"),
+            ("cache", "cache", "/o/s.cache.%04d.obj", "obj"), ("movie", "", "/o/s.mov", "mov"),
+            ("mesh", "", "/o/s.glb", "glb"), ("file", "", "/o/s.json", "json"), ("image", "", "/o/s.png", "png"),
+            ("file", "", "/o/s.safetensors", "safetensors")])
+        frames, camera, cache, movie = items[:4]
+        self.assertEqual((frames["first"], frames["last"]), (1001, 1012))
+        self.assertEqual((camera["also"], camera["per_frame"], camera["first"]), ({"nk": "/o/s.camera.nk"}, False, 1001))
+        self.assertEqual((cache["per_frame"], cache["first"], cache["last"]), (True, 1001, 1003))
+        self.assertEqual((movie["first"], movie["last"]), (None, None))
+        # A Windows machine reads the farm's own paths, with forward slashes.
+        windows = farm.outputs_of(job, posix=False)
+        self.assertEqual([i["path"] for i in windows[:3]],
+                         ["//srv/o/s.%04d.exr", "//srv/o/s.camera.usd", "//srv/o/s.cache.%04d.obj"])
+        self.assertEqual(windows[1]["also"], {"nk": "//srv/o/s.camera.nk"})
+        # An older farm gives no Linux form: the one it gives is used.
+        self.assertEqual(farm.outputs_of({"outputs": {"file": {"files": ["/o/a.usd"]}}}, posix=True)[0]["path"], "/o/a.usd")
+        self.assertEqual(farm.outputs_of({"outputs": None}), [])
+
+    def test_a_path_with_no_linux_form_is_read_as_written(self):
+        """A file outside the farm's path mappings (a Windows machine's own disk) has no Linux
+        form: the farm says None for it, in a list too, and the path as written is used."""
+        out = {"geometry": {"outputs": [
+                   {"name": "camera", "role": "camera", "ext": "usd", "file": "D:\\o\\s.camera.usd", "file_posix": None,
+                    "also": ["D:\\o\\s.camera.nk"], "also_posix": [None]}]},
+               "file": {"files": ["D:\\o\\s.json", "//srv/o/s.glb"], "files_posix": [None, "/o/s.glb"]}}
+        for posix in (True, False):
+            items = farm.outputs_of({"status": "done", "outputs": out}, posix=posix)
+            self.assertEqual([(i["kind"], i["path"]) for i in items],
+                             [("camera", "D:/o/s.camera.usd"), ("file", "D:/o/s.json"),
+                              ("mesh", "/o/s.glb" if posix else "//srv/o/s.glb")])
+            self.assertEqual(items[0]["also"], {"nk": "D:/o/s.camera.nk"})
+
+    def test_a_texture_jobs_maps_stand_for_its_frames(self):
+        maps = {"color01": {"pattern": "//srv/t/c.%04d.exr", "pattern_posix": "/t/c.%04d.exr", "first": 1001,
+                            "last": 1011, "files": 3},
+                "nrm02": {"pattern": "//srv/t/n.%04d.exr"}}
+        items = farm.outputs_of({"outputs": {"maps": maps, "frame_pattern_posix": "/t/c.%04d.exr"}}, posix=True)
+        self.assertEqual([(i["kind"], i["name"], i["path"], i["first"], i["last"], i["files"]) for i in items],
+                         [("map", "color01", "/t/c.%04d.exr", 1001, 1011, 3), ("map", "nrm02", "//srv/t/n.%04d.exr", 1, 1, 1)])
+
+    def test_what_is_said_of_an_import(self):
+        job = {"short_id": "ab12", "status": "done"}
+        item = {"kind": "mesh", "path": "/o/a.usd"}
+        cloud, report = {"kind": "points", "path": "/o/a.ply"}, {"kind": "file", "path": "/o/a.report.json"}
+        self.assertEqual(farm.import_text(job, {"imported": [item]}), "ab12: imported the mesh.")
+        self.assertEqual(farm.import_text(job, {"imported": [item, cloud, item]}),
+                         "ab12: imported 2 meshes and the point cloud.")
+        result = {"imported": [], "skipped": [(cloud, "no node reads it"), (report, "no node reads a .json file")]}
+        self.assertEqual(farm.skipped_text(result),
+                         "Not imported: the point cloud (no node reads it); a.report.json (no node reads a .json file).")
+        self.assertEqual(farm.import_text(job, result), "ab12: nothing was imported. " + farm.skipped_text(result))
+        self.assertEqual(farm.skipped_text({"imported": [item]}), "")
+        self.assertEqual(farm.import_text(job, {}), "Job ab12 has no outputs to import.")
+        self.assertEqual(farm.import_text({"short_id": "ab12", "status": "queued"}, {}),
+                         "Job ab12 has no finished outputs (queued).")
+
+    def test_a_finished_job_described_with_what_it_wrote(self):
+        job = {"short_id": "ab12", "status": "done", "user": "ann", "name": "valley", "progress": 1,
+               "outputs": {"geometry": {"outputs": [{"name": "mesh", "role": "mesh", "ext": "usd",
+                                                     "file": "/o/s.mesh.usd"}]}}}
+        with mock.patch.object(farm, "POSIX", True):
+            lines = farm.describe(job).splitlines()
+            self.assertEqual(lines[1:], ["    mesh: /o/s.mesh.usd"])          # no "frames: None" for a job of geometry
+            job["outputs"].update(frame_pattern="/o/s.%04d.exr", first=1001, last=1002)
+            self.assertEqual(farm.describe(job).splitlines()[1:],
+                             ["    frames: /o/s.%04d.exr  1001-1002", "    mesh: /o/s.mesh.usd"])
 
 
 class ClientThumbnail(unittest.TestCase):

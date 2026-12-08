@@ -220,7 +220,12 @@ Nuke's. One pull request a step:
    - **NeDO**, as a process on `rnd`.
 8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
    outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
-   frames, a camera, a point cloud and a mesh as geometry.
+   frames, a camera, a point cloud and a mesh as geometry. Built for both panels (decision
+   0274; README, Nuke panel, has the table of what becomes what), against stand-ins for
+   `nuke` and `hou`. Left: its gate, *Import outputs* on a `da3_shot_camera` job and on
+   `geo_adapt_test` in Nuke and in Houdini, each node reading its file and the camera, the
+   mesh and the depth lining up. Nuke before 17 reads no PLY, so the point cloud comes in
+   there only from 17 on.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

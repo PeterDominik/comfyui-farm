@@ -10,8 +10,9 @@ Artist workflow: open the panel (AI Farm > Open panel) and fill in the form on i
 Submit tab: each input's path (typed, browsed, or "From selected" for a Read/Write node:
 an image sequence, EXRs included, a still or a movie), check where the frames will go,
 Submit. Jobs
-are always submitted from the form. A Read node for the result appears next to the
-source when the job is done. Nuke stays usable while jobs run.
+are always submitted from the form. When the job is done its outputs are imported next to the
+source (Import outputs): a Read for frames, each map or a movie, the camera's Nuke script
+pasted, a ReadGeo for a mesh or a cache. Nuke stays usable while jobs run.
 
 Publish templates (the scripts publishing renders): AI Farm > Save as Nuke Publish
 Template publishes the saved script for a workflow or for every workflow (global); AI Farm >
@@ -36,8 +37,8 @@ MOVIE_EXTENSIONS = (".mov", ".mp4", ".m4v", ".mxf")
 SOURCE_CLASSES = ("Read", "Write", "WriteGeo", "DeepRead")
 
 # What the panel calls this DCC's things (the host adapter, comfyfarm_panel.load_host).
-LOAD_LABEL = "Create Read node"
-AUTO_LOAD_LABEL = "Create a Read node when my jobs finish"
+LOAD_LABEL = "Import outputs"
+AUTO_LOAD_LABEL = "Import the outputs when my jobs finish"
 SELECT_TIP = "Read or Write node's file"
 
 _panel = None
@@ -105,7 +106,19 @@ def browse_folder() -> str | None:
     return value.replace("\\", "/").rstrip("/") if value else None
 
 
-# ---------------------------------------------------------------- results -> Read
+# ---------------------------------------------------------------- results -> nodes
+# What reads a geometry file here (decision 0274). The classic ReadGeo reads USD, Alembic, FBX
+# and OBJ in every Nuke the panel runs in; a PLY only Nuke 17's GeoImport reads.
+READ_GEO = ("usd", "usda", "usdc", "abc", "fbx", "obj")
+GEO_IMPORT = ("ply",)
+GEO_IMPORT_FROM = 17
+STEP = 120          # between a job's nodes, left to right
+
+
+class _Skip(Exception):
+    """An output Nuke gets no node for; the text is why, for the artist."""
+
+
 def _key(path: str | None) -> str:
     """Compare paths regardless of slashes and frame padding style."""
     path = (path or "").replace("\\", "/").split(" ")[0]
@@ -125,72 +138,121 @@ def _source_node(job: dict, near: str | None):
 
 def _place_right_of(src, node) -> None:
     taken = {(n.xpos(), n.ypos()) for n in nuke.allNodes(recurseGroups=False) if n is not node}
-    x = src.xpos() + 120
+    x = src.xpos() + STEP
     while (x, src.ypos()) in taken:   # earlier results of the same source sit there
-        x += 120
+        x += STEP
     node.setXYpos(x, src.ypos())
 
 
-def create_map_reads(job: dict, near: str | None = None) -> list:
-    """Texture jobs (CHORD): one Read per map. UDIM tiles are read as frames
-    (1001, 1002, 1011, ...), so scrubbing steps through the tiles; missing tiles are black."""
-    out = job.get("outputs") or {}
-    reads, new, posix = [], [], farm.POSIX
-    for channel, m in out["maps"].items():
-        path = ((m.get("pattern_posix") if posix else None) or m["pattern"]).replace("\\", "/")
-        existing = next((n for n in nuke.allNodes("Read", recurseGroups=False)
-                         if _key(n["file"].value()) == _key(path)), None)
-        if existing is not None:
-            reads.append(existing)
-            continue
-        first, last = int(m.get("first") or 1), int(m.get("last") or m.get("first") or 1)
-        kw = {"on_error": "black"} if last - first + 1 > int(m.get("files") or 1) else {}
-        read = nuke.nodes.Read(file=path, first=first, last=last, origfirst=first, origlast=last, **kw)
-        read["label"].setValue(f"comfyfarm {job['short_id']}\n{channel}")
-        reads.append(read)
-        new.append(read)
-    src = _source_node(job, near)
-    if src is not None:
-        for read in new:   # left to right, in map order
-            _place_right_of(src, read)
-    for n in nuke.selectedNodes():
-        n.setSelected(False)
-    for read in reads:
-        read.setSelected(True)
-    return reads
-
-
-def create_read(job: dict, near: str | None = None):
-    """A Read node for a finished job, next to the node its input came from.
-    Selects the existing one instead if the frames are already read in.
-    Texture jobs get one Read per map (create_map_reads)."""
-    pattern = farm.output_pattern(job)
-    out = job.get("outputs") or {}
-    if job.get("status") == "done" and out.get("maps"):
-        reads = create_map_reads(job, near)
-        return reads[0] if reads else None
-    if job.get("status") != "done" or not pattern:
-        nuke.message(f"AI Farm: job {job.get('short_id')} has no finished frames ({job.get('status')}).")
-        return None
-    pattern = pattern.replace("\\", "/")
-    for n in nuke.allNodes("Read", recurseGroups=False):
-        if _key(n["file"].value()) == _key(pattern):
-            _select_only(n)
+def _reading(classes: tuple, path: str):
+    """The node of one of these classes already reading the file, or None."""
+    for n in nuke.allNodes(recurseGroups=False):
+        if n.Class() in classes and "file" in n.knobs() and _key(n["file"].value()) == _key(path):
             return n
-    first, last = int(out.get("first") or 1), int(out.get("last") or out.get("first") or 1)
-    read = nuke.nodes.Read(file=pattern, first=first, last=last, origfirst=first, origlast=last)
-    read["label"].setValue(f"comfyfarm {job['short_id']}\n{job.get('workflow', '')}")
-    src = _source_node(job, near)
-    if src is not None:
-        _place_right_of(src, read)
-    _select_only(read)
-    return read
+    return None
 
 
-def _select_only(node) -> None:
-    for n in nuke.selectedNodes():
+def _read(item: dict) -> tuple[list, bool]:
+    """A Read for frames, a map, a still or a movie. UDIM tiles are read as frames (1001, 1002,
+    1011, ...), so scrubbing steps through the tiles; missing tiles are black."""
+    path = item["path"]
+    node = _reading(("Read",), path)
+    if node is not None:
+        return [node], False
+    if item["first"] is None:                   # a still or a movie: Nuke reads its range off the file
+        node = nuke.nodes.Read(file=path)
+        if " " not in path:                     # fromUserText takes what follows a space for a frame range
+            node["file"].fromUserText(path)
+    else:
+        first, last = item["first"], item["last"]
+        kw = {"on_error": "black"} if last - first + 1 > (item.get("files") or last - first + 1) else {}
+        node = nuke.nodes.Read(file=path, first=first, last=last, origfirst=first, origlast=last, **kw)
+    return [node], True
+
+
+def _geometry(item: dict) -> tuple[list, bool]:
+    """A ReadGeo for a mesh, a cache or points in a format it reads (a cache of a file a frame
+    is read by its pattern); a GeoImport for a PLY where this Nuke has one that reads it."""
+    path, ext = item["path"], item["ext"]
+    if ext in READ_GEO:
+        classes, make = ("ReadGeo2", "ReadGeo"), "ReadGeo2"
+    elif ext in GEO_IMPORT:
+        if int(getattr(nuke, "NUKE_VERSION_MAJOR", 0)) < GEO_IMPORT_FROM:
+            raise _Skip(f"this Nuke reads no .{ext} file; Nuke {GEO_IMPORT_FROM}'s GeoImport does, and Houdini")
+        classes, make = ("GeoImport",), "GeoImport"
+    else:
+        raise _Skip(f"Nuke has no node that reads a .{ext} file")
+    node = _reading(classes, path)
+    if node is not None:
+        return [node], False
+    try:
+        return [getattr(nuke.nodes, make)(file=path)], True
+    except Exception as e:   # noqa: BLE001 - whatever this Nuke says of a node it can't make
+        raise _Skip(f"Nuke couldn't make a {make} node for it: {e}") from None
+
+
+def _camera(item: dict, label: str) -> tuple[list, bool]:
+    """The camera's Nuke script pasted (the farm writes one beside a camera's USD: an animated
+    Camera node in the scene's unit). The one already pasted for this job is found by its label."""
+    script = (item.get("also") or {}).get("nk")
+    if not script:
+        raise _Skip("it has no Nuke script (.nk) beside it; a Camera node can read its file")
+    there = [n for n in nuke.allNodes(recurseGroups=False)
+             if n.Class().startswith("Camera") and n["label"].value() == label]
+    if there:
+        return there, False
+    for n in nuke.selectedNodes():      # a paste wires itself to what is selected
         n.setSelected(False)
-    node.setSelected(True)
+    try:
+        last = nuke.nodePaste(script)
+    except Exception as e:   # noqa: BLE001 - the file is gone (outputs are kept a few days), or isn't a script
+        raise _Skip(f"its Nuke script couldn't be pasted: {e}") from None
+    return list(nuke.selectedNodes()) or [n for n in [last] if n is not None], True
+
+
+def import_outputs(job: dict, near: str | None = None) -> dict:
+    """Import outputs: the node each of a finished job's files needs (decision 0274), next to
+    the node its input came from. A Read for frames, each map of a texture job, a still or a
+    movie; the camera's Nuke script pasted; a ReadGeo for a mesh or a cache. A node that already
+    reads a file is selected, not made again. Returns {nodes, imported: [output], skipped:
+    [(output, why)]} (comfyfarm_client.outputs_of's items): comfyfarm_client.import_text says it
+    in words."""
+    result = {"nodes": [], "imported": [], "skipped": []}
+    if job.get("status") != "done":
+        return result
+    src, new = _source_node(job, near), []
+    for item in farm.outputs_of(job):
+        label = f"comfyfarm {job['short_id']}\n{item['name'] or job.get('workflow', '')}"
+        try:
+            if item["kind"] in ("frames", "map", "image", "movie"):
+                nodes, made = _read(item)
+            elif item["kind"] == "camera":
+                nodes, made = _camera(item, label)
+            elif item["kind"] in ("mesh", "points", "cache"):
+                nodes, made = _geometry(item)
+            else:
+                raise _Skip(f"no node reads a .{item['ext']} file" if item["ext"] else "no node reads it")
+        except _Skip as e:
+            result["skipped"].append((item, str(e)))
+            continue
+        if made:
+            for n in nodes:
+                n["label"].setValue(label)
+            new += nodes
+        result["nodes"] += nodes
+        result["imported"].append(item)
+    if src is not None:
+        for n in new:                   # left to right, in the order the job lists them
+            _place_right_of(src, n)
+    else:                               # no source in this script: in a row from where Nuke put the first
+        for i, n in enumerate(new[1:], 1):
+            n.setXYpos(new[0].xpos() + STEP * i, new[0].ypos())
+    if result["nodes"]:
+        for n in nuke.selectedNodes():
+            n.setSelected(False)
+        for n in result["nodes"]:
+            n.setSelected(True)
+    return result
 
 
 # ---------------------------------------------------------------- panel
@@ -451,7 +513,7 @@ def create_placeholders_for_workflow() -> None:
 
 
 def load_job() -> None:
-    """Menu command: Read node for a finished job, by its id."""
+    """Menu command: a finished job's outputs imported, by its id."""
     job_id = nuke.getInput("AI Farm job id")
     if not job_id:
         return
@@ -463,15 +525,12 @@ def load_job() -> None:
     if job["status"] != "done":
         nuke.message(farm.describe(job))
         return
-    create_read(job)
+    result = import_outputs(job)
+    if result["skipped"] or not result["imported"]:     # all of it came in: the nodes say so themselves
+        nuke.message("AI Farm: " + farm.import_text(job, result))
 
 
 # ---------------------------------------------------------------- the panel's host adapter
-def load_result(job: dict, near: str | None = None):
-    """A finished job in the script: its Read node (create_read)."""
-    return create_read(job, near)
-
-
 def log(text: str) -> None:
     nuke.tprint(text)
 

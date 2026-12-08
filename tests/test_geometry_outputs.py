@@ -249,6 +249,27 @@ class Collected(unittest.TestCase):
         self.assertEqual(self.geometry.provenance({"writes": {"geometry": {"base": "plate.da3_v001"}}}),
                          "plate.da3_v001.provenance.json")
 
+    def test_the_panels_read_each_output_off_what_collect_leaves(self):
+        """Import outputs in Nuke and Houdini (decision 0274) reads a job's outputs through the
+        shared client's outputs_of: its items come off the records collect leaves, so the two
+        are tested against each other here."""
+        import importlib
+        sys.path.insert(0, str(REPO / "client"))
+        self.addCleanup(sys.path.remove, str(REPO / "client"))
+        client = importlib.import_module("comfyfarm_client")
+        out, _ = self.collect({"camera.usd": USDA, "camera.nk": b"Camera2 {}", "cloud.ply": PLY,
+                               "sim.1001.obj": b"v 0 0 0\n", "sim.1002.obj": b"v 0 1 0\n"})
+        for posix in (True, False):
+            items = client.outputs_of({"status": "done", "outputs": out}, posix=posix)
+            self.assertEqual([(i["kind"], i["name"], os.path.basename(i["path"]), i["ext"], i["per_frame"]) for i in items],
+                             [("camera", "camera", "plate.da3_v001.camera.usd", "usd", False),
+                              ("points", "cloud", "plate.da3_v001.cloud.ply", "ply", False),
+                              ("cache", "sim", "plate.da3_v001.sim.%04d.obj", "obj", True)])
+            self.assertEqual({k: os.path.basename(v) for k, v in items[0]["also"].items()},
+                             {"nk": "plate.da3_v001.camera.nk"})
+            self.assertTrue(os.path.isfile(items[0]["also"]["nk"]) and os.path.isfile(items[1]["path"]))
+            self.assertEqual((items[2]["first"], items[2]["last"]), (1001, 1002))
+
     def test_an_output_it_must_write_and_one_it_may_leave_out(self):
         out, warnings = self.collect({"camera.usd": USDA, "camera.nk": b"x", "cloud.ply": PLY})
         self.assertEqual(([r["name"] for r in out["geometry"]["outputs"]], warnings), (["camera", "cloud"], []))

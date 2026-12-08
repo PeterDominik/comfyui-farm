@@ -13,7 +13,7 @@
         <scriptCode><![CDATA[import comfyfarm_rop; comfyfarm_rop.refresh_menu()]]></scriptCode>
       </scriptItem>
       <scriptItem id="comfyfarm_load_job">
-        <label>Load finished job...</label>
+        <label>Import a finished job's outputs...</label>
         <scriptCode><![CDATA[import comfyfarm_houdini; comfyfarm_houdini.load_job()]]></scriptCode>
       </scriptItem>
     </subMenu>
