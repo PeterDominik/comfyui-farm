@@ -15,7 +15,7 @@ which is what NeDO works in. This script:
      farm's arrays, with the garment's own faces: the farm writes the USD cache from them
      (decision 0269), in the studio's unit. A report of the solver's numbers goes beside it.
      A garment read from a USD keeps its prims: every mesh of it goes back to its own path, in
-     the garment file's space, so the cache layers over it (decision 0NNN). NeDO itself is only
+     the garment file's space, so the cache layers over it (decision 0282). NeDO itself is only
      given the points and faces: which mesh a point is from goes around it, by point number.
 
 One state is saved a frame: a step is 1 / (frames a second x steps a frame) seconds, so the
@@ -272,7 +272,7 @@ def write_json(path: str, d: dict) -> None:
     os.replace(path + ".part", path)
 
 
-# Where the garment's points came from, as the farm read them (decision 0NNN): handed back as
+# Where the garment's points came from, as the farm read them (decision 0282): handed back as
 # they are, the farm writes the cloth to the same prims of the same file.
 PLACED = ("prims", "prim_points", "prims_from", "prims_unit", "prims_up")
 

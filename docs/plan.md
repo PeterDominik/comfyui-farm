@@ -234,6 +234,15 @@ Nuke's. One pull request a step:
      the gate, on a Linux pilot machine (README, Parameters for `nedo_cloth`), which also
      says whether NeDO runs on the CUDA 13 builds of torch and Warp the environment takes
      where its authors tested CUDA 12; pins and sewing, which the form doesn't ask for yet.
+     First run on the pilot, 8 December: Peter's cloth dropped on a sphere from Houdini's
+     panel draped as it should, on a Linux 3090 with the CUDA 13 builds.
+   - **The garment's hierarchy.** A garment of several meshes is simulated as one cloth and
+     comes back to its own prims, in the garment file's space, so the cache layers over it in
+     the stack (Peter, 8 December; decision 0282): the reader says which prim each point came
+     from, NeDO is given the points alone, and the writer puts them back with the file's faces
+     and `name` and `path`. Built, tested against usd-core here. Left: its gate, a layered
+     garment from a Rodeo publish (`chrWednesday.hi.defVariant.cloth`) simulated and stacked
+     over the model in Houdini. Next for NeDO: pins from Vellum's `pintoanimation`.
 8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
    outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
    frames, a camera, a point cloud and a mesh as geometry. Built for both panels (decision

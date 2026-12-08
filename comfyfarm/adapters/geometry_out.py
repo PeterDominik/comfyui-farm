@@ -22,7 +22,7 @@ is comfyfarm/adapters/__init__.py.
     fps         a number
     prims, prim_points, prims_from, prims_unit, prims_up
                 where the points came from, as geometry_in.py leaves them for a USD it read
-                (decision 0NNN): the points go back to the same prims of that file, in its space
+                (decision 0282): the points go back to the same prims of that file, in its space
 
   a camera
     camera_to_world   (frames, 4, 4): where the camera is each frame; it looks down its -Z
@@ -36,7 +36,7 @@ when the studio has set none), which a USD also says in metersPerUnit, with upAx
 each output a .json of what it holds, for the farm's record: the unit, the up axis, how many
 points and faces, its bounds, its frames.
 
-**Back where they came from** (decision 0NNN). Points that came from a USD's prims, and that a
+**Back where they came from** (decision 0282). Points that came from a USD's prims, and that a
 process kept in order, are written as a USD to the same prims: each a mesh at its own path with
 its points and extent on every frame, the file's faces, and its `name` and `path` primvars,
 under parents of the types the file gives them. Nothing else of the file is copied, and no
@@ -62,7 +62,7 @@ import numpy as np
 FILMBACK = 36.0                         # mm, horizontal: only the field of view is the job's
 USD = ("usd", "usda", "usdc")
 Z_UP = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])     # as geometry_in.py turns a Z-up file
-# A mesh's primvars that go back with its points, as a cfx cache carries them (decision 0NNN).
+# A mesh's primvars that go back with its points, as a cfx cache carries them (decision 0282).
 CARRIED = ("name", "path")
 
 
@@ -212,7 +212,7 @@ class Camera:
 
 
 class Placed:
-    """Where an output's points came from (decision 0NNN): the prims of one USD, in order, and
+    """Where an output's points came from (decision 0282): the prims of one USD, in order, and
     the unit and up axis that file was read in."""
 
     def __init__(self, arrays: dict, count: int):
@@ -299,7 +299,7 @@ def write_usd(path: str, g: Geometry, unit: float) -> None:
 
 
 def write_in_place(path: str, g: Geometry, where: Placed) -> dict:
-    """The points back on the prims they came from (decision 0NNN): what it wrote, said."""
+    """The points back on the prims they came from (decision 0282): what it wrote, said."""
     from pxr import Sdf, Usd, UsdGeom, Vt
     name = os.path.basename(where.source)
     try:

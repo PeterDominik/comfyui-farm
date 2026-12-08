@@ -26,7 +26,7 @@ farm: the run leaves <prefix>_<output>.npz, the farm's arrays in metres, Y up
 file from it in the studio's scene unit, in the `geo` runner environment. A machine without
 that environment built can't take the job. An output without it is written by the run as
 before. Points a process kept from a USD it was given go back to that file's prims, in its
-space and unit (decision 0NNN).
+space and unit (decision 0282).
 
 **From a ComfyUI graph** (decision 0271). A process reads the folder and each output's path in
 job.json. A graph's node is given them: runner.outputs.geometry names the node, its input for

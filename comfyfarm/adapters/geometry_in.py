@@ -28,7 +28,7 @@ always in metres, Y up and right-handed, whatever the file's unit and up axis:
     frames      (frames,): a cache's frame numbers
     fps         a number, when the file says one
 
-  and where the points came from, when they are one USD's (decision 0NNN)
+  and where the points came from, when they are one USD's (decision 0282)
     prims       (prims,) text: the path of each mesh (or point cloud) they came from, in order
     prim_points (prims,): how many of the points are each one's, in the same order
     prims_from  the USD's path; prims_unit, prims_up: the unit and up axis it was read in.
@@ -442,7 +442,7 @@ def _one_frame(path: str, scene_unit: float | None, frame: int | None = None,
 
 
 def placed(read: Read, source: Source, path: str) -> dict:
-    """Where a USD's points came from (decision 0NNN): its prims, how many points each has,
+    """Where a USD's points came from (decision 0282): its prims, how many points each has,
     and the file and the space it was read in. None of it for a file of another kind."""
     if not read.prims:
         return {}

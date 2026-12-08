@@ -2,7 +2,8 @@
 # DUT's Neural Deformable Optimizer, a learned cloth solver, as a process. A garment and the
 # animated body it is on come in as geometry; the farm reads both into arrays (decision 0273),
 # NeDO moves the garment's points over the body's frames, and the farm writes the result as one
-# USD cache in the studio's unit (decision 0269), with the garment's own faces and point order.
+# USD cache in the studio's unit (decision 0269), with the garment's own faces and point order;
+# from a USD, back to the garment's own prims, in its file's space (decision 0282).
 #
 # The solver's code is Apache-2.0 (github.com/zhojyu/nedo, pinned to one commit by the `nedo`
 # environment; its entry point is copied in upstream/). Its released checkpoint is not cleared
@@ -17,9 +18,10 @@ description: >
   Simulates a garment on an animated body with NeDO, NVIDIA's learned cloth solver. Give it the
   garment as it sits on the body's first frame and the body as a cache with the same points on
   every frame: it gives back the garment over those frames as one USD cache, with the garment's
-  own faces and point order, in the studio's scene unit. Cloth against the body and against
-  itself; no pins and no sewing yet. On rnd only: the solver's released weights are not cleared
-  for production.
+  own faces and point order, in the studio's scene unit. A garment of several meshes is simulated
+  as one cloth, and from a USD each mesh comes back at its own path, in the garment file's space,
+  to layer over it. Cloth against the body and against itself; no pins and no sewing yet. On rnd
+  only: the solver's released weights are not cleared for production.
 tag: nedo                       # in the output file names: <garment>.nedo_vNNN.cloth.usd
 task: simulation                # in the menus: Python Local > Simulation > NeDO cloth simulation
 class: interactive
@@ -45,9 +47,10 @@ params:
     max_gb: 1
     adapt: {to: arrays}
     help: >
-      The garment as it sits on the body at the body's first frame, not inside it. A mesh; its
-      faces and point order come back as they are. In Houdini: select its SOP and click From
-      selected.
+      The garment as it sits on the body at the body's first frame, not inside it. A mesh, or a
+      USD of several (layers of cloth, a cloth publish): its faces and point order come back as
+      they are, and from a USD each mesh at its own path with its name and path. In Houdini:
+      select its SOP and click From selected.
 
   body:
     type: input

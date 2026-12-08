@@ -1666,13 +1666,13 @@ Python Local › Simulation › NeDO cloth simulation: a garment simulated on an
 NeDO, the Neural Deformable Optimizer, a learned cloth solver from DUT and NVIDIA
 ([zhojyu/nedo](https://github.com/zhojyu/nedo); decision 0276). The garment comes back over
 the body's frames as one USD cache with its own faces and point order, in the studio's scene
-unit. It is a process, not a ComfyUI workflow: it runs on a Linux machine with the `nedo`
+unit; a garment from a USD comes back to its own prims, to layer over it (decision 0282). It is a process, not a ComfyUI workflow: it runs on a Linux machine with the `nedo`
 runner environment, and on `rnd` only, since NeDO's released weights are not cleared for
 production (see *Its weights* below).
 
 | Param | Default | Notes |
 |---|---|---|
-| `garment` | required | The garment as a mesh, one frame: USD, OBJ, PLY or GLB. As it sits on the body at the body's first frame, outside it |
+| `garment` | required | The garment as a mesh, one frame: USD, OBJ, PLY or GLB. As it sits on the body at the body's first frame, outside it. A USD of several meshes (layers of cloth) is simulated as one cloth and each mesh comes back at its own path |
 | `body` | required | What it lies on, animated: one USD with its points keyed on frames and a range (`body.usd 1001-1100`), or a file a frame (`body.%04d.obj 1001-1100`). The same points on every frame, every frame of the range |
 | `weights` | required | NeDO's checkpoint, a `.pt` on storage the farm reads |
 | `fabric` | medium | `light` (a thin dress), `medium` (NeDO's default) or `heavy` (a thick sheet): the weight and the stretch and bend stiffness of NeDO's own examples |
@@ -1688,10 +1688,20 @@ production (see *Its weights* below).
   *Body*, which takes the playbar's frames (see *Houdini panel*; an Alembic body needs an
   Unpack SOP first). The exports are in world space, so the two sit as the scene has them.
   When the job is done, **Import outputs** loads the cache.
-- **What comes back:** `.cloth.usd`, one Mesh at `/geo/mesh` with the garment's faces as they
-  were given (quads stay quads) and its points keyed on the body's frames, in the garment's
-  own point order: it lies over the garment it came from, point for point. The job's card says
-  its frames, counts and unit. `.json` is a report: the solver's commit, the checkpoint's
+- **What comes back:** `.cloth.usd`, the garment's points keyed on the body's frames, in its
+  own point order, with its faces as they were given (quads stay quads): it lies over the
+  garment it came from, point for point. The job's card says its frames, counts and unit.
+  - *A garment from a USD* (decision 0282) comes back to its own prims: each mesh at the same
+    path, under parents of the same types, with its faces, its points and extent on every
+    frame, and its `name` and `path` primvars, as a cfx cache carries them (no UVs, normals or
+    other primvars). The points are in each mesh's own space, the garment file's transforms
+    undone frame by frame, and the file writes no transform, in the unit and up axis the
+    garment was read in: layered over the garment's file in the stack, as a payload over the
+    model, it lines up and nothing moves twice. On its own it lines up only where the
+    garment's hierarchy has no transform. A mesh inside an instance can't be overridden, so a
+    garment with one comes back as below.
+  - *A garment from an OBJ, a PLY or a GLB* comes back as one Mesh at `/geo/mesh`, in the
+    studio's unit. `.json` is a report: the solver's commit, the checkpoint's
   SHA-256 and whether it is NeDO's release, the settings, how long it took, and the worst of
   NeDO's own measures over the run (how far an edge stretched, how deep the cloth went into
   the body).

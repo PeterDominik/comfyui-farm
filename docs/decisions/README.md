@@ -164,3 +164,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0276](0276-nedo-as-a-process-in-a-linux-only-environment.md) | NeDO as a process on rnd, in a runner environment for Linux only | accepted |
 | [0277](0277-the-houdini-node-is-made-for-every-workflow.md) | Houdini's AI Farm node is made for every workflow, and checks its required fields at submit | accepted |
 | [0279](0279-a-studio-may-read-every-usd-in-its-own-unit.md) | A studio may read every USD in its own unit | accepted |
+| [0282](0282-a-process-result-goes-back-to-the-prims-its-points-came-from.md) | A process's result goes back to the prims its points came from | accepted |

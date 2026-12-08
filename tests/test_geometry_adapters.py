@@ -411,6 +411,160 @@ class TheScript(unittest.TestCase):
                 self.assertFalse((self.tmp / f"_p_bad{i}.{ext}").exists())
         self.assertEqual(said["good"]["wrote"], [str(self.tmp / "_p_good.usd")])     # one bad output stops no other
 
+    # ---- back to the prims the points came from (decision 0282)
+    def layered(self, name="cloth.usda"):
+        """A garment as a cfx publish has it, in decimetres: /chr, which moves 1 unit a frame
+        and doubles; /chr/cloth, a Scope; a shirt (a left-handed quad that says catmull-clark,
+        with name, path and UVs) and a jacket (a triangle turned 90 degrees about Y)."""
+        from pxr import Gf, Sdf, Vt
+        np, UsdGeom = self.np, self.UsdGeom
+        stage = self.Usd.Stage.CreateNew(str(self.tmp / name))
+        UsdGeom.SetStageMetersPerUnit(stage, 0.1)
+        UsdGeom.SetStageUpAxis(stage, "Y")
+        chr_ = UsdGeom.Xform.Define(stage, "/chr")
+        stage.SetDefaultPrim(chr_.GetPrim())
+        move = chr_.AddTranslateOp()
+        move.Set(Gf.Vec3d(0, 0, 0), 1001)
+        move.Set(Gf.Vec3d(2, 0, 0), 1003)
+        chr_.AddScaleOp().Set(Gf.Vec3f(2, 2, 2))
+        UsdGeom.Scope.Define(stage, "/chr/cloth")
+        shirt = UsdGeom.Mesh.Define(stage, "/chr/cloth/shirt")
+        shirt.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+                                                                 dtype=np.float32)))
+        shirt.CreateFaceVertexCountsAttr([4])
+        shirt.CreateFaceVertexIndicesAttr([0, 3, 2, 1])
+        shirt.CreateOrientationAttr("leftHanded")
+        shirt.CreateSubdivisionSchemeAttr("catmullClark")
+        api = UsdGeom.PrimvarsAPI(shirt)
+        named = api.CreatePrimvar("name", Sdf.ValueTypeNames.StringArray, "uniform")
+        named.Set(["shirt"])
+        named.SetIndices(Vt.IntArray([0]))
+        api.CreatePrimvar("path", Sdf.ValueTypeNames.StringArray, "constant").Set(["/chr/cloth/shirt"])
+        api.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, "vertex").Set([(0, 0)] * 4)
+        jacket = UsdGeom.Mesh.Define(stage, "/chr/cloth/jacket")
+        jacket.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(np.array([[0, 0, 1], [1, 0, 1], [0, 1, 1]], dtype=np.float32)))
+        jacket.CreateFaceVertexCountsAttr([3])
+        jacket.CreateFaceVertexIndicesAttr([0, 1, 2])
+        jacket.AddRotateYOp().Set(90.0)
+        stage.GetRootLayer().Save()
+        return str(self.tmp / name)
+
+    def worlds(self, path, frames):
+        """Where the garment's points are each frame, in metres, as the farm's reader would say."""
+        np = self.np
+        stage = self.Usd.Stage.Open(path)
+        out = []
+        for f in frames:
+            here = []
+            for at in ("/chr/cloth/shirt", "/chr/cloth/jacket"):
+                prim = stage.GetPrimAtPath(at)
+                m = np.array(self.UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(self.Usd.TimeCode(f)))
+                local = np.array(self.UsdGeom.Mesh(prim).GetPointsAttr().Get(self.Usd.TimeCode(f)), dtype=np.float64)
+                here.append(local @ m[:3, :3] + m[3, :3])
+            out.append(np.concatenate(here) * 0.1)
+        return np.stack(out).astype(np.float32)
+
+    def placed(self, path, **more):
+        np = self.np
+        return {"prims": np.array(["/chr/cloth/shirt", "/chr/cloth/jacket"]), "prim_points": np.array([4, 3]),
+                "prims_from": np.array(path), "prims_unit": np.float64(0.1), "prims_up": np.array("Y"), **more}
+
+    def test_points_go_back_to_the_prims_they_came_from(self):
+        """Each prim at its path, of its type, with the file's faces, its own points and extent
+        a frame, name and path and nothing else of the file; no transform written; stacked over
+        the file, every point is where the process put it."""
+        np, Usd, UsdGeom = self.np, self.Usd, self.UsdGeom
+        from pxr import Sdf
+        source = self.layered()
+        frames = [1001, 1002, 1003]
+        put = self.worlds(source, frames) + np.array([[[0.01 * n, -0.02 * n, 0.03 * n]] for n in range(3)],
+                                                     dtype=np.float32)
+        said = self.run_it(self.output("cloth", "cache", "usd", points=put, faces=np.array([[0, 1, 2, 3]]),
+                                       frames=np.array(frames), fps=24.0, **self.placed(source)))["cloth"]
+        self.assertEqual({k: v for k, v in said["said"].items() if k != "bounds"},
+                         {"meters_per_unit": 0.1, "up_axis": "Y", "prims": 2, "faces": 2, "first": 1001,
+                          "last": 1003, "points": 7, "fps": 24.0})
+        out = self.stage("_p_cloth.usd")
+        self.assertEqual(str(out.GetDefaultPrim().GetPath()), "/chr")
+        self.assertEqual([(str(p.GetPath()), p.GetTypeName()) for p in out.Traverse()],
+                         [("/chr", "Xform"), ("/chr/cloth", "Scope"), ("/chr/cloth/shirt", "Mesh"),
+                          ("/chr/cloth/jacket", "Mesh")])
+        self.assertEqual([str(p.GetPath()) for p in out.Traverse() if UsdGeom.Xformable(p).GetOrderedXformOps()], [])
+        shirt, jacket = (UsdGeom.Mesh(out.GetPrimAtPath(f"/chr/cloth/{n}")) for n in ("shirt", "jacket"))
+        self.assertEqual(list(shirt.GetFaceVertexIndicesAttr().Get()), [0, 3, 2, 1])        # as the file has them
+        self.assertEqual((shirt.GetOrientationAttr().Get(), shirt.GetSubdivisionSchemeAttr().Get()),
+                         ("leftHanded", "catmullClark"))
+        self.assertFalse(jacket.GetOrientationAttr().HasAuthoredValue())                   # where the file says none
+        self.assertFalse(jacket.GetSubdivisionSchemeAttr().HasAuthoredValue())
+        api = UsdGeom.PrimvarsAPI(shirt)
+        self.assertEqual(sorted(p.GetPrimvarName() for p in api.GetPrimvars() if p.HasAuthoredValue()),
+                         ["name", "path"])                                                  # no UVs: a cfx cache's
+        self.assertEqual((api.GetPrimvar("name").GetInterpolation(), list(api.GetPrimvar("name").GetIndices())),
+                         ("uniform", [0]))
+        self.assertEqual(list(api.GetPrimvar("path").Get()), ["/chr/cloth/shirt"])
+        self.assertEqual(shirt.GetPointsAttr().GetTimeSamples(), [1001.0, 1002.0, 1003.0])
+        self.assertEqual(shirt.GetExtentAttr().GetTimeSamples(), [1001.0, 1002.0, 1003.0])
+        # On the first frame the process moved nothing: each mesh's points are the file's own.
+        self.assertTrue(np.allclose(shirt.GetPointsAttr().Get(1001), [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+                                    atol=1e-5))
+        self.assertTrue(np.allclose(jacket.GetPointsAttr().Get(1001), [[0, 0, 1], [1, 0, 1], [0, 1, 1]], atol=1e-5))
+        # Layered over the file, as a stack has a cfx cache over the model.
+        stack = Sdf.Layer.CreateNew(str(self.tmp / "stack.usda"))
+        stack.subLayerPaths = [str(self.tmp / "_p_cloth.usd"), source]
+        stack.Save()
+        landed = self.worlds(str(self.tmp / "stack.usda"), frames)
+        self.assertTrue(np.allclose(landed, put, atol=1e-5), landed - put)
+        stacked = Usd.Stage.Open(str(self.tmp / "stack.usda"))
+        self.assertEqual(list(stacked.GetPrimAtPath("/chr/cloth/shirt").GetAttribute("primvars:st").Get()),
+                         [(0, 0)] * 4)                                                      # the model's, from below
+
+    def test_back_to_the_prims_only_as_one_usd_with_faces(self):
+        """A PLY, and a point cloud, are written as before: only a USD mesh goes back to the prims."""
+        np = self.np
+        source = self.layered()
+        put = self.worlds(source, [1001])[0]
+        said = self.run_it(self.output("mesh", "mesh", "ply", points=put, faces=np.array([[0, 1, 2, 3]]),
+                                       **self.placed(source)),
+                           self.output("cloud", "points", "usd", points=put, **self.placed(source)))
+        self.assertEqual((said["mesh"]["said"]["points"], said["cloud"]["said"]["points"]), (7, 7))
+        self.assertNotIn("prims", said["cloud"]["said"])
+        cloud = self.stage("_p_cloud.usd")
+        self.assertTrue(cloud.GetPrimAtPath("/geo/points"))
+
+    def test_prims_it_cant_go_back_to(self):
+        np = self.np
+        source = self.layered()
+        put = self.worlds(source, [1001])[0]
+        faces = np.array([[0, 1, 2, 3]])
+        gone = self.layered("gone.usda")
+        stage = self.Usd.Stage.Open(gone)
+        stage.RemovePrim("/chr/cloth/jacket")
+        stage.GetRootLayer().Save()
+        fewer = self.layered("fewer.usda")
+        stage = self.Usd.Stage.Open(fewer)
+        self.UsdGeom.Mesh(stage.GetPrimAtPath("/chr/cloth/jacket")).GetPointsAttr().Set([(0, 0, 0)] * 5)
+        stage.GetRootLayer().Save()
+        cases = (
+            (self.placed(source, prim_points=np.array([4, 2])), "prim_points adds up to 6 and there are 7 points"),
+            (self.placed(source, prims=np.array([1, 2])), "prims needs to be the prims' paths"),
+            (self.placed(source, prims=np.array(["chr/cloth/shirt", "/chr/cloth/jacket"])),
+             "prims names chr/cloth/shirt, which is not a prim's path"),
+            ({k: v for k, v in self.placed(source).items() if k != "prims_from"}, "prims needs prims_from"),
+            (self.placed(source, prims_unit=np.float64(0)), "prims needs prims_unit"),
+            (self.placed(source, prims_up=np.array("X")), "prims_up is 'X': Y or Z"),
+            (self.placed(str(self.tmp / "nowhere.usda")), "nowhere.usda, which the points came from, can't be opened"),
+            (self.placed(gone), "gone.usda has no mesh at /chr/cloth/jacket any more: the file changed after the job "
+                                "read it"),
+            (self.placed(fewer), "fewer.usda's /chr/cloth/jacket has 5 points and the result has 3 for it: the file "
+                                 "changed after the job read it"),
+        )
+        said = self.run_it(*[self.output(f"bad{i}", "mesh", "usd", points=put, faces=faces, **arrays)
+                             for i, (arrays, _) in enumerate(cases)])
+        for i, (_, why) in enumerate(cases):
+            with self.subTest(why=why):
+                self.assertIn(why, said[f"bad{i}"]["error"])
+                self.assertFalse((self.tmp / f"_p_bad{i}.usd").exists())
+
     def test_a_file_that_isnt_arrays(self):
         o = self.output("mesh", "mesh", "usd", points=self.points, faces=self.faces)
         Path(o["arrays"]).write_bytes(b"not a zip")
