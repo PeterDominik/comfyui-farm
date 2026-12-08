@@ -365,8 +365,10 @@ class ProcessRunner:
             return
         h.rt = ProcRun(job_id=h.id, proc=None)          # a stage to show while it reads
         await self.host.run_progress(h, "reading the geometry", force=True)
-        unit = next((job["files"][a["name"]]["adapt"].get("scene_unit") for a in asked), None)
-        request = {"scene_unit": unit, "max_gb": adapters.ARRAYS_GB, "inputs": asked}
+        said = [job["files"][a["name"]]["adapt"] for a in asked]
+        unit = next((a.get("scene_unit") for a in said), None)
+        usd_unit = "studio" if any(a.get("usd_unit") == "studio" for a in said) else "file"   # decision 0279
+        request = {"scene_unit": unit, "usd_unit": usd_unit, "max_gb": adapters.ARRAYS_GB, "inputs": asked}
         try:
             result = await asyncio.to_thread(adapters.run, adapters.GEOMETRY_IN, request, self.envs_dir, self.name)
         except adapters.AdapterError as e:

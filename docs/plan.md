@@ -207,7 +207,10 @@ Nuke's. One pull request a step:
    pull requests of their own:
    - **Input adapters.** An input that says `adapt: {to: arrays}` is read by the farm before
      the run, in `geo`: a USD, OBJ, PLY or GLB becomes the farm's arrays, in metres and Y up
-     whatever the file's unit and up axis, and job.json names them beside the file. Gate:
+     whatever the file's unit and up axis, and job.json names them beside the file. A studio
+     may have every USD read in its own unit instead (decision 0279): Houdini's USD ROP says
+     1 m a unit of Rodeo's decimetre scenes, and Peter's first mesh came back ten times too
+     large (7 December). Gate:
      `geo_read_test`, a test process, gives back on a Linux and a Windows pilot machine what
      it was given. Built (decision 0273), with `geo_read_test` and its eval. Left: its gate
      on the pilot (README, The geometry read test), which also says what unit Rodeo's own
