@@ -83,7 +83,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
-| `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install |
+| `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install; `comfyfarm_export.py`: a SOP, a camera or a LOP written as the USD a job reads |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
 | `deploy/comfyui/` | The farm's ComfyUI: `environment.yaml` (versions, node packs, models) and `extra_model_paths.yaml` (see *The farm's ComfyUI*) |
 | `deploy/shotgrid/menu.yaml` | Which shows have the farm in ShotGrid's right-click menu, and the address it posts to (see *ShotGrid right-click*) |
@@ -1068,6 +1068,25 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 - **From selected** takes the selected render ROP's image (Mantra, Karma, USD Render,
   RenderMan, Composite), a Fetch's source ROP, or a File COP's file, with the ROP's frame range.
   `$F4` and other frame expressions become the farm's `%04d`.
+- **From selected on an input that takes geometry, a cache or a camera** exports the selected node as
+  the USD the job reads (decision 0275) and fills in its path:
+
+  | Selected | Geometry | A cache | A camera |
+  |---|---|---|---|
+  | a SOP, or a geo object (its display SOP) | its polygons at the current frame | the same over the playbar's frames | no |
+  | a camera object | no | no | its place and lens over the playbar's frames |
+  | a LOP | its stage as it stands | its stage, when it doesn't change over time | its one camera |
+
+  The file is written beside the scene, `<scene folder>/comfyfarm/<scene>/<node>.<date_time>.usd`, so
+  save the scene on show storage first; each export is a new file, and none is removed. A SOP is
+  written in world space, in the scene's unit, with its point colours; a point cloud when it has no
+  primitive. The panel's message says what was written (*Exported /obj/coat/OUT to … (12,480 points,
+  12,300 faces, 48 frames).*) or why not and what to do: packed primitives, as an Alembic loads, need
+  an Unpack SOP first; curves and volumes a Convert SOP; a cache keeps its number of points; a LOP
+  that changes over time is written with a USD ROP and picked with **Browse…**, or exported from the
+  SOP it comes from. Nothing is cooked through a ROP and no node is made. From Python it is
+  `comfyfarm_export.export(node, "geometry")` (or `"cache"`, `"camera"`), which returns the field's
+  text and what was written.
 - **Import outputs** (*Nuke panel* above has the table) gives a finished job's frames a File COP
   in `/img/comfyfarm` (one per map for texture jobs), each USD it wrote (a camera, a mesh, a
   cache) a Sublayer in `/stage`, and an OBJ or a PLY a File SOP in a geo object in `/obj`. The
@@ -3543,9 +3562,10 @@ params:
   takes the job checks it can read each before it starts the command. The job keeps them in its
   info (`files`, `files_posix`) and its provenance file lists them (`inputs.files`).
 - **On the dashboard** the field shows which extensions it takes, the *Will write* block
-  lists each file with its frames and size, and a job's details show their paths. In Nuke and
-  Houdini it is a text field for the path for now: picking geometry in Houdini comes with the
-  step that exports it (step 7 of the plan).
+  lists each file with its frames and size, and a job's details show their paths. In the Nuke and
+  Houdini panels it is the path with **Browse…**, and in Houdini **From selected**, which exports
+  the selected SOP, camera or LOP as USD (*Houdini panel*). Houdini's dispatch node doesn't take
+  one yet (step 7 of the plan).
 - Process definitions only. A ComfyUI graph or an outside provider can't be given one yet, and a
   definition that says so is refused when it loads. `eval.inputs` takes one as it takes an image.
 

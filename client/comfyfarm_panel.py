@@ -308,6 +308,30 @@ class PanelModel:
         return f"Fill in {names} to check the job and see where it writes."
 
     @staticmethod
+    def file_placeholder(p: dict) -> str:
+        """A path as an artist would type one for an input that is not an image, as the
+        dashboard's form shows it (files.js)."""
+        ext, at = (p.get("accepts") or ["usd"])[0], "/rdo/shows/…/"
+        if p.get("file_takes") == "cache":
+            return f"{at}body.{ext}, or one file a frame: {at}body.%04d.{ext} 1001-1100"
+        return at + {"geometry": "garment", "camera": "camera"}.get(p.get("file_takes"), "file") + "." + ext
+
+    @staticmethod
+    def file_hint(p: dict) -> str:
+        """What the field takes: 'Takes .usd, .obj or .ply'."""
+        a = [f".{x}" for x in p.get("accepts") or []]
+        if not a:
+            return ""
+        return "Takes " + (a[0] if len(a) == 1 else ", ".join(a[:-1]) + " or " + a[-1])
+
+    @staticmethod
+    def exports(p: dict) -> bool:
+        """An input a DCC can export the selection for: geometry, a cache or a camera, when it
+        accepts USD (what a DCC's client writes, decision 0275)."""
+        return p.get("type") == "file" and p.get("file_takes") in ("geometry", "cache", "camera") \
+            and "usd" in (p.get("accepts") or [])
+
+    @staticmethod
     def takes_one(wf: dict, name: str | None = None) -> bool:
         """The input (default: the primary) takes one image: a sequence's frame is named
         (the current frame)."""
@@ -706,6 +730,10 @@ def load_host():
       selected_sequences(one_frame) -> [(node, farm input)]   "From selected"
       selection_hint(label)                       why "From selected" found nothing
       browse_sequence(), browse_folder()          the DCC's own file browser
+      browse_file(port) (optional)                the same for an input that is not an image
+      selected_file(port) -> (node, farm input, note), FILE_TIP (optional)
+                                                  "From selected" on an input that takes geometry, a
+                                                  cache or a camera: the selection exported as USD
       import_outputs(job, near) -> {nodes, imported, skipped}
                                                   "Import outputs": the node each of a finished job's
                                                   files needs (comfyfarm_client.import_text says it)
@@ -1555,6 +1583,23 @@ if QtWidgets is not None:
                 w.textChanged.connect(lambda k=key, w=w: self.settings.setValue(k, w.toPlainText()))
                 return w, w
             w = QtWidgets.QLineEdit()
+            if t == "file":
+                # A geometry file, a cache, a camera (decision 0264). Like a sequence it is never
+                # pre-filled from last time: the primary one says the outputs' show and shot.
+                w.setPlaceholderText(p.get("placeholder") or PanelModel.file_placeholder(p))
+                w.setToolTip(PanelModel.file_hint(p))
+                w.textChanged.connect(self._schedule_plan)
+                row = QtWidgets.QHBoxLayout()
+                row.addWidget(w, 1)
+                if PanelModel.exports(p) and getattr(host, "selected_file", None) is not None:
+                    sel = QtWidgets.QPushButton("From selected")
+                    sel.setToolTip(getattr(host, "FILE_TIP", "Export the selected node and use that file"))
+                    sel.clicked.connect(lambda *_, p=p: self.fill_file_from_selection(p))
+                    row.addWidget(sel)
+                browse = QtWidgets.QPushButton("Browse…")
+                browse.clicked.connect(lambda _c=False, w=w, p=p: self._browse_file(w, p))
+                row.addWidget(browse)
+                return w, row
             if t in ("sequence", "output_folder"):
                 # Never pre-filled from last time: a path from another shot would send
                 # renders to the wrong place.
@@ -1597,6 +1642,28 @@ if QtWidgets is not None:
                 value = QtWidgets.QFileDialog.getExistingDirectory(self, "Output folder")
             if value:
                 widget.setText(value)
+
+        def _browse_file(self, widget, p):
+            if getattr(host, "browse_file", None) is not None:
+                value = host.browse_file(p)
+            else:
+                value = QtWidgets.QFileDialog.getOpenFileName(self, p.get("label") or p["name"])[0]
+            if value:
+                widget.setText(value)
+
+        def fill_file_from_selection(self, p):
+            """From selected on an input that takes geometry, a cache or a camera: the DCC
+            exports the selected node and the field gets the file (decision 0275)."""
+            try:
+                _node, value, note = host.selected_file(p)
+            except ValueError as e:             # what to select, or why it can't be exported
+                self._message(str(e), True)
+                return
+            except Exception as e:  # noqa: BLE001 - the DCC's own errors, shown in the panel
+                self._message(f"Couldn't export the selection: {e}", True)
+                return
+            self.fields[p["name"]][1].setText(value)
+            self._message(note)
 
         def fill_from_selection(self, name: str | None = None):
             """Fill an input field (default: the primary's) from the selected Read/Write node

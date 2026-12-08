@@ -7,7 +7,9 @@ $COMFYFARM_URL. An AI Farm menu opens the panel (also a Python Panel tab, "AI Fa
 
 Artist workflow: the same form as in Nuke. "From selected" takes the selected render ROP's
 output (Karma, Mantra, RenderMan, USD Render ...), a Fetch's source ROP, or a File COP, with
-the ROP's frame range. When a job is done its outputs are imported (Import outputs): a File
+the ROP's frame range. On an input that takes geometry, a cache or a camera it exports the
+selected SOP, geo object, camera or LOP as a USD beside the scene (comfyfarm_export.py). When a
+job is done its outputs are imported (Import outputs): a File
 COP reads its frames in /img/comfyfarm, a Sublayer in /stage each USD (a camera, a mesh, a
 cache), a File SOP in /obj an OBJ or a PLY; and "Open in RV" plays the frames.
 
@@ -30,6 +32,9 @@ import comfyfarm_client as farm
 LOAD_LABEL = "Import outputs"
 AUTO_LOAD_LABEL = "Import the outputs when my jobs finish"
 SELECT_TIP = "render ROP's output (or a Fetch's, or a File COP's file)"
+# "From selected" on an input that takes geometry, a cache or a camera (decision 0275).
+FILE_TIP = ("Export the selected SOP, geo object, camera or LOP as USD, into a comfyfarm folder beside the scene, "
+            "and use that file")
 
 IMAGE_EXTENSIONS = (".exr", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".dpx", ".hdr", ".pic", ".tga", ".bmp")
 MOVIE_EXTENSIONS = (".mov", ".mp4", ".m4v", ".mxf")
@@ -218,6 +223,38 @@ def browse_folder() -> str | None:
     hou = _hou()
     value = hou.ui.selectFile(title="AI Farm output folder", file_type=hou.fileType.Directory)
     return _expand(value).replace("\\", "/").rstrip("/") if value else None
+
+
+def browse_file(port: dict) -> str | None:
+    """Houdini's file browser for an input that is not an image (a workflow's `type: file`
+    param), a cache's files a frame shown as one. Every file is listed: what the input accepts
+    is in the title, and the farm says so of a file it doesn't take."""
+    hou = _hou()
+    label = port.get("label") or port.get("name") or "file"
+    accepts = ", ".join(f".{e}" for e in port.get("accepts") or [])
+    value = hou.ui.selectFile(title=f"AI Farm input: {label}" + (f" ({accepts})" if accepts else ""),
+                              file_type=hou.fileType.Any, collapse_sequences=port.get("file_takes") == "cache")
+    return _expand(value).replace("\\", "/") if value else None
+
+
+def selected_file(port: dict) -> tuple[str, str, str]:
+    """"From selected" on an input that takes geometry, a cache or a camera: the selected node
+    written as a USD beside the scene (comfyfarm_export, decision 0275). Returns (the node, the
+    farm's input, what was written in words). ValueError, saying what to select or do, when
+    nothing selected can be exported for it."""
+    import comfyfarm_export as X
+    label = port.get("label") or port.get("name") or "the input"
+    nodes = _hou().selectedNodes()
+    if not nodes:
+        raise ValueError(f"Nothing is selected: select the SOP, geo object, camera or LOP for {label}, then click "
+                         f"From selected.")
+    value, what = X.export(nodes[0], port.get("file_takes") or "")
+    note = f"Exported {what['node']} to {what['path']}" + (f" ({X.said(what)})" if X.said(what) else "")
+    if what.get("left_out"):
+        note += f". Left out, not polygons: {what['left_out']}"
+    if len(nodes) > 1:
+        note += f". {len(nodes)} nodes are selected: used {nodes[0].name()}"
+    return nodes[0].path(), value, note + "."
 
 
 def _cop_network():
