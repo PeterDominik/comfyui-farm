@@ -242,7 +242,12 @@ Nuke's. One pull request a step:
      from, NeDO is given the points alone, and the writer puts them back with the file's faces
      and `name` and `path`. Built, tested against usd-core here. Left: its gate, a layered
      garment from a Rodeo publish (`chrWednesday.hi.defVariant.cloth`) simulated and stacked
-     over the model in Houdini. Next for NeDO: pins from Vellum's `pintoanimation`.
+     over the model in Houdini. Passed on 8 December (Peter: the hierarchy comes back and
+     layers over the original cache).
+   - **NeDO's checkpoint off the form** (Peter, 8 December; decision 0283): a process's
+     `models:` entry says where its weights are in the farm's weights folder,
+     `<share.dir>/weights/<model>/<version>/`, the manager finds them there and the run gets
+     their path. Next for NeDO: pins from Vellum's `pintoanimation`.
 8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
    outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
    frames, a camera, a point cloud and a mesh as geometry. Built for both panels (decision

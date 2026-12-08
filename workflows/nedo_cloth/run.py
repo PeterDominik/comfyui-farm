@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 UPSTREAM = os.path.join(HERE, "upstream")       # NeDO's infer.py, examples/scenes.py and config.yaml, as released
 COMMIT = "d8584335350e9171096d852378e55f47f60b82b8"     # the commit environments/nedo pins too
 RELEASED = "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f"   # checkpoints/2026-12-05.pt there
+CHECKPOINT = "nedo_2026_12_05.pt"   # that file, as process.yaml's models: names it in the farm's weights folder
 
 # A fabric is the material of one of NeDO's own examples, as its config says it: density
 # (kg/m2), stretch (tri_ke, tri_ka) and bend (edge_ke) stiffness.
@@ -66,6 +67,7 @@ class Job:
             self.d = json.load(f)
         self.params = self.d.get("params") or {}
         self.files = self.d.get("files") or {}
+        self.weights = self.d.get("weights") or {}      # from the farm's weights folder, by file (0283)
         self.writes = self.d.get("writes") or {}
         self.run = os.path.dirname(os.path.abspath(path))
         self.warnings: list[str] = []
@@ -330,10 +332,10 @@ def run(job: Job) -> int:
         raise Stop(f"No fabric {p.get('fabric')!r}: light, medium or heavy.")
     iterations, substeps = int(p.get("iterations") or 15), int(p.get("substeps") or 12)
     friction, contact = float(p.get("friction", 0.6)), float(p.get("contact_mm") or 4.0) / 1000.0
-    weights = ((job.files.get("weights") or {}).get("files") or [None])[0]
+    weights = job.weights.get(CHECKPOINT)
     if not weights or not os.path.isfile(weights):
-        raise Stop("The NeDO checkpoint isn't there as this machine sees it: give the path of its .pt file "
-                   "(checkpoints/2026-12-05.pt of github.com/zhojyu/nedo) on storage the farm reads.")
+        raise Stop(f"The farm gave this run no {CHECKPOINT} it can read: the manager and this machine run different "
+                   f"versions of the farm's code. Update both.")
     to = ((job.writes.get("geometry") or {}).get("outputs") or {}).get("cloth")
     if not to:
         raise Stop("The job names no cloth output: the definition's writes.geometry.cloth is missing.")

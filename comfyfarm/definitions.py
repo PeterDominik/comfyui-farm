@@ -926,9 +926,11 @@ class Definition:
             problems.append("limits: needs to be a section like {max_minutes: 30}")
         if not (isinstance(self.models, list) and all(
                 isinstance(x, dict) and isinstance(x.get("file"), str) and x["file"].strip()
-                and isinstance(x.get("licence"), str) and x["licence"].strip() and set(x) <= {"file", "licence"}
-                for x in self.models)):
+                and isinstance(x.get("licence"), str) and x["licence"].strip()
+                and set(x) <= {"file", "licence", "at"} for x in self.models)):
             problems.append("models: needs to be a list of {file: <the weights file>, licence: <its licence>}")
+        else:
+            problems += self._check_weights()
         if self.eval is not None:
             problems += self._check_eval()
         return problems + self._check_cost() + self._check_catalogue()
@@ -998,6 +1000,30 @@ class Definition:
                                     f"({', '.join(sorted(choices))}), no more")
                 if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in given.values()):
                     problems.append("cost.by.factors: each is a number above 0, e.g. 1.5")
+        return problems
+
+    def _check_weights(self) -> list[str]:
+        """models: entries that say `at` (decision 0283): a process's weights, at a path inside
+        the farm's weights folder, written the same on every machine."""
+        problems = []
+        for m in self.models:
+            at = m.get("at")
+            if at is None:
+                continue
+            where = f"models: {m['file']}"
+            if self.runner_type != "process":
+                problems.append(f"{where}: `at` is for a process, which loads its weights itself; ComfyUI finds its "
+                                f"own in its models folder")
+            elif not isinstance(at, str) or not at.strip():
+                problems.append(f"{where}: `at` is where it is in the farm's weights folder, e.g. "
+                                f"nedo/2026_12_05/nedo_2026_12_05.pt")
+            elif at.startswith(("/", "\\")) or "\\" in at or ":" in at or ".." in at.split("/") \
+                    or at.rstrip("/") != at:
+                problems.append(f"{where}: `at` is a file inside the farm's weights folder, with / between folders "
+                                f"(nedo/2026_12_05/nedo_2026_12_05.pt), not {at!r}")
+            elif at.rsplit("/", 1)[-1] != m["file"].strip():
+                problems.append(f"{where}: `at` names {at.rsplit('/', 1)[-1]}, and the entry is for {m['file']}: the "
+                                f"same file")
         return problems
 
     def _check_catalogue(self) -> list[str]:
@@ -1309,19 +1335,28 @@ class Definition:
     def request(self, values: dict, seq=None, out_dir: str | None = None,
                 frames_prefix: str | None = None, preview_prefix: str | None = None,
                 textures: dict | None = None, inputs: dict | None = None, writes: dict | None = None,
-                clip: dict | None = None, files: dict | None = None) -> dict:
+                clip: dict | None = None, files: dict | None = None, weights: dict | None = None) -> dict:
         """What build() takes, as plain data: the manager stores this in place of the graph,
         and the machine that runs the job builds the graph from it (build_from). `writes`:
         where each kind on the generic route goes and what its files start with (0036).
         `clip`: an input that takes video, {fps, fps_str, frames, seconds} (0077). `files`: the
-        inputs that are not images, as resolved (None: left empty; decision 0264)."""
+        inputs that are not images, as resolved (None: left empty; decision 0264). `weights`: a
+        process's weights in the farm's weights folder, {file: path} (decision 0283)."""
         return {"definition": self.digest, "values": values, "seq": seq.as_dict() if seq is not None else None,
                 "out_dir": out_dir, "frames_prefix": frames_prefix, "preview_prefix": preview_prefix,
                 "textures": textures,
                 "inputs": {k: v.as_dict() if v is not None else None for k, v in (inputs or {}).items()},
                 **({"writes": writes} if writes else {}), **({"clip": clip} if clip else {}),
                 **({"files": {k: v.as_dict() if v is not None else None for k, v in files.items()}}
-                   if files else {})}
+                   if files else {}),
+                **({"weights": weights} if weights else {})}
+
+    @property
+    def weights(self) -> dict:
+        """The weights a process loads from the farm's weights folder (decision 0283): {file:
+        where it is in that folder}, from its models: entries that say `at`."""
+        return {m["file"].strip(): m["at"].strip() for m in self.models
+                if isinstance(m, dict) and isinstance(m.get("at"), str) and m["at"].strip()}
 
     def schema(self) -> dict:
         params = []

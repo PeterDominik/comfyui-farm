@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import shutil
 import threading
 import uuid
@@ -58,6 +59,7 @@ def publish_target_ok(cfg, show: str) -> bool:
 
 
 PUBLISHED_INPUT = ("type", "name", "version", "status", "where", "how")     # what a client says of each
+WEIGHTS = "weights"             # the farm's weights folder, in its bank folder (share.dir): a process's (0283)
 
 
 def published_inputs(wf, given) -> dict:
@@ -406,6 +408,7 @@ class Farm:
         others = self._plan_other_inputs(wf, use, seq, show, shot, job_id) if seq is not None else {}
         # The inputs that are not images (decision 0264): checked here, read by the run as they are.
         files = self._plan_files(wf, values, show, shot, preview=job_id == "preview")
+        weights = self._plan_weights(wf)                # a process's, from the farm's weights folder (0283)
         main_file = files.get(wf.file_port.name) if wf.file_port else None
         show_ = seq.show if seq else show
         shot_ = seq.shot if seq else shot
@@ -452,7 +455,7 @@ class Farm:
         source = seq.source if seq else main_file.source if main_file else (shot_ or show_ or wf.tag)
         plan = {"notes": notes + (list((seq.convert or {}).get("notes", [])) if seq else []),
                 "wf": wf, "values": values, "seq": seq, "inputs": others, "sources": sources, "clip": clip,
-                "files": files,
+                "files": files, "weights": weights,
                 "show": show_, "shot": shot_, "seq_name": seq_name,
                 "source": source, "out_dir": None, "version": None, "picked": None, "artifacts": [], "cfg": cfg,
                 "cost": cost, "budget": budget, "provider_label": label}
@@ -821,6 +824,28 @@ class Farm:
                     out[port.name].adapt["usd_unit"] = "studio"
         return out
 
+    def _plan_weights(self, wf) -> dict:
+        """A process's weights (decision 0283): the files its models: entries place in the farm's
+        weights folder, <share.dir>/weights/<at>, as {file: the path the farm's machines see}.
+        One that isn't there refuses the job here, before a machine takes it and the artist
+        waits for it to fail."""
+        wanted = wf.weights
+        if not wanted:
+            return {}
+        label = wf.label or wf.name
+        bank = (self.cfg.share.dir or "").strip().replace("\\", "/").rstrip("/")
+        if not bank:
+            raise SequenceError(f"{label} loads its weights from the farm's weights folder, which is in the farm's "
+                                f"bank folder, and this farm has none: set share.dir in the manager's config.yaml.")
+        out = {}
+        for file, at in wanted.items():
+            path = P.to_farm(f"{bank}/{WEIGHTS}/{at}", self.cfg.paths.mappings)
+            if self.cfg.paths.validate_inputs and not os.path.isfile(path):
+                raise SequenceError(f"{label} needs its weights, {file}, at {path} in the farm's weights folder, and "
+                                    f"it isn't there. The farm's admin copies it there (README, {wf.name}).")
+            out[file] = path
+        return out
+
     def plan_summary(self, plan: dict) -> dict:
         """The JSON-safe part of a plan, as the dashboard shows it."""
         pc = self.cfg.paths
@@ -892,7 +917,8 @@ class Farm:
                 return job
             # What the machine that runs it builds its graph from (decision 0013).
             request = wf.request(values, seq, out_dir, inputs=plan["inputs"], clip=plan.get("clip"),
-                                 files=plan.get("files"), **self._artifacts(plan, "request"))
+                                 files=plan.get("files"), weights=plan.get("weights"),
+                                 **self._artifacts(plan, "request"))
             info = self._info(plan, seq, self._artifacts(plan, "info", job_id))
             if pub:
                 info["publish_request"] = pub
@@ -954,6 +980,9 @@ class Farm:
             "class": wf.job_class,              # batch: queued after artists' jobs, preempted and resumed (0063)
             **artifact,
         }
+        if plan.get("weights"):
+            # The weights a process loads from the farm's weights folder, by file (decision 0283).
+            info["weights"] = {n: P.to_posix(x, pc.mappings) or x for n, x in plan["weights"].items()}
         if plan.get("files"):
             # The inputs that are not images, by name (None: left empty), as the run reads them (0264).
             info["files"] = {n: (x.as_dict() if x else None) for n, x in plan["files"].items()}

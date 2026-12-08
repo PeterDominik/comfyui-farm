@@ -198,6 +198,14 @@ class ProcessYamlTests(unittest.TestCase):
                                                               81))
         self.assertNotEqual(wf.digest, self.registry.workflows["wan22_i2i"].digest)
 
+    def test_only_a_process_says_where_its_weights_are(self):
+        """models: `at` is where a process's weights are in the farm's weights folder (decision
+        0283): ComfyUI finds its own in its models folder."""
+        wf = Workflow(self.as_process("wan22_i2i", lambda p: p.update(
+            {"models": [{"file": "x.safetensors", "licence": "apache-2.0", "at": "x/x.safetensors"}]})))
+        self.assertIn("models: x.safetensors: `at` is for a process, which loads its weights itself; ComfyUI finds "
+                      "its own in its models folder", " | ".join(wf.problems))
+
     def test_only_a_process_may_be_batch(self):
         """A batch job is stopped and resumed (decision 0063), which a ComfyUI graph can't do."""
         wf = Workflow(self.as_process("wan22_i2i", lambda p: p.update({"class": "batch"})))
