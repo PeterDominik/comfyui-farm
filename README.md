@@ -1703,9 +1703,16 @@ production (see *Its weights* below).
     garment with one comes back as below.
   - *A garment from an OBJ, a PLY or a GLB* comes back as one Mesh at `/geo/mesh`, in the
     studio's unit. `.json` is a report: the solver's commit, the checkpoint's
-  SHA-256 and whether it is NeDO's release, the settings, how long it took, and the worst of
-  NeDO's own measures over the run (how far an edge stretched, how deep the cloth went into
-  the body).
+  SHA-256 and whether it is NeDO's release, the settings, how long it took and where the time
+  went (`timings`, in seconds: `python`, `imports` and `gpu`, together `start`, what a new
+  process costs; `setup`, NeDO laying out the cloth and the body; `simulation`, NeDO's own
+  count; `total`), and the worst of NeDO's own measures over the run (how far an edge
+  stretched, how deep the cloth went into the body).
+- **Its stages**, as the job's progress and its Timeline show them, each with how long it
+  took: *NeDO is starting: Python, torch, Warp and NeDO loading*, *waking the GPU*, *NeDO is
+  laying out the cloth and the body on the GPU* (on a machine's first run this compiles Warp's
+  kernels, a few minutes; Warp keeps them for the next), then *simulating: frame N*, every 5
+  frames.
 - **Pins** (decision 0284): a garment point whose `pintoanimation` point attribute is 1, as
   Vellum names it (0.5 or more counts), is held to the body: to the spot of the body nearest
   it at the first frame, at the distance and on the side it started, so a waistband or a strap
@@ -1735,9 +1742,10 @@ production (see *Its weights* below).
 - **How:** the farm reads both inputs into arrays in metres, Y up, in the `geo` environment
   (see *Geometry the farm reads into arrays*). `workflows/nedo_cloth/run.py` writes them as a
   NeDO scene (`garment.npz`, `body.npz`) with a plan of the job's settings over NeDO's own
-  `config.yaml`, and runs NeDO's entry point on it as a child: `upstream/infer.py`, copied
-  unchanged from NeDO's repository under its Apache-2.0 licence, with the solver's package
-  installed from the same commit by the environment. It follows NeDO's `metrics.jsonl` for the
+  `config.yaml`, and runs NeDO's entry point on it as a child: `run_rollout` of
+  `upstream/infer.py`, copied unchanged from NeDO's repository under its Apache-2.0 licence,
+  with the solver's package installed from the same commit by the environment. `launch.py`
+  calls it as `infer.py`'s own `main()` does and marks the time as each part starts. It follows NeDO's `metrics.jsonl` for the
   job's progress, takes the garment's points at each frame out of `rollout.npz`, and leaves
   them as arrays the farm writes as USD in the studio's unit (see *Geometry the farm writes
   from arrays*). A failed run keeps NeDO's log and its plan in the run's folder.
@@ -1747,7 +1755,7 @@ production (see *Its weights* below).
   Linux, which are CUDA 13 builds (the CUDA the farm's ComfyUI runs); Warp's needs an NVIDIA
   driver of the R580 series or newer. NeDO's authors tested CUDA 12 builds: if NeDO fails on a
   machine with these, tell the pipeline team (decision 0276 says what changes). The first job
-  on a machine compiles Warp's kernels, which takes a few minutes; the job says so.
+  on a machine compiles Warp's kernels, which takes a few minutes; the job's stage says so.
 - **Its weights:** NeDO's repository holds one checkpoint, `checkpoints/2026-12-05.pt` (462
   KB). It isn't on the form (decision 0283): copy it, renamed, to the farm's weights folder in
   the bank folder, `<share.dir>/weights/nedo/2026_12_05/nedo_2026_12_05.pt`

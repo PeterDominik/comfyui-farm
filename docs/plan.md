@@ -254,7 +254,14 @@ Nuke's. One pull request a step:
      the writer puts it back with `name` and `path`, and Houdini's From selected exports it.
      Built, tested against usd-core and the stand-in for NeDO. Left: its gate, a garment
      with a pinned waistband or straps from Houdini, simulated on the pilot, the pins riding
-     the body. Next for NeDO: sewing panels together.
+     the body. Passed on 8 December (Peter: the pins are working).
+   - **NeDO kept loaded between jobs** (Peter, 8 December: iterating on settings, each job
+     starts NeDO again). The checkpoint is 462 KB; what a new job pays is Python, torch and
+     Warp starting and the GPU waking up. First, measured: `launch.py` marks each part, the
+     report says where the time went and the job's stages follow (`timings`). Then, if the
+     start is worth it, a process kept loaded: up to a few idle minutes, freed when another
+     job needs the GPU, the next job of the same definition placed on its machine. Next for
+     NeDO after that: sewing panels together.
 8. **Loading a job's outputs back.** One button in the Nuke and Houdini panels, *Import
    outputs* (Peter, 7 December), that makes the node each of a job's files needs: a Read for
    frames, a camera, a point cloud and a mesh as geometry. Built for both panels (decision
