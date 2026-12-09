@@ -123,3 +123,6 @@ configs match the behaviour, and the pull request says how it was tested and wha
   again. Billing keys stay on the gateway: the manager asks it to read the bills.
 - **Studio-only steps.** The Daiquiri graph, Tractor and ShotGrid cannot be reached from
   outside Rodeo's network. Those steps are done there and merged back by pull request.
+  Rodeo's publish flows (each publish type's naming template and tokens, as the pipeline's
+  `rdo_flow` lists them) are in `docs/rodeo-publish-flows.md`: a placeholder's menus and a
+  publish's name follow them.
