@@ -167,3 +167,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0282](0282-a-process-result-goes-back-to-the-prims-its-points-came-from.md) | A process's result goes back to the prims its points came from | accepted |
 | [0283](0283-a-process-finds-its-weights-in-the-farms-weights-folder.md) | A process finds its weights in the farm's weights folder | accepted |
 | [0284](0284-nedo-pins-a-point-to-the-body-with-vellums-pintoanimation.md) | NeDO pins a point to the body with Vellum's pintoanimation | accepted |
+| [0288](0288-a-run-frees-the-card-before-its-outputs-are-collected.md) | A run frees the card before its outputs are collected | accepted |
