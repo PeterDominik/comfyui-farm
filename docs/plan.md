@@ -276,6 +276,21 @@ Nuke's. One pull request a step:
    mesh and the depth lining up. Nuke before 17 reads no PLY, so the point cloud comes in
    there only from 17 on.
 
+Placeholders on every input, and work moved off the GPUs (Peter, 8 and 9 December). Every input of
+every workflow becomes A path or A placeholder, in Houdini, the Nuke panel, the dashboard and Automate;
+a placeholder has its own context (Current, as the DCC set it, or Custom), a type and one menu per name
+token of the type's flow (`docs/rodeo-publish-flows.md`). Work that needs the pipeline (lookups, Alembic
+to USD) or is long (a conversion over 50 frames) moves to a prep graph on Tractor; everything else goes
+straight to the GPUs, as now. Two tracks, a pull request a step:
+- **A, placeholders.** A1 the Houdini graph picks a publish's files by what the input takes and flattens
+  a USD that references an Alembic; A2 the Houdini node, every input a placeholder or a path; A3 canvas
+  boards for the dashboard, the Nuke panel and Automate; A4 the manager's lookup at submit and its menus
+  (ShotGrid's PublishedFile); A5 the panels; A6 the dashboard; A7 Automate and its graph.
+- **B, off the GPUs.** B1 a run frees the card before its outputs are collected (decision 0288); B2 the
+  conversion cache, `ai_preprocess/` beside the files it was made from, cleared by the pipeline's purger;
+  B3 the prep graph; B4 a post graph and a publish graph of the farm's, in the shape of the pipeline
+  team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
+
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
 alike. A model whose licence comes with using it through a provider's API may go to

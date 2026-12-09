@@ -957,6 +957,39 @@ class AgentTests(unittest.TestCase):
         self.beat(big)
         self.assertEqual(self.job(job["id"])["worker"], "big")
 
+    def test_the_next_run_takes_the_card_while_the_last_one_collects(self):
+        """The agent frees the card before it collects a run's outputs, as the manager counts it (GPU_BUSY):
+        the job prepared ahead goes into ComfyUI while the first one's files are still being written."""
+        a = self.ready(self.agent(max_inflight=1))
+        jobs = [self.submit()["id"], self.submit()["id"]]
+        self.beat(a)                                                           # both: one runs, one waits
+        self.until(lambda: "dispatched" in [self.job(j)["status"] for j in jobs], what="a job in ComfyUI")
+        first, = [j for j in jobs if self.job(j)["status"] == "dispatched"]
+        second, = [j for j in jobs if j != first]
+        self.assertEqual(self.job(second)["status"], "preparing")             # prepared ahead, waiting for the card
+        collecting, go_on = asyncio.Event(), asyncio.Event()
+        collect = a._collect_outputs
+
+        async def slow_collect(h, hist):
+            if h.id == first:
+                collecting.set()
+                await go_on.wait()
+            return await collect(h, hist)
+        a._collect_outputs = slow_collect
+        pid = self.job(first)["prompt_id"]
+        self.msg(a, "execution_start", prompt_id=pid)
+        h = a.held[first]
+        Path(h.job["info"]["output_dir"], f"{h.job['info']['frames_prefix']}_0001.png").write_bytes(b"png")
+        a.runner.client.hist[pid] = {"outputs": {}, "status": {"status_str": "success", "completed": True}}
+        self.msg(a, "execution_success", prompt_id=pid)
+        self.until(collecting.is_set, what="the first job collecting")
+        self.until(lambda: self.job(second)["status"] == "dispatched", what="the second job in ComfyUI")
+        self.assertEqual(self.job(first)["status"], "postprocessing")
+        self.assertFalse(h.slot)
+        go_on.set()
+        self.until(lambda: self.job(first)["status"] == "done", what="the first job done")
+        self.assertEqual(a._in_comfy, 1)                                      # the second job's place only
+
     def test_agents_order_puts_machines_first(self):
         self.any_gpu()
         self.cfg.agents.order = ["Small"]
