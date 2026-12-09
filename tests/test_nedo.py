@@ -74,8 +74,15 @@ def run_rollout(config_path, checkpoint_path, output_dir):
         assert not unknown, f"{part}: NeDO's config has no {sorted(unknown)}"
         for k, v in (plan.get(part) or {}).items():
             assert isinstance(v, (int, float)) and not isinstance(v, bool), f"{part}.{k} is {v!r}, not a number"
+    if "oom-ram" in mode:                   # the pinned record of every frame, in the machine's RAM
+        print("Traceback (most recent call last):\n  File \"infer.py\", line 130, in __init__\n"
+              "    self.positions = torch.empty((max_frames, *save_shape), dtype=torch.float32, pin_memory=True)\n"
+              "RuntimeError: CUDA error: out of memory")
+        sys.exit(1)
     if "oom" in mode:
-        print("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.")
+        print("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity "
+              "of 23.56 GiB of which 1.20 GiB is free. Including non-PyTorch memory, this process has 22.30 GiB "
+              "memory in use.")
         sys.exit(1)
     if "broken" in mode:
         print("Traceback (most recent call last):\n  ...\nRuntimeError: Warp CUDA error 700: an illegal memory access")
@@ -617,8 +624,20 @@ class TheScene(unittest.TestCase):
         self.assertEqual((report["fps"], round(1 / report["dt"])), (30.0, 120))
 
     def test_what_nedo_says_when_it_stops_is_said_for_the_artist(self):
-        self.assertEqual(self.refused(weights=b"oom"), "NeDO ran out of GPU memory: fewer faces on the garment or the "
-                                                       "body, or a machine with a larger card.")
+        self.assertEqual(self.refused(weights=b"oom"),
+                         "NeDO ran out of GPU memory (it asked for 2.00 GiB more with 1.20 GiB free of 23.56 GiB). "
+                         "What it needs grows with the faces of the garment and the body, and with the body's frames, "
+                         "which are all on the card: a lighter collision body, fewer frames, or a machine with a "
+                         "larger card.")
+        # 4 frames of 6 cloth points and 3 body points, 12 bytes each.
+        self.assertEqual(self.refused(weights=b"oom-ram"),
+                         "NeDO couldn't set aside the machine's memory for the result: 0.0 GB, every frame of the "
+                         "garment and the body. Fewer frames or a lighter body, or a machine with more memory.")
+        # What launch.py saw of the card goes with it: other programs holding it, above all.
+        said = self.R.why_it_stopped("RuntimeError: Warp CUDA error 2: out of memory",
+                                     {"total": 23.56, "in_use_at_start": 9.5, "peak": 23.4}, 0.4)
+        self.assertTrue(said.startswith("NeDO ran out of GPU memory (9.5 GiB of the card was in use before it "
+                                        "started, by other programs). "), said)
         self.assertEqual(self.refused(weights=b"broken"),
                          "NeDO stopped: RuntimeError: Warp CUDA error 700: an illegal memory access")
         self.assertIn("The simulation fell apart at frame 1003", self.refused(weights=b"nan"))
@@ -669,6 +688,30 @@ class TheScene(unittest.TestCase):
         self.assertEqual(starting, [st for st in R.STARTING.values() if st in starting])     # in order, once each
         simulating = min(i for i, st in enumerate(stages) if st.startswith("simulating"))
         self.assertLess(stages.index(starting[-1]), simulating)
+
+    def test_the_cards_memory_is_watched_while_nedo_runs(self):
+        """launch.py's watch: in use as NeDO starts, the most in use while it runs, torch's own
+        peak, in GiB; nothing on a machine where torch sees no GPU (the tests', here). The
+        report keeps what it saw."""
+        spec = importlib.util.spec_from_file_location("nedo_launch", NEDO / "launch.py")
+        launch = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(launch)
+        gib = 2 ** 30
+        free = iter([20 * gib, 16 * gib, 4 * gib, 12 * gib, 12 * gib, 12 * gib])
+        torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True,
+                                                     mem_get_info=lambda: (next(free, 12 * gib), 24 * gib),
+                                                     max_memory_allocated=lambda: 15 * gib))
+        with mock.patch.dict(sys.modules, {"torch": torch}), mock.patch.object(launch.threading, "Thread"):
+            watch = launch.Watch()
+            watch.begin()                                   # no thread of its own here: looked at by hand
+            for _ in range(3):
+                watch.peak = max(watch.peak, watch.used())
+            self.assertEqual(watch.end(), {"total": 24.0, "in_use_at_start": 4.0, "peak": 20.0, "torch_peak": 15.0})
+        with mock.patch.dict(sys.modules, {"torch": None}):
+            self.assertEqual(launch.Watch().end(), {})
+        run = self.job()
+        self.assertEqual(self.go(run)[0], 0)
+        self.assertEqual(json.loads((run / "out" / "p_file.json").read_text())["gpu_memory"], {})
 
     def test_the_released_checkpoint_is_known_by_its_hash(self):
         self.assertEqual(len(self.R.RELEASED), 64)

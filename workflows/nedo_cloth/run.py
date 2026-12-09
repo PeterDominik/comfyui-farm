@@ -37,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -339,14 +340,35 @@ def last_row(path: str) -> dict | None:
     return None
 
 
-def why_it_stopped(log: str) -> str:
+def out_of_memory(log: str, memory: dict | None, result_gb: float) -> str:
+    """What ran out, said with the numbers torch and launch.py's watch give, and what helps."""
+    if "pin_memory" in log.split("Traceback")[-1]:
+        # NeDO keeps every saved frame of the cloth and the body in the machine's RAM, pinned.
+        return (f"NeDO couldn't set aside the machine's memory for the result: {result_gb:.1f} GB, every frame of "
+                f"the garment and the body. Fewer frames or a lighter body, or a machine with more memory.")
+    said = []
+    asked = re.search(r"Tried to allocate ([\d.]+ ?[GMK]?i?B)", log)
+    card = re.search(r"total capacity of ([\d.]+ ?[GMK]?i?B) of which ([\d.]+ ?[GMK]?i?B) is free", log)
+    if asked and card:
+        said.append(f"it asked for {asked.group(1)} more with {card.group(2)} free of {card.group(1)}")
+    elif asked:
+        said.append(f"it asked for {asked.group(1)} more")
+    memory = memory or {}
+    if memory.get("in_use_at_start", 0) >= 1.0:
+        said.append(f"{memory['in_use_at_start']:g} GiB of the card was in use before it started, by other programs")
+    detail = f" ({'; '.join(said)})" if said else ""
+    return (f"NeDO ran out of GPU memory{detail}. What it needs grows with the faces of the garment and the body, "
+            f"and with the body's frames, which are all on the card: a lighter collision body, fewer frames, or a "
+            f"machine with a larger card.")
+
+
+def why_it_stopped(log: str, memory: dict | None = None, result_gb: float = 0.0) -> str:
     """NeDO's own last word, said so an artist can act on it."""
     lines = [ln.strip() for ln in log.splitlines() if ln.strip()]
     last = lines[-1] if lines else "it said nothing"
     low = log.lower()
-    if "out of memory" in low:
-        return ("NeDO ran out of GPU memory: fewer faces on the garment or the body, or a machine with a larger "
-                "card.")
+    if "out of memory" in low or "failed to allocate" in low:
+        return out_of_memory(log, memory, result_gb)
     if "requires a cuda gpu" in low:
         return "NeDO found no GPU on this machine (torch sees none): check the NVIDIA driver."
     if "no kernel image is available" in low or "not compatible with the current pytorch" in low:
@@ -384,10 +406,11 @@ def timings(launched: float, marks: dict, simulated: float | None) -> dict:
                                         "simulation": simulated, "total": at[-1] - launched}.items()}
 
 
-def simulate(job: Job, folder: str, weights: str, steps: int, frames: list[int]) -> tuple[str, dict]:
-    """NeDO's entry point on the scene in `folder`; returns its output folder and where the
-    time went (timings()). Its progress is read off the marks launch.py makes and the metrics
-    NeDO writes; a cancel stops it."""
+def simulate(job: Job, folder: str, weights: str, steps: int, frames: list[int],
+             result_gb: float = 0.0) -> tuple[str, dict, dict]:
+    """NeDO's entry point on the scene in `folder`; returns its output folder, where the time
+    went (timings()) and the card's memory (launch.py's watch). Its progress is read off the
+    marks launch.py makes and the metrics NeDO writes; a cancel stops it."""
     out = os.path.join(folder, "out")       # NeDO makes it, and refuses one that is there
     log_path = os.path.join(folder, "nedo.log")
     marked = os.path.join(folder, "timings.json")
@@ -427,13 +450,17 @@ def simulate(job: Job, folder: str, weights: str, steps: int, frames: list[int])
     with open(log_path, encoding="utf-8", errors="replace") as f:
         text = f.read()
     print(text[-6000:], flush=True)         # into the run's log.txt, which a failed run keeps
+    marks = read_json(marked)
+    memory = marks.get("gpu_memory") if isinstance(marks.get("gpu_memory"), dict) else {}
+    if memory:
+        print(f"The card's memory (GiB): {json.dumps(memory)}", flush=True)
     if child.returncode != 0:
-        raise Stop(why_it_stopped(text))
+        raise Stop(why_it_stopped(text, memory, result_gb))
     simulated = read_json(os.path.join(out, "result.json")).get("seconds")
-    took = timings(launched, read_json(marked), float(simulated) if isinstance(simulated, (int, float)) else None)
+    took = timings(launched, marks, float(simulated) if isinstance(simulated, (int, float)) else None)
     if took:
         print(f"Where the time went (s): {json.dumps(took)}", flush=True)
-    return out, took
+    return out, took, memory
 
 
 # ---------------------------------------------------------------- what comes back
@@ -553,7 +580,8 @@ def run(job: Job) -> int:
 
     started = time.monotonic()
     try:
-        out, took = simulate(job, folder, weights, steps, frames)
+        result_gb = len(frames) * (len(kept) + solid["vertices"].shape[1]) * 12 / 1e9     # NeDO's pinned record
+        out, took, memory = simulate(job, folder, weights, steps, frames, result_gb)
         seconds = time.monotonic() - started
         job.event(progress=0.92, stage="reading what NeDO simulated")
         try:
@@ -604,7 +632,7 @@ def run(job: Job) -> int:
                      "furthest_mm": round(float(far.max()) * 1000, 1)} if pins else {"points": 0},
             "garment": {"points": int(len(kept)), "triangles": int(len(cloth["triangles"]))},
             "body": {"points": int(solid["vertices"].shape[1]), "triangles": int(len(solid["body_triangles"]))},
-            "seconds": round(seconds, 1), "timings": took,
+            "seconds": round(seconds, 1), "timings": took, "gpu_memory": memory,
             "saved_steps": [int(s) for s in saved[[0, -1]]], "worst": worst,
             "warnings": job.warnings})
     if job.warnings:

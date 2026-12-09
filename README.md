@@ -1706,8 +1706,16 @@ production (see *Its weights* below).
   SHA-256 and whether it is NeDO's release, the settings, how long it took and where the time
   went (`timings`, in seconds: `python`, `imports` and `gpu`, together `start`, what a new
   process costs; `setup`, NeDO laying out the cloth and the body; `simulation`, NeDO's own
-  count; `total`), and the worst of NeDO's own measures over the run (how far an edge
+  count; `total`), the card's memory (`gpu_memory`, in GiB: its `total`, `in_use_at_start`
+  by other programs too, the `peak` in use while NeDO ran, looked at five times a second, and
+  `torch_peak`), and the worst of NeDO's own measures over the run (how far an edge
   stretched, how deep the cloth went into the body).
+- **Memory:** what NeDO needs on the card grows with the faces of the garment and the body,
+  and with the body's frames: it puts the whole animation on the card as it starts (frames ×
+  body points × 12 bytes: 300 frames of a 100,000-point body are 0.36 GB). The result is not
+  on the card: each saved frame goes to the machine's memory as it runs. A collision body of
+  20,000 to 50,000 points is light and enough for cloth. A job that runs out says how much
+  NeDO asked for and how much was free, and how much other programs held when it started.
 - **Its stages**, as the job's progress and its Timeline show them, each with how long it
   took: *NeDO is starting: Python, torch, Warp and NeDO loading*, *waking the GPU*, *NeDO is
   laying out the cloth and the body on the GPU* (on a machine's first run this compiles Warp's
