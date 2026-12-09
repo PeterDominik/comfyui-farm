@@ -355,7 +355,8 @@ class Flatten(unittest.TestCase):
         argv = run.argv[0]
         self.assertEqual(argv[:2] + argv[-3:-1], ["env", "-i", "/bin/bash", "-lc"])     # the pipeline's environment
         self.assertIn("/env/set_context.sh bri3 && ", argv[-1])
-        self.assertIn(" env usd -- usdcat --flatten %s -o " % self.source[0], argv[-1])
+        self.assertIn(" env usd -- usdcat --flatten %s -o " % shlex.quote(self.source[0]), argv[-1])   # a temp
+        # folder's name may need quoting (Windows' RUNNER~1)
         self.assertIn("is a USD over Alembic: making it one USD", log)
         made, log = self.flatten(run)                                     # a later job reuses it
         self.assertEqual((made[0], len(run.argv)), (target, 1))
