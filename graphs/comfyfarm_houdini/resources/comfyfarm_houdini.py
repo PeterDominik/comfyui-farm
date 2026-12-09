@@ -30,6 +30,10 @@ twin for frames instead of a ShotGrid Version; comfyfarm_trigger, which Daiquiri
                                       file=<part of a file's name>      (a publish of several file sequences)
                                   A value of --params that starts with 'publish: project=' is looked up
                                   the same way (a workflow's other inputs).                        (required)
+                                  An input that is a file (geometry, a cache, a camera, decision 0264) takes
+                                  the publish's file of an extension it accepts, as the farm lists the
+                                  workflow's inputs; one that is Alembic, or a USD published over Alembic,
+                                  is first made one USD the farm reads (decision 0289, below).
     --inputParam <name>           the workflow's param --input feeds (decision 0277): its main input when that
                                   isn't named input; `none` for a workflow that takes no input (a prompt
                                   alone): --input is then left out of the job, and the job's show and shot
@@ -46,6 +50,13 @@ build the show pins. It speaks the manager's REST API itself: the address from C
 in manager.json (COMFYFARM_ADDRESS_FILE, else the share's, COMFYFARM_SHARE, /rdo/bank/comfy_farm), and
 COMFYFARM_API_KEY if one is set. The pipeline's packages (rdo_context, rdo_publish_pipeline) are imported
 only when an input is a publish: a job that is given paths needs none of them.
+
+The farm's USD has no Alembic plugin, so a USD that references Alembic (the animation department's caches: a
+payload.usd over its .abc) opens empty there (decision 0289). For such a publish this job runs the pipeline's own
+`usdcat --flatten` (rez package `usd`, in a clean login shell with the show's context, as the manager runs the
+pipeline's commands; COMFYFARM_USDCAT replaces the command) and gives the farm the one USD it writes, in
+`ai_preprocess/` beside the version's files. A version's files never change, so a later job reuses it; the
+pipeline's purger removes the folder with the version, and this script deletes nothing there.
 """
 from __future__ import print_function
 
@@ -55,13 +66,20 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
+import time
 
 try:  # Python 3
     from urllib.error import HTTPError, URLError
     from urllib.request import ProxyHandler, Request, build_opener
 except ImportError:  # Python 2.7
     from urllib2 import HTTPError, ProxyHandler, Request, URLError, build_opener
+
+try:  # Python 3
+    from shlex import quote
+except ImportError:  # Python 2.7
+    from pipes import quote
 
 try:
     STRING_TYPES = (basestring,)  # noqa: F821  Python 2: str and unicode
@@ -91,6 +109,17 @@ GONE = ("omt", "del", "void")
 SIDECARS = (".json", ".ndjson")                                    # as the pipeline's own path helper skips
 MOVIES = (".mov", ".mp4", ".mxf", ".webm", ".mkv")
 PICTURES = (".exr", ".dpx", ".tif", ".tiff", ".png", ".jpg", ".jpeg", ".tga", ".hdr") + MOVIES
+ALEMBIC = "abc"                         # what the pipeline's caches are, and the farm's USD can't read (decision 0289)
+USD = ("usd", "usda", "usdc")
+ABC_ASSET = re.compile(r"@[^@\n]*\.abc(?::SDF_FORMAT_ARGS:[^@\n]*)?@", re.IGNORECASE)   # an asset path, in USD text
+TEXT_SCAN = 4 * 2 ** 20                 # bytes of a USD written as text looked at for one
+PREPROCESS = "ai_preprocess"            # beside a version's files: what the farm made of them (Peter, 9 December)
+LAUNCHER = "/rdo/rodeo/setup/rdo_rez_launcher/current"
+REZ = "/rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez"
+# The pipeline's USD, which reads Alembic. The show's context gives rez the studio's packages. {show} {source}
+# {target}, each quoted. COMFYFARM_USDCAT replaces it.
+USDCAT = ("source " + LAUNCHER + "/env/set_context.sh {show} && " + REZ +
+          " env usd -- usdcat --flatten {source} -o {target}")
 NUMBERED = re.compile(r"^(.*[._])(\d+)(\.[A-Za-z0-9]+)$")                  # x.1001.exr
 RV_RANGE = re.compile(r"^(.*?)(\d+)-(\d+)(#|@+)(\.[A-Za-z0-9]+)$")         # x.1001-1007#.exr, the pipeline's notation
 
@@ -293,13 +322,24 @@ def publish_files(paths):
     return out
 
 
-def pick_files(files, part, label):
-    """The one thing of a publish the workflow reads: the files whose name has `part`, else its only image
-    sequence, else its only picture or movie, else its only file. More than one: say which there are."""
-    def names(them):
-        return ", ".join(os.path.basename(f[0]) for f in them[:8]) + (" ..." if len(them) > 8 else "")
+def _ext(path):
+    return os.path.splitext(path)[1].lower().lstrip(".")
+
+
+def _file_names(them):
+    return ", ".join(os.path.basename(f[0]) for f in them[:8]) + (" ..." if len(them) > 8 else "")
+
+
+def pick_files(files, part, label, kind=None):
+    """The one thing of a publish the workflow reads. For an image input, or one the farm said nothing of: the
+    files whose name has `part`, else its only image sequence, else its only picture or movie, else its only
+    file. For an input that is a file (`kind` has the extensions it accepts): see _pick_file. More than one:
+    say which there are."""
+    names = _file_names
     if not files:
         raise PublishError("%s has no files: was it published empty?" % label)
+    if kind and kind.get("accepts") is not None:
+        return _pick_file(files, part, label, kind)
     if part:
         chosen = [f for f in files if part in os.path.basename(f[0])]
         if len(chosen) != 1:
@@ -314,6 +354,122 @@ def pick_files(files, part, label):
         if them:
             raise PublishError("%s holds %d things the workflow could read: %s. Say which with Files on the "
                                "AI Farm node (file=<part of the name>)." % (label, len(them), names(them)))
+
+
+def _pick_file(files, part, label, kind):
+    """For an input that is a file (decision 0264): among the publish's files of the extensions it accepts, and
+    its Alembic when it reads USD (made one USD below), the one whose name has `part`, else the only one, a file
+    the farm reads before an Alembic."""
+    accepts = [("%s" % a).lower().lstrip(".") for a in kind["accepts"]]
+    reads_usd = any(a in USD for a in accepts)
+    usable = [f for f in files if _ext(f[0]) in accepts or (reads_usd and _ext(f[0]) == ALEMBIC)]
+    if part:
+        chosen = [f for f in usable if part in os.path.basename(f[0])]
+        if len(chosen) != 1:
+            raise PublishError("%s has %s with '%s' in the name that this input takes (%s). Change Files on the AI "
+                               "Farm node." % (label, "no file" if not chosen else "%d files" % len(chosen), part,
+                                               _file_names(chosen or usable or files)))
+        return chosen[0]
+    if not usable:
+        takes = ", ".join("." + a for a in accepts) or "no file at all"
+        raise PublishError("%s holds no file the workflow's %s input takes (%s): it has %s. Pick another publish "
+                           "on the AI Farm node, or give it a path." % (label, kind.get("takes") or "file", takes,
+                                                                         _file_names(files)))
+    readable = [f for f in usable if _ext(f[0]) != ALEMBIC]
+    for them in (readable, usable):
+        if len(them) == 1:
+            return them[0]
+        if them:
+            raise PublishError("%s holds %d files the workflow's %s input could read: %s. Say which with Files on "
+                               "the AI Farm node (file=<part of the name>)." % (
+                                   label, len(them), kind.get("takes") or "file", _file_names(them)))
+
+
+def over_alembic(found, files, kind):
+    """Whether the picked file must be made one USD before the farm reads it (decision 0289): it is Alembic, or a
+    USD published beside an Alembic (the animation department's payload.usd over its .abc) or, written as text,
+    naming one; and the input reads USD (or the farm said nothing of it). A binary USD isn't opened: this job has
+    no USD of its own."""
+    if kind is not None and not any(("%s" % a).lower().lstrip(".") in USD for a in kind.get("accepts") or ()):
+        return False                                                  # an image input, or one that takes no USD
+    ext = _ext(found[0])
+    if ext == ALEMBIC:
+        return True
+    if ext not in USD:
+        return False
+    if any(_ext(f[0]) == ALEMBIC for f in files):
+        return True
+    if found[1] is not None:
+        return False                                                  # a USD a frame: not opened, frame by frame
+    try:
+        with open(found[0], "rb") as handle:
+            head = handle.read(TEXT_SCAN)
+    except (IOError, OSError):
+        return False                                                  # the farm says so, when it reads it
+    return head.startswith(b"#usda") and bool(ABC_ASSET.search(head.decode("utf-8", "replace")))
+
+
+def _shell(argv):
+    """(exit code, output) of a command. The job waits for it: Tractor stops the task when it is cancelled."""
+    try:
+        with open(os.devnull) as nothing:
+            process = subprocess.Popen(argv, stdin=nothing, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            output = process.communicate()[0]
+    except OSError as error:
+        return 127, "%s: %s" % (argv[0], error)
+    return process.returncode, output.decode("utf-8", "replace")
+
+
+def flatten(found, show, label, run=None):
+    """A publish's Alembic, or its USD over one, as one USD the farm reads: (path, None, None). Made once per
+    version, with the pipeline's usdcat, in ai_preprocess/ beside the version's files; a version's files never
+    change, so a later job reuses it. Written under a name of this job's own and renamed when whole, so two jobs
+    never read half a file. Nothing is deleted there: the pipeline's purger removes the folder with the version."""
+    source = found[0]
+    if found[1] is not None:
+        raise PublishError("%s is a cache of one Alembic or USD file a frame (%s): the farm can't read it, and this "
+                           "job converts one file only. Publish the cache as one USD file." % (
+                               label, os.path.basename(source)))
+    folder = os.path.dirname(source) + "/" + PREPROCESS
+    stem = os.path.splitext(os.path.basename(source))[0]
+    target = folder + "/" + stem + ".usdc"
+    what = "is Alembic" if _ext(source) == ALEMBIC else "is a USD over Alembic"
+    if os.path.isfile(target) and os.path.getsize(target) > 0:
+        _say("%s %s: made into one USD before, %s" % (label, what, target))
+        return (target, None, None)
+    try:
+        os.makedirs(folder)
+    except OSError as error:
+        if not os.path.isdir(folder):
+            raise PublishError("%s %s, which the farm can't read, and this job (%s on %s) can't make the folder for "
+                               "the USD it would write, %s: %s. Ask the pipeline team for write access there, or "
+                               "give the AI Farm node a USD path." % (label, what, getpass.getuser(),
+                                                                      socket.gethostname(), folder, error))
+    partial = "%s/%s.%s-%d.usdc" % (folder, stem, socket.gethostname().split(".")[0], os.getpid())
+    command = (os.environ.get("COMFYFARM_USDCAT") or USDCAT).format(
+        show=quote(show), source=quote(source), target=quote(partial))
+    user = getpass.getuser()
+    # A clean login shell: the pipeline's environment, not this graph job's (rez's own settings from the graph's
+    # resolve would leak into the usd package's).
+    argv = ["env", "-i", "HOME=%s" % os.path.expanduser("~"), "USER=%s" % user, "LOGNAME=%s" % user,
+            "/bin/bash", "-lc", command]
+    _say("%s %s: making it one USD with the pipeline's usdcat: %s" % (label, what, command))
+    began = time.time()
+    code, output = (run or _shell)(argv)
+    # usdcat writes the file whole or not at all; it was seen to crash once on exit after writing it (Tractor
+    # report, 9 December). So the file says whether it worked, and the exit code is only told.
+    if not os.path.isfile(partial) or os.path.getsize(partial) == 0:
+        raise PublishError("%s %s, and the pipeline's usdcat couldn't make it one USD the farm reads (exit code %s "
+                           "on %s): %s" % (label, what, code, socket.gethostname(),
+                                           (output or "no output").strip()[-1500:]))
+    if code:
+        _say("WARNING: usdcat ended with exit code %s after writing the file whole" % code)
+    try:
+        os.rename(partial, target)
+    except OSError as error:
+        raise PublishError("%s: can't name the USD usdcat wrote %s (%s)." % (label, target, error))
+    _say("%s: one USD in %d s, %s" % (label, time.time() - began, target))
+    return (target, None, None)
 
 
 def farm_frames(found, frame, label):
@@ -504,14 +660,15 @@ def from_the_job(publish, ref, pipeline, label, where):
                            label, where, have))
 
 
-def resolve(ref, pipeline):
+def resolve(ref, pipeline, kind=None):
     """A publish reference -> what the farm reads and which version that is: {'frames', 'type', 'name',
-    'version', 'status', 'where'}. One lookup, now: nothing waits for a version to appear."""
+    'version', 'status', 'where'[, 'how', 'converted']}. One lookup, now: nothing waits for a version to appear.
+    `kind`: what the input takes, as input_kinds has it (None: the farm didn't say)."""
     where, context = _where(ref), pipeline.context(ref)
     if "name" not in ref:
         publish, published, how = of_the_submit(ref, pipeline, context, where)
         ref = dict(ref, name=_text(getattr(publish, "name", "")))
-        return _source(ref, published, where, how)
+        return _source(ref, published, where, how, kind)
     label = "%s %s" % (ref["type"], ref["name"])
     found = [p for p in pipeline.publishes(context, ref["type"], ref["name"])
              if _text(getattr(p, "name", "")) == ref["name"]]
@@ -528,10 +685,10 @@ def resolve(ref, pipeline):
         published = pipeline.version(found[0], rule)
     if published is None:
         raise PublishError(_no_version(label, where, rule, pipeline.statuses(found[0])))
-    return _source(ref, published, where, how)
+    return _source(ref, published, where, how, kind)
 
 
-def _source(ref, published, where, how=None):
+def _source(ref, published, where, how=None, kind=None):
     """What the farm reads of a published file, once it is one that can be read."""
     number, status = int(published.versionNumber), _text(getattr(published, "status", ""))
     label = "%s %s v%d" % (ref["type"], ref["name"], number)
@@ -541,12 +698,42 @@ def _source(ref, published, where, how=None):
     if status in GONE:
         raise PublishError("%s in %s was omitted or deleted (status %s). Change Version on the AI Farm "
                            "node." % (label, where, status))
-    files = pick_files(publish_files(list(published.path)), ref.get("file"), label)
-    source = {"frames": farm_frames(files, ref.get("frame"), label), "type": ref["type"], "name": ref["name"],
+    files = publish_files(list(published.path))
+    found = pick_files(files, ref.get("file"), label, kind)
+    converted = None
+    if over_alembic(found, files, kind):
+        converted, found = found[0], flatten(found, ref["project"], label)
+    source = {"frames": farm_frames(found, ref.get("frame"), label), "type": ref["type"], "name": ref["name"],
               "version": number, "status": status, "where": where}
     if how:
         source["how"] = how
+    if converted:
+        source["converted"] = converted
     return source
+
+
+def input_kinds(workflow):
+    """What each input of the workflow takes, as the farm lists its workflows: {param: {'takes': image | images |
+    video}} for an image input, {param: {'takes': geometry | cache | camera | file, 'accepts': [extensions]}} for
+    one that is a file (decision 0264). Asked once, when an input is a publish; {} when the farm doesn't say (the
+    publish is then picked as an image input's)."""
+    try:
+        answer = _call("/api/v1/workflows")
+    except FarmError as error:
+        _say("WARNING: the farm didn't say what %s's inputs take (%s): a publish is read as images." % (
+            workflow, error))
+        return {}
+    for item in (answer.get("workflows") or []) if isinstance(answer, dict) else []:
+        if not isinstance(item, dict) or item.get("name") != workflow:
+            continue
+        kinds = {}
+        for param in item.get("params") or []:
+            if param.get("file_takes"):
+                kinds[param["name"]] = {"takes": param["file_takes"], "accepts": list(param.get("accepts") or [])}
+            elif param.get("takes"):
+                kinds[param["name"]] = {"takes": param["takes"]}
+        return kinds
+    return {}
 
 
 def _context_name(value):
@@ -619,7 +806,7 @@ def execute(processInput, processArguments=None):
     if frames != given:
         _say("%s -> %s" % (given, frames))
     # Every input that names a publish is looked up here, once, as the job starts (decision 0230).
-    sources, pipeline = {}, None
+    sources, pipeline, kinds = {}, None, None
     # A param is one only when it reads as the node writes it, 'publish: project=...': a prompt may say more.
     named = [(target, given)] + sorted((key, value.strip()) for key, value in extra.items()
                                        if key != target and isinstance(value, STRING_TYPES)
@@ -629,13 +816,16 @@ def execute(processInput, processArguments=None):
             continue
         ref = reference(text)
         pipeline = pipeline or Pipeline()
-        source = resolve(ref, pipeline)
+        kinds = input_kinds(workflow) if kinds is None else kinds
+        source = resolve(ref, pipeline, kinds.get(key))
         rule = {"latest": "Latest", "approved": "Latest Approved", "job": "From the job above"}.get(
             ref["version"], "Manual")
         _say("%s: %s %s in %s, %s is v%d (%s)" % (key, source["type"], source["name"], source["where"], rule,
                                                  source["version"], source["status"] or "no status"))
         if source.get("how"):
             _say("%s: v%d because %s" % (key, source["version"], source["how"]))
+        if source.get("converted"):
+            _say("%s: read as one USD, made of %s" % (key, source["converted"]))
         _say("%s: %s" % (key, source["frames"]))
         sources[key] = source
         if key == target:
@@ -660,7 +850,8 @@ def _queue(data, workflow, frames, params, sources):
     shot = (_context_name(data.get("entity")) or None) if frames is None else None
     # What each input was read from goes with the job, for its record and its provenance file (decision 0235):
     # the frames alone don't say which publish or version they are.
-    told = dict((key, dict((k, v) for k, v in source.items() if k != "frames" and v not in (None, "")))
+    told = dict((key, dict((k, v) for k, v in source.items() if k not in ("frames", "converted")
+                           and v not in (None, "")))
                 for key, source in sources.items())
     _say("workflow %s, params %s" % (workflow, json.dumps(params)))
     if publish is not None:
