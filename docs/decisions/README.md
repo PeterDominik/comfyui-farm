@@ -168,3 +168,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0283](0283-a-process-finds-its-weights-in-the-farms-weights-folder.md) | A process finds its weights in the farm's weights folder | accepted |
 | [0284](0284-nedo-pins-a-point-to-the-body-with-vellums-pintoanimation.md) | NeDO pins a point to the body with Vellum's pintoanimation | accepted |
 | [0288](0288-a-run-frees-the-card-before-its-outputs-are-collected.md) | A run frees the card before its outputs are collected | accepted |
+| [0289](0289-the-houdini-graph-makes-a-publishs-alembic-one-usd.md) | The Houdini graph makes a publish's Alembic one USD | accepted |
