@@ -955,6 +955,10 @@ class Agent:
         try:
             if hist is None:
                 hist = await h.runner.result(h)
+            # The run is done with the card: collecting is reading its files and writing ours (EXRs, USDs),
+            # which needs no GPU. The manager already counts a job collecting its outputs as leaving the GPU
+            # free (GPU_BUSY in manager/desk.py), so the run waiting for the card starts now (decision 0288).
+            self._release(h)
             outputs, warnings, wrote = await self._collect_outputs(h, hist or {})
             said = getattr(h.runner, "warnings", None)
             warnings = [*h.notes, *(said(h, hist) if said else []), *warnings]
