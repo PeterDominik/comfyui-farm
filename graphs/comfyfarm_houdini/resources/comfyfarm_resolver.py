@@ -64,6 +64,15 @@ USDCAT = ("source " + LAUNCHER + "/env/set_context.sh {show} && " + REZ +
           " env usd -- usdcat --flatten {source} -o {target}")
 NUMBERED = re.compile(r"^(.*[._])(\d+)(\.[A-Za-z0-9]+)$")                  # x.1001.exr
 RV_RANGE = re.compile(r"^(.*?)(\d+)-(\d+)(#|@+)(\.[A-Za-z0-9]+)$")         # x.1001-1007#.exr, the pipeline's notation
+# Where the artist changes a placeholder, as the messages name it. A graph job's is the AI Farm node, which can be
+# wired after the job that publishes it; the manager's lookup at submit (main(), --on) names its form's input, which
+# can't, and makes no USD of an Alembic (--no-flatten) until the prep graph does it before the job (decision 0294).
+ON = "the AI Farm node"
+WIRED = True
+FLATTEN = True
+PIPELINE_HELP = ("The graph job needs rdo_context and rdo_publish_pipeline: add them to the graph's rezPackages "
+                 "(graphs/comfyfarm_houdini/build.py), or set the node's Input to a path.")
+MARK = "COMFYFARM_RESOLVED"             # main()'s answer: the last line that starts with it, then JSON
 
 
 class PublishError(ValueError):
@@ -202,8 +211,8 @@ def pick_files(files, part, label, kind=None):
     if part:
         chosen = [f for f in files if part in os.path.basename(f[0])]
         if len(chosen) != 1:
-            raise PublishError("%s has %s with '%s' in the name (%s). Change Files on the AI Farm node." % (
-                label, "no file" if not chosen else "%d files" % len(chosen), part, names(chosen or files)))
+            raise PublishError("%s has %s with '%s' in the name (%s). Change Files on %s." % (
+                label, "no file" if not chosen else "%d files" % len(chosen), part, names(chosen or files), ON))
         return chosen[0]
     pictures = [f for f in files if f[0].lower().endswith(PICTURES)]
     sequences = [f for f in pictures if f[1] is not None and not f[0].lower().endswith(MOVIES)]
@@ -211,8 +220,8 @@ def pick_files(files, part, label, kind=None):
         if len(them) == 1:
             return them[0]
         if them:
-            raise PublishError("%s holds %d things the workflow could read: %s. Say which with Files on the "
-                               "AI Farm node (file=<part of the name>)." % (label, len(them), names(them)))
+            raise PublishError("%s holds %d things the workflow could read: %s. Say which with Files on %s "
+                               "(file=<part of the name>)." % (label, len(them), names(them), ON))
 
 
 def _pick_file(files, part, label, kind):
@@ -225,23 +234,23 @@ def _pick_file(files, part, label, kind):
     if part:
         chosen = [f for f in usable if part in os.path.basename(f[0])]
         if len(chosen) != 1:
-            raise PublishError("%s has %s with '%s' in the name that this input takes (%s). Change Files on the AI "
-                               "Farm node." % (label, "no file" if not chosen else "%d files" % len(chosen), part,
-                                               _file_names(chosen or usable or files)))
+            raise PublishError("%s has %s with '%s' in the name that this input takes (%s). Change Files on %s." % (
+                label, "no file" if not chosen else "%d files" % len(chosen), part,
+                _file_names(chosen or usable or files), ON))
         return chosen[0]
     if not usable:
         takes = ", ".join("." + a for a in accepts) or "no file at all"
         raise PublishError("%s holds no file the workflow's %s input takes (%s): it has %s. Pick another publish "
-                           "on the AI Farm node, or give it a path." % (label, kind.get("takes") or "file", takes,
-                                                                         _file_names(files)))
+                           "on %s, or give it a path." % (label, kind.get("takes") or "file", takes,
+                                                          _file_names(files), ON))
     readable = [f for f in usable if _ext(f[0]) != ALEMBIC]
     for them in (readable, usable):
         if len(them) == 1:
             return them[0]
         if them:
             raise PublishError("%s holds %d files the workflow's %s input could read: %s. Say which with Files on "
-                               "the AI Farm node (file=<part of the name>)." % (
-                                   label, len(them), kind.get("takes") or "file", _file_names(them)))
+                               "%s (file=<part of the name>)." % (
+                                   label, len(them), kind.get("takes") or "file", _file_names(them), ON))
 
 
 def over_alembic(found, files, kind):
@@ -296,14 +305,18 @@ def flatten(found, show, label, run=None):
     if os.path.isfile(target) and os.path.getsize(target) > 0:
         _say("%s %s: made into one USD before, %s" % (label, what, target))
         return (target, None, None)
+    if not FLATTEN:
+        raise PublishError("%s %s, which the farm can't read, and a job submitted from here can't make it one USD "
+                           "yet: a job from Houdini's AI Farm node or an Automate does, and later jobs from here reuse "
+                           "what it made. Submit it from Houdini once, or give %s a USD path." % (label, what, ON))
     try:
         os.makedirs(folder)
     except OSError as error:
         if not os.path.isdir(folder):
             raise PublishError("%s %s, which the farm can't read, and this job (%s on %s) can't make the folder for "
                                "the USD it would write, %s: %s. Ask the pipeline team for write access there, or "
-                               "give the AI Farm node a USD path." % (label, what, getpass.getuser(),
-                                                                      socket.gethostname(), folder, error))
+                               "give %s a USD path." % (label, what, getpass.getuser(),
+                                                        socket.gethostname(), folder, error, ON))
     partial = "%s/%s.%s-%d.usdc" % (folder, stem, socket.gethostname().split(".")[0], os.getpid())
     command = (os.environ.get("COMFYFARM_USDCAT") or USDCAT).format(
         show=quote(show), source=quote(source), target=quote(partial))
@@ -338,8 +351,8 @@ def farm_frames(found, frame, label, frames=None):
     path, first, last = found
     if frames is not None and frame is None:
         if first is not None and not (first <= frames[0] and frames[1] <= last):
-            raise PublishError("%s has frames %d-%d, not %d-%d. Change Frames on the AI Farm node." % (
-                label, first, last, frames[0], frames[1]))
+            raise PublishError("%s has frames %d-%d, not %d-%d. Change Frames on %s." % (
+                label, first, last, frames[0], frames[1], ON))
         return "%s %d-%d" % (path, frames[0], frames[1])
     if first is None:
         return path
@@ -347,8 +360,8 @@ def farm_frames(found, frame, label, frames=None):
         return "%s %d-%d" % (path, first, last)
     number = {"first": first, "middle": (first + last) // 2, "last": last}.get(frame, frame)
     if not first <= number <= last:
-        raise PublishError("%s has frames %d-%d, not frame %d. Change Frame on the AI Farm node." % (
-            label, first, last, number))
+        raise PublishError("%s has frames %d-%d, not frame %d. Change Frame on %s." % (
+            label, first, last, number, ON))
     return "%s %d" % (path, number)
 
 
@@ -364,9 +377,8 @@ class Pipeline(object):
         except Exception as error:  # noqa: BLE001  whatever the packages raise as they load, the job can't go on
             raise PublishError(
                 "The input is a publish, and this job's Python (%s on %s) can't load the pipeline's lookup: %s: "
-                "%s. The graph job needs rdo_context and rdo_publish_pipeline: add them to the graph's "
-                "rezPackages (graphs/comfyfarm_houdini/build.py), or set the node's Input to a path." % (
-                    sys.version.split()[0], socket.gethostname(), type(error).__name__, error))
+                "%s. %s" % (sys.version.split()[0], socket.gethostname(), type(error).__name__, error,
+                            PIPELINE_HELP))
         self.contexts, self.manager = rdo_context, manager
 
     def context(self, ref):
@@ -414,6 +426,11 @@ class Pipeline(object):
         return "%s" % (getattr(published, "user", "") or "",)
 
 
+def _wire():
+    """The end of a message for a version not done yet: a graph job's node can wait for the job that makes it."""
+    return ", or wire %s after that job" % ON if WIRED else ""
+
+
 def _where(ref):
     return " ".join(ref[k] for k in ("project", "sequence", "shot", "asset") if k in ref)
 
@@ -425,11 +442,11 @@ def _no_version(label, where, rule, statuses):
         return "%s in %s has never been published." % (label, where)
     if rule == "approved":
         return ("%s in %s has no approved version (%s). Approve one in ShotGrid, or set Version to Latest on "
-                "the AI Farm node." % (label, where, have))
+                "%s." % (label, where, have, ON))
     if rule == "latest":
         return ("%s in %s has no finished version (%s): a version in progress is still being written. Submit "
-                "again when its job is done, or wire the AI Farm node after that job." % (label, where, have))
-    return "%s in %s has no v%d (%s). Change Version on the AI Farm node." % (label, where, rule, have)
+                "again when its job is done%s." % (label, where, have, _wire()))
+    return "%s in %s has no v%d (%s). Change Version on %s." % (label, where, rule, have, ON)
 
 
 def _marks(job):
@@ -539,10 +556,10 @@ def resolve(ref, pipeline, kind=None):
              if _text(getattr(p, "name", "")) == ref["name"]]
     if not found:
         others = sorted(set(_text(getattr(p, "name", "")) for p in pipeline.publishes(context, ref["type"])))
-        raise PublishError("There is no %s in %s. %s Pick one on the AI Farm node, or wire the node after the "
-                           "job that publishes it." % (label, where, (
-                               "Its %s publishes are: %s." % (ref["type"], ", ".join(others[:12]))
-                               if others else "It has no %s publish at all." % ref["type"])))
+        raise PublishError("There is no %s in %s. %s Pick one on %s%s." % (label, where, (
+            "Its %s publishes are: %s." % (ref["type"], ", ".join(others[:12]))
+            if others else "It has no %s publish at all." % ref["type"]), ON,
+            ", or wire the node after the job that publishes it" if WIRED else ""))
     rule, how = ref["version"], None
     if rule == "job":
         published, how = from_the_job(found[0], ref, pipeline, label, where)
@@ -559,10 +576,10 @@ def _source(ref, published, where, how=None, kind=None):
     label = "%s %s v%d" % (ref["type"], ref["name"], number)
     if status in UNFINISHED:
         raise PublishError("%s in %s is still in progress: its files aren't all written. Submit again when its "
-                           "job is done, or wire the AI Farm node after that job." % (label, where))
+                           "job is done%s." % (label, where, _wire()))
     if status in GONE:
-        raise PublishError("%s in %s was omitted or deleted (status %s). Change Version on the AI Farm "
-                           "node." % (label, where, status))
+        raise PublishError("%s in %s was omitted or deleted (status %s). Change Version on %s." % (
+            label, where, status, ON))
     files = publish_files(list(published.path))
     found = pick_files(files, ref.get("file"), label, kind)
     converted = None
@@ -576,3 +593,46 @@ def _source(ref, published, where, how=None, kind=None):
     if converted:
         source["converted"] = converted
     return source
+
+
+def main(argv=None):
+    """The manager's lookup at submit (decision 0294), run in the pipeline shell with the pipeline's Python:
+
+        python resolver.py --reference 'publish: project=.. sequence=.. shot=.. type=.. name=.. version=..'
+                           [--kind '{"takes": "geometry", "accepts": ["usd", "obj"]}'] [--on 'the input']
+                           [--no-flatten]
+
+    Its last line is MARK and JSON: {"ok": true, "source": {frames, type, name, version, status, where}} or
+    {"ok": false, "why": <what the artist reads>}. Anything else the pipeline prints goes before it. Exit 0 either
+    way; another code is a lookup that broke (the output says how)."""
+    import argparse
+    import json
+    global ON, WIRED, FLATTEN, PIPELINE_HELP
+    parser = argparse.ArgumentParser(description="Look a placeholder up with the studio pipeline.")
+    parser.add_argument("--reference", required=True, help="publish: <key>=<value> ...")
+    parser.add_argument("--kind", default="", help="what the input takes, as JSON: {takes[, accepts]}")
+    parser.add_argument("--on", default="", help="where the artist changes the placeholder, for the messages")
+    parser.add_argument("--no-flatten", action="store_true", help="make no USD of an Alembic: refuse it instead")
+    args = parser.parse_args(argv)
+    if args.on:
+        ON, WIRED = args.on, False
+        PIPELINE_HELP = ("The farm's lookup runs `rez env rdo_publish_pipeline` (publish.lookup.command in the "
+                         "manager's config.yaml): check it there.")
+    FLATTEN = not args.no_flatten
+    try:
+        kind = json.loads(args.kind) if args.kind else None
+        if kind is not None and not isinstance(kind, dict):
+            raise ValueError("not an object")
+    except ValueError as error:
+        parser.error("--kind is a JSON object: %s" % error)
+    try:
+        result = {"ok": True, "source": resolve(reference(args.reference.strip()), Pipeline(), kind)}
+    except PublishError as error:
+        result = {"ok": False, "why": "%s" % (error,)}
+    print("%s %s" % (MARK, json.dumps(result, sort_keys=True)))
+    sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

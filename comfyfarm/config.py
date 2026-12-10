@@ -345,6 +345,23 @@ class RetentionConfig(BaseModel):
         return self
 
 
+class LookupConfig(BaseModel):
+    """A placeholder looked up by the manager at submit (comfyfarm.publish.lookup, decision 0294): for a job from
+    the Nuke panel or the dashboard whose input names a publish. The farm's resolver runs in the pipeline's rez
+    environment, in a clean login shell, as publishing's dispatchGraph does. Off until enabled."""
+    enabled: bool = False
+    shell: list[str] = Field(default_factory=lambda: ["env", "-i", "HOME={home}", "USER={user}", "LOGNAME={user}",
+                                                      "/bin/bash", "-lc"])
+    # {tool} (comfyfarm/publish/resolver.py) {reference} {kind} (what the input takes, JSON) {on} {show} (the
+    # reference's project, for the pipeline's context), each shell-quoted.
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_REZ} env rdo_publish_pipeline -- "
+                    f"python {{tool}} --reference {{reference}} --kind {{kind}} --on {{on}} --no-flatten")
+    on: str = "the input's placeholder"         # where the artist changes it, as the messages say
+    timeout: float = 120.0
+    cache_seconds: float = 30.0                 # what a lookup found is used again for this long
+    workers: int = 4                            # lookups at once
+
+
 class PublishConfig(BaseModel):
     """Publishing jobs through Daiquiri's update_and_render_nuke (comfyfarm.publish). Off
     until enabled; with dry_run, every publish is a dispatchGraph --dry-run (Daiquiri
@@ -386,6 +403,8 @@ class PublishConfig(BaseModel):
     job_id_pattern: str = r"#ID:\s*(\d+)"    # the Tractor job in dispatchGraph's output
     timeout: float = 600.0
     workers: int = 2                    # publishes dispatched at once
+    # A placeholder on an input, looked up at submit (README: Placeholders at submit).
+    lookup: LookupConfig = Field(default_factory=LookupConfig)
 
 
 class MenuSyncConfig(BaseModel):

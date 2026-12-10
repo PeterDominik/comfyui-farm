@@ -31,6 +31,7 @@ from ..fileio import textures as T
 from ..fileio.errors import SequenceError
 from ..protocol import ACTIVE, FINISHED, HELD, ON_WORKER, batch, now
 from ..definitions import DefinitionRegistry, ParamError
+from ..publish import lookup as PL
 from ..publish.publisher import Publisher, PublishError, show_folder, summary as publish_summary
 from ..shotgrid import ShotGrid
 from ..shotgrid import menu as SM
@@ -122,6 +123,8 @@ class Farm:
         # Read-only lookups for the publish fields: only shows that can be published to.
         self.shotgrid = ShotGrid(cfg.shotgrid, keep=lambda code: publish_target_ok(cfg.publish, code))
         self.publisher = Publisher(self)
+        # A placeholder on an input, looked up at submit with the pipeline (decision 0294).
+        self.lookup = PL.Lookup(cfg.publish.lookup)
         # Expired outputs, listed once a day (retention; a dry run for now).
         self.sweeper = Sweeper(cfg, store)
         # Which shows may use the farm, and with what (policy.yaml in the bank folder).
@@ -373,7 +376,9 @@ class Farm:
             raise FarmError(off, 403)
         cfg = self.cfg if evaluation is None else self.cfg.model_copy(update={
             "paths": self.cfg.paths.model_copy(update={"allowed_output_roots": [evaluation]})})
-        values = wf.validate(params or {})
+        # Inputs named as a placeholder: looked up now, each replaced by the files it names (decision 0294).
+        params, placeholders = self._placeholders(wf, params or {})
+        values = wf.validate(params)
         pc = self.cfg.paths
         # ShotGrid Version links among the inputs: read as the paths ShotGrid has for them
         # (`use`); the job keeps the links (values). The Version decides show and shot.
@@ -458,7 +463,7 @@ class Farm:
                 "files": files, "weights": weights,
                 "show": show_, "shot": shot_, "seq_name": seq_name,
                 "source": source, "out_dir": None, "version": None, "picked": None, "artifacts": [], "cfg": cfg,
-                "cost": cost, "budget": budget, "provider_label": label}
+                "cost": cost, "budget": budget, "provider_label": label, "placeholders": placeholders}
         # No machine may take it now (requires, drained, offline): shown before submitting
         # and as a queued job's stage, but not kept as a warning (it passes).
         plan["waits"] = self.desk.requires_note(wf.name) if self.desk and evaluation is None else None
@@ -846,6 +851,32 @@ class Farm:
             out[file] = path
         return out
 
+    def _placeholders(self, wf, params: dict) -> tuple[dict, dict]:
+        """Inputs given as a placeholder, 'publish: project=.. sequence=.. shot=.. type=.. name=.. version=..'
+        (decision 0294), from the Nuke panel or the dashboard: each is looked up now with the pipeline and replaced
+        by the files it names, so a retry reads the same version. -> (params, {input: what it read}), the second
+        kept as the job's published_inputs (decision 0235). Only an input can be one: a prompt that starts with the
+        same word is text."""
+        inputs = PL.kinds(wf.schema())
+        named = {k: v.strip() for k, v in params.items()
+                 if k in inputs and isinstance(v, str) and v.strip().startswith(PL.R.PUBLISH)}
+        if not named:
+            return params, {}
+        out, found = dict(params), {}
+        for param, text in sorted(named.items()):
+            label = (wf.params[param].label or param) if param in wf.params else param
+            if not self.cfg.publish.lookup.enabled:
+                raise ParamError(f"{label} is a placeholder, and this farm doesn't look placeholders up yet "
+                                 "(publish.lookup.enabled is off in the manager's config.yaml): give it a path.")
+            answer = self.lookup.find(text, inputs[param])
+            if not answer["ok"]:
+                raise ParamError(f"{label}: {answer['why']}")
+            src = answer["source"]
+            out[param] = src["frames"]
+            found[param] = {**{k: src[k] for k in ("type", "name", "version", "status", "where")
+                               if src.get(k) not in (None, "")}, "reference": " ".join(text.split())}
+        return out, found
+
     def plan_summary(self, plan: dict) -> dict:
         """The JSON-safe part of a plan, as the dashboard shows it."""
         pc = self.cfg.paths
@@ -857,6 +888,9 @@ class Farm:
             "first": seq.first if seq else None, "last": seq.last if seq else None,
             "output_dir": out, "output_dir_posix": P.to_posix(out, pc.mappings) if out else None,
             "picked": plan["picked"], "version": plan["version"],
+            # Each placeholder, as the farm looked it up (decision 0294): the files and the version it reads.
+            "placeholders": {n: {**x, "frames": plan["values"].get(n)}
+                             for n, x in (plan.get("placeholders") or {}).items()},
             "notes": plan["notes"] + ([plan["waits"]] if plan.get("waits") else []),
             "eta": self.plan_eta(plan),
             "cost": plan.get("cost"),                       # at an outside provider: the estimate (decision 0059)
@@ -900,7 +934,8 @@ class Farm:
                 raise FarmError(L.confirm_text(cost, plan["provider_label"], cost["confirm_above"]), 409,
                                 {"confirm": cost})
             wf, values, seq, out_dir = plan["wf"], plan["values"], plan["seq"], plan["out_dir"]
-            plan["published_inputs"] = published_inputs(wf, published)
+            # What the farm looked up itself is what the job read; a client's word is kept for the others.
+            plan["published_inputs"] = {**published_inputs(wf, published), **(plan.get("placeholders") or {})}
             pub = None
             if publish is not None:
                 if plan.get("batches"):
