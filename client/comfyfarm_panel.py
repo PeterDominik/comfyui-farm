@@ -33,11 +33,13 @@ from __future__ import annotations
 
 import getpass
 import html
+import json
 import os
 import threading
 import time
 
 import comfyfarm_client as farm   # beside this file in client/
+import comfyfarm_inputs as CI     # an input: A path or A placeholder (decision 0297)
 
 STATUS_COLORS = {"preparing": "#ecc98a", "queued": "#cdbdf0", "dispatched": "#b8c6d8", "running": "#9fcdf2",
                  "postprocessing": "#9fcdf2", "done": "#93d6a6", "failed": "#f0a59c", "cancelled": "#a3a9b0"}
@@ -126,6 +128,7 @@ class PanelModel:
         self.picture_format: str | None = None       # "png" where the DCC's Qt can't read WebP (Houdini's)
         self._sg_projects: tuple[float, dict] | None = None
         self._sg_entities: dict[str, tuple[float, dict]] = {}
+        self._published: dict[tuple, dict] = {}       # a placeholder's menus, kept for the session (↻ asks again)
 
     # ------------------------------------------------------------ workflows / form
     def load_workflows(self) -> list[dict]:
@@ -530,6 +533,31 @@ class PanelModel:
                 data = {"show": show, "shots": [], "sequences": [], "assets": [], "why": str(e), "set_up": True}
             had = self._sg_entities[key] = (now, data)
         return had[1]
+
+    def published(self, show: str, kind: str, entity: str, type_: str | None = None, tokens: dict | None = None,
+                  refresh: bool = False) -> dict:
+        """A placeholder's menus (comfyfarm_inputs), from ShotGrid through the farm (decision 0293), kept for the
+        session: {types, menus, picked, publish, ...} or {"why"}. An answer that says why there are none (the farm
+        away, ShotGrid refusing) is not kept."""
+        tokens = {k: v for k, v in (tokens or {}).items() if v}
+        key = (show.strip().lower(), kind, entity.strip(), type_ or "", tuple(sorted(tokens.items())))
+        if refresh or key not in self._published:
+            try:
+                data = self.client.shotgrid_published(show.strip(), entity.strip(), kind, type_ or None,
+                                                      tokens or None, refresh=refresh)
+            except farm.FarmError as e:
+                return {"types": [], "why": str(e)}
+            if data.get("why"):
+                return data
+            self._published[key] = data
+        return self._published[key]
+
+    def lookup(self, wf_name: str, param: str, reference: str, refresh: bool = False) -> dict:
+        """What a placeholder reads now, as a submit would find it (decision 0295): {"ok", "source"} or {"why"}."""
+        try:
+            return self.client.placeholder_lookup(wf_name, param, reference, refresh=refresh)
+        except farm.FarmError as e:
+            return {"ok": False, "why": str(e)}
 
     @staticmethod
     def plan_target(plan: dict | None) -> dict:
@@ -1096,6 +1124,455 @@ if QtWidgets is not None:
             self.shot_box.setEditText(text)
             self.shot_box.blockSignals(False)
 
+    def _row_visible(form, field, on: bool):
+        """Show or hide one row of a form, its name with it (QFormLayout.setRowVisible is Qt 6.4's)."""
+        label = form.labelForField(field)
+        if label is not None:
+            label.setVisible(on)
+        field.setVisible(on)
+
+    def _hbox(*widgets, stretch_last: bool = False):
+        """A row of widgets in a widget of its own, without margins: a form's field."""
+        w = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(w)
+        row.setContentsMargins(0, 0, 0, 0)
+        for i, x in enumerate(widgets):
+            row.addWidget(x, 1 if stretch_last and i == len(widgets) - 1 else 0)
+        if not stretch_last:
+            row.addStretch(1)
+        return w
+
+    class InputRows:
+        """One input on the form (decision 0297): a menu, A path or A placeholder, before the path's own fields.
+        A path of a sequence or a movie on an input of one image has a Frame row under it. A placeholder has its
+        rows under it, as the A3 boards drew them and Houdini's node has them (decision 0290): Context (Current,
+        the session's, or Custom), Type, one menu per token of the type's name, Version, Frame (one image) or
+        Frames, Only files named, and Reads, what the farm finds for it now. The menus come from ShotGrid through
+        the farm (decision 0293), in the background; comfyfarm_inputs builds what the farm is sent."""
+
+        def __init__(self, panel, wf: dict, p: dict, path_widget, path_row):
+            self.panel, self.model, self.wf, self.p = panel, panel.model, wf, p
+            self.name, self.label = p["name"], p.get("label") or p["name"]
+            self.path = path_widget
+            self.key = f"last/{wf['name']}/{p['name']}"
+            self.alive = True                   # False once the form is rebuilt: late answers are dropped
+            self.form = None
+            self.answer: dict = {}              # the farm's last menus for this input
+            self._n = self._ln = 0              # the newest menus and lookup asked
+            self._items: list[dict] = []        # a Custom show's assets, sequences and shots
+            self._sequences: dict[str, str] = {}   # a Custom show's shots' sequences
+            self.tokens: dict = {}              # a token of the type's name -> its menu
+            self.template = ""
+            self.mandatory: list[str] = []      # the tokens the type's flow can't do without
+            saved = self._saved()
+            # The input's own row: the mode, then the path's fields, or a word on the placeholder.
+            self.mode_box = QtWidgets.QComboBox()
+            for m in CI.MODES:
+                self.mode_box.addItem(CI.MODE_LABELS[m], m)
+            self.mode_box.setAccessibleName(f"{self.label}: A path or A placeholder")
+            self.mode_box.setToolTip("A path: a file, a sequence or a movie. A placeholder: a publish, by its name, "
+                                     "which the farm looks up when you submit.")
+            self.path_host = QtWidgets.QWidget()
+            self.path_host.setLayout(path_row)
+            path_row.setContentsMargins(0, 0, 0, 0)
+            self.ph_note = QtWidgets.QLabel("<span style='color:#a3a9b0'>looked up by the farm when you submit</span>")
+            self.top = _hbox(self.mode_box, self.path_host, self.ph_note)
+            self.top.layout().setStretch(1, 1)
+            # A path of a sequence or a movie, on an input of one image: its Frame (decision 0296).
+            self.pframe_box = QtWidgets.QComboBox()
+            for f in CI.FRAMES:
+                self.pframe_box.addItem(CI.FRAME_LABELS[f], f)
+            self.pframe_num = QtWidgets.QSpinBox()
+            self.pframe_num.setRange(-999999, 999999)
+            self.pframe_num.setValue(1001)
+            self.pframe = _hbox(self.pframe_box, self.pframe_num)
+            self.pframe.setToolTip("The path is a sequence or a movie, and the input takes one image: which frame")
+            # A placeholder's rows, in a block of their own under the input.
+            self.block = QtWidgets.QWidget()
+            self.inner = QtWidgets.QFormLayout(self.block)
+            self.inner.setContentsMargins(18, 0, 0, 4)
+            self.ctx_box = QtWidgets.QComboBox()
+            for c in CI.CONTEXTS:
+                self.ctx_box.addItem(CI.CONTEXT_LABELS[c], c)
+            self.ctx_box.setToolTip("Current: this session's shot or asset. Custom: a show and an asset, a sequence "
+                                    "or a shot of this input's own.")
+            self.current_label = QtWidgets.QLabel("")
+            self.current_label.setStyleSheet("QLabel { color: #a0a0a0; }")
+            self.show_box = _suggesting(QtWidgets.QComboBox())
+            self.show_box.lineEdit().setPlaceholderText("show")
+            self.show_box.setMinimumContentsLength(6)
+            self.entity_box = _suggesting(QtWidgets.QComboBox())
+            self.entity_box.lineEdit().setPlaceholderText("an asset, a sequence or a shot")
+            self.entity_box.setMinimumContentsLength(16)
+            self.entity_box.setAccessibleName(f"{self.label}: the context's asset, sequence or shot")
+            self.refresh_btn = QtWidgets.QToolButton()
+            self.refresh_btn.setText("↻")
+            self.refresh_btn.setToolTip("Ask ShotGrid again (something was just published)")
+            self.inner.addRow("Context", _hbox(self.ctx_box, self.current_label, self.show_box, self.entity_box,
+                                               self.refresh_btn))
+            self.type_box = _suggesting(QtWidgets.QComboBox())
+            self.type_box.lineEdit().setPlaceholderText("the publish's type")
+            self.type_box.setMinimumContentsLength(16)
+            self.inner.addRow("Type", self.type_box)
+            self.name_box = _suggesting(QtWidgets.QComboBox())   # a type the flows don't name: its whole name
+            self.name_box.setMinimumContentsLength(24)
+            self.inner.addRow("Publish", self.name_box)
+            self.version_box = QtWidgets.QComboBox()
+            self.version_box.setMinimumContentsLength(24)
+            self.inner.addRow("Version", self.version_box)
+            self.frame_box = QtWidgets.QComboBox()
+            for f in CI.FRAMES:
+                self.frame_box.addItem(CI.FRAME_LABELS[f], f)
+            self.frame_num = QtWidgets.QSpinBox()
+            self.frame_num.setRange(-999999, 999999)
+            self.frame_num.setValue(1001)
+            self.frame_row = _hbox(self.frame_box, self.frame_num)
+            self.inner.addRow("Frame", self.frame_row)
+            self.frames_edit = QtWidgets.QLineEdit()
+            self.frames_edit.setPlaceholderText("all its frames" if not CI.is_cache(p) else "the frames its file says")
+            self.frames_edit.setToolTip("The first and the last frame, 1001-1100. Empty: all of them.")
+            self.inner.addRow("Frames", self.frames_edit)
+            self.file_edit = QtWidgets.QLineEdit()
+            self.file_edit.setPlaceholderText("any")
+            self.file_edit.setToolTip("Part of a file's name, when the publish has several (a pass, a layer)")
+            self.inner.addRow("Only files named", self.file_edit)
+            self.reads_label = QtWidgets.QLabel("")
+            self.reads_label.setWordWrap(True)
+            self.reads_label.setTextFormat(QtCore.Qt.RichText)
+            self.reads_label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            self.inner.addRow("Reads", self.reads_label)
+            self.ask_timer = QtCore.QTimer(self.block)
+            self.ask_timer.setSingleShot(True)
+            self.ask_timer.timeout.connect(lambda: self._ask(False))
+            self.look_timer = QtCore.QTimer(self.block)
+            self.look_timer.setSingleShot(True)
+            self.look_timer.timeout.connect(lambda: self._look(False))
+            self._restore(saved)
+            self.mode_box.currentIndexChanged.connect(lambda *_: self._mode_changed())
+            self.ctx_box.currentIndexChanged.connect(lambda *_: self._context_changed())
+            self.show_box.activated.connect(lambda *_: self._show_changed())
+            self.show_box.lineEdit().editingFinished.connect(self._show_changed)
+            self.entity_box.activated.connect(lambda *_: self._changed(ask=True))
+            self.entity_box.lineEdit().editingFinished.connect(lambda: self._changed(ask=True))
+            self.type_box.activated.connect(lambda *_: self._type_changed())
+            self.type_box.lineEdit().editingFinished.connect(self._type_changed)
+            self.name_box.activated.connect(lambda *_: self._changed(ask=True))
+            self.name_box.lineEdit().editingFinished.connect(lambda: self._changed(ask=True))
+            self.version_box.activated.connect(lambda *_: self._changed())
+            self.frame_box.currentIndexChanged.connect(lambda *_: self._frame_changed())
+            self.frame_num.valueChanged.connect(lambda *_: self._changed())
+            self.frames_edit.editingFinished.connect(self._changed)
+            self.file_edit.editingFinished.connect(self._changed)
+            self.refresh_btn.clicked.connect(lambda *_: (self._load_shows(True), self._ask(True)))
+            self.pframe_box.currentIndexChanged.connect(lambda *_: self._path_changed())
+            self.pframe_num.valueChanged.connect(lambda *_: self.panel._schedule_plan())
+            self.path.textChanged.connect(lambda *_: self._path_changed())
+
+        # ---- on the form
+        def add_to(self, form, label: str):
+            """The input's rows, in the panel's form: its own, its Frame, its placeholder's block."""
+            self.form = form
+            form.addRow(label, self.top)
+            form.addRow("Frame", self.pframe)
+            form.addRow(self.block)
+            self._mode_changed(first=True)
+
+        def mode(self) -> str:
+            return self.mode_box.currentData() or "path"
+
+        def value(self) -> str:
+            """What the farm is sent for this input: the path (with its frame), or the placeholder's reference.
+            CI.InputError when the placeholder doesn't name a publish yet."""
+            if self.mode() == "path":
+                frame = self.pframe_box.currentData() if CI.wants_frame(self.p, self.path.text()) else None
+                return CI.path_value(self.path.text(), frame, self.pframe_num.value())
+            if not self._type() and not self.p.get("required"):
+                return ""                        # an optional input left as it was: none
+            return CI.reference(self.values(), PanelModel.rdo_context(), self.label, self.p)
+
+        def values(self) -> dict:
+            """The placeholder's rows, as comfyfarm_inputs.reference reads them (and the panel keeps them)."""
+            entity = self.entity_box.currentText().strip()
+            kind = PanelModel.kind_of(self._items, entity, self._saved_kind) or self._saved_kind or "shot"
+            version = self.version_box.currentData()
+            return {"mode": self.mode(), "ctx": self.ctx_box.currentData(), "show": self.show_box.currentText().strip(),
+                    "kind": kind, "entity": entity, "sequence": self._sequences.get(entity, ""),
+                    "type": self._type(), "template": self.template, "mandatory": list(self.mandatory),
+                    "tokens": {t: b.currentText().strip() for t, b in self.tokens.items()},
+                    "name": self.name_box.currentText().strip(),
+                    "version": version if version is not None else "latest",
+                    "frame": self.frame_box.currentData(), "number": self.frame_num.value(),
+                    "frames": self.frames_edit.text().strip(), "file": self.file_edit.text().strip()}
+
+        def close(self):
+            self.alive = False
+            self.ask_timer.stop()
+            self.look_timer.stop()
+
+        # ---- kept between sessions
+        def _saved(self) -> dict:
+            try:
+                return json.loads(str(self.panel.settings.value(self.key + "/input") or "{}"))
+            except ValueError:
+                return {}
+
+        def _keep(self):
+            values = self.values()
+            values["version"] = values["version"] if values["version"] in CI.RULES else int(values["version"])
+            self.panel.settings.setValue(self.key + "/input", json.dumps(values))
+
+        def _restore(self, saved: dict):
+            mode = CI.start_mode(saved.get("mode"), getattr(host, "DEFAULT_INPUT", None))
+            self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(mode)))
+            self.ctx_box.setCurrentIndex(max(0, self.ctx_box.findData(saved.get("ctx") or "current")))
+            self.show_box.setEditText(saved.get("show") or PanelModel.rdo_context().get("show") or "")
+            self.entity_box.setEditText(saved.get("entity") or "")
+            self._saved_kind = saved.get("kind") or ""
+            self.type_box.setEditText(saved.get("type") or "")
+            self.name_box.setEditText(saved.get("name") or "")
+            # The type's tokens as they were, before the farm's menus come: the form can be sent straight away.
+            self._saved_tokens = dict(saved.get("tokens") or {})
+            self._tokens_type = saved.get("type") or ""
+            self._set_tokens(CI.tokens_of(saved.get("template")), self._saved_tokens)
+            self.template = saved.get("template") or ""
+            self.mandatory = list(saved.get("mandatory") or [])
+            self._saved_version = saved.get("version") or "latest"
+            self._set_versions(None)
+            self.frame_box.setCurrentIndex(max(0, self.frame_box.findData(saved.get("frame") or "first")))
+            self.frame_num.setValue(int(saved.get("number") or 1001))
+            frames = saved.get("frames") or ""
+            if not frames and CI.is_cache(self.p) and getattr(host, "frame_range", None) is not None:
+                try:
+                    first, last = host.frame_range()          # a cache's frames: the scene's, as Houdini's node
+                    frames = f"{int(first)}-{int(last)}"
+                except Exception:  # noqa: BLE001  a DCC that can't say: left empty
+                    frames = ""
+            self.frames_edit.setText(frames)
+            self.file_edit.setText(saved.get("file") or "")
+
+        # ---- what changed
+        def _mode_changed(self, first: bool = False):
+            ph = self.mode() == "publish"
+            self.path_host.setVisible(not ph)
+            self.ph_note.setVisible(ph)
+            self.block.setVisible(ph)
+            self._path_changed(plan=not first)
+            if ph:
+                self._context_changed(first=first)
+            if not first:
+                self._keep()
+
+        def _path_changed(self, plan: bool = True):
+            if self.form is not None:
+                _row_visible(self.form, self.pframe, self.mode() == "path" and CI.wants_frame(self.p, self.path.text()))
+            self.pframe_num.setVisible(self.pframe_box.currentData() == "number")
+            if plan:
+                self.panel._schedule_plan()
+
+        def _context_changed(self, first: bool = False):
+            custom = self.ctx_box.currentData() == "custom"
+            self.current_label.setVisible(not custom)
+            for w in (self.show_box, self.entity_box):
+                w.setVisible(custom)
+            words = CI.current_words(PanelModel.rdo_context())
+            self.current_label.setText(CI.context_text(words) or "this session has no shot or asset")
+            one = CI.one_image(self.p)
+            _row_visible(self.inner, self.frame_row, one)
+            _row_visible(self.inner, self.frames_edit, not one)
+            self.frame_num.setVisible(self.frame_box.currentData() == "number")
+            _row_visible(self.inner, self.name_box, not self.template)
+            if custom:
+                self._load_shows(False)
+            self._changed(ask=True, keep=not first)
+
+        def _show_changed(self):
+            self._load_entities(self.show_box.currentText().strip(), False)
+            self._changed(ask=True)
+
+        def _type_changed(self):
+            # Another type: its own tokens, which start empty (the menus fill what only one value fits).
+            if self._type() != self._tokens_type:
+                self._saved_tokens = {}
+                self._tokens_type = self._type()
+                self._set_tokens([], {})
+            self._changed(ask=True)
+
+        def _frame_changed(self):
+            self.frame_num.setVisible(self.frame_box.currentData() == "number")
+            self._changed()
+
+        def _changed(self, ask: bool = False, keep: bool = True):
+            if not self.alive:
+                return
+            if ask:
+                self.ask_timer.start(250)
+            self.look_timer.start(700)
+            if keep:
+                self._keep()
+            self.panel._schedule_plan()
+
+        def _type(self) -> str:
+            text = self.type_box.currentText().strip()
+            return text.split()[0] if text else ""
+
+        # ---- the menus, from ShotGrid through the farm
+        def _where(self) -> tuple[str, str, str]:
+            """(show, kind, name) the menus are asked of, ('', '', '') when the context names none yet."""
+            if self.ctx_box.currentData() == "custom":
+                v = self.values()
+                return (v["show"], v["kind"], v["entity"]) if v["show"] and v["entity"] else ("", "", "")
+            words = CI.current_words(PanelModel.rdo_context())
+            kind, name = CI.entity_of(words)
+            return (words.get("project", ""), kind, name) if kind else ("", "", "")
+
+        def _ask(self, refresh: bool):
+            if not self.alive or self.mode() != "publish":
+                return
+            show, kind, entity = self._where()
+            if not show:
+                self._say("Pick the context's show and its asset, sequence or shot." if
+                          self.ctx_box.currentData() == "custom" else
+                          "This session has no shot or asset: give the input a Custom context.", False)
+                return
+            type_ = self._type()
+            picked = {t: b.currentText().strip() for t, b in self.tokens.items() if b.currentText().strip()}
+            self._n += 1
+            n = self._n
+
+            def done(answer, error):
+                if not self.alive or n != self._n:
+                    return
+                self._fill(answer if not error else {"types": [], "why": str(error)})
+            self.panel._async(lambda: self.model.published(show, kind, entity, type_ or None, picked, refresh), done)
+
+        def _fill(self, answer: dict):
+            self.answer = answer
+            if answer.get("why"):
+                self._say(answer["why"], False)
+            self._set_items(self.type_box, CI.type_items(answer))
+            if answer.get("type") and answer["type"] == self._type():
+                template = answer.get("template") or ""
+                tokens = list(answer.get("tokens") or []) if template else []
+                if tokens != list(self.tokens) or template != self.template:
+                    keep = {t: b.currentText().strip() for t, b in self.tokens.items()} or self._saved_tokens
+                    self._set_tokens(tokens, keep)
+                    self.template = template
+                self._tokens_type = answer["type"]
+                self.mandatory = list(answer.get("mandatory") or [])
+                for t, box in self.tokens.items():
+                    _set_items(box, (answer.get("menus") or {}).get(t) or [])
+                    fits = (answer.get("picked") or {}).get(t)
+                    if fits and not box.currentText().strip():
+                        box.setEditText(fits)          # the one value that fits once the others are picked
+                names = [x["name"] for x in answer.get("publishes") or []] + list(answer.get("others") or [])
+                _set_items(self.name_box, names)
+                _row_visible(self.inner, self.name_box, not template)
+                self._set_versions(answer.get("publish"))
+            self._keep()
+            self.look_timer.start(100)
+
+        @staticmethod
+        def _set_items(box, items: list[tuple[str, str]]):
+            """A menu of (text, value), keeping what's typed."""
+            text = box.currentText()
+            box.blockSignals(True)
+            box.clear()
+            for label, value in items:
+                box.addItem(label, value)
+            at = box.findData(text.split()[0]) if text.strip() else -1
+            if at >= 0:
+                box.setCurrentIndex(at)
+                box.setEditText(text.split()[0])
+            else:
+                box.setEditText(text)
+            box.blockSignals(False)
+
+        def _set_tokens(self, tokens: list[str], values: dict):
+            """One menu per token of the type's name, after Type, in the template's order."""
+            for box in self.tokens.values():
+                self.inner.removeRow(box)
+            self.tokens = {}
+            at = self.inner.getWidgetPosition(self.type_box)[0] + 1
+            for i, t in enumerate(tokens):
+                box = _suggesting(QtWidgets.QComboBox())
+                box.setMinimumContentsLength(16)
+                box.lineEdit().setPlaceholderText(CI.default_token(t))
+                box.setEditText(values.get(t) or "")
+                box.setAccessibleName(f"{self.label}: {t}")
+                box.activated.connect(lambda *_: self._changed(ask=True))
+                box.lineEdit().editingFinished.connect(lambda: self._changed(ask=True))
+                self.inner.insertRow(at + i, t, box)
+                self.tokens[t] = box
+            if not tokens:
+                self.template = ""
+
+        def _set_versions(self, publish: dict | None):
+            """Version: Latest and Latest approved with what each takes now, then the publish's versions."""
+            want = self.version_box.currentData()
+            want = self._saved_version if want is None else want
+            self.version_box.blockSignals(True)
+            self.version_box.clear()
+            items = CI.version_items(publish)
+            if isinstance(want, int) and not any(v == want for _, v in items):
+                items.append((CI.version_text(want), want))     # kept: a version the menus don't list
+            for label, value in items:
+                self.version_box.addItem(label, value)
+            self.version_box.setCurrentIndex(max(0, self.version_box.findData(want)))
+            self.version_box.blockSignals(False)
+
+        # ---- a Custom context's show and name
+        def _load_shows(self, refresh: bool):
+            def done(data, error):
+                if self.alive and not error:
+                    _set_items(self.show_box, [x["code"] for x in data.get("projects") or []])
+                    self._load_entities(self.show_box.currentText().strip(), refresh)
+            self.panel._async(lambda: self.model.sg_projects(refresh), done)
+
+        def _load_entities(self, show: str, refresh: bool):
+            if not show:
+                return
+
+            def done(data, error):
+                if not self.alive or error or self.show_box.currentText().strip() != show:
+                    return
+                self._items = PanelModel.entity_items(data)
+                self._sequences = {x["code"]: x.get("sequence") or "" for x in data.get("shots") or []}
+                text = self.entity_box.currentText()
+                self.entity_box.blockSignals(True)
+                self.entity_box.clear()
+                for x in self._items:
+                    self.entity_box.addItem(_kind_icon(x["kind"]), x["code"], x["kind"])
+                    self.entity_box.setItemData(self.entity_box.count() - 1, x["what"], QtCore.Qt.ToolTipRole)
+                self.entity_box.setEditText(text)
+                self.entity_box.blockSignals(False)
+            self.panel._async(lambda: self.model.sg_entities(show, refresh), done)
+
+        # ---- Reads: what the farm finds now
+        def _look(self, refresh: bool):
+            if not self.alive or self.mode() != "publish":
+                return
+            try:
+                ref = self.value()
+            except CI.InputError as e:
+                self._say(str(e), None)
+                return
+            self._ln += 1
+            n = self._ln
+            self._say("Looking it up…", None)
+
+            def done(answer, error):
+                if not self.alive or n != self._ln:
+                    return
+                text, ok = CI.reads_text(answer if not error else {"ok": False, "why": str(error)})
+                self._say(text, ok)
+            self.panel._async(lambda: self.model.lookup(self.wf["name"], self.name, ref, refresh), done)
+
+        def _say(self, text: str, ok):
+            """Reads: green when the farm found it, orange when it says why not, grey while it is asked."""
+            color = "#93d6a6" if ok else ("#e0a24a" if ok is False else "#a3a9b0")
+            self.reads_label.setText(f"<span style='color:{color}'>{html.escape(text)}</span>" if text else "")
+
+
     class ComfyFarmPanel(QtWidgets.QWidget):
         instances: list = []
 
@@ -1112,6 +1589,8 @@ if QtWidgets is not None:
             self.relay = _Relay(self)
             self.relay.finished.connect(self._deliver, QtCore.Qt.QueuedConnection)
             self.fields: dict[str, tuple[dict, object]] = {}
+            self.inputs: dict[str, InputRows] = {}     # the inputs that can be A path or A placeholder (0297)
+            self._input_errors: list[str] = []         # why a placeholder names no publish yet, from _raw()
             self.name_edit = None
             self._jobs: dict[str, dict] = {}       # shown in the table, by id
             self._selected_node: tuple[str, str] | None = None   # (node, input) from "From selected"
@@ -1492,6 +1971,9 @@ if QtWidgets is not None:
         def _workflow_changed(self, *_):
             wf = self._wf()
             keep = {p["type"]: w.text() for p, w in self.fields.values() if p["type"] in ("sequence", "output_folder")}
+            for entry in self.inputs.values():
+                entry.close()
+            self.inputs.clear()
             while self.form.rowCount():
                 self.form.removeRow(0)
             self.fields.clear()
@@ -1503,7 +1985,12 @@ if QtWidgets is not None:
             for p in wf["params"]:
                 widget, row = self._field(wf, p)
                 label = p["label"] + (" *" if p.get("required") else "")
-                self.form.addRow(label, row)
+                if CI.can_be_placeholder(p) and isinstance(row, QtWidgets.QLayout):
+                    entry = InputRows(self, wf, p, widget, row)        # A path or A placeholder (decision 0297)
+                    entry.add_to(self.form, label)
+                    self.inputs[p["name"]] = entry
+                else:
+                    self.form.addRow(label, row)
                 if p.get("help"):
                     widget.setToolTip(p["help"])
                 self.fields[p["name"]] = (p, widget)
@@ -1677,6 +2164,9 @@ if QtWidgets is not None:
                 label = next((i.get("label") or i["name"] for i in PanelModel.inputs(wf) if i["name"] == seq), "the input")
                 self._message(host.selection_hint(label), True)
                 return
+            if seq in self.inputs and self.inputs[seq].mode() != "path":
+                entry = self.inputs[seq]
+                entry.mode_box.setCurrentIndex(entry.mode_box.findData("path"))
             self.fields[seq][1].setText(found[0][1])
             if seq == PanelModel.sequence_param(wf):
                 self._selected_node = found[0]          # the result goes next to the primary's node
@@ -1684,9 +2174,17 @@ if QtWidgets is not None:
                 self._message(f"{len(found)} nodes selected: used {found[0][0]}.")
 
         def _raw(self) -> dict:
-            raw = {}
+            """The form's values as the farm takes them. An input that is A placeholder is its reference; one that
+            names no publish yet is left empty, and why is in self._input_errors."""
+            raw, self._input_errors = {}, []
             for name, (p, w) in self.fields.items():
-                if p["type"] == "bool":
+                if name in self.inputs:
+                    try:
+                        raw[name] = self.inputs[name].value()
+                    except CI.InputError as e:
+                        raw[name] = ""
+                        self._input_errors.append(str(e))
+                elif p["type"] == "bool":
                     raw[name] = w.isChecked()
                 elif p["type"] == "choice":
                     raw[name] = w.currentText()
@@ -1709,7 +2207,7 @@ if QtWidgets is not None:
                 return
             raw = self._raw()
             seq = PanelModel.sequence_param(wf)
-            waits = PanelModel.waiting_for(wf, raw)
+            waits = self._input_errors[0] if self._input_errors else PanelModel.waiting_for(wf, raw)
             if (seq and not raw.get(seq, "").strip()) or waits:
                 self._plan_seq += 1          # an answer still on its way is for the form as it was
                 self.dest_label.setText(f"<span style='color:#a3a9b0'>{html.escape(waits)}</span>" if waits else "")
@@ -1742,6 +2240,9 @@ if QtWidgets is not None:
             if not wf:
                 return
             raw, name = self._raw(), self.name_edit.text().strip() if self.name_edit else ""
+            if self._input_errors:
+                self._message(self._input_errors[0], True)
+                return
             seq = PanelModel.sequence_param(wf)
             node = self._selected_node[0] if self._selected_node and seq and \
                 raw.get(seq, "").strip() == self._selected_node[1] else None

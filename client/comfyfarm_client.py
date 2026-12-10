@@ -344,6 +344,27 @@ def shotgrid_versions(ids) -> dict:
 
 
 # Publish templates: scope is a workflow's name, or "_global" (every workflow, after its own).
+def shotgrid_published(show: str, entity: str, kind: str = "shot", type: str | None = None,
+                       tokens: dict | None = None, name: str | None = None, refresh: bool = False) -> dict:
+    """A placeholder's menus (decision 0293): the publish types a shot, asset or sequence has, and with `type`
+    one menu per token of its name, cascading from the `tokens` picked, and the versions of the publish they name:
+    {types, template, tokens, menus, picked, name, missing, publishes, others, publish, why}."""
+    q = {"show": show, "entity": entity, "kind": kind}
+    q.update({k: v for k, v in (("type", type), ("name", name)) if v})
+    if tokens:
+        q["tokens"] = json.dumps(tokens)
+    if refresh:
+        q["refresh"] = "true"
+    return _request("GET", "/api/v1/shotgrid/published?" + urllib.parse.urlencode(q))
+
+
+def placeholder_lookup(workflow: str, param: str, reference: str, refresh: bool = False) -> dict:
+    """A placeholder on a workflow's input, looked up as a submit would (decision 0295): {"ok": true, "source":
+    {frames, type, name, version, status, where}} or {"ok": false, "why"}."""
+    return _request("POST", "/api/v1/placeholders/lookup", {"workflow": workflow, "param": param,
+                                                            "reference": reference, "refresh": refresh}, timeout=180)
+
+
 def publish_templates() -> dict:
     """Every scope's templates: {"scopes": [{scope, label, templates: [{name, key, usable, why,
     saved_by, saved_at, versions}]}], "why"}."""

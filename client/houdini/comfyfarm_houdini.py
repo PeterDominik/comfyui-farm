@@ -35,6 +35,7 @@ SELECT_TIP = "render ROP's output (or a Fetch's, or a File COP's file)"
 # "From selected" on an input that takes geometry, a cache or a camera (decision 0275).
 FILE_TIP = ("Export the selected SOP, geo object, camera or LOP as USD, into a comfyfarm folder beside the scene, "
             "and use that file")
+DEFAULT_INPUT = "publish"     # an input starts as A placeholder, as on the AI Farm node (decision 0297)
 
 IMAGE_EXTENSIONS = (".exr", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".dpx", ".hdr", ".pic", ".tga", ".bmp")
 MOVIE_EXTENSIONS = (".mov", ".mp4", ".m4v", ".mxf")
@@ -163,6 +164,12 @@ def _frame_range(node) -> tuple[int, int]:
         first, last = f.eval()[:2]
         return int(first), int(last)
     first, last = hou.playbar.frameRange()
+    return int(first), int(last)
+
+
+def frame_range() -> tuple[int, int]:
+    """The playbar's frames: a cache placeholder's Frames start as them, as the AI Farm node's (decision 0291)."""
+    first, last = _hou().playbar.frameRange()
     return int(first), int(last)
 
 
