@@ -1043,6 +1043,33 @@ without the WebP image plugin (Houdini's) asks for them as PNGs (`?format=png`, 
 `thumbnail(name, fmt="png")`); the manager makes those with OpenImageIO. With a farm too old for the
 menus, the panel lists the workflows plainly, as before. Houdini's panel is the same.
 
+**Every input is A path or A placeholder** (decision 0297), as on Houdini's node: a menu before
+each input that takes images, geometry, a cache or a camera. Nuke starts each input as A path,
+Houdini's panel as A placeholder; the panel remembers each input's choice and rows per workflow.
+
+- **A path** is a file, a sequence or a movie, typed, browsed or From selected. On an input of one
+  image (a Reference image) given a sequence or a movie, a **Frame** row picks First, Middle, Last
+  or a number, sent after the path (`…/ref.%04d.exr middle`, decision 0296).
+- **A placeholder** names a publish, which the farm looks up when the job is submitted (decision
+  0295). Its rows, under the input:
+
+  | Row | What it is |
+  |---|---|
+  | Context | Current: the session's shot or asset (`RDO_CURRENT_*`), greyed. Custom: a show, then an asset, a sequence or a shot from ShotGrid's lists, this input's own |
+  | Type | the context's publish types, with how many publishes of each |
+  | one row per token | the type's naming template, as PlaceholderRdo has it (decision 0293): `{element}.{colorspace}.{distortion}.{variant}` for a plate. Each menu lists what the context has published, given the tokens before it, and a token that only one value fits is filled in. A token left empty is its default (`defVariant`), but the flow's mandatory ones. A type no flow names has one Publish menu |
+  | Version | Latest or Latest approved (each with the version it takes now), or a version, with its status and who published it |
+  | Frame / Frames | an input of one image: First, Middle, Last or a number. The others: the frames to use, empty for all; a cache's start as the script's (Nuke) or the playbar's (Houdini) |
+  | Only files named | part of a file's name, when the publish has several |
+  | Reads | what the farm finds for it now: *✓ plate mp01.acescg.undistorted.main v012 (approved) · 1001-1084 (84 frames)*, or why not |
+
+  The menus come from ShotGrid through the farm, in the background, and are kept for the session
+  (↻ asks again). The form sends the farm the reference (`publish: project=drb3 sequence=306025
+  shot=306025_0430 type=plate name=mp01.acescg.undistorted.main version=approved`), and the job
+  keeps the version the farm found then. A placeholder that names no publish yet says why in the
+  destination line, and Submit refuses with the same words. The farm needs `shotgrid.placeholders`
+  and `publish.lookup` switched on (*A placeholder's menus*, *Placeholders at submit*).
+
 **Create placeholders** (next to *Create node*, also *AI Farm ▸ Create placeholders…*) adds
 the Read nodes a publish template is built on, named as publishing expects for the chosen
 workflow: `Placeholder_Input_<input>` for each image input (reading what the form has for it,
