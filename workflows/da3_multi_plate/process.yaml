@@ -1,0 +1,185 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml" and "Workflow manifests" in README.md.
+#
+# Every node is named with its class_type too, so a re-export that renumbers nodes fails
+# `python -m comfyfarm check` instead of writing into the wrong node.
+#
+# Depth Anything 3 on several plates at once (decision 0292): da3_shot_camera's graph with two
+# to four plates joined into the one multi-view run. DA3 takes any number of views and solves
+# every view's camera in one world, so plates of the same place shot from other cameras (a
+# witness camera, another take, the reverse angle) help one another and come back lined up.
+# Written by Claude for Peter from ComfyUI 0.46.4's DA3 nodes, not exported. Keep it on rnd
+# (policy.example.yaml's spikes-on-rnd) until its gate: two plates of one set come back with
+# cameras that sit where they were and a cloud that is one set, not two.
+
+id: da3_multi_plate
+label: Depth Anything 3 on several plates
+description: >
+  Depth Anything 3 takes two to four plates of the same place at once and solves all their
+  cameras in one world, in metres: a camera for each plate as a USD with a Nuke Camera2 beside
+  it, keyed on that plate's frames; one point cloud of all the plates as a PLY; plate A's mesh
+  frame as a USD mesh with its colours; and plate A's depth as 32-bit float EXRs. All in the
+  studio's scene unit and lined up. The plates need not share a camera, a lens or a size.
+tag: da3plates                  # in the output file names: <source>.da3plates_vNNN.<frame>.exr, .camera_a.usd, ...
+task: utility                   # in the menus: ComfyUI Local > Utility > Depth Anything 3 on several plates
+# Plates are scaled down to 1920 on their longer side first, by the farm (decision 0072).
+work_resolution: 1920
+publish: false                  # until its gate, and the Houdini publish of step 6
+shotgrid: false                 # nor offered on ShotGrid Versions
+
+# The same two weights as da3_shot_camera, both Apache-2.0 (decisions 0044, 0070). The DA3
+# model that gives metres and a camera at once (Nested) is CC BY-NC and never used.
+models:
+  - {file: depth_anything_3_base.safetensors, licence: apache-2.0}
+  - {file: depth_anything_3_metric_large.safetensors, licence: apache-2.0}
+
+params:
+  # All the plates go to the GPU in one pass, so a run is held to 300 frames of them together
+  # (AI Farm Join Plates says so when there are more).
+  input:
+    type: input
+    takes: images
+    label: Plate A
+    required: true
+    primary: true
+    frames: {max: 300}
+    help: >
+      The main plate: it names the outputs, its depth is written as EXRs and its frame is the
+      mesh. A sequence with frame pattern and range, e.g. /rdo/shows/rnd/.../<shot>.plate.%04d.exr
+      1001-1100, or a .mov/.mp4. Every plate is scaled to fit plate A's size. Up to 300 frames
+      for all the plates together: start short (50 each) and go up.
+
+  plate_b:
+    type: input
+    takes: images
+    label: Plate B
+    required: true
+    frames: {max: 300}
+    help: >
+      Another plate of the same place: another camera, take or angle. The more they see of the
+      same things, the better they line up. A sequence with its range, or a .mov/.mp4.
+
+  plate_c:
+    type: input
+    takes: images
+    label: Plate C
+    required: false
+    frames: {max: 300}
+    help: A third plate of the same place, if there is one.
+
+  plate_d:
+    type: input
+    takes: images
+    label: Plate D
+    required: false
+    frames: {max: 300}
+    help: A fourth plate of the same place, if there is one.
+
+  resolution:
+    type: int
+    label: Working size
+    default: 504
+    min: 280
+    max: 1008
+    multiple_of: 14
+    help: >
+      The longer side DA3 sees each frame at, a multiple of 14. 504 is what it was trained
+      at; more is sharper and takes far more GPU memory, since every frame attends to every
+      other.
+
+  pose_method:
+    type: choice
+    label: Camera from
+    choices: [cam_dec, ray_pose]
+    default: cam_dec
+    help: >
+      How DA3 works out the cameras: cam_dec (its camera decoder, learned) or ray_pose (from its
+      3D rays). Try the other if a camera's lens or path looks wrong.
+
+  mesh_frame:
+    type: int
+    label: Mesh frame
+    default: 0
+    min: 0
+    max: 9999999
+    help: >
+      Plate A's frame the mesh is made of, by its number (1042). 0 is its middle frame.
+
+  samples:
+    type: int
+    label: Sampled frames
+    default: 16
+    min: 2
+    max: 64
+    help: >
+      How many frames, shared among the plates by their length, the scale is measured on and
+      the point cloud is made of. Each adds about a second.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Frames go into a folder named after plate A's shot inside this one, as
+      <source>.da3plates_vNNN.<frame>.exr, with <source>.da3plates_vNNN.camera_a.usd (and .nk),
+      camera_b and so on, .cloud.ply and .mesh.usd beside them. Leave empty for the show's
+      renders folder. Never inside .published.
+
+writes:
+  # Plate A's depth, in the studio's scene unit along the lens axis, renamed to its frame numbers.
+  frames: {ext: exr}
+  preview: false
+  # A camera for each plate given, one cloud and plate A's mesh (decisions 0269, 0271, 0292):
+  # the graph leaves the farm's arrays in metres and the farm's adapter writes the files.
+  geometry:
+    camera_a: {role: camera, ext: usd, also: [nk], adapt: {from: arrays}}
+    camera_b: {role: camera, ext: usd, also: [nk], adapt: {from: arrays}}
+    camera_c: {role: camera, ext: usd, also: [nk], adapt: {from: arrays}, required: false}
+    camera_d: {role: camera, ext: usd, also: [nk], adapt: {from: arrays}, required: false}
+    cloud: {role: points, ext: ply, adapt: {from: arrays}}
+    mesh: {role: mesh, ext: usd, adapt: {from: arrays}}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # da3_shot_camera's graph (read its notes: fp32 weights, the depth head 8 frames at a time,
+  # Metric-Large at the same working size for the metres), with the plates joined first:
+  # AI Farm Join Plates (node 120) puts plates B to D on plate A's canvas, scaled to fit and
+  # centred, so one lens sees them all. AI Farm Sample Plates (121) picks frames of every plate;
+  # AI Farm DA3 Plates Metres (122) leaves out the black around a plate; AI Farm Plate Frames
+  # (123) takes plate A's depth back out for the EXRs; AI Farm Save DA3 Plates (124) leaves a
+  # camera a plate, the cloud and the mesh.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "97", class: ComfyFarmLoadImages}                 # plate A
+    plate_b:
+      loader: {node: "98", class: ComfyFarmLoadImages}
+    plate_c:
+      loader: {node: "99", class: ComfyFarmLoadImages}
+    plate_d:
+      loader: {node: "100", class: ComfyFarmLoadImages}
+    resolution:
+      targets:
+        - {node: "93", input: resolution, class: DA3Inference}
+        - {node: "114", input: resolution, class: DA3Inference}
+        - {node: "124", input: resolution, class: ComfyFarmSaveDA3Plates}
+    pose_method:
+      targets:
+        - {node: "93", input: mode.pose_method, class: DA3Inference}
+    mesh_frame:
+      targets:
+        - {node: "121", input: mesh_frame, class: ComfyFarmSamplePlates}
+        - {node: "124", input: mesh_frame, class: ComfyFarmSaveDA3Plates}
+    samples:
+      targets:
+        - {node: "121", input: count, class: ComfyFarmSamplePlates}
+
+  outputs:
+    frames: {node: "108", class: ComfyFarmSaveImage, path_input: output_path, prefix_input: filename_prefix}
+    geometry:
+      node: "124"
+      class: ComfyFarmSaveDA3Plates
+      path_input: output_path
+      prefix_input: filename_prefix
+      scene_unit: {node: "122", class: ComfyFarmDA3PlatesMetres, input: scene_unit}

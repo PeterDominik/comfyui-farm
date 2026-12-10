@@ -28,7 +28,7 @@ client = importlib.import_module("comfyfarm_client")
 # The farm's own definitions. fal.ai's are more each time one is reviewed in (decision 0065): the
 # tests check them all alike, so a new one needs no test changed.
 TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures",
-            "da3_shot_camera": "utility", "depth_anything3_normalized": "utility",
+            "da3_shot_camera": "utility", "da3_multi_plate": "utility", "depth_anything3_normalized": "utility",
             "depth_anything3_raw": "utility", "multimatte": "masking", "birefnet_ll": "masking",
             "flux2_klein_edit": "image-edit", "geo_adapt_test": "tests", "geo_read_test": "tests",
             "geo_test": "tests", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
@@ -323,6 +323,7 @@ class TreeTests(unittest.TestCase):
             ("ComfyUI Local", "Textures", "chord_pbr"),
             ("ComfyUI Local", "Utility", "da3_shot_camera"),
             ("ComfyUI Local", "Utility", "depth_anything3_normalized"), ("ComfyUI Local", "Utility", "depth_anything3_raw"),
+            ("ComfyUI Local", "Utility", "da3_multi_plate"),
             ("Python Local", "Simulation", "nedo_cloth")])           # the farm's tests are hidden (0054)
         # fal.ai's last (its order: 30), each under its task: as many as are reviewed in.
         self.assertEqual(sorted(fal), sorted(("fal.ai", cat.tasks[wf.task].label, n) for n, wf in reg.workflows.items()
