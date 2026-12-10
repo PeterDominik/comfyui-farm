@@ -22,6 +22,8 @@ from .load_images import ComfyFarmLoadImage, ComfyFarmLoadImages  # noqa: E402
 from .pro_alpha import ComfyFarmProAlpha, ComfyFarmProAlphaPick  # noqa: E402
 from .da3_chunks import ComfyFarmDA3HeadChunks  # noqa: E402
 from .da3_geometry import ComfyFarmDA3Metres, ComfyFarmSampleFrames, ComfyFarmSaveDA3Geometry  # noqa: E402
+from .da3_plates import (ComfyFarmDA3PlatesMetres, ComfyFarmJoinPlates, ComfyFarmPlateFrames,  # noqa: E402
+                         ComfyFarmSamplePlates, ComfyFarmSaveDA3Plates)
 from .save_image import ComfyFarmSaveImage  # noqa: E402
 
 VERSION = _farmnodes.version(_REPO)
@@ -31,7 +33,10 @@ NODE_CLASS_MAPPINGS = {"ComfyFarmLoadImage": ComfyFarmLoadImage, "ComfyFarmLoadI
                        "ComfyFarmSaveImage": ComfyFarmSaveImage, "ComfyFarmProAlpha": ComfyFarmProAlpha,
                        "ComfyFarmProAlphaPick": ComfyFarmProAlphaPick,
                        "ComfyFarmDA3HeadChunks": ComfyFarmDA3HeadChunks, "ComfyFarmSampleFrames": ComfyFarmSampleFrames,
-                       "ComfyFarmDA3Metres": ComfyFarmDA3Metres, "ComfyFarmSaveDA3Geometry": ComfyFarmSaveDA3Geometry}
+                       "ComfyFarmDA3Metres": ComfyFarmDA3Metres, "ComfyFarmSaveDA3Geometry": ComfyFarmSaveDA3Geometry,
+                       "ComfyFarmJoinPlates": ComfyFarmJoinPlates, "ComfyFarmSamplePlates": ComfyFarmSamplePlates,
+                       "ComfyFarmDA3PlatesMetres": ComfyFarmDA3PlatesMetres, "ComfyFarmPlateFrames": ComfyFarmPlateFrames,
+                       "ComfyFarmSaveDA3Plates": ComfyFarmSaveDA3Plates}
 NODE_DISPLAY_NAME_MAPPINGS = {"ComfyFarmLoadImage": "AI Farm Load Image", "ComfyFarmLoadImages": "AI Farm Load Images",
                               "ComfyFarmSaveImage": "AI Farm Save Image",
                               "ComfyFarmProAlpha": "AI Farm Pro Alpha (SAM3 subject)",
@@ -39,7 +44,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {"ComfyFarmLoadImage": "AI Farm Load Image", "Comfy
                               "ComfyFarmDA3HeadChunks": "AI Farm DA3 Head Chunks",
                               "ComfyFarmSampleFrames": "AI Farm Sample Frames",
                               "ComfyFarmDA3Metres": "AI Farm DA3 Metres",
-                              "ComfyFarmSaveDA3Geometry": "AI Farm Save DA3 Geometry"}
+                              "ComfyFarmSaveDA3Geometry": "AI Farm Save DA3 Geometry",
+                              "ComfyFarmJoinPlates": "AI Farm Join Plates",
+                              "ComfyFarmSamplePlates": "AI Farm Sample Plates",
+                              "ComfyFarmDA3PlatesMetres": "AI Farm DA3 Plates Metres",
+                              "ComfyFarmPlateFrames": "AI Farm Plate Frames",
+                              "ComfyFarmSaveDA3Plates": "AI Farm Save DA3 Plates"}
 for _cls in NODE_CLASS_MAPPINGS.values():
     _cls.DESCRIPTION = f"{(_cls.DESCRIPTION or '').strip()} {MARKER}".strip()
 

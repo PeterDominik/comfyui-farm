@@ -37,7 +37,7 @@ shows:
   - name: spikes-on-rnd
     shows: ["*"]
     except: [rnd]
-    deny: [da3_shot_camera]
+    deny: [da3_shot_camera, da3_multi_plate]
     reason: A spike, tried on rnd before it is offered to shows
 
   - name: example-no-video-generation
