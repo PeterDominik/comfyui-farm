@@ -1210,6 +1210,7 @@ a wire only says which jobs run first. The rows:
 | Publish | the publish's name. Its menu lists the ones of that type in its context; one that doesn't exist yet can be typed. Left empty with Version From the job above: whatever the slapcomp above publishes of that type in this submit (below) |
 | Version | **Latest** (versions still in progress, omitted or deleted are left out), **Latest Approved** (approved, pushed or final), **Manual** and a number, or **From the job above** (the version the job the node is wired after makes in this submit, below) |
 | Frame | for a workflow of one image: the first, middle or last frame, or a frame number |
+| Frames | for a cache input (NeDO's body): the frames the job uses of it, `1001-1100`, filled from the playbar when the node is made; a static cache has none of its own. Empty: the frames the cache's file says (decision 0291) |
 | Only files named | for a publish with several files: part of the name of the one to read. Empty: its only image sequence; for an input that is a file, its file of a kind the input takes (decision 0289) |
 | Reads | what the rule takes now, written by the node: `precomp env.primary.main.defPart in bri3 envBriarcliffSchool: Latest is v12 (apr) now.` |
 
