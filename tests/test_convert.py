@@ -321,6 +321,14 @@ class MovieTests(unittest.TestCase):
         with self.assertRaisesRegex(SequenceError, "doesn't exist"):
             resolve_input("/rdo/shows/raa/nope.mov", self.pc, ConvertConfig())
 
+    def test_a_movies_frame_named_by_where_it_is(self):
+        """Decision 0296: first, middle or last of the movie (1001-1010 here), or of the range before it."""
+        posix = "/rdo/shows/raa/.published/bpash/bpash_1545/edit/ref.mov"
+        for given, frame in (("first", 1001), ("middle", 1005), ("last", 1010), ("1003-1005 middle", 1004)):
+            seq = resolve_input(f"{posix} {given}", self.pc, ConvertConfig())
+            self.assertEqual((seq.kind, seq.first, seq.last, seq.frame_count), ("movie", frame, frame, 1), given)
+            self.assertEqual(seq.convert["index_first"], seq.convert["index_last"])
+
 
 if __name__ == "__main__":
     unittest.main()

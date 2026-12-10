@@ -285,6 +285,17 @@ publish:
   # A publish to a sequence makes ONE Version linked to the Sequence: --entities in the command
   # is replaced by this, with the sequence's name. Empty (the default): a sequence is refused.
   # sequence_flag: "--sequences"
+  # A placeholder on an input of a job from the Nuke panel or the dashboard (README: Placeholders at
+  # submit; decision 0295): looked up as the job is planned, with the farm's resolver run in the
+  # pipeline's rez environment, in the same kind of clean login shell. Off until on.
+  lookup:
+    enabled: false
+    # {tool} (comfyfarm/publish/resolver.py) {reference} {kind} {on} {show}, each shell-quoted:
+    # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez env rdo_publish_pipeline -- python {tool} --reference {reference} --kind {kind} --on {on} --no-flatten"
+    on: "the input's placeholder"   # where the artist changes it, as its messages say
+    timeout: 120             # seconds a lookup may take
+    cache_seconds: 30        # what a lookup found is used again this long (the Reads line, then submit)
+    workers: 4               # lookups at once
 
 # ShotGrid lookups for the publish fields (README, ShotGrid lookups): the active shows and
 # each show's sequences and shots as suggestions, and a check that a publish goes to a shot
@@ -348,3 +359,14 @@ shotgrid:
     hold_status: hld         # what Hold sets on the Automate
     admins: []               # logins that may change anyone's; others only their own
     timeout: 300
+  # A placeholder's menus (README: A placeholder's menus; decision 0293): the publish types a shot,
+  # asset or sequence has, and one menu per token of the type's name, from the pipeline's published
+  # files (TankPublishedFile on Rodeo's site), read with the script above. Off until on.
+  placeholders:
+    enabled: false
+    entity: TankPublishedFile
+    type_field: tank_type.TankType.code
+    user_field: created_by.HumanUser.login
+    hidden_statuses: [del, void]   # as the pipeline's lookup leaves them out
+    ttl: 120                 # seconds an entity's published files are used before ShotGrid is asked again
+    flows: docs/rodeo-publish-flows.md   # the flows' name templates (relative to the repo)
