@@ -172,4 +172,5 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0290](0290-every-input-on-the-houdini-node-is-a-placeholder-or-a-path.md) | Every input on the Houdini node is a placeholder or a path | accepted |
 | [0291](0291-a-cache-placeholder-says-its-frames.md) | A cache placeholder says its frames | accepted |
 | [0292](0292-one-resolver-copied-into-each-graph.md) | One resolver, copied into each graph | accepted |
+| [0294](0294-depth-anything-3-on-several-plates-at-once.md) | Depth Anything 3 on several plates at once | accepted |
 | [0295](0295-the-manager-looks-a-placeholder-up-at-submit.md) | The manager looks a placeholder up at submit | accepted |
