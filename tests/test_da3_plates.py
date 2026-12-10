@@ -1,4 +1,4 @@
-"""Depth Anything 3 on several plates (decision 0292): the farm nodes that join two to four
+"""Depth Anything 3 on several plates (decision 0294): the farm nodes that join two to four
 plates into one multi-view run and take it apart again, and the definition through a manager
 and an agent.
 

@@ -1,4 +1,4 @@
-"""Depth Anything 3 on several plates at once (decision 0292): the farm nodes that put two to
+"""Depth Anything 3 on several plates at once (decision 0294): the farm nodes that put two to
 four plates into one multi-view run and take the result apart again, plate by plate.
 
 Depth Anything 3 takes any number of views of a scene, with no camera known, and solves every

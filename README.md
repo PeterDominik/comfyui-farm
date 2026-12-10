@@ -1689,6 +1689,47 @@ own; DA3 Metric-Large's depth of a few frames says how many metres that is.
   ReadGeo and seen through the camera, lines up with the plate. *Import outputs* on the job
   brings all of them in, in Nuke and in Houdini. Tell Claude what is off, and by how much.
 
+### Parameters for `da3_multi_plate` (on rnd)
+
+ComfyUI Local › Utility › Depth Anything 3 on several plates: `da3_shot_camera` for two to four
+plates of the same place at once (decision 0294). Depth Anything 3 takes any number of views and
+solves every view's camera in one world, so plates from other cameras, takes or angles of one
+set come back lined up: a camera for each plate, one point cloud of all of them, plate A's mesh
+and plate A's depth, in the studio's scene unit. `spikes-on-rnd` keeps it on `rnd` until its gate.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | Plate A: it names the outputs, its depth is written and its frame is the mesh. A sequence with an optional `first-last` range, or a `.mov`/`.mp4` |
+| `plate_b` | required | Another plate of the same place |
+| `plate_c`, `plate_d` | empty | A third and a fourth, if there are any |
+| `resolution` | 504 | As `da3_shot_camera`'s |
+| `pose_method` | cam_dec | As `da3_shot_camera`'s |
+| `mesh_frame` | 0 | Plate A's frame the mesh is made of, by its number; 0 is its middle frame |
+| `samples` | 16 | How many frames, shared among the plates by their length (at least two each), the scale is measured on and the cloud is made of |
+| `output_path` | show default | Root folder: `<this>/<shot>/<source>.da3plates_vNNN.<frame>.exr`, with `.camera_a.usd` and `.camera_a.nk` (and `_b`, `_c`, `_d`), `.cloud.ply` and `.mesh.usd` beside them |
+
+- **At most 300 frames of all the plates together**, as `da3_shot_camera`'s one plate: every
+  frame attends to every other. Start with 50 of each.
+- **Plates of another size or shape:** each is scaled to fit plate A's size with its shape
+  kept, and centred, with black around it when its shape is not A's; DA3 then sees every plate
+  through one lens centre. The depth DA3 makes of the black is cleared before the scale, the
+  cloud and the mesh. Each camera has its own plate's shape (its USD's aperture, its `.nk`'s
+  format) and focal length. Plates of one camera body fill the canvas and need none of this.
+- **Cameras:** one a plate, keyed on that plate's own frame numbers, in the one world.
+- **Point cloud:** the sampled frames of every plate, without the sky, each frame's least
+  confident quarter and the black around a plate.
+- **Mesh and depth:** plate A's only. The others' depth is not written.
+- **How:** `da3_shot_camera`'s graph with five farm nodes of their own
+  (`comfyui_nodes/comfyfarm_nodes/da3_plates.py`): *AI Farm Join Plates* puts the plates in one
+  batch, *AI Farm Sample Plates* picks frames of each, *AI Farm DA3 Plates Metres* clears the
+  black and scales to metres, *AI Farm Plate Frames* takes plate A's depth back out and *AI Farm
+  Save DA3 Plates* leaves a camera a plate, the cloud and the mesh. Same models and memory notes
+  as `da3_shot_camera`.
+- **Its gate, on the pilot:** two plates of one set (a main plate and a witness camera, or two
+  takes) on `rnd`. In Houdini the two cameras sit where they were on set, relative to each
+  other, and the cloud is one set, not two copies of it side by side. Then a plate of another
+  shape. Not tried on a GPU yet.
+
 ### Parameters for `nedo_cloth` (on rnd)
 
 Python Local › Simulation › NeDO cloth simulation: a garment simulated on an animated body by

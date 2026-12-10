@@ -4,7 +4,7 @@
 # Every node is named with its class_type too, so a re-export that renumbers nodes fails
 # `python -m comfyfarm check` instead of writing into the wrong node.
 #
-# Depth Anything 3 on several plates at once (decision 0292): da3_shot_camera's graph with two
+# Depth Anything 3 on several plates at once (decision 0294): da3_shot_camera's graph with two
 # to four plates joined into the one multi-view run. DA3 takes any number of views and solves
 # every view's camera in one world, so plates of the same place shot from other cameras (a
 # witness camera, another take, the reverse angle) help one another and come back lined up.
@@ -128,7 +128,7 @@ writes:
   # Plate A's depth, in the studio's scene unit along the lens axis, renamed to its frame numbers.
   frames: {ext: exr}
   preview: false
-  # A camera for each plate given, one cloud and plate A's mesh (decisions 0269, 0271, 0292):
+  # A camera for each plate given, one cloud and plate A's mesh (decisions 0269, 0271, 0294):
   # the graph leaves the farm's arrays in metres and the farm's adapter writes the files.
   geometry:
     camera_a: {role: camera, ext: usd, also: [nk], adapt: {from: arrays}}
