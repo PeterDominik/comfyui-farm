@@ -97,7 +97,7 @@ VERSION_DIR = re.compile(r"^v(\d+)$")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")                 # a show's or a shot's name
 NO_INPUT = "none"                                                  # --inputParam: the workflow takes no input
 PUBLISH = "publish:"                                               # the input is a published file, by name
-REFERENCE_KEYS = ("project", "sequence", "shot", "asset", "type", "name", "version", "frame", "file",
+REFERENCE_KEYS = ("project", "sequence", "shot", "asset", "type", "name", "version", "frame", "frames", "file",
                   "job", "after", "by")
 WORD = re.compile(r"^([A-Za-z]+)=(\S+)$")                          # one key=value of a publish reference
 RULES = ("latest", "approved", "job")                              # or a version number
@@ -234,7 +234,8 @@ def reference(text):
     """'publish: project=bri3 asset=envSchool type=precomp name=env.primary.main.defPart version=latest'
     -> {'project': 'bri3', 'asset': 'envSchool', 'type': 'precomp', 'name': ..., 'version': 'latest'}.
     The version is 'latest', 'approved' or a number (an int here); the frame 'first', 'middle', 'last' or a
-    number. Plain words only, so the row holds none of the characters the graph's options refuse."""
+    number; the frames, of a cache, 'first-last' ((first, last) here). Plain words only, so the row holds none
+    of the characters the graph's options refuse."""
     ref = {}
     for word in text[len(PUBLISH):].split():
         m = WORD.match(word)
@@ -262,6 +263,12 @@ def reference(text):
             value = int(number.group(1))
         if value is not None:
             ref[key] = value
+    if "frames" in ref:          # a cache's frames, which a static one has none of (decision 0291)
+        m = re.match(r"^(-?\d+)-(-?\d+)$", ref["frames"])
+        if not m or int(m.group(1)) > int(m.group(2)):
+            raise PublishError("The input '%s' has frames=%s: it is the first and the last frame, 1001-1100." % (
+                text, ref["frames"]))
+        ref["frames"] = (int(m.group(1)), int(m.group(2)))
     if ref["version"] == "job":
         # Which submit: its Houdini workfile ('env.houdini.untitled:v4'), and the newest finished version then.
         if "job" in ref:
@@ -472,10 +479,16 @@ def flatten(found, show, label, run=None):
     return (target, None, None)
 
 
-def farm_frames(found, frame, label):
+def farm_frames(found, frame, label, frames=None):
     """What the farm takes for (path or pattern, first, last): 'x.%04d.exr 1001-1007', one frame of it for a
-    workflow of one image ('x.%04d.exr 1004'), or the lone file."""
+    workflow of one image ('x.%04d.exr 1004'), or the lone file. `frames` (first, last), a cache's: the frames
+    the job uses of it, after a lone file ('body.usdc 1001-1100', decision 0291) or of the files a frame."""
     path, first, last = found
+    if frames is not None and frame is None:
+        if first is not None and not (first <= frames[0] and frames[1] <= last):
+            raise PublishError("%s has frames %d-%d, not %d-%d. Change Frames on the AI Farm node." % (
+                label, first, last, frames[0], frames[1]))
+        return "%s %d-%d" % (path, frames[0], frames[1])
     if first is None:
         return path
     if frame is None:
@@ -703,7 +716,8 @@ def _source(ref, published, where, how=None, kind=None):
     converted = None
     if over_alembic(found, files, kind):
         converted, found = found[0], flatten(found, ref["project"], label)
-    source = {"frames": farm_frames(found, ref.get("frame"), label), "type": ref["type"], "name": ref["name"],
+    source = {"frames": farm_frames(found, ref.get("frame"), label, ref.get("frames")), "type": ref["type"],
+              "name": ref["name"],
               "version": number, "status": status, "where": where}
     if how:
         source["how"] = how

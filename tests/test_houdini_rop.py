@@ -1632,8 +1632,33 @@ class EveryInput(PublishBase):
         self.assertEqual(R.on_submit(node, []), [])
         self.assertEqual(R.input_row(node), self.ASSET_AT + " type=deformedGeometry.usd name=anim.garment.main.lod0 "
                                                            "version=latest")
-        self.assertEqual(self.params(node), {"prompt": "cloth", "body": self.ASSET_AT + (
-            " type=deformedGeometry.usd name=anim.body.main.lod0 version=approved")})
+        body = self.ASSET_AT + " type=deformedGeometry.usd name=anim.body.main.lod0 version=approved frames=1001-1100"
+        self.assertEqual(self.params(node), {"prompt": "cloth", "body": body})
+        self.assertEqual(graph_script().reference(body)["frames"], (1001, 1100))
+
+    def test_a_caches_frames(self):
+        """Decision 0291: a static cache has no frames of its own (an Alembic made USD said 0-1001, Peter's first
+        NeDO run): a cache's placeholder says them, filled from the playbar; empty, the cache's file says them."""
+        self.pipe.have = dict(HAVE, **{"geometry": {"prpLanterns.hi.A.structure": [(3, "apr")],
+                                                    "prpLanterns.hi.A.cloth": [(3, "apr")]}})
+        node, _ = R.create(self.NEDO, raw={"prompt": "cloth"}, input_param="garment", anchor=self.slap)
+        names = [t.name for t in walk(node.group.entries)]
+        self.assertIn("cf_x_body_frames", names)
+        self.assertNotIn("cf_in_frames", names)                            # a garment is one shape, no frames
+        self.assertEqual(node.parm("cf_x_body_frames").eval(), "1001-1100")  # the playbar's
+        self.publish(node, cf_in_type="geometry", cf_in_name="prpLanterns.hi.A.cloth")
+        self.pick(node, "body", type="geometry", name="prpLanterns.hi.A.structure", frames="1001 - 1050")
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertTrue(self.params(node)["body"].endswith(" version=latest frames=1001-1050"))
+        self.pick(node, "body", frames="")                                 # the cache's own frames
+        R.on_submit(node, [])
+        self.assertNotIn("frames=", self.params(node)["body"])
+        self.pick(node, "body", frames="1100-1001")
+        problems = R.on_submit(node, [])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("Body: Frames is 1100-1001: it is the first and the last frame, 1001-1100.", problems[0])
+        self.h.playbar = types.SimpleNamespace(frameRange=mock.Mock(side_effect=RuntimeError("no UI")))
+        self.assertEqual(R._playbar(self.h), "")                           # hython: the cache's own
 
     def test_its_fields_call_their_own_input(self):
         node = self.pick(self.wan(), type="precomp", name="env.primary.fog.defPart")

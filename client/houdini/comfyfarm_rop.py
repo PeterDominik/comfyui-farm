@@ -425,6 +425,13 @@ def publish_words(node, slot: dict = MAIN) -> dict:
         if words["version"] < 1:
             raise InputError(f"{_at(node, slot)}Version is Manual, and its number is {words['version']}. Give the "
                              f"version's number, or pick Latest.")
+    frames = _eval(node, pre + "frames")              # a cache has the field (decision 0291)
+    if frames:
+        m = re.match(r"^(\d+)\s*-\s*(\d+)$", frames)
+        if not m or int(m.group(1)) > int(m.group(2)):
+            raise InputError(f"{_at(node, slot)}Frames is {frames}: it is the first and the last frame, 1001-1100. "
+                             f"Empty: the frames the cache's file says.")
+        words["frames"] = f"{int(m.group(1))}-{int(m.group(2))}"
     frame = _eval(node, pre + "frame")                # a workflow of one image has the field
     if frame == "number":
         words["frame"] = int(node.parm(pre + "frame_number").eval())
@@ -509,7 +516,7 @@ def publish_reference(node, pipe=None, slot: dict = MAIN) -> str:
         raise InputError(f"{node.path()}: {slot['label']} is A placeholder, and the node's Context names no asset or "
                          f"shot. Set it in the node's Context rows, or give the input a Custom context.")
     parts = [f"{k}={where[k]}" for k in ("project", "sequence", "shot", "asset") if where.get(k)]
-    parts += [f"{k}={words[k]}" for k in ("type", "name", "version", "frame", "file") if k in words]
+    parts += [f"{k}={words[k]}" for k in ("type", "name", "version", "frame", "frames", "file") if k in words]
     if words["version"] == "job":
         parts += submit_words(node, words, where, pipe, "publish: " + " ".join(parts), slot)
     return "publish: " + " ".join(parts)
@@ -1374,9 +1381,16 @@ def _publish_rows(hou, one_image: bool, slot: dict = MAIN) -> list:
                                   "node is wired after makes in this submit, whatever else is published "
                                   "meanwhile."),
         number]
+    if slot.get("file_takes") == "cache":       # a static cache has no frames of its own (decision 0291)
+        rows.append(hou.StringParmTemplate(
+            pre + "frames", "Frames", 1, default_value=(_playbar(hou),),
+            help="The frames the job uses of the cache, first-last (1001-1100). A cache that doesn't move, a static "
+                 "asset say, has none of its own: this is how long the job runs. Filled from the playbar when the "
+                 "node was made. Empty: the frames the cache's file says."))
     custom = ' { %sctx != "custom" }' % pre
     manual, numbered = ' { %sversion != "manual" }' % pre, ' { %sframe != "number" }' % pre
     also = ["", custom, custom, custom, "", "", "", manual]       # when each row is hidden, beyond another mode
+    also += [""] * (len(rows) - len(also))
     if one_image:
         frame = hou.IntParmTemplate(pre + "frame_number", "Frame number", 1, default_value=(1001,))
         rows += [hou.MenuParmTemplate(pre + "frame", "Frame", FRAMES, FRAME_LABELS, default_value=0,
@@ -1391,6 +1405,15 @@ def _publish_rows(hou, one_image: bool, slot: dict = MAIN) -> list:
         t.setConditional(hou.parmCondType.HideWhen, '{ %s != "publish" }' % mode + more)
     reads.setConditional(hou.parmCondType.DisableWhen, '{ %s != "" }' % mode)   # always: it is the node's to write
     return rows
+
+
+def _playbar(hou) -> str:
+    """The playbar's range as a Frames row takes it, "" when Houdini doesn't say."""
+    try:
+        first, last = hou.playbar.frameRange()[:2]
+        return f"{int(first)}-{int(last)}"
+    except Exception:  # noqa: BLE001  no UI (hython): the cache's own frames
+        return ""
 
 
 def _input_section(hou, spec: dict, value, section):
