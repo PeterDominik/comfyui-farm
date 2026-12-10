@@ -146,11 +146,15 @@ class OverTheApi(Frames):
         files = [f"{HI}/abc_0010.pre.v13.{f}.png" for f in range(1001, 1004)]
         contexts, package, manager = stand_in({("Shot", "xyz", "abc", "abc_0010"): [
             Publish("env.primary.main.defPart", "precomp", [Published(13, "new", files)])]})
-        sent = []
+        sent, asked = [], []
 
         def call(path, body=None):
-            sent.append(body)
-            r = self.client.post(path, json=body)
+            if body is None:                 # what the workflow's inputs take (decision 0289)
+                asked.append(path)
+                r = self.client.get(path)
+            else:
+                sent.append(body)
+                r = self.client.post(path, json=body)
             self.assertLess(r.status_code, 300, r.text)
             return r.json()
         given = ("publish: project=xyz sequence=abc shot=abc_0010 type=precomp name=env.primary.main.defPart "
@@ -164,6 +168,7 @@ class OverTheApi(Frames):
         told = {"input": {"type": "precomp", "name": "env.primary.main.defPart", "version": 13, "status": "new",
                           "where": "xyz abc abc_0010"}}
         self.assertEqual([body["published_inputs"] for body in sent], [told, told])
+        self.assertEqual(asked, ["/api/v1/workflows"] * 2)          # once a job, from the manager's own endpoint
         job = self.farm.store.get(result["job"])
         self.assertEqual(job["info"]["published_inputs"], told)
         self.assertEqual((job["info"]["shot"], job["info"]["input"]["first"], job["info"]["input"]["last"]),

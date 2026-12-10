@@ -6,6 +6,9 @@ plan or queue the job. The farm is a stand-in: nothing is queued.
 An input can name a publish (`publish: project=.. type=.. name=..`, decision 0230): the script
 looks it up with the studio pipeline when the job starts. The pipeline here is a stand-in with
 the signatures of rdo_context and rdo_publish_pipeline.manager as their sources have them.
+An input that is a file takes the publish's file of a kind it reads, as the farm's own
+definitions list them; Alembic, or a USD over it, is made one USD with the pipeline's usdcat,
+which is a stand-in here too (decision 0289).
 
     python -m unittest tests.test_houdini_graph -v
 """
@@ -15,6 +18,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import sys
 import tempfile
 import types
@@ -36,6 +40,11 @@ def load(name, path):
 
 BUILD = load("comfyfarm_houdini_build", HERE / "build.py")
 G = load("comfyfarm_houdini_script", HERE / "resources" / "comfyfarm_houdini.py")
+sys.path.insert(0, str(REPO))
+from comfyfarm.definitions import Definition  # noqa: E402
+
+# What the farm's GET /api/v1/workflows says of two workflows, from their own definitions: the graph reads it.
+WORKFLOWS = {"workflows": [Definition(REPO / "workflows" / n).schema() for n in ("nedo_cloth", "flux2_klein_edit")]}
 
 
 class Graph(unittest.TestCase):
@@ -94,9 +103,12 @@ class Latest(unittest.TestCase):
 
 class Execute(unittest.TestCase):
     def setUp(self):
-        self.calls = []
+        self.calls, self.asked = [], []
 
         def call(path, body=None):
+            if body is None:                        # what the workflow's inputs take: asked, nothing is sent
+                self.asked.append(path)
+                return WORKFLOWS
             self.calls.append((path, body))
             if path == "/api/v1/plan":
                 return {"publish": {"request": {"step": "comp"}}}
@@ -242,6 +254,56 @@ class PublishFiles(unittest.TestCase):
                 G.pick_files(files, part, "render x v2")
             self.assertIn(why, str(e.exception))
 
+    def test_which_file_an_input_that_is_a_file_reads(self):                    # decision 0289
+        geometry = {"takes": "geometry", "accepts": ["usd", "usda", "usdc", "obj", "ply", "glb"]}
+        payload, abc, sidecar = ("/p/v3/payload.usd", None, None), ("/p/v3/body.abc", None, None), \
+            ("/p/v3/notes.txt", None, None)
+        self.assertEqual(G.pick_files([sidecar, abc, payload], None, "x v3", geometry), payload)   # USD first
+        self.assertEqual(G.pick_files([sidecar, abc], None, "x v3", geometry), abc)    # else its Alembic, made USD
+        two = [("/p/v3/geo.usd", None, None), ("/p/v3/geo.obj", None, None)]
+        self.assertEqual(G.pick_files(two, ".obj", "x v3", geometry), two[1])
+        weights = {"takes": "file", "accepts": ["pt"]}
+        self.assertEqual(G.pick_files([sidecar, ("/p/w.pt", None, None)], None, "w v1", weights), ("/p/w.pt", None,
+                                                                                                    None))
+        cache = {"takes": "cache", "accepts": ["usd", "usda", "usdc", "obj", "ply"]}
+        frames = ("/p/v3/body.%04d.usd", 1001, 1100)
+        self.assertEqual(G.pick_files([frames, sidecar], None, "x v3", cache), frames)
+        for files, part, kind, why in (
+                (two, None, geometry, "holds 2 files the workflow's geometry input could read: geo.usd, geo.obj"),
+                ([("/p/x.bgeo.sc", None, None)], None, geometry, "holds no file the workflow's geometry input takes "
+                                                                  "(.usd, .usda, .usdc, .obj, .ply, .glb): it has "
+                                                                  "x.bgeo.sc"),
+                ([abc], None, {"takes": "file", "accepts": ["pt"]}, "takes (.pt): it has body.abc"),
+                (two, "fbx", geometry, "no file with 'fbx' in the name that this input takes")):
+            with self.subTest(part=part, files=files), self.assertRaises(G.PublishError) as e:
+                G.pick_files(files, part, "x v3", kind)
+            self.assertIn(why, str(e.exception))
+        # An image input is read as before.
+        images = [("/p/x.nk", None, None), ("/p/x.%04d.exr", 1, 9)]
+        self.assertEqual(G.pick_files(images, None, "x v3", {"takes": "images"}), images[1])
+
+    def test_which_publishes_are_made_one_usd(self):                             # decision 0289
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, True))
+        (folder / "wrap.usda").write_text('#usda 1.0\ndef Xform "body" (\n    payload = @./anim/body.abc@\n)\n{}\n')
+        (folder / "plain.usda").write_text('#usda 1.0\ndef Mesh "body" {}\n')
+        (folder / "crate.usd").write_bytes(b"PXR-USDC" + b"\0" * 64 + b"@x.abc@")
+        geometry = {"takes": "geometry", "accepts": ["usd", "usda", "usdc", "obj"]}
+        lone = lambda name: (folder.as_posix() + "/" + name, None, None)       # noqa: E731
+        abc = ("/p/body.abc", None, None)
+        for found, files, kind, made in (
+                (abc, [abc], geometry, True),                                   # Alembic itself
+                (lone("crate.usd"), [lone("crate.usd"), abc], geometry, True),  # a USD published beside one
+                (lone("wrap.usda"), [lone("wrap.usda")], geometry, True),       # a USD written as text, naming one
+                (lone("plain.usda"), [lone("plain.usda")], geometry, False),
+                (lone("crate.usd"), [lone("crate.usd")], geometry, False),      # binary: not opened
+                (abc, [abc], None, True),                                       # the farm didn't say: as a file
+                (abc, [abc], {"takes": "images"}, False),                       # an image input: never
+                (abc, [abc], {"takes": "file", "accepts": ["obj", "ply"]}, False),   # takes no USD
+                (("/p/x.%04d.exr", 1, 9), [("/p/x.%04d.exr", 1, 9)], None, False)):
+            with self.subTest(found=found[0], kind=kind):
+                self.assertEqual(G.over_alembic(found, files, kind), made)
+
     def test_frames_as_the_farm_takes_them(self):
         seq = ("/p/x.%04d.exr", 1001, 1007)
         self.assertEqual(G.farm_frames(seq, None, "x"), "/p/x.%04d.exr 1001-1007")
@@ -251,6 +313,86 @@ class PublishFiles(unittest.TestCase):
         with self.assertRaises(G.PublishError) as e:
             G.farm_frames(seq, 1100, "precomp x v9")
         self.assertIn("has frames 1001-1007, not frame 1100", str(e.exception))
+
+
+class Usdcat:
+    """The pipeline's usdcat, as the job runs it: writes the target the command names, or doesn't."""
+
+    def __init__(self, code=0, writes=True, output="usdcat: done"):
+        self.code, self.writes, self.output, self.argv = code, writes, output, []
+
+    def __call__(self, argv):
+        self.argv.append(argv)
+        words = shlex.split(argv[-1])
+        if self.writes:
+            Path(words[words.index("-o") + 1]).write_bytes(b"PXR-USDC flattened")
+        return self.code, self.output
+
+
+class Flatten(unittest.TestCase):
+    """A publish's Alembic, or its USD over one, made one USD in ai_preprocess/ beside its files (decision 0289)."""
+
+    def setUp(self):
+        self.version = Path(tempfile.mkdtemp()) / "deformedGeometry" / "v3"
+        self.version.mkdir(parents=True)
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.version.parent.parent, True))
+        self.source = (self.version.as_posix() + "/payload.usd", None, None)
+        os.environ.pop("COMFYFARM_USDCAT", None)
+
+    def flatten(self, run, found=None):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            made = G.flatten(found or self.source, "bri3", "deformedGeometry body v3", run)
+        return made, out.getvalue()
+
+    def test_made_once_beside_the_versions_files(self):
+        run = Usdcat()
+        made, log = self.flatten(run)
+        target = self.version.as_posix() + "/ai_preprocess/payload.usdc"
+        self.assertEqual(made, (target, None, None))
+        self.assertEqual(Path(target).read_bytes(), b"PXR-USDC flattened")
+        self.assertEqual(sorted(p.name for p in (self.version / "ai_preprocess").iterdir()), ["payload.usdc"])
+        argv = run.argv[0]
+        self.assertEqual(argv[:2] + argv[-3:-1], ["env", "-i", "/bin/bash", "-lc"])     # the pipeline's environment
+        self.assertIn("/env/set_context.sh bri3 && ", argv[-1])
+        self.assertIn(" env usd -- usdcat --flatten %s -o " % shlex.quote(self.source[0]), argv[-1])   # a temp
+        # folder's name may need quoting (Windows' RUNNER~1)
+        self.assertIn("is a USD over Alembic: making it one USD", log)
+        made, log = self.flatten(run)                                     # a later job reuses it
+        self.assertEqual((made[0], len(run.argv)), (target, 1))
+        self.assertIn("made into one USD before", log)
+
+    def test_the_command_can_be_changed_and_its_values_are_quoted(self):
+        os.environ["COMFYFARM_USDCAT"] = "usdcat --flatten {source} -o {target} # {show}"
+        self.addCleanup(os.environ.pop, "COMFYFARM_USDCAT", None)
+        odd = self.version / "my cache"
+        odd.mkdir()
+        run = Usdcat()
+        made, _ = self.flatten(run, (odd.as_posix() + "/body's.abc", None, None))
+        self.assertTrue(made[0].endswith("/my cache/ai_preprocess/body's.usdc"))
+        self.assertEqual(shlex.split(run.argv[0][-1])[2], odd.as_posix() + "/body's.abc")
+
+    def test_a_crash_on_exit_after_a_whole_file_is_only_told(self):
+        made, log = self.flatten(Usdcat(code=-6, output="pure virtual method called"))
+        self.assertTrue(Path(made[0]).is_file())
+        self.assertIn("WARNING: usdcat ended with exit code -6 after writing the file whole", log)
+
+    def test_what_it_refuses(self):
+        with self.assertRaises(G.PublishError) as e:
+            self.flatten(Usdcat(code=1, writes=False, output="Error: no such package: usd"))
+        self.assertIn("the pipeline's usdcat couldn't make it one USD the farm reads (exit code 1", str(e.exception))
+        self.assertIn("no such package: usd", str(e.exception))
+        self.assertFalse((self.version / "ai_preprocess" / "payload.usdc").exists())
+        with self.assertRaises(G.PublishError) as e:
+            self.flatten(Usdcat(), (self.version.as_posix() + "/body.%04d.abc", 1001, 1100))
+        self.assertIn("one Alembic or USD file a frame", str(e.exception))
+        blocked = self.version / "blocked"
+        blocked.mkdir()
+        (blocked / "ai_preprocess").write_text("a file where the folder goes")
+        with self.assertRaises(G.PublishError) as e:
+            self.flatten(Usdcat(), (blocked.as_posix() + "/payload.usd", None, None))
+        self.assertIn("can't make the folder for the USD it would write", str(e.exception))
+        self.assertIn("Ask the pipeline team for write access there", str(e.exception))
 
 
 # ---------------------------------------------------------------- a stand-in for the pipeline
@@ -659,6 +801,66 @@ class ExecuteAPublish(Execute):
                 self.run_graph(workflow="w", input=self.given)
         self.assertIn("can't load the pipeline's lookup", str(e.exception))
         self.assertIn("rezPackages", str(e.exception))
+
+
+class ExecuteAGeometryPublish(Execute):
+    """A workflow's geometry input names the animation department's cache: its payload.usd over an .abc is made
+    one USD, which the job reads (decision 0289)."""
+
+    def setUp(self):
+        super().setUp()
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, True))
+        self.version = root / "deformedGeometry" / "v3"
+        self.version.mkdir(parents=True)
+        files = [self.version.as_posix() + "/" + n for n in ("payload.usd", "body.abc", "publish.json")]
+        rest = root / "rest" / "v1"
+        rest.mkdir(parents=True)
+        body = Publish("body.main", "deformedGeometry", [Published(3, "new", files)])
+        garment = Publish("dress", "geometry.usd", [Published(1, "apr", [rest.as_posix() + "/dress.usd"])])
+        contexts, package, self.manager = stand_in({SCHOOL: [body, garment]})
+        patch = mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                              "rdo_publish_pipeline.manager": self.manager})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.usdcat = Usdcat()
+        G._shell, shell = self.usdcat, G._shell
+        self.addCleanup(setattr, G, "_shell", shell)
+        self.addCleanup(os.environ.pop, "COMFYFARM_USDCAT", None)
+        os.environ.pop("COMFYFARM_USDCAT", None)
+
+    def test_the_cache_is_read_as_one_usd(self):
+        where = "publish: project=bri3 asset=envSchool"
+        result, log = self.run_graph(
+            workflow="nedo_cloth", inputParam="garment", input=where + " type=geometry.usd name=dress",
+            params={"body": where + " type=deformedGeometry name=body.main"})
+        params = self.calls[-1][1]["params"]
+        made = self.version.as_posix() + "/ai_preprocess/payload.usdc"
+        self.assertEqual(params, {"garment": made.replace("deformedGeometry/v3/ai_preprocess/payload.usdc",
+                                                          "rest/v1/dress.usd"), "body": made})
+        self.assertEqual(len(self.usdcat.argv), 1)                       # the garment is USD alone: as it is
+        self.assertEqual(self.asked, ["/api/v1/workflows"])              # asked once, for both inputs
+        self.assertEqual(result["sources"]["body"]["converted"], self.version.as_posix() + "/payload.usd")
+        self.assertEqual(self.calls[-1][1]["published_inputs"]["body"], {
+            "type": "deformedGeometry", "name": "body.main", "version": 3, "status": "new",
+            "where": "bri3 envSchool"})                                   # the farm is told the publish, as before
+        self.assertIn("body: read as one USD, made of %s/payload.usd" % self.version.as_posix(), log)
+
+    def test_a_path_asks_the_farm_nothing_more(self):
+        self.run_graph(workflow="nedo_cloth", inputParam="garment", input="/r/dress.usd")
+        self.assertEqual((self.asked, self.usdcat.argv), ([], []))
+
+    def test_the_farm_away_reads_it_as_images(self):
+        def away(path, body=None):
+            if body is None:
+                raise G.FarmError("Can't reach the farm")
+            self.calls.append((path, body))
+            return {"id": "j2"}
+        G._call = away
+        with self.assertRaises(G.PublishError) as e:
+            self.run_graph(workflow="nedo_cloth", inputParam="body",
+                           input="publish: project=bri3 asset=envSchool type=deformedGeometry name=body.main")
+        self.assertIn("holds 2 things the workflow could read", str(e.exception))      # as before this change
 
 
 class Python27(unittest.TestCase):

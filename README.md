@@ -1318,6 +1318,19 @@ what to change on the node. A value in `--params` that starts with `publish: pro
 up the same way, for a workflow's other inputs. A job given paths imports nothing of the
 pipeline. `--dryRun` looks the publish up, prints what it found, and queues nothing.
 
+**An input that is a file** (geometry, a cache, a camera: decision 0264) takes the publish's file
+of an extension it accepts, as the farm's own list of workflows says (the job asks the farm once):
+a USD before an Alembic, and `file=` when there are several. The farm's USD has no Alembic plugin,
+so a USD that references Alembic opens empty there, and the animation department's caches are a
+`payload.usd` over an `.abc`. When the publish's file is Alembic, or a USD published beside one, or
+a USD written as text that names one, the job makes it one USD with the pipeline's own
+`usdcat --flatten` (rez package `usd`, in a clean login shell with the show's context, as the
+manager runs the pipeline's commands; `COMFYFARM_USDCAT` replaces the command) and the farm reads
+that: `ai_preprocess/<name>.usdc` beside the version's files (decision 0289). A dry run makes it
+too. A later job reuses it, since a version's files never change; the pipeline's purger removes the
+folder with the version, and the farm deletes nothing there. A binary USD whose Alembic is in
+another publish is not seen: the farm then refuses it as a file with no mesh.
+
 Install: *Deploying → Artists (Houdini)*.
 
 **Artist workflow:**
