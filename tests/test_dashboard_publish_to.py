@@ -18,7 +18,8 @@ class ThePage(unittest.TestCase):
     def test_one_field_with_three_filters(self):
         self.assertIn('const KINDS = ["asset", "sequence", "shot"];', self.html)    # Rodeo's order
         self.assertIn('role="combobox"', self.html)
-        self.assertIn('aria-label="List in Publish to"', self.html)
+        self.assertIn('aria-label="List in ${esc(to)}"', self.html)
+        self.assertIn('function destFields(px, v = {}, hint = {}, to = "Publish to")', self.html)   # an input's context too
         self.assertIn('/api/v1/shotgrid/projects/${encodeURIComponent(show)}/entities', self.html)
         self.assertNotIn('id="${px}seq"', self.html)          # the Sequence field that narrowed the shots is gone
         self.assertIn("comfyfarm.pubto.kinds", self.html)     # the filters as last left

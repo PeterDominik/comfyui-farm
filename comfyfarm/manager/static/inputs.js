@@ -110,7 +110,8 @@ function inputReference(v, label, p) {
   if (!String(v.show || "").trim())
     return { why: `${label} is A placeholder, and its context names no show. Pick the Show.` };
   if (!String(v.entity || "").trim())
-    return { why: `${label} is A placeholder, and its context names no asset, sequence or shot. Pick one from the list.` };
+    return { why: `${label} is A placeholder, and its context names no asset, sequence or shot. Pick one from the `
+                  + "list." };
   if (!type) {
     if (!p.required) return { reference: "" };
     return { why: `${label} is A placeholder, and its Type is empty. Pick one.` };
@@ -121,7 +122,8 @@ function inputReference(v, label, p) {
     const missing = (v.mandatory || []).filter(t => !String(tokens[t] || "").trim());
     if (missing.length) {
       const one = missing.length === 1;
-      return { why: `${label} is A placeholder, and its ${missing.join(" and ")} ${one ? "is" : "are"} empty: the ${type} `
+      return { why: `${label} is A placeholder, and its ${missing.join(" and ")} ${one ? "is" : "are"} empty: `
+                    + `the ${type} `
                     + `flow names every publish with ${one ? "it" : "them"}. Pick from the menus.` };
     }
     name = joinName(v.template, tokens);
@@ -153,21 +155,22 @@ function inputReference(v, label, p) {
                   file: "Only files named" };
   for (const [k, value] of Object.entries(words))
     if (!IN_PLAIN.test(String(value).replace(/^-/, "")))
-      return { why: `${label}: its ${FIELD[k] || k} is ${value}: one word of letters, digits, . _ and -, as ShotGrid has it.` };
+      return { why: `${label}: its ${FIELD[k] || k} is ${value}: one word of letters, digits, . _ and -, as `
+                    + "ShotGrid has it." };
   const order = ["project", "sequence", "shot", "asset", "type", "name", "version", "frame", "frames", "file"];
   return { reference: IN_PREFIX + " " + order.filter(k => k in words).map(k => `${k}=${words[k]}`).join(" ") };
 }
 
-const versionText = n => "v" + String(parseInt(n, 10) || 0).padStart(3, "0");
+const inVersionText = n => "v" + String(parseInt(n, 10) || 0).padStart(3, "0");
 // The Version menu, [text, value]: Latest and Latest approved with the version each takes now, then the publish's
 // versions, newest first, with their status and who published them.
 function versionItems(publish) {
   const pub = publish || {};
-  const items = [[pub.latest ? `Latest (${versionText(pub.latest)})` : "Latest", "latest"],
-                 [pub.approved ? `Latest approved (${versionText(pub.approved)})`
+  const items = [[pub.latest ? `Latest (${inVersionText(pub.latest)})` : "Latest", "latest"],
+                 [pub.approved ? `Latest approved (${inVersionText(pub.approved)})`
                    : publish ? "Latest approved (none yet)" : "Latest approved", "approved"]];
   for (const v of pub.versions || [])
-    items.push([`${versionText(v.version)} · ${IN_STATUS[v.status] || v.status || ""}${v.by ? " · " + v.by : ""}`,
+    items.push([`${inVersionText(v.version)} · ${IN_STATUS[v.status] || v.status || ""}${v.by ? " · " + v.by : ""}`,
                 parseInt(v.version, 10)]);
   return items;
 }
@@ -182,20 +185,22 @@ function readsText(answer) {
   if (!answer) return { text: "", ok: true };
   if (!answer.ok) return { text: answer.why || "The farm couldn't look it up.", ok: false };
   const s = answer.source || {}, status = IN_STATUS[s.status] || s.status || "";
-  return { text: `✓ ${s.type} ${s.name} ${versionText(s.version)}${status ? ` (${status})` : ""} · ${framesSaid(s.frames)}`
+  return { text: `✓ ${s.type} ${s.name} ${inVersionText(s.version)}${status ? ` (${status})` : ""}`
+                 + ` · ${framesSaid(s.frames)}`
                  + (s.converted ? " · an Alembic, read as the USD made of it" : ""), ok: true };
 }
 // The aside's line for an input, "At submit, the farm looks up": what the input gives the farm.
 function inputSummary(mode, value, why, p) {
   if (mode !== "publish") {
     if (!value) return "nothing";
-    const word = IN_WORD.exec(value), one = oneImage(p || {}) && IN_ONE.exec(value) && !IN_RANGE.test(value);
+    const word = IN_WORD.exec(value), one = oneImage(p || {}) && !IN_RANGE.test(value) ? IN_ONE.exec(value) : null;
     return word ? `A path, its ${word[2].toLowerCase()} frame` : one ? `A path, frame ${one[2]}` : "A path, as typed";
   }
   if (why) return "nothing yet: see its Reads line";
   if (!value) return "nothing";
   const w = Object.fromEntries(value.slice(IN_PREFIX.length).trim().split(/\s+/).map(x => x.split("=")));
-  const rule = w.version === "latest" ? "Latest" : w.version === "approved" ? "Latest approved" : versionText(w.version);
+  const rule = w.version === "latest" ? "Latest" : w.version === "approved" ? "Latest approved"
+    : inVersionText(w.version);
   return `${w.type} ${w.name}, ${rule} of ${w.shot || w.asset || w.sequence}`
     + (w.frame ? `, frame ${w.frame}` : w.frames ? `, ${w.frames}` : "") + (w.file ? `, files named ${w.file}` : "");
 }
@@ -245,36 +250,54 @@ function inputSlot(wf, p, changed) {
   const values = () => ({ ...s, template: flow?.template || null, mandatory: flow?.mandatory || [] });
   const result = () => s.mode === "publish" ? inputReference(values(), label, p) : { reference: null };
   const frameButtons = (key, cur) => Object.entries(IN_FRAME_LABELS).map(([k, t]) =>
-    `<button type="button" class="pick${cur === k ? " on" : ""}" data-${key}="${k}" aria-pressed="${cur === k}">${t}</button>`).join("");
+    `<button type="button" class="pick${cur === k ? " on" : ""}" data-${key}="${k}" aria-pressed="${cur === k}">`
+    + `${t}</button>`).join("");
+  const aria = what => `aria-label="${esc(label)}${what}"`;
+  const row = (title, body, attrs = "", cls = "") => `<div class="phrow"${attrs}><span class="k">${title}</span>`
+    + `<div${cls ? ` class="${cls}"` : ""}>${body}</div></div>`;
+  const help = text => `<span class="help">${text}</span>`;
+  // A Frame row: First, Middle, Last, or a number typed.
+  const frameRow = (key, num) => `<div class="picks" role="group" ${aria(", frame")}>`
+    + `${frameButtons(key, s[key] === "number" ? "" : s[key])}</div>`
+    + `<input id="${px}${num}" type="number" ${aria(", frame number")} placeholder="or a number" `
+    + `value="${esc(s[key] === "number" ? s[num] : "")}">`;
+  const FRAMES_HELP = cache ? "Empty: the cache's own keyed frames. A static cache needs them, such as 1001-1100."
+    : "Optional. Empty: all of the publish's frames. Give first-last to take part of them.";
 
   function html(field) {
     const req = p.required ? " *" : "";
-    return `<div class="inslot" id="${px}slot">
-      <div class="inhead"><span class="inlabel">${esc(label)}${req}</span>
-        <div class="seg" role="group" aria-label="${esc(label)}: A path or A placeholder">
-          <button type="button" data-mode="path">A path</button><button type="button" data-mode="publish">A placeholder</button></div></div>
-      <div id="${px}pathBox">${field}
-        ${one ? `<div class="inframe" id="${px}pframeRow" role="group" aria-label="${esc(label)}, frame" hidden><span class="k">Frame</span>
-          <div class="picks">${frameButtons("pframe", s.pframe === "number" ? "" : s.pframe)}</div>
-          <input id="${px}pnumber" type="number" aria-label="${esc(label)}, frame number" placeholder="or a number" value="${esc(s.pframe === "number" ? s.pnumber : "")}">
-          <span class="help">The path is a sequence or a movie, and the input takes one image: this frame of it.</span></div>` : ""}
-      </div>
-      <div class="inph" id="${px}ph" hidden>
-        <div class="phrow"><span class="k">Context</span><div class="pubbox inctx">${destFields(px, { show: s.show, shot: s.entity, kind: s.kind }, {}, "Asset, sequence or shot")}</div></div>
-        <div class="phrow"><span class="k">Type</span><div><div class="picks" id="${px}types" role="group" aria-label="${esc(label)}, publish type"></div><span class="help" id="${px}typeHelp"></span></div></div>
-        <div class="phrow" id="${px}pubRow"><span class="k">Publish</span><div><div class="toks" id="${px}toks"></div><span class="help" id="${px}pubHelp"></span></div></div>
-        <div class="phrow"><span class="k">Version</span><div class="inrow"><select id="${px}version" aria-label="${esc(label)}, version"></select>
-          <button type="button" class="small" id="${px}again" title="Ask ShotGrid again (a version was just published)" aria-label="Ask ShotGrid again">↻</button>
-          <span class="help">Latest skips versions in progress or omitted. Latest approved is the newest apr, psh or fin.</span></div></div>
-        ${one ? `<div class="phrow"><span class="k">Frame</span><div class="inrow"><div class="picks" role="group" aria-label="${esc(label)}, frame">${frameButtons("frame", s.frame === "number" ? "" : s.frame)}</div>
-          <input id="${px}number" type="number" aria-label="${esc(label)}, frame number" placeholder="or a number" value="${esc(s.frame === "number" ? s.number : "")}">
-          <span class="help">The input takes one image: this frame of the publish.</span></div></div>`
-        : `<div class="phrow"><span class="k">Frames</span><div class="inrow"><input id="${px}frames" class="mono" aria-label="${esc(label)}, frames" placeholder="${cache ? "its keys" : "all"}" value="${esc(s.frames)}">
-          <span class="help">${cache ? "Empty: the cache's own keyed frames. A static cache needs them, such as 1001-1100." : "Optional. Empty: all of the publish's frames. Give first-last to take part of them."}</span></div></div>`}
-        <div class="phrow"><span class="k">Only files named</span><div class="inrow"><input id="${px}file" class="mono" aria-label="${esc(label)}, only files named" placeholder="${one || p.type === "sequence" ? "rgba" : "body"}" value="${esc(s.file)}">
-          <span class="help">Optional: part of a file's name, for a publish that holds several files or sequences.</span></div></div>
-        <div class="phrow"><span class="k">Reads</span><div class="reads" id="${px}reads" aria-live="polite"></div></div>
-      </div></div>`;
+    const pframe = !one ? "" : `<div class="inframe" id="${px}pframeRow" hidden><span class="k">Frame</span>`
+      + frameRow("pframe", "pnumber")
+      + help("The path is a sequence or a movie, and the input takes one image: this frame of it.") + "</div>";
+    const context = destFields(px, { show: s.show, shot: s.entity, kind: s.kind }, {}, "Asset, sequence or shot");
+    const again = `<button type="button" class="small" id="${px}again" title="Ask ShotGrid again (a version was just `
+      + `published)" aria-label="Ask ShotGrid again">↻</button>`;
+    return `<div class="inslot" id="${px}slot">`
+      + `<div class="inhead"><span class="inlabel">${esc(label)}${req}</span>`
+      + `<div class="seg" role="group" ${aria(": A path or A placeholder")}>`
+      + `<button type="button" data-mode="path">A path</button>`
+      + `<button type="button" data-mode="publish">A placeholder</button></div></div>`
+      + `<div id="${px}pathBox">${field}${pframe}</div>`
+      + `<div class="inph" id="${px}ph" hidden>`
+      + row("Context", context, "", "pubbox inctx")
+      + row("Type", `<div class="picks" id="${px}types" role="group" ${aria(", publish type")}></div>`
+                    + `<span class="help" id="${px}typeHelp"></span>`)
+      + row("Publish", `<div class="toks" id="${px}toks"></div><span class="help" id="${px}pubHelp"></span>`,
+            ` id="${px}pubRow"`)
+      + row("Version", `<select id="${px}version" ${aria(", version")}></select>${again}`
+                       + help("Latest skips versions in progress or omitted. Latest approved is the newest apr, psh "
+                              + "or fin."), "", "inrow")
+      + (one ? row("Frame", frameRow("frame", "number") + help("The input takes one image: this frame of the publish."),
+                   "", "inrow")
+             : row("Frames", `<input id="${px}frames" class="mono" ${aria(", frames")} placeholder="`
+                             + `${cache ? "its keys" : "all"}" value="${esc(s.frames)}">` + help(FRAMES_HELP),
+                   "", "inrow"))
+      + row("Only files named", `<input id="${px}file" class="mono" ${aria(", only files named")} placeholder="`
+                                + `${one || p.type === "sequence" ? "rgba" : "body"}" value="${esc(s.file)}">`
+                                + help("Optional: part of a file's name, for a publish that holds several files or "
+                                       + "sequences."), "", "inrow")
+      + row("Reads", `<div class="reads" id="${px}reads" aria-live="polite"></div>`)
+      + "</div></div>";
   }
 
   // The Frame row under A path, shown when the path wants one.
@@ -299,7 +322,9 @@ function inputSlot(wf, p, changed) {
   async function loadTypes(refresh) {
     const mine = ++n;
     if (!s.show || !s.entity) {
-      types = []; why = s.show ? "Pick an asset, a sequence or a shot of the show." : "Pick the show, then an asset, a sequence or a shot.";
+      types = [];
+      why = s.show ? "Pick an asset, a sequence or a shot of the show."
+        : "Pick the show, then an asset, a sequence or a shot.";
       flow = null; drawTypes(); drawFlow(); update(); return;
     }
     el("typeHelp").textContent = "Asking ShotGrid…";
@@ -316,7 +341,8 @@ function inputSlot(wf, p, changed) {
     let r = await inPublished(Object.keys(picked).length ? { ...q, tokens: JSON.stringify(picked) }
                               : s.name ? { ...q, name: s.name } : q, refresh);
     // A token that no longer fits the ones before it (another was picked) is let go, as PlaceholderRdo does.
-    const stale = (r.tokens || []).filter(t => picked[t] && (r.menus?.[t] || []).length && !r.menus[t].includes(picked[t]));
+    const stale = (r.tokens || []).filter(t => picked[t] && (r.menus?.[t] || []).length
+                                               && !r.menus[t].includes(picked[t]));
     if (stale.length) {
       for (const t of stale) delete s.tokens[t];
       const kept = Object.fromEntries(Object.entries(s.tokens).filter(([, v]) => v));
@@ -330,33 +356,41 @@ function inputSlot(wf, p, changed) {
 
   function drawTypes() {
     el("types").innerHTML = (types || []).map(t =>
-      `<button type="button" class="pick${t.type === s.type ? " on" : ""}" data-type="${esc(t.type)}" aria-pressed="${t.type === s.type}">`
+      `<button type="button" class="pick${t.type === s.type ? " on" : ""}" data-type="${esc(t.type)}" `
+      + `aria-pressed="${t.type === s.type}">`
       + `<span class="mono">${esc(t.type)}</span><span class="n">${t.publishes}</span></button>`).join("");
     el("typeHelp").className = "help" + (why ? " warn" : "");
-    el("typeHelp").textContent = why || (types?.length ? `The types ${s.entity} has published, with how many publishes of each.`
+    el("typeHelp").textContent = why || (types?.length
+      ? `The types ${s.entity} has published, with how many publishes of each.`
                                                        : types ? `${s.entity} has published nothing yet.` : "");
   }
   function drawFlow() {
     const row = el("pubRow"), toks = el("toks"), help = el("pubHelp");
     row.hidden = !s.type;
     if (!flow || !s.type) { toks.innerHTML = ""; help.textContent = ""; drawVersions(null); return; }
-    if (flow.why) { toks.innerHTML = ""; help.className = "help warn"; help.textContent = flow.why; drawVersions(null); return; }
+    if (flow.why) {
+      toks.innerHTML = ""; help.className = "help warn"; help.textContent = flow.why; drawVersions(null);
+      return;
+    }
     help.className = "help";
     if (flow.template) {
       const mandatory = flow.mandatory || [];
       toks.innerHTML = flow.tokens.map(t => {
         const cur = s.tokens[t] || "", menu = [...new Set([...(flow.menus?.[t] || []), ...(cur ? [cur] : [])])];
         const empty = mandatory.includes(t) ? "Pick one" : `${defaultToken(t)} (empty)`;
-        return `<label class="tok"><span class="tokname mono">${esc(t)}</span><select data-token="${esc(t)}" aria-label="${esc(label)}, ${esc(t)}">`
+        return `<label class="tok"><span class="tokname mono">${esc(t)}</span>`
+          + `<select data-token="${esc(t)}" aria-label="${esc(label)}, ${esc(t)}">`
           + `<option value="">${esc(empty)}</option>`
           + menu.map(v => `<option${v === cur ? " selected" : ""}>${esc(v)}</option>`).join("") + "</select></label>";
       }).join("");
-      help.innerHTML = `One menu per token of the ${esc(s.type)} flow (<span class="mono">${esc(flow.template)}</span>), `
-        + `listing what this context's publishes use. Publish name: <b class="mono">${esc(joinName(flow.template, s.tokens))}</b>`;
+      help.innerHTML = `One menu per token of the ${esc(s.type)} flow (<span class="mono">${esc(flow.template)}`
+        + `</span>), listing what this context's publishes use. Publish name: `
+        + `<b class="mono">${esc(joinName(flow.template, s.tokens))}</b>`;
     } else {
       const names = [...new Set([...(flow.others || []), ...(s.name ? [s.name] : [])])];
-      toks.innerHTML = `<label class="tok"><span class="tokname">Publish</span><select data-name="1" aria-label="${esc(label)}, publish">`
-        + `<option value="">Pick one</option>` + names.map(v => `<option${v === s.name ? " selected" : ""}>${esc(v)}</option>`).join("")
+      toks.innerHTML = `<label class="tok"><span class="tokname">Publish</span>`
+        + `<select data-name="1" aria-label="${esc(label)}, publish"><option value="">Pick one</option>`
+        + names.map(v => `<option${v === s.name ? " selected" : ""}>${esc(v)}</option>`).join("")
         + "</select></label>";
       help.textContent = `No flow names ${s.type}'s publishes, so its names are listed whole.`;
     }
@@ -365,8 +399,9 @@ function inputSlot(wf, p, changed) {
   function drawVersions(publish) {
     const items = versionItems(publish), sel = el("version");
     if (!items.some(([, v]) => String(v) === String(s.version)) && s.version !== "" && s.version != null)
-      items.push([versionText(s.version), parseInt(s.version, 10)]);
-    sel.innerHTML = items.map(([t, v]) => `<option value="${esc(v)}"${String(v) === String(s.version) ? " selected" : ""}>${esc(t)}</option>`).join("");
+      items.push([inVersionText(s.version), parseInt(s.version, 10)]);
+    sel.innerHTML = items.map(([t, v]) =>
+      `<option value="${esc(v)}"${String(v) === String(s.version) ? " selected" : ""}>${esc(t)}</option>`).join("");
   }
 
   // Reads: what the farm's lookup finds for the placeholder now.
@@ -429,15 +464,23 @@ function inputSlot(wf, p, changed) {
         save(); update();
       });
     }
-    for (const k of ["frames", "file"]) el(k)?.addEventListener("input", e => { s[k] = e.target.value.trim(); save(); update(); });
+    for (const k of ["frames", "file"])
+      el(k)?.addEventListener("input", e => { s[k] = e.target.value.trim(); save(); update(); });
     el("toks").addEventListener("change", e => {
       const sel = e.target.closest("select");
       if (!sel) return;
       if (sel.dataset.token) s.tokens[sel.dataset.token] = sel.value; else s.name = sel.value;
       save(); loadFlow(false);
     });
-    el("version").onchange = e => { const v = e.target.value; s.version = IN_RULES.includes(v) ? v : parseInt(v, 10); save(); update(); };
-    el("again").onclick = async e => { e.target.disabled = true; try { await loadTypes(true); } finally { e.target.disabled = false; } };
+    el("version").onchange = e => {
+      const v = e.target.value;
+      s.version = IN_RULES.includes(v) ? v : parseInt(v, 10);
+      save(); update();
+    };
+    el("again").onclick = async e => {
+      e.target.disabled = true;
+      try { await loadTypes(true); } finally { e.target.disabled = false; }
+    };
     // The context: the Publish to field's, its own per input (decision 0242).
     wireShotGrid(px, "Not in ShotGrid's lists: pick one from the list, as the lookup asks ShotGrid by that name");
     let wait;
@@ -448,7 +491,7 @@ function inputSlot(wf, p, changed) {
       types = null; flow = null; save();
       clearTimeout(wait); wait = setTimeout(() => loadTypes(false), 500);
     };
-    for (const id of ["show", "shot"]) { el(id).addEventListener("input", ctx); el(id).addEventListener("change", ctx); }
+    for (const id of ["show", "shot"]) for (const ev of ["input", "change"]) el(id).addEventListener(ev, ctx);
     el("shot").addEventListener("kindchange", ctx);
     showPathFrame();
     setMode(s.mode);

@@ -517,7 +517,11 @@
   .phrow > .inrow { flex-direction: row; flex-wrap: wrap; gap: 12px; }
   .inrow input[type=number] { flex: none; width: 130px; }
   .phrow input.mono { flex: none; width: 200px; }
-  .inctx { border: 0; padding: 0; margin: 0; background: none; }
+  /* The context: Show, then the asset, sequence or shot, on one line where there is room */
+  .phrow > .inctx { grid-column: auto; display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px;
+                    border: 0; padding: 0; margin: 0; background: none; }
+  .inctx > label { flex: 0 0 160px; }
+  .inctx > .pubto { flex: 1 1 420px; }
   .picks { display: flex; gap: 8px; flex-wrap: wrap; }
   .pick { display: inline-flex; align-items: center; gap: 8px; background: var(--field); border: 1px solid var(--line2); color: var(--text2);
           font: 13px var(--font); min-height: 40px; padding: 0 12px; border-radius: 2px; letter-spacing: 0; text-transform: none; }
@@ -531,7 +535,7 @@
   .reads.bad { border-color: var(--bad); color: var(--bad); }
   .insum { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 8px 14px; font-size: 13px; }
   .insum .k { font-size: 12px; color: var(--muted); }
-  .insum .v { font: 12px var(--mono); word-break: break-word; }
+  .insum .v { overflow-wrap: anywhere; color: var(--text2); }
   /* Batch: where the rows come from, then the table */
   .bsrc { padding: 0; gap: 12px; align-items: flex-end; }
   .bsrc label { flex-direction: column; align-items: stretch; gap: 8px; }
