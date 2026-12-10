@@ -168,7 +168,9 @@ class ThePreview(unittest.TestCase):
     def test_it_sends_every_field_and_follows_each(self):
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         update = page_function("updateDest")
-        self.assertIn("const params = formParams(wf), waits = previewWaitsFor(wf, params);", update)
+        # The inputs' own errors come after (decision 0299): a placeholder naming no publish says why instead.
+        self.assertIn("const params = formParams(wf), waits = previewWaitsFor(wf, params), why = inputErrors();",
+                      update)
         self.assertLess(update.index("waits"), update.index('api("/api/v1/plan"'))
         self.assertIn("const params = formParams(wf);", html)                 # Submit sends the same
         self.assertIn("for (const p of wf.params)\n    $(\"#p_\" + p.name)?.addEventListener(", html)
