@@ -300,6 +300,8 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
 - A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every
   input on the panel is A path or A placeholder, in Nuke and Houdini (decision 0297); Houdini's node gets a menu
   per token and a path's Frame, and the panel's Create node fills its rows (decision 0298).
+- A6: every input on the dashboard's Submit form is A path or A placeholder, as the A3 board draws it (decision
+  0299). Batch keeps paths.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

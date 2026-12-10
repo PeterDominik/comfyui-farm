@@ -971,6 +971,27 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   tagged *Off-site* or *Hidden from artists*), where it is in the menus, its name and what it
   does on the right, and its form under them. In the Workflow menu the ones artists see come
   first, then those hidden from them.
+  **Every input is A path or A placeholder** (decision 0299), as on the panels and Houdini's node:
+  an image input, or one that takes geometry, a cache or a camera, has the two buttons over it. A
+  path is the default. An input of one image given a sequence or a movie gets a Frame row (First,
+  Middle, Last or a number), sent after the path. A placeholder names a publish, looked up when the
+  job is planned and submitted: its rows are those of the A3 board, from the farm's menus (*A
+  placeholder's menus*):
+
+  | Row | What it is |
+  |---|---|
+  | Context | a show and an asset, a sequence or a shot, picked as in Publish to. The dashboard has no scene, so no Current: an input starts from its own context of last time, else the last one used on this dashboard. Each input has its own |
+  | Type | the types the context has published, with how many publishes of each |
+  | Publish | one menu per token of the type's naming template (`{element}.{colorspace}.{distortion}.{variant}` for a plate), each listing what the context's publishes use given the tokens before it; a token only one value fits is filled in. Empty is its default (`defVariant`), but the flow's mandatory ones. A type no flow names has one menu of its names |
+  | Version | Latest and Latest approved, each with the version it takes now, then every version with its status and who published it. ↻ asks ShotGrid again |
+  | Frame, Frames | Frame for an input of one image; Frames for the others, empty for all the publish's frames (a cache: its own keys) |
+  | Only files named | part of a file's name, for a publish of several files |
+  | Reads | what the farm's lookup finds now (*Placeholders at submit*) |
+
+  *At submit, the farm looks up* beside the form says what each input gives the farm, and the
+  destination line what each placeholder read. A placeholder that names no publish yet says why
+  there, and Submit refuses with the same words. Each input's mode and rows are kept per workflow
+  in the browser; a path never is. Batch keeps paths.
 - **Batch** (Batch Submit): many jobs from one table, e.g. one per Version of a ShotGrid playlist, or
   of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*), in three
   steps: the workflow, picked as on Submit; where the rows come from; then the table of jobs.
