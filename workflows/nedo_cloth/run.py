@@ -264,8 +264,9 @@ def body_scene(body: dict, fps: float) -> tuple[dict, list[int]]:
     if body.get("triangles") is None or not len(body["triangles"]):
         raise Stop("The body has no faces: the cloth needs a surface to lie on. Give a mesh, not points.")
     if len(points) < 2:
-        raise Stop("The body is one frame: give a cache with the frames to simulate, e.g. body.usd 1001-1100 (in "
-                   "Houdini, From selected on the Body takes the playbar's frames).")
+        raise Stop("The body is one frame: give a cache with the frames to simulate, e.g. body.usd 1001-1100. A "
+                   "static body as a placeholder: its Frames on the AI Farm node (decision 0291). In Houdini's panel, "
+                   "From selected on the Body takes the playbar's frames.")
     if not np.isfinite(points).all():
         raise Stop("The body has points that are not numbers (NaN or infinite) on some frame: check the cache.")
     frames = [int(f) for f in body["frames"]] if body.get("frames") is not None \

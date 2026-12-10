@@ -3947,7 +3947,7 @@ params:
   | `geometry` | usd, usda, usdc | every `Mesh` a render would show (not hidden, not a guide or a proxy; instances too), or the `Points` when there is no mesh. A file that moves is read at its first frame |
   | | obj | as it is: a face keeps its points, however many, and point 1 of the file is point 0 |
   | | ply, glb | by trimesh, nothing merged; faces of more than 3 points come as triangles |
-  | `cache` | usd, usda, usdc | one file, at each frame: the frames typed after the path, else the file's frame range, else from its first key to its last |
+  | `cache` | usd, usda, usdc | one file, at each frame: the frames typed after the path (or a placeholder's Frames), else the file's frame range from its first key on (a USD made of an Alembic says a range from 0, decision 0291), else from its first key to its last |
   | | usd, obj, ply, one a frame | each file as one frame |
   | `camera` | usd, usda, usdc | the file's one camera (of several, its default prim) at each frame; one that never moves, with no frames given, is one frame |
 
