@@ -23,6 +23,7 @@ from ..fileio.naming import default_output_dir_display
 from ..publish.publisher import PublishError
 from ..shotgrid import menu as SM
 from ..shotgrid.menusync import MenuSync
+from ..shotgrid import published as SP
 from ..shotgrid import versions as SV
 from ..definitions import DefinitionRegistry, ParamError
 from ..protocol import now
@@ -663,6 +664,18 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def shotgrid_shots(show: str, refresh: bool = False, ident: Identity = Depends(identity)):
         """A show's shots [{code, sequence, status}] and sequences; `refresh` reloads them."""
         return farm.shotgrid.shots(show, refresh)
+
+    @app.get("/api/v1/shotgrid/published")
+    def shotgrid_published(show: str, entity: str, kind: str = "shot", type_: str | None = Query(None, alias="type"),
+                           tokens: str | None = None, name: str | None = None, refresh: bool = False,
+                           ident: Identity = Depends(identity)):
+        """A placeholder's menus (decision 0293): the publish types a shot, asset or sequence has; with `type`, one
+        menu per token of its name, cascading from the `tokens` picked (JSON), the publishes that match and the
+        versions Latest and Latest approved take. `name`: a whole name, its tokens read from it. Read only."""
+        flows = Path(cfg.shotgrid.placeholders.flows)
+        return SP.answer(farm.shotgrid, cfg.shotgrid.placeholders, flows if flows.is_absolute() else REPO / flows,
+                         show.strip(), entity.strip(), kind, (type_ or "").strip() or None, tokens,
+                         (name or "").strip() or None, refresh)
 
     @app.get("/api/v1/shotgrid/projects/{show}/entities")
     def shotgrid_entities(show: str, refresh: bool = False, ident: Identity = Depends(identity)):

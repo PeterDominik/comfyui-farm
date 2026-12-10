@@ -460,6 +460,19 @@ class AutomateConfig(BaseModel):
     admins: list[str] = Field(default_factory=list)
 
 
+class PlaceholdersConfig(BaseModel):
+    """A placeholder's menus (comfyfarm.shotgrid.published, decision 0293): the publish types a shot, asset or
+    sequence has, and one menu per name token of the type's flow, from the pipeline's published files, read with
+    the manager's own read-only script. Off until enabled."""
+    enabled: bool = False
+    entity: str = "TankPublishedFile"           # Rodeo's site has no PublishedFile (tools/sg_probe.py)
+    type_field: str = "tank_type.TankType.code"   # its publish type, as rdo_publish_manager reads it
+    user_field: str = "created_by.HumanUser.login"
+    hidden_statuses: list[str] = Field(default_factory=lambda: ["del", "void"])   # as the pipeline's lookup
+    ttl: float = 120.0                          # seconds an entity's published files are used, then asked again
+    flows: str = "docs/rodeo-publish-flows.md"  # the flows' templates (relative to the repo)
+
+
 class ShotGridConfig(BaseModel):
     """The manager's read-only ShotGrid lookups for the publish fields (comfyfarm.shotgrid):
     active shows, their sequences and shots. Off until enabled; the script's name and key
@@ -491,6 +504,8 @@ class ShotGridConfig(BaseModel):
     query: QueryConfig = Field(default_factory=QueryConfig)
     # The dashboard's Automate tab (README: Automate): Daiquiri Automates built and checked.
     automate: AutomateConfig = Field(default_factory=AutomateConfig)
+    # A placeholder's menus (README: Placeholders): the types and name tokens an entity has published.
+    placeholders: PlaceholdersConfig = Field(default_factory=PlaceholdersConfig)
 
 
 class Config(BaseModel):
