@@ -1,7 +1,7 @@
 {
   "_id": 1,
   "_type": "rodeofx.com:rdo_graph_core/Graph",
-  "description": "Queue a comfy-farm job for a ShotGrid Version (Daiquiri -> comfy-farm). Daiquiri entity: sg_process = this graph, sg_options = --workflow <name> [--publish] [--publishParams \"{...}\"] [--params \"{...}\"] [--dryRun]. The Version id comes from Daiquiri's --versionId and the daily's description from its --description.",
+  "description": "Queue a comfy-farm job for a ShotGrid Version (Daiquiri -> comfy-farm). Daiquiri entity: sg_process = this graph, sg_options = --workflow <name> [--publish] [--publishParams \"{...}\"] [--params \"{...}\"] [--inputParam <param, or none>] [--dryRun]. The Version id comes from Daiquiri's --versionId and the daily's description from its --description. An input in params may be fired (the Version), a placeholder (publish: ..., looked up when it fires) or a path.",
   "name": "comfyfarm_trigger",
   "parameters": {
     "description": [
@@ -46,13 +46,34 @@
         ]
       }
     ],
-    "params": [
+    "inputParam": [
       {
         "_id": 6,
         "_type": "rodeofx.com:python_built_in/tuple",
         "_value": [
           {
             "_id": 7,
+            "_type": "rodeofx.com:rdo_graph_core/Node",
+            "classDefinition": "Data",
+            "inputParameters": {},
+            "label": "inputParam",
+            "name": "Data8",
+            "parameters": {
+              "name": "inputParam",
+              "value": "input"
+            }
+          },
+          "value"
+        ]
+      }
+    ],
+    "params": [
+      {
+        "_id": 8,
+        "_type": "rodeofx.com:python_built_in/tuple",
+        "_value": [
+          {
+            "_id": 9,
             "_type": "rodeofx.com:rdo_graph_core/Node",
             "classDefinition": "Data",
             "inputParameters": {},
@@ -69,11 +90,11 @@
     ],
     "publish": [
       {
-        "_id": 8,
+        "_id": 10,
         "_type": "rodeofx.com:python_built_in/tuple",
         "_value": [
           {
-            "_id": 9,
+            "_id": 11,
             "_type": "rodeofx.com:rdo_graph_core/Node",
             "classDefinition": "Data",
             "inputParameters": {},
@@ -90,11 +111,11 @@
     ],
     "publishParams": [
       {
-        "_id": 10,
+        "_id": 12,
         "_type": "rodeofx.com:python_built_in/tuple",
         "_value": [
           {
-            "_id": 11,
+            "_id": 13,
             "_type": "rodeofx.com:rdo_graph_core/Node",
             "classDefinition": "Data",
             "inputParameters": {},
@@ -111,11 +132,11 @@
     ],
     "versionId": [
       {
-        "_id": 12,
+        "_id": 14,
         "_type": "rodeofx.com:python_built_in/tuple",
         "_value": [
           {
-            "_id": 13,
+            "_id": 15,
             "_type": "rodeofx.com:rdo_graph_core/Node",
             "classDefinition": "Data",
             "inputParameters": {},
@@ -132,11 +153,11 @@
     ],
     "workflow": [
       {
-        "_id": 14,
+        "_id": 16,
         "_type": "rodeofx.com:python_built_in/tuple",
         "_value": [
           {
-            "_id": 15,
+            "_id": 17,
             "_type": "rodeofx.com:rdo_graph_core/Node",
             "classDefinition": "Data",
             "inputParameters": {},
@@ -154,19 +175,11 @@
   },
   "topLevelNodes": [
     {
-      "_id": 13,
-      "_type": "rodeofx.com:rdo_graph_core/Node"
-    },
-    {
       "_id": 15,
       "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     {
-      "_id": 7,
-      "_type": "rodeofx.com:rdo_graph_core/Node"
-    },
-    {
-      "_id": 5,
+      "_id": 17,
       "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     {
@@ -174,7 +187,15 @@
       "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     {
+      "_id": 5,
+      "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    {
       "_id": 11,
+      "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    {
+      "_id": 13,
       "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     {
@@ -182,46 +203,8 @@
       "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     {
-      "_id": 16,
-      "_type": "rodeofx.com:rdo_graph_core/Node",
-      "classDefinition": "Merge",
-      "inputParameters": {
-        "data1": {
-          "_id": 13,
-          "_type": "rodeofx.com:rdo_graph_core/Node"
-        },
-        "data2": {
-          "_id": 15,
-          "_type": "rodeofx.com:rdo_graph_core/Node"
-        }
-      },
-      "label": "versionId + workflow",
-      "name": "Merge1",
-      "parameters": {
-        "name1": "",
-        "name2": ""
-      }
-    },
-    {
-      "_id": 17,
-      "_type": "rodeofx.com:rdo_graph_core/Node",
-      "classDefinition": "Merge",
-      "inputParameters": {
-        "data1": {
-          "_id": 16,
-          "_type": "rodeofx.com:rdo_graph_core/Node"
-        },
-        "data2": {
-          "_id": 7,
-          "_type": "rodeofx.com:rdo_graph_core/Node"
-        }
-      },
-      "label": "+ params",
-      "name": "Merge2",
-      "parameters": {
-        "name1": "",
-        "name2": ""
-      }
+      "_id": 7,
+      "_type": "rodeofx.com:rdo_graph_core/Node"
     },
     {
       "_id": 18,
@@ -229,16 +212,16 @@
       "classDefinition": "Merge",
       "inputParameters": {
         "data1": {
-          "_id": 17,
+          "_id": 15,
           "_type": "rodeofx.com:rdo_graph_core/Node"
         },
         "data2": {
-          "_id": 5,
+          "_id": 17,
           "_type": "rodeofx.com:rdo_graph_core/Node"
         }
       },
-      "label": "+ dryRun",
-      "name": "Merge3",
+      "label": "versionId + workflow",
+      "name": "Merge1",
       "parameters": {
         "name1": "",
         "name2": ""
@@ -258,8 +241,8 @@
           "_type": "rodeofx.com:rdo_graph_core/Node"
         }
       },
-      "label": "+ publish",
-      "name": "Merge4",
+      "label": "+ params",
+      "name": "Merge2",
       "parameters": {
         "name1": "",
         "name2": ""
@@ -275,12 +258,12 @@
           "_type": "rodeofx.com:rdo_graph_core/Node"
         },
         "data2": {
-          "_id": 11,
+          "_id": 5,
           "_type": "rodeofx.com:rdo_graph_core/Node"
         }
       },
-      "label": "+ publishParams",
-      "name": "Merge5",
+      "label": "+ dryRun",
+      "name": "Merge3",
       "parameters": {
         "name1": "",
         "name2": ""
@@ -296,6 +279,48 @@
           "_type": "rodeofx.com:rdo_graph_core/Node"
         },
         "data2": {
+          "_id": 11,
+          "_type": "rodeofx.com:rdo_graph_core/Node"
+        }
+      },
+      "label": "+ publish",
+      "name": "Merge4",
+      "parameters": {
+        "name1": "",
+        "name2": ""
+      }
+    },
+    {
+      "_id": 22,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Merge",
+      "inputParameters": {
+        "data1": {
+          "_id": 21,
+          "_type": "rodeofx.com:rdo_graph_core/Node"
+        },
+        "data2": {
+          "_id": 13,
+          "_type": "rodeofx.com:rdo_graph_core/Node"
+        }
+      },
+      "label": "+ publishParams",
+      "name": "Merge5",
+      "parameters": {
+        "name1": "",
+        "name2": ""
+      }
+    },
+    {
+      "_id": 23,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Merge",
+      "inputParameters": {
+        "data1": {
+          "_id": 22,
+          "_type": "rodeofx.com:rdo_graph_core/Node"
+        },
+        "data2": {
           "_id": 3,
           "_type": "rodeofx.com:rdo_graph_core/Node"
         }
@@ -308,7 +333,28 @@
       }
     },
     {
-      "_id": 22,
+      "_id": 24,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Merge",
+      "inputParameters": {
+        "data1": {
+          "_id": 23,
+          "_type": "rodeofx.com:rdo_graph_core/Node"
+        },
+        "data2": {
+          "_id": 7,
+          "_type": "rodeofx.com:rdo_graph_core/Node"
+        }
+      },
+      "label": "+ inputParam",
+      "name": "Merge7",
+      "parameters": {
+        "name1": "",
+        "name2": ""
+      }
+    },
+    {
+      "_id": 25,
       "_type": "rodeofx.com:rdo_graph_core/Node",
       "classDefinition": "ResourceFile",
       "inputParameters": {},
@@ -320,16 +366,16 @@
       }
     },
     {
-      "_id": 23,
+      "_id": 26,
       "_type": "rodeofx.com:rdo_graph_core/Node",
       "classDefinition": "PythonProcess",
       "inputParameters": {
         "processInput": {
-          "_id": 21,
+          "_id": 24,
           "_type": "rodeofx.com:rdo_graph_core/Node"
         },
         "processScript": {
-          "_id": 22,
+          "_id": 25,
           "_type": "rodeofx.com:rdo_graph_core/Node"
         }
       },

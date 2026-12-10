@@ -19,11 +19,29 @@ so the Daiquiri entity's `sg_options` carries what the graph needs besides the V
                                                                                               (optional)
     --params "{'prompt': '..'}"   more workflow params, a Python or JSON dict, merged over the
                                   default {'input': <the Version's link>}                      (optional)
+    --inputParam <name>           the param the Version feeds when params don't name it, `input` when left out;
+                                  `none` when every input is given in params (decision 0300)   (optional)
     --dryRun                      have the farm plan the job, and check the publish, and queue
                                   nothing                                                      (optional)
 
-Only the Version goes to the farm, as its link (the farm's README, "ShotGrid Version links"): the
-manager asks ShotGrid for its frames and takes show, shot and output folder from the Version.
+Each of the workflow's inputs in --params is one of three (decision 0300, the Automate tab writes them):
+
+    'fired'  or  'fired middle'   the Version that fired it, as --inputParam's is; on an input of one image
+                                  with its frame: first, middle, last or a number
+    'publish: type=.. name=.. version=latest|approved [frame=..|frames=..] [file=..]'
+                                  a placeholder on the Current context: looked up now on the Version's shot
+                                  (or asset), so one Automate works on every shot it fires on
+    'publish: project=.. asset=.. (or sequence=.. shot=..) type=.. name=.. version=..'
+                                  a placeholder on a Custom context: the same publish for every Version
+    anything else                 a path, as the farm takes it
+
+A placeholder is looked up with the studio pipeline, by comfyfarm_resolver.py beside this script, which build.py
+copies from the farm's comfyfarm/publish/resolver.py (decision 0292), as the Houdini graph does: an input that is a
+file takes the publish's file of a kind it reads, and Alembic, or a USD over it, is first made one USD the farm reads
+(decision 0289). The pipeline's packages are imported only then. The folder stands alone in the bank: copy it whole.
+
+The job's outputs go to the shot of the Version that fired it, whatever its inputs are (Peter, 10 December): the
+graph tells the farm so (outputs_at). With the Version as the input, as before, that is where they went anyway.
 
 Standard library only, and Python 2.7 as well as 3, on purpose: the graph job runs in the rez build the
 show pins, and older builds are Python 2.7 (rdo_graph_core 9.2), where the farm's own client (Python 3.7+)
@@ -58,6 +76,38 @@ TIMEOUT = 30                                                       # seconds, pe
 PUBLISH_KEYS = ("show", "shot", "step", "template", "description", "dry_run")   # the farm's `publish` object
 DESCRIPTION_LIMIT = 500                                            # the farm refuses a longer publish description
 MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+NO_INPUT = "none"                                                  # --inputParam: params give every input
+PARAM = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")               # a param's name
+# A placeholder in params when the farm can't say which params are inputs: nothing but key=value words, as the
+# Automate tab writes it. A prompt that starts with the same word ('publish: the fog rolls in') stays a prompt.
+REFERENCE_ONLY = re.compile(r"^publish:(\s+[A-Za-z]+=\S+)+$")
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESOLVER = os.path.join(HERE, "comfyfarm_resolver.py")              # build.py's copy of comfyfarm/publish/resolver.py
+
+
+def _load_resolver():
+    """The lookup, comfyfarm_resolver.py beside this script (decision 0292), loaded by its path as Daiquiri loads
+    this script: nothing on sys.path decides which copy it is."""
+    if not os.path.isfile(RESOLVER):
+        raise ImportError("%s is missing: the graph's folder in the bank is incomplete. Copy the whole "
+                          "graphs/comfyfarm_trigger folder there again." % RESOLVER)
+    try:
+        import importlib.util
+    except ImportError:  # Python 2.7
+        import imp
+        return imp.load_source("comfyfarm_trigger_resolver", RESOLVER)
+    spec = importlib.util.spec_from_file_location("comfyfarm_trigger_resolver", RESOLVER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+R = _load_resolver()
+PUBLISH, PublishError, Pipeline = R.PUBLISH, R.PublishError, R.Pipeline
+# Where the artist changes a placeholder, as the lookup's messages name it; an Automate is never wired after a job.
+R.ON, R.WIRED = "the Automate's input (Automate tab)", False
+R.PIPELINE_HELP = ("The graph job needs rdo_context and rdo_publish_pipeline: add them to the graph's rezPackages "
+                   "(graphs/comfyfarm_trigger/build.py), or give the Automate's input a path.")
 
 
 class FarmError(RuntimeError):
@@ -116,6 +166,9 @@ def _say(text):
     sys.stdout.flush()
 
 
+R._say = _say                           # the lookup's lines in the job's log, as this script's
+
+
 def _text(value):
     return "" if value is None else ("%s" % (value,)).strip()
 
@@ -171,12 +224,77 @@ def _publish_request(data):
     return request
 
 
+def input_kinds(workflow):
+    """What each input of the workflow takes, as the farm lists its workflows: {param: {'takes': image | images |
+    video}} for an image input, {param: {'takes': geometry | cache | camera | file, 'accepts': [extensions]}} for
+    one that is a file (decision 0264). Asked once, when an input is fired or a placeholder; {} when the farm doesn't
+    say (each is then read by its words alone, and a publish is picked as an image input's)."""
+    try:
+        answer = _call("/api/v1/workflows")
+    except FarmError as error:
+        _say("WARNING: the farm didn't say what %s's inputs take (%s): a publish is read as images." % (
+            workflow, error))
+        return {}
+    for item in (answer.get("workflows") or []) if isinstance(answer, dict) else []:
+        if not isinstance(item, dict) or item.get("name") != workflow:
+            continue
+        kinds = {}
+        for param in item.get("params") or []:
+            if param.get("file_takes"):
+                kinds[param["name"]] = {"takes": param["file_takes"], "accepts": list(param.get("accepts") or [])}
+            elif param.get("takes"):
+                kinds[param["name"]] = {"takes": param["takes"]}
+        return kinds
+    return {}
+
+
+def _outputs_at(version):
+    """Where the job's outputs go: the shot (or the show) of the Version that fired it, whatever its inputs are
+    (decision 0300). None when the farm didn't say the Version's show (an older manager)."""
+    at = dict((k, _text(version.get(k))) for k in ("show", "sequence", "shot") if _text(version.get(k)))
+    return at if at.get("show") else None
+
+
+def _inputs(workflow, params, link, version):
+    """The params with each input the Automate named as fired or a placeholder replaced by what the farm reads
+    (decision 0300): the Version's link (with its frame), or the publish's files, looked up now. -> (params, {input:
+    the publish it read}). Only the workflow's inputs are read so: a prompt is text, whatever its words."""
+    named = sorted((key, value.strip()) for key, value in params.items() if isinstance(value, STRING_TYPES)
+                   and (R.FIRED.match(value.strip()) or value.strip().startswith(PUBLISH)))
+    if not named:
+        return params, {}
+    kinds = input_kinds(workflow)
+    out, sources, pipeline = dict(params), {}, None
+    for key, text in named:
+        if kinds and key not in kinds:
+            continue                    # not an input: a prompt that happens to say it
+        given = R.fired(text, link)
+        if given is not None:
+            out[key] = given
+            _say("%s: the Version that fired it, %s" % (key, given))
+            continue
+        if not kinds and not REFERENCE_ONLY.match(text):
+            continue
+        ref = R.reference(R.in_context(text, version))
+        pipeline = pipeline or Pipeline()
+        source = R.resolve(ref, pipeline, kinds.get(key))
+        rule = {"latest": "Latest", "approved": "Latest Approved"}.get(ref["version"], "Manual")
+        _say("%s: %s %s in %s, %s is v%d (%s)" % (key, source["type"], source["name"], source["where"], rule,
+                                                 source["version"], source["status"] or "no status"))
+        if source.get("converted"):
+            _say("%s: read as one USD, made of %s" % (key, source["converted"]))
+        _say("%s: %s" % (key, source["frames"]))
+        out[key] = source["frames"]
+        sources[key] = source
+    return out, sources
+
+
 def execute(processInput, processArguments=None):
     """Queue (or, with dryRun, only plan) the farm job for the Version.
 
     Args:
-        processInput (:class:`GenericContainer`): versionId, workflow, params (dict), dryRun (bool), publish (bool),
-            publishParams (dict) and description (Daiquiri's note).
+        processInput (:class:`GenericContainer`): versionId, workflow, params (dict), inputParam, dryRun (bool),
+            publish (bool), publishParams (dict) and description (Daiquiri's note).
         processArguments (None): Not used.
 
     Returns:
@@ -184,6 +302,7 @@ def execute(processInput, processArguments=None):
 
     Raises:
         ValueError: When the workflow, the Version id or an option is missing or malformed.
+        PublishError: When an input's placeholder can't be read on this Version's shot.
         FarmError: When the farm refuses the input or can't be reached.
     """
     data = dict(processInput)
@@ -193,6 +312,9 @@ def execute(processInput, processArguments=None):
     if _text(data.get("versionId")) == PLACEHOLDER:
         raise ValueError("No versionId: Daiquiri passes --versionId, a hand-run dispatch has to as well.")
     version_id = _version_id(data.get("versionId"))
+    target = _text(data.get("inputParam")) or "input"
+    if target != NO_INPUT and not PARAM.match(target):
+        raise ValueError("--inputParam %s isn't a param's name." % target)
     extra = _dict(data.get("params"), "params")
     publish = _publish_request(data)
     dry_run = bool(data.get("dryRun"))
@@ -202,16 +324,29 @@ def execute(processInput, processArguments=None):
     # The farm gives the Version's link in the form it resolves, and says when ShotGrid has no such Version.
     row = _call("/api/v1/shotgrid/versions?ids=%d" % version_id)["rows"][0]
     link = row["input"]
-    code = (row.get("version") or {}).get("code") or "%d" % version_id
-    params = {"input": link}
+    version = row.get("version") or {}
+    code = version.get("code") or "%d" % version_id
+    params = {} if target == NO_INPUT else {target: link}
     params.update(extra)
+    params, sources = _inputs(workflow, params, link, version)
+    at = _outputs_at(version)
     _say("Version %d (%s) -> workflow %s, params %s" % (version_id, code, workflow, json.dumps(params)))
+    if at and (sources or target != "input"):
+        _say("its outputs go to %s, the Version's" % " ".join(at[k] for k in ("show", "shot") if k in at))
     if publish is not None:
         _say("publish when done, asked for: %s" % json.dumps(publish))
+    # What each placeholder was read from goes with the job, for its record and provenance (decision 0235).
+    told = dict((key, dict((k, v) for k, v in source.items() if k not in ("frames", "converted")
+                           and v not in (None, "")))
+                for key, source in sources.items())
 
     if dry_run:
-        answer = _call("/api/v1/plan", {"workflow": workflow, "params": params, "show": None, "shot": None,
-                                        "publish": publish})
+        body = {"workflow": workflow, "params": params, "show": None, "shot": None, "publish": publish}
+        if at:
+            body["outputs_at"] = at
+        if told:
+            body["published_inputs"] = told
+        answer = _call("/api/v1/plan", body)
         if publish is not None:
             verdict = answer.get("publish") or {}
             if verdict.get("why"):
@@ -221,15 +356,20 @@ def execute(processInput, processArguments=None):
             else:
                 _say("WARNING: the farm didn't say whether it would publish (an older manager?)")
         _say("dry run: the farm accepts it, nothing was queued")
-        return {"dry_run": True, "version": version_id, "workflow": workflow, "input": link, "publish": publish}
+        return {"dry_run": True, "version": version_id, "workflow": workflow, "input": link, "publish": publish,
+                "sources": sources}
 
-    job = _call("/api/v1/jobs", {"workflow": workflow, "params": params, "name": "daiquiri %s %s" % (code, workflow),
-                                 "priority": 0, "show": None, "shot": None, "user": getpass.getuser(),
-                                 "publish": publish})
+    body = {"workflow": workflow, "params": params, "name": "daiquiri %s %s" % (code, workflow), "priority": 0,
+            "show": None, "shot": None, "user": getpass.getuser(), "publish": publish}
+    if at:
+        body["outputs_at"] = at
+    if told:
+        body["published_inputs"] = told
+    job = _call("/api/v1/jobs", body)
     _say("queued job %s" % job.get("id"))
     if publish is not None:
         accepted = dict((job.get("info") or {}).get("publish_request") or {})
         accepted.pop("user", None)
         _say("it publishes when done: %s" % json.dumps(accepted or publish))
     return {"dry_run": False, "version": version_id, "workflow": workflow, "input": link, "job": job.get("id"),
-            "publish": publish}
+            "publish": publish, "sources": sources}
