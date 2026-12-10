@@ -460,7 +460,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
 
     @app.post("/api/v1/placeholders/lookup")
     def placeholder_lookup(req: PlaceholderLookup, ident: Identity = Depends(identity)):
-        """A placeholder on a workflow's input, looked up with the pipeline as a submit would (decision 0294): the
+        """A placeholder on a workflow's input, looked up with the pipeline as a submit would (decision 0295): the
         form's Reads line. {"ok": true, "source": {frames, type, name, version, status, where}} or {"ok": false,
         "why"}, with the seconds it took and whether it was found in the last few. A plain `def`: it waits on the
         pipeline's shell."""

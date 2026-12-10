@@ -123,7 +123,7 @@ class Farm:
         # Read-only lookups for the publish fields: only shows that can be published to.
         self.shotgrid = ShotGrid(cfg.shotgrid, keep=lambda code: publish_target_ok(cfg.publish, code))
         self.publisher = Publisher(self)
-        # A placeholder on an input, looked up at submit with the pipeline (decision 0294).
+        # A placeholder on an input, looked up at submit with the pipeline (decision 0295).
         self.lookup = PL.Lookup(cfg.publish.lookup)
         # Expired outputs, listed once a day (retention; a dry run for now).
         self.sweeper = Sweeper(cfg, store)
@@ -376,7 +376,7 @@ class Farm:
             raise FarmError(off, 403)
         cfg = self.cfg if evaluation is None else self.cfg.model_copy(update={
             "paths": self.cfg.paths.model_copy(update={"allowed_output_roots": [evaluation]})})
-        # Inputs named as a placeholder: looked up now, each replaced by the files it names (decision 0294).
+        # Inputs named as a placeholder: looked up now, each replaced by the files it names (decision 0295).
         params, placeholders = self._placeholders(wf, params or {})
         values = wf.validate(params)
         pc = self.cfg.paths
@@ -853,7 +853,7 @@ class Farm:
 
     def _placeholders(self, wf, params: dict) -> tuple[dict, dict]:
         """Inputs given as a placeholder, 'publish: project=.. sequence=.. shot=.. type=.. name=.. version=..'
-        (decision 0294), from the Nuke panel or the dashboard: each is looked up now with the pipeline and replaced
+        (decision 0295), from the Nuke panel or the dashboard: each is looked up now with the pipeline and replaced
         by the files it names, so a retry reads the same version. -> (params, {input: what it read}), the second
         kept as the job's published_inputs (decision 0235). Only an input can be one: a prompt that starts with the
         same word is text."""
@@ -888,7 +888,7 @@ class Farm:
             "first": seq.first if seq else None, "last": seq.last if seq else None,
             "output_dir": out, "output_dir_posix": P.to_posix(out, pc.mappings) if out else None,
             "picked": plan["picked"], "version": plan["version"],
-            # Each placeholder, as the farm looked it up (decision 0294): the files and the version it reads.
+            # Each placeholder, as the farm looked it up (decision 0295): the files and the version it reads.
             "placeholders": {n: {**x, "frames": plan["values"].get(n)}
                              for n, x in (plan.get("placeholders") or {}).items()},
             "notes": plan["notes"] + ([plan["waits"]] if plan.get("waits") else []),

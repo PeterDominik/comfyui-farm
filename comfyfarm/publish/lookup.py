@@ -1,4 +1,4 @@
-"""A placeholder looked up by the manager (decision 0294): for a job from the Nuke panel or the dashboard, whose
+"""A placeholder looked up by the manager (decision 0295): for a job from the Nuke panel or the dashboard, whose
 inputs may name a publish rather than a path (`publish: project=drb3 sequence=306025 shot=306025_0430
 type=precomp name=comp.primary.keyframe.main version=approved`).
 

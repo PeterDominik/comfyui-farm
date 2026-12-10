@@ -64,7 +64,7 @@ NUMBERED = re.compile(r"^(.*[._])(\d+)(\.[A-Za-z0-9]+)$")                  # x.1
 RV_RANGE = re.compile(r"^(.*?)(\d+)-(\d+)(#|@+)(\.[A-Za-z0-9]+)$")         # x.1001-1007#.exr, the pipeline's notation
 # Where the artist changes a placeholder, as the messages name it. A graph job's is the AI Farm node, which can be
 # wired after the job that publishes it; the manager's lookup at submit (main(), --on) names its form's input, which
-# can't, and makes no USD of an Alembic (--no-flatten) until the prep graph does it before the job (decision 0294).
+# can't, and makes no USD of an Alembic (--no-flatten) until the prep graph does it before the job (decision 0295).
 ON = "the AI Farm node"
 WIRED = True
 FLATTEN = True
@@ -594,7 +594,7 @@ def _source(ref, published, where, how=None, kind=None):
 
 
 def main(argv=None):
-    """The manager's lookup at submit (decision 0294), run in the pipeline shell with the pipeline's Python:
+    """The manager's lookup at submit (decision 0295), run in the pipeline shell with the pipeline's Python:
 
         python resolver.py --reference 'publish: project=.. sequence=.. shot=.. type=.. name=.. version=..'
                            [--kind '{"takes": "geometry", "accepts": ["usd", "obj"]}'] [--on 'the input']

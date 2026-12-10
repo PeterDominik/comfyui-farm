@@ -346,7 +346,7 @@ class RetentionConfig(BaseModel):
 
 
 class LookupConfig(BaseModel):
-    """A placeholder looked up by the manager at submit (comfyfarm.publish.lookup, decision 0294): for a job from
+    """A placeholder looked up by the manager at submit (comfyfarm.publish.lookup, decision 0295): for a job from
     the Nuke panel or the dashboard whose input names a publish. The farm's resolver runs in the pipeline's rez
     environment, in a clean login shell, as publishing's dispatchGraph does. Off until enabled."""
     enabled: bool = False

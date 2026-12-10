@@ -1,4 +1,4 @@
-"""A placeholder looked up by the manager at submit (decision 0294): the farm's resolver run as a command, as the
+"""A placeholder looked up by the manager at submit (decision 0295): the farm's resolver run as a command, as the
 pipeline shell would run it, against a stand-in pipeline written as files (rdo_context, rdo_publish_pipeline's
 manager); what the manager makes of its answer; a job from the Nuke panel or the dashboard whose input names a
 publish. No rez, ShotGrid or Tractor here.
@@ -292,7 +292,8 @@ class Endpoint(Pipeline):
         except ImportError:
             self.skipTest("needs the web stack")
         cfg = Config.model_validate({"database": f"{self.root}/farm.db", "workers": [],
-                                     "workflows_dir": str(REPO / "workflows"), "publish": {"lookup": {"enabled": True}}})
+                                     "workflows_dir": str(REPO / "workflows"),
+                                     "publish": {"lookup": {"enabled": True}}})
         app = create_app(cfg, local_agents=False)
         app.state.farm.lookup = self.lookup()
         c = TestClient(app)
