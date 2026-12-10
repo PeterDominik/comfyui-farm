@@ -1,0 +1,267 @@
+{
+  "97": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "AI Farm Load Images (plate A)"
+    }
+  },
+  "98": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "AI Farm Load Images (plate B)"
+    }
+  },
+  "99": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "AI Farm Load Images (plate C)"
+    }
+  },
+  "100": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "AI Farm Load Images (plate D)"
+    }
+  },
+  "120": {
+    "inputs": {
+      "images_a": [
+        "97",
+        0
+      ],
+      "frame_numbers_a": [
+        "97",
+        3
+      ],
+      "images_b": [
+        "98",
+        0
+      ],
+      "frame_numbers_b": [
+        "98",
+        3
+      ],
+      "images_c": [
+        "99",
+        0
+      ],
+      "frame_numbers_c": [
+        "99",
+        3
+      ],
+      "images_d": [
+        "100",
+        0
+      ],
+      "frame_numbers_d": [
+        "100",
+        3
+      ]
+    },
+    "class_type": "ComfyFarmJoinPlates",
+    "_meta": {
+      "title": "AI Farm Join Plates"
+    }
+  },
+  "94": {
+    "inputs": {
+      "model_name": "depth_anything_3_base.safetensors",
+      "weight_dtype": "fp32"
+    },
+    "class_type": "LoadDA3Model",
+    "_meta": {
+      "title": "Load Depth Anything 3 (Base)"
+    }
+  },
+  "111": {
+    "inputs": {
+      "frames_at_once": 8,
+      "da3_model": [
+        "94",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmDA3HeadChunks",
+    "_meta": {
+      "title": "AI Farm DA3 Head Chunks"
+    }
+  },
+  "93": {
+    "inputs": {
+      "resolution": 504,
+      "resize_method": "upper_bound_resize",
+      "mode": "multiview",
+      "mode.ref_view_strategy": "saddle_balanced",
+      "mode.pose_method": "cam_dec",
+      "da3_model": [
+        "111",
+        0
+      ],
+      "image": [
+        "120",
+        0
+      ]
+    },
+    "class_type": "DA3Inference",
+    "_meta": {
+      "title": "Run Depth Anything 3 (all the plates)"
+    }
+  },
+  "121": {
+    "inputs": {
+      "count": 16,
+      "mesh_frame": 0,
+      "images": [
+        "120",
+        0
+      ],
+      "plates": [
+        "120",
+        1
+      ]
+    },
+    "class_type": "ComfyFarmSamplePlates",
+    "_meta": {
+      "title": "AI Farm Sample Plates"
+    }
+  },
+  "113": {
+    "inputs": {
+      "model_name": "depth_anything_3_metric_large.safetensors",
+      "weight_dtype": "fp32"
+    },
+    "class_type": "LoadDA3Model",
+    "_meta": {
+      "title": "Load Depth Anything 3 (Metric-Large)"
+    }
+  },
+  "114": {
+    "inputs": {
+      "resolution": 504,
+      "resize_method": "upper_bound_resize",
+      "mode": "mono",
+      "da3_model": [
+        "113",
+        0
+      ],
+      "image": [
+        "121",
+        0
+      ]
+    },
+    "class_type": "DA3Inference",
+    "_meta": {
+      "title": "Run Depth Anything 3 (metres, sampled frames)"
+    }
+  },
+  "122": {
+    "inputs": {
+      "scene_unit": 1.0,
+      "metric_focal": 300.0,
+      "da3_geometry": [
+        "93",
+        0
+      ],
+      "plates": [
+        "120",
+        1
+      ],
+      "metric_geometry": [
+        "114",
+        0
+      ],
+      "picked": [
+        "121",
+        1
+      ]
+    },
+    "class_type": "ComfyFarmDA3PlatesMetres",
+    "_meta": {
+      "title": "AI Farm DA3 Plates Metres"
+    }
+  },
+  "123": {
+    "inputs": {
+      "plate": "A",
+      "images": [
+        "122",
+        1
+      ],
+      "plates": [
+        "120",
+        1
+      ]
+    },
+    "class_type": "ComfyFarmPlateFrames",
+    "_meta": {
+      "title": "AI Farm Plate Frames (plate A's depth)"
+    }
+  },
+  "108": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "32",
+      "images": [
+        "123",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "AI Farm Save Image"
+    }
+  },
+  "124": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "geometry",
+      "resolution": 504,
+      "mesh_frame": 0,
+      "max_points": 2000000,
+      "mesh_points": 1000000,
+      "resize_method": "upper_bound_resize",
+      "da3_geometry": [
+        "122",
+        0
+      ],
+      "plates": [
+        "120",
+        1
+      ],
+      "picked": [
+        "121",
+        1
+      ],
+      "sky_geometry": [
+        "114",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveDA3Plates",
+    "_meta": {
+      "title": "AI Farm Save DA3 Plates"
+    }
+  }
+}
