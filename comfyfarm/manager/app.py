@@ -22,7 +22,9 @@ from ..fileio.errors import SequenceError
 from ..fileio.naming import default_output_dir_display
 from ..publish.publisher import PublishError
 from ..shotgrid import menu as SM
+from ..publish import lookup as PL
 from ..shotgrid.menusync import MenuSync
+from ..shotgrid import published as SP
 from ..shotgrid import versions as SV
 from ..definitions import DefinitionRegistry, ParamError
 from ..protocol import now
@@ -132,6 +134,13 @@ class JobRequest(BaseModel):
     # The published files the client read the inputs from, by input name: {input: {type, name,
     # version, status, where, how}}. Kept with the job as told (decision 0235).
     published_inputs: dict | None = None
+
+
+class PlaceholderLookup(BaseModel):
+    workflow: str
+    param: str                # the input it is on: what it takes decides which of the publish's files it reads
+    reference: str = Field(max_length=2000)    # publish: project=.. sequence=.. shot=.. type=.. name=.. version=..
+    refresh: bool = False     # look it up again rather than take what was found in the last seconds
 
 
 class TemplateSave(BaseModel):
@@ -450,6 +459,21 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
             out["publish"] = farm.publish_preview(plan, req.publish)
         return out
 
+    @app.post("/api/v1/placeholders/lookup")
+    def placeholder_lookup(req: PlaceholderLookup, ident: Identity = Depends(identity)):
+        """A placeholder on a workflow's input, looked up with the pipeline as a submit would (decision 0295): the
+        form's Reads line. {"ok": true, "source": {frames, type, name, version, status, where}} or {"ok": false,
+        "why"}, with the seconds it took and whether it was found in the last few. A plain `def`: it waits on the
+        pipeline's shell."""
+        wf = farm.registry.get(req.workflow)
+        kinds = PL.kinds(wf.schema())
+        if req.param not in kinds:
+            raise FarmError(f"{wf.label} has no input {req.param!r:.60}: only an input can be a placeholder.")
+        if not cfg.publish.lookup.enabled:
+            return {"ok": False, "enabled": False, "why": "The farm doesn't look placeholders up yet "
+                                                          "(publish.lookup.enabled is off in its config.yaml)."}
+        return {"enabled": True, **farm.lookup.find(req.reference, kinds[req.param], refresh=req.refresh)}
+
     @app.get("/api/v1/jobs")
     def list_jobs(user: str | None = None, status: str | None = None,
                   active: bool = False, limit: int = Query(200, ge=1, le=5000),
@@ -663,6 +687,18 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def shotgrid_shots(show: str, refresh: bool = False, ident: Identity = Depends(identity)):
         """A show's shots [{code, sequence, status}] and sequences; `refresh` reloads them."""
         return farm.shotgrid.shots(show, refresh)
+
+    @app.get("/api/v1/shotgrid/published")
+    def shotgrid_published(show: str, entity: str, kind: str = "shot", type_: str | None = Query(None, alias="type"),
+                           tokens: str | None = None, name: str | None = None, refresh: bool = False,
+                           ident: Identity = Depends(identity)):
+        """A placeholder's menus (decision 0293): the publish types a shot, asset or sequence has; with `type`, one
+        menu per token of its name, cascading from the `tokens` picked (JSON), the publishes that match and the
+        versions Latest and Latest approved take. `name`: a whole name, its tokens read from it. Read only."""
+        flows = Path(cfg.shotgrid.placeholders.flows)
+        return SP.answer(farm.shotgrid, cfg.shotgrid.placeholders, flows if flows.is_absolute() else REPO / flows,
+                         show.strip(), entity.strip(), kind, (type_ or "").strip() or None, tokens,
+                         (name or "").strip() or None, refresh)
 
     @app.get("/api/v1/shotgrid/projects/{show}/entities")
     def shotgrid_entities(show: str, refresh: bool = False, ident: Identity = Depends(identity)):

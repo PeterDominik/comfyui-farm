@@ -11,4 +11,7 @@ daily for each (in Artist Review).
   nuke.py       templates: their placeholder Reads, checking and staging them
   dispatch.py   the dispatchGraph command, run in the pipeline's environment
   publisher.py  the manager's side: options, checking a request, running it off the
-                event loop, the publishes table (manager/db.py)"""
+                event loop, the publishes table (manager/db.py)
+  resolver.py   a placeholder's lookup: a publish by name and version rule -> the files the
+                farm reads; the graphs run a copy (decision 0292), so standard library only,
+                Python 2.7 too, and nothing of the farm"""

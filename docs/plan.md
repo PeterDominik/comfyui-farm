@@ -196,6 +196,11 @@ Nuke's. One pull request a step:
    shot came out about 163 times off its CG scene's size; a plate with a lidar scan is next,
    which also says whether Metric-Large's metres rule (focal length over 300) holds for
    ComfyUI's copy of the model.
+   Several plates at once (Peter, 10 December; decision 0294): `da3_multi_plate`, on rnd,
+   joins two to four plates of one place into the one multi-view run and gives a camera a
+   plate in one world, one cloud, plate A's mesh and depth. Gate: two plates of one set come
+   back with cameras where they were and one cloud. MapAnything (Meta, its Apache-2.0
+   weights) stays the option for when known cameras or lidar should go in too.
 6. **Publishing through a Houdini graph.** The farm's files loaded into a .hip template by
    `update_and_render_houdini`, or a graph of the farm's, which writes the publish in the
    pipeline's format (a camera and a cache as Alembic). A dry run on Rodeo's network first;
@@ -284,8 +289,10 @@ to USD) or is long (a conversion over 50 frames) moves to a prep graph on Tracto
 straight to the GPUs, as now. Two tracks, a pull request a step:
 - **A, placeholders.** A1 the Houdini graph picks a publish's files by what the input takes and flattens
   a USD that references an Alembic (decision 0289, the first to write in `ai_preprocess/`); A2 the Houdini node, every input a placeholder or a path, each with its own context (decision 0290); A3 canvas
-  boards for the dashboard, the Nuke panel and Automate; A4 the manager's lookup at submit and its menus
-  (ShotGrid's PublishedFile); A5 the panels; A6 the dashboard; A7 Automate and its graph.
+  boards for the dashboard, the Nuke panel and Automate (approved by Peter, 10 December); A4 one resolver
+  file the graphs copy (decision 0292), the menus (ShotGrid's TankPublishedFile) and the manager's lookup at submit;
+  A5 the panels; A6 the dashboard; A7 Automate and its graph. A4 is built: the menus (decision 0293) and the
+  lookup at submit through the pipeline shell (decision 0295); an Alembic-backed input is refused there until B3.
 - **B, off the GPUs.** B1 a run frees the card before its outputs are collected (decision 0288); B2 the
   conversion cache, `ai_preprocess/` beside the files it was made from, cleared by the pipeline's purger;
   B3 the prep graph; B4 a post graph and a publish graph of the farm's, in the shape of the pipeline

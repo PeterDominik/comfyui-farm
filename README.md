@@ -50,7 +50,9 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
   convention: `acescg_map1_noTile_defState_color01.1001.0000.exr`. See *Texture workflows*.
 - **One-image workflows.** `wan22_i2i` reworks one image with Wan 2.2 (image to image,
   steered by a prompt). It takes a still, or one frame of a sequence or movie, named after
-  the path (`…/plate.%04d.exr 1050`); the result is numbered like that frame.
+  the path (`…/plate.%04d.exr 1050`), or by where it is: `first`, `middle` or `last`
+  (`…/plate.%04d.exr middle`, of the whole sequence or of a range before it, `… 1001-1100 last`);
+  the result is numbered like that frame.
 - **Several inputs.** `ltx25_layout_render` renders a layout sequence with LTX 2.5's
   layout-to-render IC-LoRA, taking its look from a reference frame and a prompt.
 - **One subject, named by a word.** `sam3_ltx_alpha` mattes the subject an artist names
@@ -1330,13 +1332,15 @@ renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 b
 
 **The graph** is in the repository, `graphs/comfyfarm_houdini/`: the graph file (written by its
 `build.py`) and the script it runs, `resources/comfyfarm_houdini.py` (standard library, Python 2.7
-and 3, like `comfyfarm_trigger`'s). It takes `--workflow`, `--input` (frames, or `latest:` and
+and 3, like `comfyfarm_trigger`'s), with the publish lookup beside it, `resources/comfyfarm_resolver.py`:
+a copy of `comfyfarm/publish/resolver.py` that `build.py` writes (decision 0292). It takes `--workflow`,
+`--input` (frames, or `latest:` and
 frames: the newest `vN` folder beside the one in the path, when it runs), `--inputParam` (the param
 `--input` feeds, `input` when left out, `none` for a workflow that takes no input, decision 0277), `--params`,
 `--publish`, `--publishParams` and `--dryRun`; a publish's show and shot come from the node's
 ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` names a shot, an asset or
 a sequence (`shot`, with its `kind`; a `show` or `kind` without `shot` is left out, decision 0246). Installing
-it is a step on Rodeo's network: copy the folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
+it is a step on Rodeo's network: copy the whole folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
 **An input can name a publish** instead of a path (decision 0230), the way a PlaceholderRdo
 does in Nuke:
@@ -1482,7 +1486,7 @@ and `show` / `shot` overrides for inputs outside the publish layout.
 
 | Param | Default | Notes |
 |---|---|---|
-| `input` | required | One image: a file, or a sequence or movie with the frame after it (`…/plate.%04d.exr 1050`; a movie's frames are numbered from its timecode). A sequence or movie without its frame is refused, saying which frames it has. Used at its own size |
+| `input` | required | One image: a file, or a sequence or movie with the frame after it (`…/plate.%04d.exr 1050`, or `first`, `middle`, `last`; a movie's frames are numbered from its timecode). A sequence or movie without its frame is refused, saying which frames it has. Used at its own size |
 | `prompt` | empty | What the image should become. Empty runs with the negative prompt only |
 | `steps` | 12 | 1–100 |
 | `cfg` | 3 | 0–30 |
@@ -1718,6 +1722,47 @@ own; DA3 Metric-Large's depth of a few frames says how many metres that is.
   DepthToPoints (*invert depth* ticked, see *In Nuke* above), or the `.mesh.usd` read with
   ReadGeo and seen through the camera, lines up with the plate. *Import outputs* on the job
   brings all of them in, in Nuke and in Houdini. Tell Claude what is off, and by how much.
+
+### Parameters for `da3_multi_plate` (on rnd)
+
+ComfyUI Local › Utility › Depth Anything 3 on several plates: `da3_shot_camera` for two to four
+plates of the same place at once (decision 0294). Depth Anything 3 takes any number of views and
+solves every view's camera in one world, so plates from other cameras, takes or angles of one
+set come back lined up: a camera for each plate, one point cloud of all of them, plate A's mesh
+and plate A's depth, in the studio's scene unit. `spikes-on-rnd` keeps it on `rnd` until its gate.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | Plate A: it names the outputs, its depth is written and its frame is the mesh. A sequence with an optional `first-last` range, or a `.mov`/`.mp4` |
+| `plate_b` | required | Another plate of the same place |
+| `plate_c`, `plate_d` | empty | A third and a fourth, if there are any |
+| `resolution` | 504 | As `da3_shot_camera`'s |
+| `pose_method` | cam_dec | As `da3_shot_camera`'s |
+| `mesh_frame` | 0 | Plate A's frame the mesh is made of, by its number; 0 is its middle frame |
+| `samples` | 16 | How many frames, shared among the plates by their length (at least two each), the scale is measured on and the cloud is made of |
+| `output_path` | show default | Root folder: `<this>/<shot>/<source>.da3plates_vNNN.<frame>.exr`, with `.camera_a.usd` and `.camera_a.nk` (and `_b`, `_c`, `_d`), `.cloud.ply` and `.mesh.usd` beside them |
+
+- **At most 300 frames of all the plates together**, as `da3_shot_camera`'s one plate: every
+  frame attends to every other. Start with 50 of each.
+- **Plates of another size or shape:** each is scaled to fit plate A's size with its shape
+  kept, and centred, with black around it when its shape is not A's; DA3 then sees every plate
+  through one lens centre. The depth DA3 makes of the black is cleared before the scale, the
+  cloud and the mesh. Each camera has its own plate's shape (its USD's aperture, its `.nk`'s
+  format) and focal length. Plates of one camera body fill the canvas and need none of this.
+- **Cameras:** one a plate, keyed on that plate's own frame numbers, in the one world.
+- **Point cloud:** the sampled frames of every plate, without the sky, each frame's least
+  confident quarter and the black around a plate.
+- **Mesh and depth:** plate A's only. The others' depth is not written.
+- **How:** `da3_shot_camera`'s graph with five farm nodes of their own
+  (`comfyui_nodes/comfyfarm_nodes/da3_plates.py`): *AI Farm Join Plates* puts the plates in one
+  batch, *AI Farm Sample Plates* picks frames of each, *AI Farm DA3 Plates Metres* clears the
+  black and scales to metres, *AI Farm Plate Frames* takes plate A's depth back out and *AI Farm
+  Save DA3 Plates* leaves a camera a plate, the cloud and the mesh. Same models and memory notes
+  as `da3_shot_camera`.
+- **Its gate, on the pilot:** two plates of one set (a main plate and a witness camera, or two
+  takes) on `rnd`. In Houdini the two cameras sit where they were on set, relative to each
+  other, and the cloud is one set, not two copies of it side by side. Then a plate of another
+  shape. Not tried on a GPU yet.
 
 ### Parameters for `nedo_cloth` (on rnd)
 
@@ -2491,6 +2536,7 @@ retention:
 | GET | `/api/v1/workflows` | Workflows and parameter schemas, plus any preflight problems |
 | GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it, and `production` (decision 0267); `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
 | POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?}}`, kept in the job's `info` as told, decision 0235) |
+| POST | `/api/v1/placeholders/lookup` | `{workflow, param, reference, refresh?}`: a placeholder on that input looked up as a submit would (decision 0295) → `{ok, source: {frames, type, name, version, status, where} | why, seconds, cached}`; the form's Reads line |
 | POST | `/api/v1/plan` | Same body as submit; returns the destination folder and first/last file names without queuing, and `eta` (`run`: its seconds, `done_in`: behind the queue, `workers`); with `publish`, also whether publishing it when done would be accepted (`publish`: `{request}` or `{why}`) |
 | GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `provider` (`{name, label}` of the definition's, or null), `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
 | GET | `/api/v1/jobs?parent={set id}` | A texture set's batches, in order |
@@ -2515,6 +2561,7 @@ retention:
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
 | GET | `/api/v1/shotgrid/projects/{show}/entities?refresh=` | What a publish can go to: the shots, `sequences` (ShotGrid's and the shots') and `assets` `[{code, type, status}]` |
+| GET | `/api/v1/shotgrid/published?show=&kind=&entity=&type=&tokens=&name=&refresh=` | A placeholder's menus: the entity's publish `types`; for a `type`, one menu per name token, the `name` and what Latest and Latest approved take (decision 0293) |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`, and `input_param`, the param the node's Input feeds (null: none, decision 0277). Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
@@ -2645,6 +2692,87 @@ the Nuke panel) ask the manager, so the key never leaves wrk1125l. To set it up:
 3. `shotgrid: {enabled: true}` in `config.yaml` (see `config.example.yaml` for the filters),
    then restart the manager. `GET /api/v1/shotgrid` says whether it's set up, and
    `GET /api/v1/shotgrid/projects` asks ShotGrid (its `why` says what went wrong).
+
+### A placeholder's menus
+
+A placeholder names a publish rather than a path (decision 0230). Its rows, on every input of the
+Nuke panel, the dashboard and Automate, are Context, Type, one menu per token of the type's name, and
+Version, as Rodeo's PlaceholderRdo has them. The manager fills them (decision 0293):
+
+```
+GET /api/v1/shotgrid/published?show=drb3&kind=shot&entity=306025_0430
+GET /api/v1/shotgrid/published?show=drb3&kind=shot&entity=306025_0430&type=precomp&tokens={"step":"comp"}
+```
+
+The first gives the publish types the shot has (`types`, with how many publishes each). The second gives
+the type's tokens in its template's order (`{step}.{variant}.{name}.{part}`) and a menu for each:
+
+- each menu lists the values of the publishes that match the tokens picked before it;
+- a token that only one value fits is filled (`picked`);
+- `name` is the whole name once every token has a value. A typed value works too, for a publish the job
+  above makes.
+
+`publish` is the named publish's versions, newest first, and which ones Latest and Latest approved take
+(`latest`, `approved`), as the pipeline decides:
+
+- Latest leaves out versions in progress, omitted, deleted and voided;
+- Latest approved is the newest `apr`, `psh` or `fin`;
+- `in_progress` says how many newer versions are still being written.
+
+`name=` gives a whole name instead of tokens. A publish whose name doesn't follow its template is under
+`others`, offered whole. `kind` is `shot`, `asset` or `sequence`; `refresh=true` asks ShotGrid again.
+Without menus, `why` says why: off, ShotGrid away or refusing, or no such shot.
+
+The manager reads the pipeline's published files with its own read-only script: one query on
+TankPublishedFile by the entity (Rodeo's site has no PublishedFile), as the pipeline's lookup makes it,
+cached per entity for `shotgrid.placeholders.ttl` seconds. The templates are the flows in
+`docs/rodeo-publish-flows.md`, read from its summary table. Off until `shotgrid.placeholders.enabled`
+(with ShotGrid lookups on). These menus only show what a rule takes now; the job reads what the
+lookup finds when it starts.
+
+### Placeholders at submit
+
+An input of a job from the Nuke panel or the dashboard can be a placeholder too: the same words
+the Houdini node writes (decision 0230), given as the input's value.
+
+```
+publish: project=drb3 sequence=306025 shot=306025_0430 type=precomp name=comp.primary.keyframe.main version=approved frame=middle
+```
+
+The manager looks it up as it plans the job (decision 0295), with the farm's own resolver, the file
+the Houdini graph runs a copy of (`comfyfarm/publish/resolver.py`, decision 0292). It needs the
+pipeline's packages, so it runs as a command in the pipeline's rez environment, in a clean login
+shell, as publishing's dispatchGraph does (`publish.lookup.command`):
+
+```
+source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh drb3 &&
+/rdo/software/rez/.../rez env rdo_publish_pipeline -- python <repo>/comfyfarm/publish/resolver.py
+    --reference '<the placeholder>' --kind '{"takes": "image"}' --on "the input's placeholder" --no-flatten
+```
+
+What the job keeps:
+
+- the files the placeholder names, as its input. A retry reads the same version.
+- what it read, in `published_inputs`, with the placeholder's words.
+
+The files are picked as the Houdini graph picks them: an image input takes the publish's image
+sequence; an input that is a file takes a file of an extension it accepts; `file=` narrows it;
+`frame=` picks one frame for a workflow of one image; `frames=` sets a cache's frames.
+
+Refused, with why:
+
+- a publish that isn't there, or a rule that finds no version;
+- a version in progress;
+- `version=job`, which is the Houdini node's;
+- a value that isn't a plain name, number or range;
+- an Alembic, or a USD over one. The manager makes no USD of it: minutes of usdcat don't belong in a
+  request. If a job from Houdini or an Automate made it already (`ai_preprocess/` beside the
+  version's files), that USD is read.
+
+`POST /api/v1/placeholders/lookup` answers for one input without submitting: the form's Reads line.
+What a lookup found is used again for `cache_seconds` (30), so the Reads line and the submit that
+follows look up once. Each lookup takes a few seconds, the time rez takes to resolve. Off until
+`publish.lookup.enabled`; with it off, a placeholder is refused at submit.
 
 ### Publish templates
 

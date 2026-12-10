@@ -75,6 +75,7 @@ def to_process(m: dict, **head) -> dict:
 FALLBACK_OUTPUT_CLASSES = {
     "SaveImage", "PreviewImage", "PreviewAny", "VHS_VideoCombine", "Image Save", "ComfyFarmSaveImage",
     "easy clearCacheAll", "SaveVideo", "SaveAnimatedWEBP", "ComfyFarmSaveDA3Geometry",
+    "ComfyFarmSaveDA3Plates",
 }
 
 

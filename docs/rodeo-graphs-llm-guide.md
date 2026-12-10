@@ -453,7 +453,9 @@ A graph job of this kind has no deduplication: flipping the status twice queues 
 `graphs/comfyfarm_houdini/`: the same shape and the same script style (decision 0198), with `workflow` and `input`
 required (frames, or `latest:<frames>`, or a pipeline publish) and `project` and `entity` filled by `dispatchGraph`
 from the node's context. The two scripts share their REST code by copy: each folder must stand alone in the bank, so
-a change to one's farm calls should be looked at in the other.
+a change to one's farm calls should be looked at in the other. The publish lookup is shared the same way, but by a
+copy `build.py` makes: `resources/comfyfarm_resolver.py` is `comfyfarm/publish/resolver.py`, loaded by its path
+(decision 0292). Edit the original and run `build.py`; `build.py --check` and the tests refuse a stale copy.
 
 ### 11.3 The studio's graphs, to learn from
 
