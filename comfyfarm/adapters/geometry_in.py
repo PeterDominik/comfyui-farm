@@ -423,6 +423,22 @@ def _stage_frames(stage) -> list[int] | None:
     return list(range(first, last + 1)) if last >= first else None
 
 
+def _from_first_key(frames: list[int] | None, keys, name: str, notes: list) -> list[int] | None:
+    """The frames a file says, from where it is first keyed on (decision 0291). usdcat writes a USD made of an
+    Alembic a range from 0, the Alembic's own start, whatever frames its shapes are keyed on: a static asset
+    keyed at 1001 alone said 0-1001 (Peter, 10 December), and NeDO simulated a thousand frames of it. Before its
+    first key nothing in the file moves, so nothing is lost but frames that repeat it."""
+    if not frames or not len(keys):
+        return frames
+    first = int(np.ceil(min(keys)))
+    if not frames[0] < first <= frames[-1]:
+        return frames
+    notes.append(f"{name} says frames {frames[0]}-{frames[-1]}, and nothing in it is keyed before {first}: read "
+                 f"from {first}" + (", where it is keyed alone. Give the frames to use (Frames on a placeholder, "
+                                    f"or after the path)" if first == frames[-1] else ""))
+    return list(range(first, frames[-1] + 1))
+
+
 def _asked(i: dict) -> list[int] | None:
     """The frames the artist gave after the file."""
     if i.get("first") is None or i.get("last") is None:
@@ -469,8 +485,8 @@ def _one_frame(path: str, scene_unit: float | None, frame: int | None = None,
         shapes = Shapes(stage, path)
         source.prims = len(shapes.prims)
         keys = shapes.sampled()
-        if keys and frame is None:
-            source.frame = frame = (_stage_frames(stage) or [keys[0]])[0]
+        if keys and frame is None:          # a range before its first key (an Alembic's 0) reads that key's
+            source.frame = frame = (_from_first_key(_stage_frames(stage), keys, "", []) or [keys[0]])[0]
         return shapes.at(frame if keys else None), source
     studio = Source(float(scene_unit or 1.0), "studio" if scene_unit else "none", "Y")
     if ext == "obj":
@@ -534,9 +550,11 @@ def geometry(i: dict, scene_unit: float | None, max_gb: float | None,
         source = stage_source(stage, scene_unit, studio_unit)
         shapes = Shapes(stage, path)
         source.prims = len(shapes.prims)
-        frames = _asked(i) or _stage_frames(stage)
+        frames, keys = _asked(i), None
         if frames is None:
             keys = shapes.sampled()
+            frames = _from_first_key(_stage_frames(stage), keys, _name(path), source.notes)
+        if frames is None:
             if not keys:
                 raise AdaptError(f"{_name(path)} holds one frame: nothing in it is keyed and it says no frame "
                                  f"range. Export the cache with its frames, or give them after the path "
@@ -582,14 +600,16 @@ def camera(i: dict, scene_unit: float | None, studio_unit: bool = False) -> tupl
                          f"shot's camera alone")
     prim = found[0]
     cam = UsdGeom.Camera(prim)
-    frames = _asked(i) or _stage_frames(stage)
+    frames = _asked(i)
     if frames is None:
         keys: set[float] = set(cam.GetFocalLengthAttr().GetTimeSamples())
         at = prim
         while at and at.IsA(UsdGeom.Xformable):
             keys.update(UsdGeom.Xformable(at).GetTimeSamples())
             at = at.GetParent()
-        frames = list(range(int(np.floor(min(keys))), int(np.ceil(max(keys))) + 1)) if keys else None
+        frames = _from_first_key(_stage_frames(stage), sorted(keys), _name(path), source.notes)    # an Alembic's too
+        if frames is None:
+            frames = list(range(int(np.floor(min(keys))), int(np.ceil(max(keys))) + 1)) if keys else None
     matrices, focals, shape = [], [], None
     turn = np.eye(4)
     if source.up == "Z":

@@ -846,6 +846,26 @@ class ExecuteAGeometryPublish(Execute):
             "where": "bri3 envSchool"})                                   # the farm is told the publish, as before
         self.assertIn("body: read as one USD, made of %s/payload.usd" % self.version.as_posix(), log)
 
+    def test_a_caches_frames_go_after_its_file(self):
+        """Decision 0291: a static Alembic made one USD said frames 0-1001 (Peter's first NeDO run). The node's
+        Frames say which the job uses: after the lone file, as the farm takes a cache's frames."""
+        where = "publish: project=bri3 asset=envSchool"
+        self.run_graph(workflow="nedo_cloth", inputParam="garment", input=where + " type=geometry.usd name=dress",
+                       params={"body": where + " type=deformedGeometry name=body.main frames=1001-1100"})
+        self.assertEqual(self.calls[-1][1]["params"]["body"],
+                         self.version.as_posix() + "/ai_preprocess/payload.usdc 1001-1100")
+        self.assertEqual(G.reference(where + " type=x name=y frames=1001-1001")["frames"], (1001, 1001))
+        for bad in ("1100-1001", "1001", "a-b"):
+            with self.assertRaises(G.PublishError) as e:
+                G.reference(where + " type=x name=y frames=" + bad)
+            self.assertIn("it is the first and the last frame, 1001-1100", str(e.exception))
+        # The files a frame: the frames asked must be there.
+        self.assertEqual(G.farm_frames(("/c/body.%04d.usd", 1001, 1100), None, "body", (1010, 1020)),
+                         "/c/body.%04d.usd 1010-1020")
+        with self.assertRaises(G.PublishError) as e:
+            G.farm_frames(("/c/body.%04d.usd", 1001, 1100), None, "body v3", (1, 1100))
+        self.assertIn("body v3 has frames 1001-1100, not 1-1100. Change Frames on the AI Farm node.", str(e.exception))
+
     def test_a_path_asks_the_farm_nothing_more(self):
         self.run_graph(workflow="nedo_cloth", inputParam="garment", input="/r/dress.usd")
         self.assertEqual((self.asked, self.usdcat.argv), ([], []))

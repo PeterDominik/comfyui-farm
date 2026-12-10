@@ -578,6 +578,31 @@ class TheScript(unittest.TestCase):
         self.assertEqual(a["frames"].tolist(), [10, 11, 12])
         self.assertTrue(self.np.allclose(a["points"][1], self.points + [0, 0.5, 0]))       # between its keys
 
+    def test_a_range_before_the_first_key(self):
+        """Decision 0291: usdcat writes a USD made of an Alembic a range from 0 (Peter's static asset: 0-1001, its
+        points keyed at 1001 alone). The frames before the first key repeat it: they are left out, and said."""
+        said, a = self.read("cache", self.moving("abc.usdc", frames=(0, 1003), keys=(1001, 1003), unit=1.0))
+        self.assertEqual((said["first"], said["last"], a["frames"].tolist()), (1001, 1003, [1001, 1002, 1003]))
+        self.assertIn("abc.usdc says frames 0-1003, and nothing in it is keyed before 1001: read from 1001",
+                      said["notes"])
+        stage = self.stage("static.usdc", unit=1.0, frames=(0, 1001))
+        self.mesh(stage, "/lantern", at=1001)
+        static = self.save(stage)
+        said, a = self.read("cache", static)
+        self.assertEqual(a["frames"].tolist(), [1001])                      # NeDO then asks for the frames
+        self.assertIn("read from 1001, where it is keyed alone. Give the frames to use (Frames on a placeholder, or "
+                      "after the path)", said["notes"][0])
+        said, a = self.read("cache", static, first=1001, last=1050)         # the frames given: as they are
+        self.assertEqual(said["frames"], 50)
+        self.assertFalse([n for n in said.get("notes") or [] if "keyed before" in n])
+        said, _a = self.read("geometry", static)                            # one shape: at its key, not at 0
+        self.assertEqual(said["frame"], 1001)
+        # A range that starts on its first key, or a file keyed nowhere (Houdini's static export), is as it says.
+        stage = self.stage("held.usd", unit=1.0, frames=(1001, 1010))
+        self.mesh(stage, "/m")
+        said, a = self.read("cache", self.save(stage))
+        self.assertEqual((a["frames"].tolist()[0], said["frames"]), (1001, 10))
+
     def test_a_cache_whose_transform_moves(self):
         stage = self.stage("ride.usd", unit=1.0, frames=(1, 2))
         cart = self.UsdGeom.Xform.Define(stage, "/cart")
