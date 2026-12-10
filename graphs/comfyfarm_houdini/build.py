@@ -2,8 +2,11 @@
 (comfyfarm_trigger's, as Peter's copy of it shows): one Data node per graph parameter, merged
 into one input for the PythonProcess that runs resources/comfyfarm_houdini.py.
 
-    python graphs/comfyfarm_houdini/build.py          # rewrite the json beside this file
-    python graphs/comfyfarm_houdini/build.py --check  # exit 1 when the json isn't what this writes
+    python graphs/comfyfarm_houdini/build.py          # rewrite the json, and the resolver's copy
+    python graphs/comfyfarm_houdini/build.py --check  # exit 1 when either isn't what this writes
+
+The script's publish lookup is the farm's comfyfarm/publish/resolver.py, copied into resources/ as
+comfyfarm_resolver.py (decision 0292): the folder must stand alone in the bank, so the copy goes with it.
 
 A Data node's default decides how dispatchGraph casts the parameter: "REQUIRED" must be given,
 a bool is a flag, a dict takes a dict literal. project and entity are filled by dispatchGraph
@@ -16,6 +19,10 @@ from pathlib import Path
 
 NAME = "comfyfarm_houdini"
 HERE = Path(__file__).resolve().parent
+RESOLVER = HERE.parent.parent / "comfyfarm" / "publish" / "resolver.py"
+COPY = HERE / "resources" / "comfyfarm_resolver.py"
+COPIED = ("# A copy of comfyfarm/publish/resolver.py, written by graphs/comfyfarm_houdini/build.py (decision 0292).\n"
+          "# Edit that file and run build.py: never this one.\n")
 DESCRIPTION = ("Queue an AI Farm job for frames a Houdini ROP network made, after its Tractor jobs "
                "(Houdini's AI Farm dispatch node). Options: --workflow <name> --input <frames, "
                "latest:<frames> or publish: project=.. asset=.. type=.. name=.. version=..> "
@@ -66,14 +73,23 @@ def text() -> str:
     return json.dumps(graph(), indent=1, sort_keys=True) + "\n"
 
 
+def resolver() -> str:
+    """The resolver's copy, as it goes in resources/."""
+    return COPIED + RESOLVER.read_text(encoding="utf-8")
+
+
 def main(argv) -> int:
-    path = HERE / f"{NAME}.json"
+    written = {HERE / f"{NAME}.json": text(), COPY: resolver()}
     if "--check" in argv:
-        same = path.exists() and path.read_text(encoding="utf-8") == text()
-        print(f"{path}: {'as built' if same else 'differs from build.py: run it'}")
-        return 0 if same else 1
-    path.write_text(text(), encoding="utf-8")
-    print(f"wrote {path}")
+        stale = 0
+        for path, content in written.items():
+            same = path.exists() and path.read_text(encoding="utf-8") == content
+            print(f"{path}: {'as built' if same else 'differs from build.py: run it'}")
+            stale += not same
+        return 1 if stale else 0
+    for path, content in written.items():
+        path.write_text(content, encoding="utf-8")
+        print(f"wrote {path}")
     return 0
 
 

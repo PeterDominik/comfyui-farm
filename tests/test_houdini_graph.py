@@ -52,6 +52,23 @@ class Graph(unittest.TestCase):
         self.assertEqual((HERE / "comfyfarm_houdini.json").read_text(encoding="utf-8"), BUILD.text(),
                          "Run python graphs/comfyfarm_houdini/build.py")
 
+    def test_the_lookup_is_a_copy_of_the_farms(self):
+        """One resolver (decision 0292): the script loads the copy build.py makes of comfyfarm/publish/resolver.py,
+        beside it, so the folder stands alone in the bank."""
+        copy = (HERE / "resources" / "comfyfarm_resolver.py").read_text(encoding="utf-8")
+        self.assertEqual(copy, BUILD.resolver(), "Run python graphs/comfyfarm_houdini/build.py")
+        self.assertTrue(copy.endswith((REPO / "comfyfarm" / "publish" / "resolver.py").read_text(encoding="utf-8")))
+        self.assertTrue(copy.startswith("# A copy of comfyfarm/publish/resolver.py"))
+        self.assertEqual(G.R.__file__, str(HERE / "resources" / "comfyfarm_resolver.py"))
+        self.assertIs(G.resolve, G.R.resolve)
+
+    def test_check_says_when_the_copy_is_stale(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(BUILD, "COPY", Path(tmp) / "copy.py"):
+            (Path(tmp) / "copy.py").write_text(BUILD.resolver() + "# changed by hand\n", encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(BUILD.main(["--check"]), 1)
+            self.assertIn("copy.py: differs from build.py: run it", out.getvalue())
+
     def test_its_parameters(self):
         g = json.loads(BUILD.text())
         values = {k: v[0]["_value"][0]["parameters"]["value"] for k, v in g["parameters"].items()}
@@ -226,48 +243,48 @@ class Reference(unittest.TestCase):
 class PublishFiles(unittest.TestCase):
     def test_numbered_files_are_one_sequence(self):
         files = ["/p/v9/x.v9.%d.exr" % f for f in range(1001, 1008)] + ["/p/v9/publish.json"]
-        self.assertEqual(G.publish_files(files), [("/p/v9/x.v9.%04d.exr", 1001, 1007)])
-        self.assertEqual(G.publish_files(["/p/x.%d.png" % f for f in (8, 9, 10)]), [("/p/x.%d.png", 8, 10)])
-        self.assertEqual(G.publish_files(["/p/x.0998.png", "/p/x.1002.png"]), [("/p/x.%04d.png", 998, 1002)])
+        self.assertEqual(G.R.publish_files(files), [("/p/v9/x.v9.%04d.exr", 1001, 1007)])
+        self.assertEqual(G.R.publish_files(["/p/x.%d.png" % f for f in (8, 9, 10)]), [("/p/x.%d.png", 8, 10)])
+        self.assertEqual(G.R.publish_files(["/p/x.0998.png", "/p/x.1002.png"]), [("/p/x.%04d.png", 998, 1002)])
 
     def test_the_pipelines_own_notation(self):
-        self.assertEqual(G.publish_files(("/p/v9/x.v9.1001-1007#.exr",)), [("/p/v9/x.v9.%04d.exr", 1001, 1007)])
-        self.assertEqual(G.publish_files(["/p/x.1-20@@@.exr"]), [("/p/x.%03d.exr", 1, 20)])
+        self.assertEqual(G.R.publish_files(("/p/v9/x.v9.1001-1007#.exr",)), [("/p/v9/x.v9.%04d.exr", 1001, 1007)])
+        self.assertEqual(G.R.publish_files(["/p/x.1-20@@@.exr"]), [("/p/x.%03d.exr", 1, 20)])
 
     def test_lone_files_and_windows_slashes(self):
-        self.assertEqual(G.publish_files(["/p/v2/shot.mov", "/p/v2/x.1001.exr", "S:\\p\\still.png"]),
+        self.assertEqual(G.R.publish_files(["/p/v2/shot.mov", "/p/v2/x.1001.exr", "S:\\p\\still.png"]),
                          [("/p/v2/shot.mov", None, None), ("/p/v2/x.1001.exr", None, None),
                           ("S:/p/still.png", None, None)])
 
     def test_which_one_the_workflow_reads(self):
         seq, mov, thumb, script = ("/p/x.%04d.exr", 1, 9), ("/p/x.mov", None, None), ("/p/thumb.png", None, None), \
             ("/p/x.nk", None, None)
-        self.assertEqual(G.pick_files([script, thumb, mov, seq], None, "precomp x v2"), seq)   # the sequence
-        self.assertEqual(G.pick_files([script, mov], None, "precomp x v2"), mov)               # else the picture
-        self.assertEqual(G.pick_files([script], None, "precomp x v2"), script)                 # else what there is
+        self.assertEqual(G.R.pick_files([script, thumb, mov, seq], None, "precomp x v2"), seq)   # the sequence
+        self.assertEqual(G.R.pick_files([script, mov], None, "precomp x v2"), mov)               # else the picture
+        self.assertEqual(G.R.pick_files([script], None, "precomp x v2"), script)                 # else what there is
         two = [("/p/beauty.%04d.exr", 1, 9), ("/p/depth.%04d.exr", 1, 9)]
-        self.assertEqual(G.pick_files(two, "depth", "render x v2"), two[1])
+        self.assertEqual(G.R.pick_files(two, "depth", "render x v2"), two[1])
         for files, part, why in ((two, None, "holds 2 things the workflow could read: beauty.%04d.exr, depth"),
                                  (two, "normal", "no file with 'normal' in the name"),
                                  (two, ".exr", "2 files with '.exr' in the name"), ([], None, "has no files")):
             with self.subTest(part=part, files=files), self.assertRaises(G.PublishError) as e:
-                G.pick_files(files, part, "render x v2")
+                G.R.pick_files(files, part, "render x v2")
             self.assertIn(why, str(e.exception))
 
     def test_which_file_an_input_that_is_a_file_reads(self):                    # decision 0289
         geometry = {"takes": "geometry", "accepts": ["usd", "usda", "usdc", "obj", "ply", "glb"]}
         payload, abc, sidecar = ("/p/v3/payload.usd", None, None), ("/p/v3/body.abc", None, None), \
             ("/p/v3/notes.txt", None, None)
-        self.assertEqual(G.pick_files([sidecar, abc, payload], None, "x v3", geometry), payload)   # USD first
-        self.assertEqual(G.pick_files([sidecar, abc], None, "x v3", geometry), abc)    # else its Alembic, made USD
+        self.assertEqual(G.R.pick_files([sidecar, abc, payload], None, "x v3", geometry), payload)   # USD first
+        self.assertEqual(G.R.pick_files([sidecar, abc], None, "x v3", geometry), abc)    # else its Alembic, made USD
         two = [("/p/v3/geo.usd", None, None), ("/p/v3/geo.obj", None, None)]
-        self.assertEqual(G.pick_files(two, ".obj", "x v3", geometry), two[1])
+        self.assertEqual(G.R.pick_files(two, ".obj", "x v3", geometry), two[1])
         weights = {"takes": "file", "accepts": ["pt"]}
-        self.assertEqual(G.pick_files([sidecar, ("/p/w.pt", None, None)], None, "w v1", weights), ("/p/w.pt", None,
+        self.assertEqual(G.R.pick_files([sidecar, ("/p/w.pt", None, None)], None, "w v1", weights), ("/p/w.pt", None,
                                                                                                     None))
         cache = {"takes": "cache", "accepts": ["usd", "usda", "usdc", "obj", "ply"]}
         frames = ("/p/v3/body.%04d.usd", 1001, 1100)
-        self.assertEqual(G.pick_files([frames, sidecar], None, "x v3", cache), frames)
+        self.assertEqual(G.R.pick_files([frames, sidecar], None, "x v3", cache), frames)
         for files, part, kind, why in (
                 (two, None, geometry, "holds 2 files the workflow's geometry input could read: geo.usd, geo.obj"),
                 ([("/p/x.bgeo.sc", None, None)], None, geometry, "holds no file the workflow's geometry input takes "
@@ -276,11 +293,11 @@ class PublishFiles(unittest.TestCase):
                 ([abc], None, {"takes": "file", "accepts": ["pt"]}, "takes (.pt): it has body.abc"),
                 (two, "fbx", geometry, "no file with 'fbx' in the name that this input takes")):
             with self.subTest(part=part, files=files), self.assertRaises(G.PublishError) as e:
-                G.pick_files(files, part, "x v3", kind)
+                G.R.pick_files(files, part, "x v3", kind)
             self.assertIn(why, str(e.exception))
         # An image input is read as before.
         images = [("/p/x.nk", None, None), ("/p/x.%04d.exr", 1, 9)]
-        self.assertEqual(G.pick_files(images, None, "x v3", {"takes": "images"}), images[1])
+        self.assertEqual(G.R.pick_files(images, None, "x v3", {"takes": "images"}), images[1])
 
     def test_which_publishes_are_made_one_usd(self):                             # decision 0289
         folder = Path(tempfile.mkdtemp())
@@ -302,16 +319,16 @@ class PublishFiles(unittest.TestCase):
                 (abc, [abc], {"takes": "file", "accepts": ["obj", "ply"]}, False),   # takes no USD
                 (("/p/x.%04d.exr", 1, 9), [("/p/x.%04d.exr", 1, 9)], None, False)):
             with self.subTest(found=found[0], kind=kind):
-                self.assertEqual(G.over_alembic(found, files, kind), made)
+                self.assertEqual(G.R.over_alembic(found, files, kind), made)
 
     def test_frames_as_the_farm_takes_them(self):
         seq = ("/p/x.%04d.exr", 1001, 1007)
-        self.assertEqual(G.farm_frames(seq, None, "x"), "/p/x.%04d.exr 1001-1007")
-        self.assertEqual([G.farm_frames(seq, f, "x") for f in ("first", "middle", "last", 1002)],
+        self.assertEqual(G.R.farm_frames(seq, None, "x"), "/p/x.%04d.exr 1001-1007")
+        self.assertEqual([G.R.farm_frames(seq, f, "x") for f in ("first", "middle", "last", 1002)],
                          ["/p/x.%04d.exr 1001", "/p/x.%04d.exr 1004", "/p/x.%04d.exr 1007", "/p/x.%04d.exr 1002"])
-        self.assertEqual(G.farm_frames(("/p/x.mov", None, None), "middle", "x"), "/p/x.mov")
+        self.assertEqual(G.R.farm_frames(("/p/x.mov", None, None), "middle", "x"), "/p/x.mov")
         with self.assertRaises(G.PublishError) as e:
-            G.farm_frames(seq, 1100, "precomp x v9")
+            G.R.farm_frames(seq, 1100, "precomp x v9")
         self.assertIn("has frames 1001-1007, not frame 1100", str(e.exception))
 
 
@@ -342,7 +359,7 @@ class Flatten(unittest.TestCase):
     def flatten(self, run, found=None):
         out = io.StringIO()
         with redirect_stdout(out):
-            made = G.flatten(found or self.source, "bri3", "deformedGeometry body v3", run)
+            made = G.R.flatten(found or self.source, "bri3", "deformedGeometry body v3", run)
         return made, out.getvalue()
 
     def test_made_once_beside_the_versions_files(self):
@@ -824,8 +841,8 @@ class ExecuteAGeometryPublish(Execute):
         patch.start()
         self.addCleanup(patch.stop)
         self.usdcat = Usdcat()
-        G._shell, shell = self.usdcat, G._shell
-        self.addCleanup(setattr, G, "_shell", shell)
+        G.R._shell, shell = self.usdcat, G.R._shell
+        self.addCleanup(setattr, G.R, "_shell", shell)
         self.addCleanup(os.environ.pop, "COMFYFARM_USDCAT", None)
         os.environ.pop("COMFYFARM_USDCAT", None)
 
@@ -860,10 +877,10 @@ class ExecuteAGeometryPublish(Execute):
                 G.reference(where + " type=x name=y frames=" + bad)
             self.assertIn("it is the first and the last frame, 1001-1100", str(e.exception))
         # The files a frame: the frames asked must be there.
-        self.assertEqual(G.farm_frames(("/c/body.%04d.usd", 1001, 1100), None, "body", (1010, 1020)),
+        self.assertEqual(G.R.farm_frames(("/c/body.%04d.usd", 1001, 1100), None, "body", (1010, 1020)),
                          "/c/body.%04d.usd 1010-1020")
         with self.assertRaises(G.PublishError) as e:
-            G.farm_frames(("/c/body.%04d.usd", 1001, 1100), None, "body v3", (1, 1100))
+            G.R.farm_frames(("/c/body.%04d.usd", 1001, 1100), None, "body v3", (1, 1100))
         self.assertIn("body v3 has frames 1001-1100, not 1-1100. Change Frames on the AI Farm node.", str(e.exception))
 
     def test_a_path_asks_the_farm_nothing_more(self):
@@ -886,19 +903,36 @@ class ExecuteAGeometryPublish(Execute):
 class Python27(unittest.TestCase):
     def test_the_script_keeps_to_what_python_2_7_parses(self):
         """The graph job runs in the rez build the show pins, Python 2.7 on the older ones: no f-strings,
-        annotations, keyword-only arguments, nonlocal, walrus, yield from, raise from or async."""
-        text = (HERE / "resources" / "comfyfarm_houdini.py").read_text(encoding="utf-8")
-        refused = (ast.JoinedStr, ast.AnnAssign, ast.Nonlocal, ast.NamedExpr, ast.YieldFrom, ast.AsyncFunctionDef,
-                   ast.Await, ast.MatMult)
-        for node in ast.walk(ast.parse(text)):
-            where = "line %s" % getattr(node, "lineno", "?")
-            self.assertNotIsInstance(node, refused, where)
-            if isinstance(node, ast.FunctionDef):
-                self.assertFalse(node.args.kwonlyargs or node.returns, where)
-                self.assertFalse(any(a.annotation for a in node.args.args), where)
-            if isinstance(node, ast.Raise):
-                self.assertIsNone(node.cause, where)
-        self.assertIn("from __future__ import print_function", text)
+        annotations, keyword-only arguments, nonlocal, walrus, yield from, raise from or async. The lookup it
+        loads too (decision 0292)."""
+        for name in ("comfyfarm_houdini.py", "comfyfarm_resolver.py"):
+            text = (HERE / "resources" / name).read_text(encoding="utf-8")
+            refused = (ast.JoinedStr, ast.AnnAssign, ast.Nonlocal, ast.NamedExpr, ast.YieldFrom,
+                       ast.AsyncFunctionDef, ast.Await, ast.MatMult)
+            for node in ast.walk(ast.parse(text)):
+                where = "%s line %s" % (name, getattr(node, "lineno", "?"))
+                self.assertNotIsInstance(node, refused, where)
+                if isinstance(node, ast.FunctionDef):
+                    self.assertFalse(node.args.kwonlyargs or node.returns, where)
+                    self.assertFalse(any(a.annotation for a in node.args.args), where)
+                if isinstance(node, ast.Raise):
+                    self.assertIsNone(node.cause, where)
+            self.assertIn("from __future__ import print_function", text)
+
+    def test_the_standard_library_only(self):
+        """Nothing of the farm, nor anything a show's Python may not have; the pipeline's packages only inside
+        the class that calls them, as a publish is looked up."""
+        for name in ("comfyfarm_houdini.py", "comfyfarm_resolver.py"):
+            tree = ast.parse((HERE / "resources" / name).read_text(encoding="utf-8"))
+            imported = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imported |= {a.name.split(".")[0] for a in node.names}
+                elif isinstance(node, ast.ImportFrom):
+                    self.assertEqual(node.level, 0, name)
+                    imported.add(node.module.split(".")[0])
+            allowed = set(sys.stdlib_module_names) | {"urllib2", "imp", "pipes", "rdo_context", "rdo_publish_pipeline"}
+            self.assertEqual(sorted(imported - allowed), [], name)
 
 
 if __name__ == "__main__":

@@ -1006,7 +1006,7 @@ class APublish(PublishBase):
         node.parm("cf_in_version").set("approved")
         ref = graph.reference(R.input_value(node))
         self.assertEqual((ref["sequence"], ref["shot"], ref["version"]), ("301", "301_0010", "approved"))
-        self.assertEqual((graph.UNFINISHED, graph.GONE), (R.UNFINISHED, ("omt", "del", "void")))   # the same rules
+        self.assertEqual((graph.R.UNFINISHED, graph.R.GONE), (R.UNFINISHED, ("omt", "del", "void")))   # the same rules
 
     def test_one_image_picks_its_frame(self):
         one = dict(SAM3, params=[{"name": "input", "type": "sequence", "takes": "image"}] + SAM3["params"][1:])
