@@ -117,6 +117,11 @@ class Group:
             raise RuntimeError("no such folder")
         self.entries.insert(indices[0], t)
 
+    def insertAfter(self, indices, t):  # noqa: N802
+        if not indices:
+            raise RuntimeError("no such folder")
+        self.entries.insert(indices[0] + 1, t)
+
     def hideFolder(self, label, on):  # noqa: N802
         for i in self.findIndicesForFolder(label) or self._missing(label):
             self.entries[i].hidden = on
@@ -246,7 +251,7 @@ def fake_hou():
     h.LabelParmTemplate = label_template
     h.labelParmType = types.SimpleNamespace(Heading="heading", Label="label", Message="message")
     h.stringParmType = types.SimpleNamespace(NodeReference=1, FileReference=2)
-    h.fileType = types.SimpleNamespace(Directory=1, Image=2)
+    h.fileType = types.SimpleNamespace(Directory=1, Image=2, Any=3)
     h.menuType = types.SimpleNamespace(StringReplace=1)
     h.folderType = types.SimpleNamespace(Simple="simple")
     h.scriptLanguage = types.SimpleNamespace(Python="python")
@@ -621,9 +626,10 @@ class Form(FormBase):
     def test_the_node_is_the_form(self):
         node, how = self.make()
         self.assertEqual(how, "after the slapcomp")
-        self.assertEqual(node.group.names(), ["comfyfarm", "folder0", "folder2"])        # the form comes first
+        # The pipeline's Context first, which a placeholder's Current context is (decision 0290), then the form.
+        self.assertEqual(node.group.names(), ["folder0", "comfyfarm", "folder2"])
         self.assertEqual([t.hidden for t in node.group.entries], [False, False, True])   # Graph is out of sight
-        form = node.group.entries[0]
+        form = node.group.entries[1]
         self.assertEqual([t.name for t in form.kw["parm_templates"]],
                          ["cf_workflow", "cf_description", "cf_f_input", "cf_f_settings", "cf_f_publish",
                           "cf_plan_only", "cf_check"])
@@ -641,7 +647,7 @@ class Form(FormBase):
 
     def test_the_header_is_the_workflows_name_and_description(self):
         node, _ = self.make()
-        form = node.group.entries[0]
+        form = node.group.entries[1]
         name, desc = form.kw["parm_templates"][:2]
         self.assertEqual((name.args[0], name.kw["column_labels"]), ("", ("SAM3 mask",)))
         lines = desc.kw["column_labels"][0].split("\n")
@@ -923,6 +929,7 @@ class FakePipeline:
 
     def __init__(self, where, have):
         self.where, self.have, self.asked, self.published = where, have, [], None
+        self.places = {}              # a Custom context's publishes (decision 0290), by the context entity() made
 
     def context(self, node):
         return "the node's context"
@@ -930,12 +937,15 @@ class FakePipeline:
     def words(self, context):
         return dict(self.where)
 
+    def entity(self, words):
+        return "custom: " + " ".join(f"{k}={v}" for k, v in sorted(words.items()))
+
     def types(self, context):
-        return sorted(self.have)
+        return sorted(self.places.get(context, self.have))
 
     def versions(self, context, kind, fresh=False):
         self.asked.append((kind, fresh))
-        return {name: list(versions) for name, versions in self.have.get(kind, {}).items()}
+        return {name: list(versions) for name, versions in self.places.get(context, self.have).get(kind, {}).items()}
 
     def workfile(self):
         return self.published
@@ -1114,10 +1124,14 @@ class APublish(PublishBase):
     def test_its_rows(self):
         node, _ = self.make()
         rows = {t.name: t for t in walk(node.group.entries) if t.name.startswith("cf_in_")}
-        self.assertEqual(list(rows), ["cf_in_type", "cf_in_name", "cf_in_version", "cf_in_number", "cf_in_file",
-                                      "cf_in_reads"])
+        self.assertEqual(list(rows), ["cf_in_ctx", "cf_in_show", "cf_in_kind", "cf_in_entity", "cf_in_type",
+                                      "cf_in_name", "cf_in_version", "cf_in_number", "cf_in_file", "cf_in_reads"])
         self.assertEqual({t.when[1] for t in rows.values()},
-                         {'{ cf_input != "publish" }', '{ cf_input != "publish" } { cf_in_version != "manual" }'})
+                         {'{ cf_input != "publish" }', '{ cf_input != "publish" } { cf_in_version != "manual" }',
+                          '{ cf_input != "publish" } { cf_in_ctx != "custom" }'})
+        self.assertEqual([n for n, t in rows.items() if "cf_in_ctx" in t.when[1]],
+                         ["cf_in_show", "cf_in_kind", "cf_in_entity"])        # Custom's rows (decision 0290)
+        self.assertEqual(node.parm("cf_in_ctx").evalAsString(), "current")   # the node's Context, as before
         self.assertEqual(rows["cf_in_reads"].when[2], '{ cf_input != "" }')    # the node writes it, not the artist
         self.assertEqual(node.parm("cf_input").items, list(R.INPUT_MODES))
         self.assertEqual(node.parm("cf_input").evalAsString(), "publish")     # after a slapcomp (decision 0237)
@@ -1418,6 +1432,234 @@ FORMS = [{"name": "sam3_mask", "label": "SAM3 mask", "params": [
          {"name": "flux2_klein_edit", "label": "Flux 2 Klein 4B edit", "params": [
              {"name": "input", "type": "sequence", "takes": "image", "required": True},
              {"name": "prompt", "type": "text", "label": "Prompt", "required": True}]}]
+
+
+class EveryInput(PublishBase):
+    """Every input A placeholder or A path (decision 0290): a workflow's other inputs, images or files, each
+    with its own section, its own context (Current or Custom) and From the job above, written into the
+    graph's --params, which the graph looks up as it does the Input (decision 0230)."""
+
+    WAN = {"name": "wan_animate2_distilled", "label": "Wan Animate 2", "params": [
+        {"name": "input", "type": "sequence", "takes": "images", "required": True, "primary": True},
+        {"name": "reference", "type": "sequence", "takes": "image", "label": "Reference image", "required": True},
+        {"name": "mask", "type": "sequence", "takes": "images", "label": "Mask", "required": False},
+        {"name": "prompt", "type": "text", "label": "Prompt", "required": True}]}
+    NEDO = {"name": "nedo_cloth", "label": "NeDO cloth", "params": [
+        {"name": "garment", "type": "file", "label": "Garment", "required": True, "primary": True,
+         "file_takes": "geometry", "accepts": ["usd", "usda", "usdc", "obj", "ply", "glb"]},
+        {"name": "body", "type": "file", "label": "Body", "required": True, "file_takes": "cache",
+         "accepts": ["usd", "usda", "usdc", "obj", "ply"]},
+        {"name": "prompt", "type": "text", "label": "Prompt", "required": True}]}
+    ASSET_AT = "publish: project=bri3 asset=envBriarcliffSchool"
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(R.getpass, "getuser", return_value="peterd")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def wan(self, **raw):
+        node, _ = R.create(self.WAN, raw=dict({"input": "/plates/a.%04d.exr 1001-1080", "prompt": "dance"}, **raw),
+                           input_param="input", anchor=self.slap)
+        return node
+
+    def pick(self, node, which="reference", **parms):
+        for key, value in parms.items():
+            node.parm(f"cf_x_{which}_{key}").set(value)
+        return node
+
+    def params(self, node):
+        row = dict(self.rows(node)).get("params")
+        return eval(row) if row else None                               # noqa: S307  the stand-in farm's repr
+
+    def test_each_input_has_its_section(self):
+        node = self.wan()
+        form = next(t for t in node.group.entries if t.name == "comfyfarm")
+        self.assertEqual([t.name for t in form.kw["parm_templates"]][:5],
+                         ["cf_workflow", "cf_f_input", "cf_f_x_reference", "cf_f_x_mask", "cf_f_settings"])
+        section = next(t for t in walk([form]) if t.name == "cf_f_x_reference")
+        self.assertEqual(section.label(), "Reference image *")             # required, as the settings say it
+        names = [t.name for t in section.kw["parm_templates"]]
+        self.assertEqual(names, ["cf_x_reference_mode", "cf_p_reference"] + [f"cf_x_reference_{n}" for n in (
+            "ctx", "show", "kind", "entity", "type", "name", "version", "number", "frame", "frame_number", "file",
+            "reads")])
+        mask = [t.name for t in walk([form]) if t.name.startswith("cf_x_mask_")]
+        self.assertNotIn("cf_x_mask_frame", mask)                          # a sequence: no frame to pick
+        rows = {t.name: t for t in walk([section])}
+        self.assertEqual(rows["cf_p_reference"].when[1], '{ cf_x_reference_mode != "path" }')
+        self.assertEqual(rows["cf_x_reference_type"].when[1], '{ cf_x_reference_mode != "publish" }')
+        self.assertEqual(rows["cf_x_reference_entity"].when[1],
+                         '{ cf_x_reference_mode != "publish" } { cf_x_reference_ctx != "custom" }')
+        self.assertEqual(rows["cf_x_reference_type"].kw["item_generator_script"],
+                         R.MENU_FOR.format("type_menu", "reference"))
+        self.assertEqual(rows["cf_x_reference_version"].kw["script_callback"], R.READS_FOR.format("reference"))
+        # Houdini's way is A placeholder (Peter, 8 December); a path the panel gave stays A path.
+        self.assertEqual(node.parm("cf_x_reference_mode").evalAsString(), "publish")
+        self.assertEqual(node.parm("cf_x_reference_ctx").evalAsString(), "current")
+        given = self.wan(reference="/rdo/ref.1009.exr")
+        self.assertEqual(given.parm("cf_x_reference_mode").evalAsString(), "path")
+        self.assertEqual(self.params(given)["reference"], "/rdo/ref.1009.exr")
+        self.assertEqual(R.on_submit(given, []), [])
+
+    def test_a_placeholder_goes_to_the_graph_in_its_params(self):
+        node = self.pick(self.wan(), type="precomp", name="env.primary.fog.defPart")
+        self.assertEqual(R.on_submit(node, []), [])
+        want = self.ASSET_AT + " type=precomp name=env.primary.fog.defPart version=latest frame=first"
+        self.assertEqual(self.params(node), {"reference": want, "prompt": "dance"})
+        self.assertEqual(graph_script().reference(want), {
+            "project": "bri3", "asset": "envBriarcliffSchool", "type": "precomp", "name": "env.primary.fog.defPart",
+            "version": "latest", "frame": "first"})
+        reads = node.parm("cf_x_reference_reads").eval()
+        self.assertIn("precomp env.primary.fog.defPart in bri3 envBriarcliffSchool: Latest is v1 (new) now.", reads)
+        self.assertEqual(node.parm("cf_x_mask_reads").eval(), "Nothing picked: the workflow runs without it.")
+        self.pick(node, "mask", mode="path")
+        node.parm("cf_p_mask").set("/rdo/mask.%04d.exr 1001-1080")
+        R.on_submit(node, [])
+        self.assertEqual(self.params(node)["mask"], "/rdo/mask.%04d.exr 1001-1080")
+        summary = R.summary(node)
+        self.assertIn(f"Reference image: {want}", summary)
+        self.assertIn("Mask: /rdo/mask.%04d.exr 1001-1080", summary)
+
+    def test_a_required_input_left_empty_stops_the_submit(self):
+        node = self.wan()
+        self.assertEqual(R.on_submit(node, []), [
+            "/out/aifarm_wan_animate2_distilled: Reference image is required, and it names nothing. Pick its "
+            "placeholder's Type and Publish, or set it to A path."])
+        self.assertEqual(node.parm("cf_x_reference_reads").eval(), "Nothing picked: the workflow needs it.")
+        self.pick(node, mode="path")
+        self.away = True                                                    # said by the node, the farm away too
+        self.assertIn("Reference image is required, and it names nothing. Type its path.", R.on_submit(node, [])[0])
+
+    def test_a_placeholder_it_cant_work_out_stops_the_submit(self):
+        node = self.pick(self.wan(), type="precomp")                        # no Publish, and Version Latest
+        problems = R.on_submit(node, [])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("Reference image is A placeholder, and its Publish is empty", problems[0])
+        self.assertNotIn("reference", self.params(node))                    # the farm gets none of it
+        self.pick(node, name="env.primary.main.defPart", version="manual", number=11)
+        problems = R.on_submit(node, [])                                    # v11 was omitted
+        self.assertEqual(problems, ["/out/aifarm_wan_animate2_distilled: Reference image: precomp "
+                                    "env.primary.main.defPart v11 in bri3 envBriarcliffSchool was omitted or deleted "
+                                    "(omt). Change Version."])
+        self.pick(node, mode="path")
+        node.parm("cf_p_reference").set("/rdo/ref;rm.exr")
+        self.assertIn("which the farm's graph refuses", R.on_submit(node, [])[0])
+
+    def test_from_the_job_above(self):
+        node = self.pick(self.wan(), type="precomp", name="env.primary.main.defPart", version="job")
+        self.assertEqual(R.on_submit(node, []), [])                         # Check: where this submit starts
+        base = self.ASSET_AT + " type=precomp name=env.primary.main.defPart version=job frame=first"
+        self.assertEqual(self.params(node)["reference"], base + " after=12 by=peterd")
+        self.submitting()                                                   # tractorSubmit's check: the workfile too
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(self.params(node)["reference"], base + " job=env.houdini.untitled:v4 after=12 by=peterd")
+        self.assertEqual(graph_script().reference(self.params(node)["reference"])["after"], 12)
+        # The Publish left empty: whatever the slapcomp above publishes, found by the workfile alone.
+        self.pick(node, name="")
+        self.pipe.published = None
+        self.assertEqual(R.on_submit(node, []), [])
+        unnamed = self.ASSET_AT + " type=precomp version=job frame=first"
+        self.assertEqual(self.params(node)["reference"], unnamed)           # the submit adds its mark
+        self.assertIn(f"Reference image: {unnamed} and this submit's Houdini workfile", R.summary(node))
+        self.submitting(7)
+        R.on_submit(node, [])
+        self.assertEqual(self.params(node)["reference"], unnamed + " job=env.houdini.untitled:v7")
+
+    def test_a_custom_context(self):
+        entities = {"assets": [{"code": "chrMummy", "type": "character"}], "sequences": ["301"],
+                    "shots": [{"code": "301_0010", "sequence": "301"}]}
+        for name, value in (("shotgrid_entities", lambda show: entities),
+                            ("shotgrid_projects", lambda: {"projects": [{"code": "bri3"}, {"code": "mum1"}]})):
+            patch = mock.patch.object(farm, name, side_effect=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for cache in (R._entities, R._shows):
+            patch = mock.patch.dict(cache, clear=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        mummy = "custom: asset=chrMummy project=bri3"
+        self.pipe.places[mummy] = {"model": {"chrMummy.main": [(2, "apr")]}}
+        node = self.pick(self.wan(), ctx="custom", kind="asset", entity="chrMummy", type="model",
+                         name="chrMummy.main")
+        self.assertEqual(R.type_menu(node, "reference"), ["model", "model"])     # the Custom context's types
+        self.assertEqual(R.show_menu(node, "reference"), ["bri3", "bri3", "mum1", "mum1"])
+        self.assertEqual(R.place_menu(node, "reference"), ["chrMummy", "chrMummy"])
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(self.params(node)["reference"], "publish: project=bri3 asset=chrMummy type=model "
+                                                         "name=chrMummy.main version=latest frame=first")
+        self.assertIn("model chrMummy.main in bri3 chrMummy: Latest is v2 (apr) now.",
+                      node.parm("cf_x_reference_reads").eval())
+        # A shot: its sequence comes from ShotGrid, as the graph's reference needs it.
+        self.pick(node, kind="shot", entity="301_0010")
+        R.on_submit(node, [])
+        ref = self.params(node).get("reference") or ""
+        self.assertTrue(ref.startswith("publish: project=bri3 sequence=301 shot=301_0010 type=model"), ref)
+        self.assertEqual(graph_script().reference(ref)["shot"], "301_0010")
+        self.pick(node, entity="301_9999")
+        self.assertIn("its Context is Custom, and the farm doesn't know shot 301_9999 of bri3",
+                      R.on_submit(node, [])[0])
+        # The node's own Input has one too.
+        self.pick(node, entity="301_0010")
+        node.parm("cf_in_ctx").set("custom")
+        node.parm("cf_in_kind").set("asset")
+        node.parm("cf_in_entity").set("chrMummy")
+        self.publish(node, cf_in_type="model", cf_in_name="chrMummy.main")
+        self.assertEqual(R.input_value(node), "publish: project=bri3 asset=chrMummy type=model name=chrMummy.main "
+                                              "version=latest")
+
+    def test_a_geometry_workflow(self):
+        """Peter's test on Rodeo's network: a NeDO node with the garment and the body both as placeholders."""
+        self.pipe.have = dict(HAVE, **{"deformedGeometry.usd": {"anim.garment.main.lod0": [(3, "apr")],
+                                                                 "anim.body.main.lod0": [(5, "apr")]}})
+        node, _ = R.create(self.NEDO, raw={"prompt": "cloth"}, input_param="garment", anchor=self.slap)
+        path = next(t for t in walk(node.group.entries) if t.name == "cf_path")
+        self.assertEqual((path.kw["file_type"], path.kw["help"]), (3, R.GEO_TIP))
+        body = next(t for t in walk(node.group.entries) if t.name == "cf_p_body")
+        self.assertEqual(body.kw["file_type"], 3)
+        self.assertIn("Takes .usd, .usda, .usdc, .obj or .ply.", body.kw["help"])
+        self.assertNotIn("cf_in_frame", [t.name for t in walk(node.group.entries)])
+        only = next(t for t in walk(node.group.entries) if t.name == "cf_x_body_file")
+        self.assertIn("a USD before an Alembic", only.kw["help"])
+        # No slapcomp's precomp for a garment: the Input starts with nothing picked.
+        self.assertEqual(node.parm("cf_input").evalAsString(), "publish")
+        self.assertEqual(node.parm("cf_in_type").eval(), "")
+        problems = R.on_submit(node, [])
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("Body is required, and it names nothing", problems[0])
+        self.assertIn("Input is A placeholder, and its Type is empty", problems[1])
+        self.publish(node, cf_in_type="deformedGeometry.usd", cf_in_name="anim.garment.main.lod0")
+        self.pick(node, "body", type="deformedGeometry.usd", name="anim.body.main.lod0", version="approved")
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(R.input_row(node), self.ASSET_AT + " type=deformedGeometry.usd name=anim.garment.main.lod0 "
+                                                           "version=latest")
+        self.assertEqual(self.params(node), {"prompt": "cloth", "body": self.ASSET_AT + (
+            " type=deformedGeometry.usd name=anim.body.main.lod0 version=approved")})
+
+    def test_its_fields_call_their_own_input(self):
+        node = self.pick(self.wan(), type="precomp", name="env.primary.fog.defPart")
+        self.assertEqual(R.name_menu(node, "reference")[:2], ["", R.ANY_LABEL])
+        script = R.MENU_FOR.format("type_menu", "reference")
+        body = "def menu(kwargs):\n" + "".join(f"    {line}\n" for line in script.splitlines())
+        space = {}
+        exec(body, space)                                                    # noqa: S102  our own text
+        self.assertEqual(space["menu"]({"node": node}), ["precomp", "precomp", "render", "render"])
+        node.parm("cf_in_reads").set("untouched")
+        exec(R.READS_FOR.format("reference"), {"kwargs": {"node": node}})    # noqa: S102  a field's callback
+        self.assertEqual(node.parm("cf_in_reads").eval(), "untouched")       # only its own input's line
+        self.assertIn("env.primary.fog.defPart", node.parm("cf_x_reference_reads").eval())
+        self.assertEqual(R.type_menu(node, "nothing"), [])                   # never raises
+        self.assertEqual(R.show_reads(node, which="nothing"), [])
+
+    def test_a_node_made_before_keeps_its_path_fields(self):
+        node = self.wan()
+        state = R._state(node)
+        state["form"] = [{k: v for k, v in s.items() if k not in ("input", "takes", "file_takes")}
+                         for s in state["form"]]
+        R._save(node, state)
+        node.parm("cf_p_reference").set("/rdo/ref.1009.exr")
+        self.assertEqual(R.slots(node), [R.MAIN])
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(self.params(node)["reference"], "/rdo/ref.1009.exr")
 
 
 class Menu(Base):
