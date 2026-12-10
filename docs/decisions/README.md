@@ -171,5 +171,7 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0289](0289-the-houdini-graph-makes-a-publishs-alembic-one-usd.md) | The Houdini graph makes a publish's Alembic one USD | accepted |
 | [0290](0290-every-input-on-the-houdini-node-is-a-placeholder-or-a-path.md) | Every input on the Houdini node is a placeholder or a path | accepted |
 | [0291](0291-a-cache-placeholder-says-its-frames.md) | A cache placeholder says its frames | accepted |
+| [0292](0292-one-resolver-copied-into-each-graph.md) | One resolver, copied into each graph | accepted |
 | [0293](0293-a-placeholders-menus-from-the-pipelines-published-files.md) | A placeholder's menus come from the pipeline's published files | accepted |
 | [0294](0294-depth-anything-3-on-several-plates-at-once.md) | Depth Anything 3 on several plates at once | accepted |
+| [0295](0295-the-manager-looks-a-placeholder-up-at-submit.md) | The manager looks a placeholder up at submit | accepted |

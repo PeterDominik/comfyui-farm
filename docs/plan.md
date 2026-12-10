@@ -289,8 +289,10 @@ to USD) or is long (a conversion over 50 frames) moves to a prep graph on Tracto
 straight to the GPUs, as now. Two tracks, a pull request a step:
 - **A, placeholders.** A1 the Houdini graph picks a publish's files by what the input takes and flattens
   a USD that references an Alembic (decision 0289, the first to write in `ai_preprocess/`); A2 the Houdini node, every input a placeholder or a path, each with its own context (decision 0290); A3 canvas
-  boards for the dashboard, the Nuke panel and Automate; A4 the manager's lookup at submit and its menus
-  (ShotGrid's PublishedFile); A5 the panels; A6 the dashboard; A7 Automate and its graph.
+  boards for the dashboard, the Nuke panel and Automate (approved by Peter, 10 December); A4 one resolver
+  file the graphs copy (decision 0292), the menus (ShotGrid's TankPublishedFile) and the manager's lookup at submit;
+  A5 the panels; A6 the dashboard; A7 Automate and its graph. A4 is built: the menus (decision 0293) and the
+  lookup at submit through the pipeline shell (decision 0295); an Alembic-backed input is refused there until B3.
 - **B, off the GPUs.** B1 a run frees the card before its outputs are collected (decision 0288); B2 the
   conversion cache, `ai_preprocess/` beside the files it was made from, cleared by the pipeline's purger;
   B3 the prep graph; B4 a post graph and a publish graph of the farm's, in the shape of the pipeline
