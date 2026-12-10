@@ -264,8 +264,11 @@ class ReadBack(unittest.TestCase):
                                   publish=True, publish_params={"step": "roto", "template": "alpha"}, dry_run=True)[0]
         self.assertEqual(A.options_of(written), {
             "workflow": "sam3_mask", "params": {"prompt": "red car (left)", "threshold": 0.35, "invert": True},
-            "publish": True, "publish_params": {"step": "roto", "template": "alpha"}, "dry_run": True})
+            "publish": True, "publish_params": {"step": "roto", "template": "alpha"}, "dry_run": True,
+            "input_param": "input"})
         self.assertEqual(A.options_of("--workflow ltx25_alpha_gen")["params"], {})
+        # Which input the graph gives the Version (decision 0300): none but those --params says fired.
+        self.assertEqual(A.options_of("--workflow nedo_cloth --inputParam none")["input_param"], "none")
         self.assertEqual(A.options_of('--workflow x --params \'{"a": 1}\'')["params"], {"a": 1})     # JSON too
 
     def test_what_isnt_the_farms(self):

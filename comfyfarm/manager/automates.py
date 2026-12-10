@@ -23,6 +23,7 @@ from .. import catalog as C
 from ..definitions import ParamError
 from ..fileio.errors import SequenceError
 from ..publish import dispatch
+from ..publish import resolver as R
 from ..publish.publisher import PublishError
 from ..shotgrid import automate as AU
 from ..shotgrid import versions as V
@@ -89,7 +90,7 @@ def _refused(farm, wf, show: str | None) -> str | None:
     return None
 
 
-def _why_not(farm, wf, show: str | None, one_image: bool = False) -> str | None:
+def _why_not(farm, wf, show: str | None) -> str | None:
     provider = farm.provider_of(wf)
     refused = None
     if show:
@@ -97,13 +98,21 @@ def _why_not(farm, wf, show: str | None, one_image: bool = False) -> str | None:
             farm.policy.check(wf.name, show, wf.models if wf.models_listed else None, provider=provider)
         except PolicyRefused as e:
             refused = str(e)
-    return AU.runs_from_a_flip(wf, provider, refused, one_image=one_image)
+    return AU.runs_from_a_flip(wf, provider, refused)
+
+
+def _inputs(wf) -> list[dict]:
+    """The workflow's inputs as its schema lists them (takes, file_takes, accepts, required, primary), for the form's
+    rows: each the Version that fired it, a placeholder or a path (decision 0300)."""
+    names = set(AU.input_names(wf))
+    return [p for p in wf.schema()["params"] if p["name"] in names]
 
 
 def workflows(farm, show: str | None) -> list[dict]:
     """The workflows an Automate can run first, then those it can't, with why: [{name,
-    label, description, place, thumbnail, why, params, publish}]. Those turned off on the farm,
-    or hidden from artists, aren't listed."""
+    label, description, place, thumbnail, why, params, inputs, main, publish}]. Those turned off
+    on the farm, or hidden from artists, aren't listed. `inputs`: its inputs (decision 0300),
+    `main` the one that names the outputs; `params`: the rest of the form."""
     cat = C.current()
     out = []
     for wf in farm.registry.workflows.values():
@@ -113,7 +122,9 @@ def workflows(farm, show: str | None) -> list[dict]:
         out.append({"name": wf.name, "label": wf.label or wf.name, "description": wf.description,
                     "place": cat.place(wf.task, wf.provider).replace(" > ", " › "),
                     "thumbnail": wf.thumbnail is not None, "why": why,
-                    "params": AU.form_params(wf) if not why else [],
+                    "params": [p for p in AU.form_params(wf) if p["name"] not in AU.input_names(wf)]
+                    if not why else [],
+                    "inputs": _inputs(wf) if not why else [], "main": AU.input_param(wf) if not why else None,
                     "publish": _publish(farm, wf) if not why else None})
     out.sort(key=lambda w: (w["why"] is not None, w["place"].lower(), w["label"].lower(), w["name"]))
     return out
@@ -372,10 +383,34 @@ def _version_step(farm, vid: int) -> tuple[dict | None, bool]:
     return ({"id": step.get("id"), "name": step.get("name")} if isinstance(step, dict) else None), True
 
 
+def _reads(wf, built: dict, params: dict, summary: dict | None) -> list[dict]:
+    """What each input reads on the Version tried (decision 0300): [{name, what, says}]."""
+    out = []
+    found = (summary or {}).get("placeholders") or {}
+    for name in AU.input_names(wf):
+        label = wf.params[name].label or name
+        given = built["inputs"].get(name) or ("fired" if built["input_param"] == name else "")
+        if not given:
+            continue
+        m = R.FIRED.match(given)
+        if m:
+            says = "the Version that fired" + (f", its frame {m.group(1)}" if m.group(1) else ", its frames")
+        elif given.startswith(R.PUBLISH):
+            x = found.get(name)
+            says = (f"{x.get('type')} {x.get('name')} v{x.get('version')} ({x.get('status') or 'no status'}) of "
+                    f"{x.get('where')}: {x.get('frames')}" if x else
+                    f"looked up when it fires: {params.get(name, given)}")
+        else:
+            says = f"the path, as typed: {given}"
+        out.append({"name": name, "what": label, "says": says})
+    return out
+
+
 def try_on(farm, spec: dict, link: str, user: str) -> dict:
     """POST /api/v1/automates/try: whether the Automate would fire for a Version (what the
     farm can read of Daiquiri's checks), and the farm's dry run of the job its graph would
-    send: {version, checks: [{what, ok, says}], fires, plan, build}. Nothing is queued."""
+    send: {version, checks: [{what, ok, says}], fires, plan, build, inputs: [{name, what, says}],
+    what each input reads on it}. Nothing is queued."""
     built = build(farm, spec, user)
     ref = V.parse(link) or (V.parse(f"{farm.cfg.shotgrid.url.rstrip('/')}/detail/Version/{link.strip()}")
                             if str(link or "").strip().isdigit() else None)
@@ -394,15 +429,26 @@ def try_on(farm, spec: dict, link: str, user: str) -> dict:
         raise FarmError(f"Trying an automate needs the manager's ShotGrid lookups. {e}", 503) from None
     checks = AU.fires(built, version, step, step_known)
     wf = farm.registry.workflows.get(built["workflow"]["name"]) if built["workflow"] else None
-    summary = None
+    summary, params = None, {}
     blocking = [p for p in built["problems"] if p["field"] not in ("name", "description", "shotgrid")]
     if wf is None or blocking:
         checks.append({"what": "Dry run", "ok": None, "says": "the form has something to fix first"})
     else:
-        # As the farm's graph asks: the Version's link as the input, the Automate's params over it.
-        params = {**built["params"], "input": version["url"]}
+        # As the farm's graph asks (decision 0300): the Version's link as its input, the Automate's params over it,
+        # each input that says fired the Version's link, each placeholder on the Current context on the Version's
+        # shot, and the outputs to the Version's shot. The farm looks the placeholders up (publish.lookup).
+        link = version["url"]
+        params = {} if built["input_param"] == "none" else {built["input_param"]: link}
+        params.update(built["params"])
+        at = {k: version[k] for k in ("show", "sequence", "shot") if version.get(k)}
         try:
-            plan = farm.plan(wf.name, params, user=user)
+            for name in built["inputs"]:
+                fired = R.fired(params[name], link)
+                if fired is not None:
+                    params[name] = fired
+                elif params[name].startswith(R.PUBLISH):
+                    params[name] = R.in_context(params[name], version)
+            plan = farm.plan(wf.name, params, user=user, at=at if at.get("show") else None)
             summary = farm.plan_summary(plan)
             frames = summary.get("frames")
             says = (f"the farm would queue {wf.label or wf.name}"
@@ -426,11 +472,12 @@ def try_on(farm, spec: dict, link: str, user: str) -> dict:
                     says += f", and publish it to {pub['request'].get('step')} when done"
                 summary["publish"] = pub
             checks.append({"what": "Dry run", "ok": ok, "says": says})
-        except (ParamError, SequenceError, FarmError, PublishError, PolicyRefused) as e:
+        except (ParamError, SequenceError, FarmError, PublishError, PolicyRefused, R.PublishError) as e:
             checks.append({"what": "Dry run", "ok": False, "says": str(e)})
     return {"version": {k: version.get(k) for k in ("id", "code", "url", "show", "sequence", "shot", "status",
                                                      "first", "last")},
-            "checks": checks, "fires": all(c["ok"] is not False for c in checks), "plan": summary, "build": built}
+            "checks": checks, "fires": all(c["ok"] is not False for c in checks), "plan": summary, "build": built,
+            "inputs": _reads(wf, built, params, summary) if wf is not None else []}
 
 
 # ------------------------------------------------------------------ the farm's Automates in ShotGrid
@@ -463,6 +510,8 @@ def _row(farm, r: dict, user: str, admin: bool) -> dict:
     show = str(r.get(f"project.Project.{farm.cfg.shotgrid.show_field}") or (r.get("project") or {}).get("name") or "")
     spec = AU.spec_of(r, show)
     wf = farm.registry.workflows.get(spec["workflow"]) if spec else None
+    if wf is not None:
+        AU.split_inputs(spec, wf)                   # its inputs are rows of their own (decision 0300)
     owner, login = _owner(r)
     status = str(r.get("sg_status_list") or "")
     return {"id": r["id"], "url": _url(farm, r["id"]), "show": show, "name": r.get("code") or "",

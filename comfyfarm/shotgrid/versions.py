@@ -7,8 +7,9 @@ takes a Version's link, as the browser shows it:
   https://rodeofx.shotgrid.autodesk.com/page/9921#Version_4865327      (a page with it open)
 
 optionally followed by frames, as after a path: `<link> 1001-1050`, or `<link> 1050` for
-one frame. The manager asks ShotGrid for the Version (read only, ShotGrid.version) and
-the job reads:
+one frame; or, on an input of one image, by where that frame is: `<link> middle` (first,
+middle or last, as after a path, decision 0296; an Automate's input, decision 0300). The
+manager asks ShotGrid for the Version (read only, ShotGrid.version) and the job reads:
 
 - its frames (shotgrid.version_fields.frames: the published images), over the Version's
   frame range unless frames were given;
@@ -33,12 +34,13 @@ __all__ = ["parse", "parse_playlist", "version_ids", "picked", "deep_link", "act
 
 # http(s)://<site>/…/detail/Version/<id> or …#Version_<id>, then optional frames
 _LINK = re.compile(r"^(?P<link>https?://\S*?(?:/detail/Version/|#Version_)(?P<id>\d+)\S*?)"
-                   r"(?:\s+(?P<first>-?\d+)(?:\s*-\s*(?P<last>-?\d+))?)?\s*$", re.I)
+                   r"(?:\s+(?P<first>-?\d+)(?:\s*-\s*(?P<last>-?\d+))?)?"
+                   r"(?:\s+(?P<word>first|middle|last))?\s*$", re.I)
 
 
 def parse(raw) -> dict | None:
-    """{id, link, host, first, last} of a Version link (with frames after it), or None when
-    `raw` isn't one (a path, anything else)."""
+    """{id, link, host, first, last, word} of a Version link (with frames after it, then a
+    frame's place: first, middle or last), or None when `raw` isn't one (a path, anything else)."""
     if not isinstance(raw, str):
         return None
     m = _LINK.match(raw.strip())
@@ -47,7 +49,7 @@ def parse(raw) -> dict | None:
     first = int(m["first"]) if m["first"] is not None else None
     last = int(m["last"]) if m["last"] is not None else first
     return {"id": int(m["id"]), "link": m["link"], "host": urlsplit(m["link"]).hostname or "",
-            "first": first, "last": last}
+            "first": first, "last": last, "word": m["word"].lower() if m["word"] else None}
 
 
 _PLAYLIST = re.compile(r"^(?P<link>https?://\S*?(?:/detail/Playlist/|#Playlist_)(?P<id>\d+)\S*?)\s*$", re.I)

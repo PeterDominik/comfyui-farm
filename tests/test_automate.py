@@ -22,7 +22,7 @@ from comfyfarm.manager import automates as AUT
 from comfyfarm.manager.db import JobStore
 from comfyfarm.manager.events import EventBus
 from comfyfarm.manager.farm import Farm, FarmError
-from comfyfarm.definitions import DefinitionRegistry
+from comfyfarm.definitions import DefinitionRegistry, ParamError
 from comfyfarm.shotgrid import ShotGrid
 from comfyfarm.shotgrid import automate as A
 
@@ -58,7 +58,7 @@ def spec(**kw) -> dict:
     return {"show": "bri3", "statuses": ["apr", "psh"], "steps": [1], "publish_type": "plate", "scope": "sequences",
             "sequences": ["301011"], "shots": [], "context_type": "", "tokens": "", "workflow": "sam3_mask",
             "params": {"prompt": "people"}, "publish": False, "publish_step": "", "template": "",
-            "publish_description": "", "dry_run": False, "name": "", "description": "", **kw}
+            "publish_description": "", "dry_run": False, "name": "", "description": "", "inputs": {}, **kw}
 
 
 def build(**kw) -> dict:
@@ -126,12 +126,16 @@ class Options(unittest.TestCase):
         self.assertFalse(A.shell_safe('--params "{', ["--params", "{"]))
 
     def test_the_module_needs_only_the_standard_library(self):
-        """A DCC's Python (a Houdini node) may write the same options with it."""
+        """A DCC's Python (a Houdini node) may write the same options with it. It reads a placeholder with the farm's
+        resolver (decision 0300), which needs only the standard library too (tests.test_layout)."""
         tree = ast.parse((REPO / "comfyfarm/shotgrid/automate.py").read_text(encoding="utf-8"))
         imported = {(n.module or "").split(".")[0] if isinstance(n, ast.ImportFrom) else a.name.split(".")[0]
                     for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
                     for a in (n.names if isinstance(n, ast.Import) else [n])}
-        self.assertEqual(sorted(imported - set(sys.stdlib_module_names) - {"__future__"}), [])
+        self.assertEqual(sorted(imported - set(sys.stdlib_module_names) - {"__future__", "publish"}), [])
+        farm = [(n.module, [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                and n.level]
+        self.assertEqual(farm, [("publish", ["resolver"])])
 
 
 class DispatchRows(unittest.TestCase):
@@ -149,31 +153,32 @@ class DispatchRows(unittest.TestCase):
 
 
 class Eligible(unittest.TestCase):
-    """Which of the repo's workflows can run from a status flip: the Version as `input`, frames,
-    nothing else required, the farm's own GPUs."""
+    """Which of the repo's workflows can run from a status flip: any with an input, since each input is the Version
+    that fired, a placeholder or a path (decision 0300); not a prompt alone, a texture set, or one kept out."""
 
     def why(self, name, provider=None, refused=None):
         return A.runs_from_a_flip(registry().workflows[name], provider, refused)
 
     def test_the_repos_workflows(self):
-        for name in ("sam3_mask", "birefnet_comfy", "multimatte", "depth_anything3_raw"):
+        for name in ("sam3_mask", "birefnet_comfy", "multimatte", "depth_anything3_raw",
+                     "flux2_klein_edit",                  # one image: the Version's frame is picked (fired middle)
+                     "ltx25_layout_render",               # its Reference frame is a placeholder or a path
+                     "nedo_cloth"):                       # geometry and a cache: placeholders or paths
             self.assertIsNone(self.why(name), name)
-        self.assertIn("one image", self.why("flux2_klein_edit"))
-        self.assertIn("also needs Reference frame", self.why("ltx25_layout_render"))
         self.assertIn("textures", self.why("chord_pbr"))
         self.assertIn("shotgrid: false", self.why("da3_shot_camera"))
         self.assertEqual(self.why("sam3_mask", refused="not on bri3"), "not on bri3")
 
     def test_an_outside_providers_workflows_can_run_from_a_flip(self):
         """Decision 0090: the policy, the cap and the farm's yes stand between a flip and the money, so the
-        provider is no longer a reason. The other rules still hold: a still, a missing input, a prompt-only one."""
+        provider is no longer a reason. The other rules still hold: a prompt-only one (decision 0300: a still may)."""
         from comfyfarm import catalog as C
         for name in ("ltx_alpha_griptape", "kling_o3_pro_edit_fal"):          # a clip in, named input
             wf = registry().workflows[name]
             self.assertIsNotNone(wf.cost)
             self.assertIsNone(A.runs_from_a_flip(wf, C.current().providers.get(wf.provider)), name)
-        self.assertIn("one image", self.why("nano_banana2_edit_fal"))          # an image edit: the frame to pick
-        self.assertIn("no image input", self.why("nano_banana2_fal"))          # text to image: no Version in it
+        self.assertIsNone(self.why("nano_banana2_edit_fal"))                   # an image edit: its frame is picked
+        self.assertIn("takes no input", self.why("nano_banana2_fal"))          # text to image: no Version in it
         self.assertEqual(self.why("ltx_alpha_griptape", refused="Show bri3 isn't cleared to send work to "
                                                                   "Griptape Cloud"),
                          "Show bri3 isn't cleared to send work to Griptape Cloud")     # the policy still decides
@@ -181,6 +186,84 @@ class Eligible(unittest.TestCase):
     def test_the_form_leaves_out_the_input_and_the_output_folder(self):
         names = [p["name"] for p in A.form_params(registry().workflows["sam3_mask"])]
         self.assertEqual(names, ["prompt", "threshold"])
+
+
+class Inputs(unittest.TestCase):
+    """Each input of an Automate is the Version that fired it, a placeholder or a path (decision 0300): what --params
+    says of each, and what the form can't give."""
+
+    def problems(self, b):
+        return {p["field"]: p["text"] for p in b["problems"]}
+
+    def test_the_main_input_left_empty_is_the_version_as_before(self):
+        b = build()
+        self.assertEqual((b["ok"], b["inputs"], b["input_param"]), (True, {}, "input"))
+        self.assertEqual(b["options"], "--workflow sam3_mask --params \"{'prompt': 'people'}\"")   # as before 0300
+        self.assertEqual(build(inputs={"input": "fired"})["options"], b["options"])
+
+    def test_a_placeholder_on_the_main_input(self):
+        current = "publish: type=plate name=mp01.acescg.undistorted.main version=approved"
+        b = build(inputs={"input": current})
+        self.assertEqual((b["ok"], b["input_param"]), (True, "input"))      # params give it: no --inputParam
+        self.assertIn(f"'input': '{current}'", b["options"])
+        self.assertNotIn("--inputParam", b["options"])
+        custom = "publish: project=bri3 asset=chrHero type=precomp name=comp.primary.keyframe.main version=7"
+        self.assertTrue(build(inputs={"input": custom})["ok"])               # a number: the same on every shot
+        path = "/rdo/shows/bri3/plates/x.%04d.exr 1001-1084"
+        self.assertEqual(build(inputs={"input": path})["params"]["input"], path)
+
+    def test_one_image_names_its_frame(self):
+        b = build(workflow="flux2_klein_edit", params={"prompt": "dusk"}, inputs={"input": "fired middle"})
+        self.assertEqual((b["ok"], b["params"]["input"]), (True, "fired middle"), b["problems"])
+        b = build(workflow="flux2_klein_edit", params={"prompt": "dusk"}, inputs={"input": "fired"})
+        self.assertIn("pick which frame of the Version that fired", self.problems(b)["inputs.input"])
+        b = build(workflow="flux2_klein_edit", params={"prompt": "dusk"})     # no default: which frame?
+        self.assertIn("Input image is required", self.problems(b)["inputs.input"])
+        b = build(workflow="flux2_klein_edit", params={"prompt": "dusk"}, inputs={"input": "fired 1042"})
+        self.assertEqual(b["params"]["input"], "fired 1042")
+        b = build(inputs={"input": "fired middle"})                           # sam3 reads every frame
+        self.assertIn("a frame is for an input of one image", self.problems(b)["inputs.input"])
+        b = build(inputs={"input": "fired centre"})
+        self.assertIn("isn't the Version that fired with a frame", self.problems(b)["inputs.input"])
+
+    def test_nedo_from_an_animation_daily(self):
+        """Peter's case (10 December): the cloth is the character's, the body the shot's animation, and the outputs
+        go to the shot of the Version that fired. Neither input can be that Version."""
+        garment = "publish: project=bri3 asset=chrHero type=geometry.usd name=model.main.cloth.A.hi version=approved"
+        body = "publish: type=deformedGeometry.usd name=animation.char01.body.A.hi version=latest frames=1001-1100"
+        b = build(workflow="nedo_cloth", params={}, inputs={"garment": garment, "body": body})
+        self.assertEqual((b["ok"], b["input_param"]), (True, "none"), b["problems"])
+        self.assertEqual(b["inputs"], {"garment": garment, "body": body})
+        self.assertIn("--inputParam none", b["options"])                     # the graph gives the Version to none
+        self.assertEqual(A.options_of(b["options"])["params"], {"garment": garment, "body": body})
+        b = build(workflow="nedo_cloth", params={}, inputs={"garment": "fired", "body": body})
+        self.assertIn("an animation daily holds several instances", self.problems(b)["inputs.garment"])
+        b = build(workflow="nedo_cloth", params={}, inputs={"body": body})
+        self.assertIn("Garment is required", self.problems(b)["inputs.garment"])
+
+    def test_what_a_placeholder_cant_say(self):
+        def why(text, **kw):
+            return self.problems(build(inputs={"input": text}, **kw)).get("inputs.input", "")
+        self.assertIn("same version on every shot", why("publish: type=plate name=x version=3"))
+        self.assertIn("From the job above is Houdini's", why("publish: project=bri3 asset=a type=precomp name=x "
+                                                             "version=job job=w:v1"))
+        self.assertIn("without project=", why("publish: shot=301011_0070 type=plate name=x"))
+        self.assertIn("doesn't say which publish", why("publish: type=plate"))
+        self.assertIn("Frame is for an input of one image", why("publish: type=plate name=x frame=first"))
+        self.assertIn("which Daiquiri's shell would read", why("publish: type=plate name=x;rm"))
+        self.assertEqual(why("publish: type=plate name=x version=approved frames=1001-1010"), "")
+
+    def test_a_prompt_is_not_an_input(self):
+        b = build(params={"prompt": "fired"})
+        self.assertEqual((b["ok"], b["params"]["prompt"], b["input_param"]), (True, "fired", "input"))
+
+    def test_the_form_read_back_has_its_inputs_apart(self):
+        body = "publish: type=deformedGeometry.usd name=animation.char01.body.A.hi version=latest"
+        b = build(workflow="nedo_cloth", params={"fabric": "medium"}, inputs={"garment": "/r/cloth.usd", "body": body})
+        fields = {**b["fields"], "project": {"type": "Project", "id": 1}}
+        back = A.split_inputs(A.spec_of(fields, "bri3"), registry().workflows["nedo_cloth"])
+        self.assertEqual(back["inputs"], {"garment": "/r/cloth.usd", "body": body})
+        self.assertEqual(back["params"], {k: v for k, v in b["params"].items() if k not in back["inputs"]})
 
 
 class Context(unittest.TestCase):
@@ -449,7 +532,10 @@ class Manager(ManagerSetup):
         self.assertEqual([p["name"] for p in ws["sam3_mask"]["params"]], ["prompt", "threshold"])
         self.assertEqual(ws["sam3_mask"]["publish"]["templates"], ["_global/default"])
         self.assertEqual(ws["sam3_mask"]["place"], "ComfyUI Local › Masking")
-        self.assertIn("one image", ws["flux2_klein_edit"]["why"])
+        self.assertIsNone(ws["flux2_klein_edit"]["why"])                     # its frame is picked (decision 0300)
+        self.assertEqual([p["name"] for p in ws["flux2_klein_edit"]["inputs"]], ["input"])
+        self.assertEqual(ws["flux2_klein_edit"]["inputs"][0]["takes"], "image")
+        self.assertEqual(ws["sam3_mask"]["main"], "input")
         whys = [w["why"] is not None for w in o["workflows"]]
         self.assertEqual(whys, sorted(whys))                                  # those it can run first
         self.assertNotIn("nano_banana_pro_edit_fal", ws)                     # fal.ai isn't switched on here
@@ -479,6 +565,57 @@ class Manager(ManagerSetup):
         self.assertEqual({x["what"]: x["ok"] for x in t["checks"]}["Context"], False)
         t = AUT.try_on(self.farm, spec(params={}), link, "pdominik")
         self.assertEqual(t["checks"][-1], {"what": "Dry run", "ok": None, "says": "the form has something to fix first"})
+
+    def test_try_with_its_inputs(self):
+        """Decision 0300: the Try reads each input as the graph will, on this Version: fired is its link with the
+        frame, a Current placeholder is on its shot (the farm's lookup, stood in here), and the outputs go there."""
+        link = f"{SITE}/detail/Version/4865327"
+        frames = str(self.tmp / "frames" / "plate.%04d.png")
+        asked = []
+
+        class Lookup:
+            def find(self, text, kind=None, refresh=False):
+                asked.append(text)
+                return {"ok": True, "source": {"frames": f"{frames} 1001-1004", "type": "plate", "name": "mp01",
+                                               "version": 3, "status": "apr", "where": "bri3 301011_0070"}}
+        self.farm.lookup = Lookup()
+        self.farm.cfg.publish.lookup.enabled = True
+        current = "publish: type=plate name=mp01 version=approved"
+        t = AUT.try_on(self.farm, spec(inputs={"input": current}), link, "pdominik")
+        self.assertEqual(asked, ["publish: project=bri3 sequence=301011 shot=301011_0070 type=plate name=mp01 "
+                                 "version=approved"])
+        dry = {x["what"]: x for x in t["checks"]}["Dry run"]
+        self.assertTrue(dry["ok"], dry["says"])
+        self.assertEqual(t["plan"]["placeholders"]["input"]["version"], 3)
+        self.assertEqual(t["plan"]["outputs_at"], {"show": "bri3", "sequence": "301011", "shot": "301011_0070"})
+        self.assertEqual(t["inputs"], [{"name": "input", "what": "Input sequence", "says": f"plate mp01 v3 (apr) of "
+                                        f"bri3 301011_0070: {frames} 1001-1004"}])
+        t = AUT.try_on(self.farm, spec(workflow="flux2_klein_edit", params={"prompt": "dusk"},
+                                       inputs={"input": "fired middle"}), link, "pdominik")
+        dry = {x["what"]: x for x in t["checks"]}["Dry run"]
+        self.assertTrue(dry["ok"], dry["says"])
+        self.assertEqual((t["plan"]["frames"], t["plan"]["first"]), (1, 1002))   # the halfway frame, the earlier
+        self.assertEqual(t["inputs"][0]["says"], "the Version that fired, its frame middle")
+
+    def test_outputs_go_where_they_are_told(self):
+        """An Automate's job writes to the shot of the Version that fired it, whatever its inputs' paths say; Run
+        again keeps it (decision 0300)."""
+        frames = str(self.tmp / "frames" / "plate.%04d.png")
+        at = {"show": "bri3", "sequence": "302065", "shot": "302065_0010"}
+        plan = self.farm.plan("sam3_mask", {"input": f"{frames} 1001-1004", "prompt": "people"}, at=at)
+        self.assertEqual((plan["show"], plan["seq_name"], plan["shot"]), ("bri3", "302065", "302065_0010"))
+        self.assertIn("302065_0010", plan["out_dir"])
+        self.assertEqual(self.farm.plan_summary(plan)["outputs_at"], at)
+        job = self.farm.submit("sam3_mask", {"input": f"{frames} 1001-1004", "prompt": "people"}, "pdominik", at=at)
+        self.assertEqual(job["info"]["outputs_at"], at)
+        again = self.farm.retry(job["id"], "pdominik")
+        self.assertEqual((again["info"]["shot"], again["info"]["outputs_at"]), ("302065_0010", at))
+        for bad in ({"shot": "x"}, {"show": "../x"}, {"show": "bri3", "folder": "x"}, ["bri3"], {"show": 3}):
+            with self.assertRaises(ParamError, msg=bad):
+                self.farm.plan("sam3_mask", {"input": f"{frames} 1001-1004", "prompt": "people"}, at=bad)
+        self.assertNotIn("outputs_at", self.farm.submit("sam3_mask", {"input": f"{frames} 1001-1004",
+                                                                      "prompt": "people"}, "pdominik",
+                                                        show="bri3", shot="301011_0070")["info"])
 
     def test_a_version_it_cant_try(self):
         for link, status in ((f"{SITE}/detail/Version/77", 404), ("https://elsewhere.example/detail/Version/1", 400),
@@ -539,17 +676,15 @@ class Manager(ManagerSetup):
         # One image is fine from Houdini: the node's input names the frame (decision 0208).
         one = AUT.dispatch_node(self.farm, {"workflow": "flux2_klein_edit", "params": {"prompt": "dusk"}})
         self.assertEqual((one["ok"], one["problems"]), (True, []))
-        self.assertIn("one image", AUT._why_not(self.farm, self.farm.registry.workflows["flux2_klein_edit"], None))
         no = AUT.dispatch_node(self.farm, {"workflow": "no_such_workflow"})
         self.assertIn("no such workflow", no["problems"][0]["text"])
 
     def test_dispatch_takes_a_workflows_other_inputs(self):
         """Decision 0277: a workflow that also needs a reference image runs from Houdini's node, which gives
-        its path. A status flip still can't give one."""
+        its path."""
         wf = self.farm.registry.workflows["ltx25_layout_render"]
         ref = next(p for p in wf.other_ports if p.required)
         label = wf.params[ref.name].label
-        self.assertIn("also needs", AUT._why_not(self.farm, wf, None))
         needed = [n for n, p in wf.params.items() if p.required and p.default in (None, "") and n not in wf.ports]
         given = {n: "dusk" for n in needed}
         ok = AUT.dispatch_node(self.farm, {"workflow": wf.name, "params": {
@@ -575,7 +710,8 @@ class Manager(ManagerSetup):
         wfs = self.farm.registry.workflows
         for name in ("chord_pbr", "da3_shot_camera", "flux2_klein_edit"):
             with self.subTest(name=name):
-                self.assertIsNotNone(AUT._why_not(self.farm, wfs[name], None))        # a status flip still can't
+                if name != "flux2_klein_edit":                                      # a status flip still can't
+                    self.assertIsNotNone(AUT._why_not(self.farm, wfs[name], None))
                 wf = wfs[name]
                 needed = {n: "x" for n, p in wf.params.items() if p.required and p.default in (None, "")
                           and n not in wf.ports and n != A.input_param(wf)}
@@ -669,7 +805,7 @@ class Paid(ManagerSetup):
         for name in ("ltx_alpha_griptape", "kling_o3_pro_edit_fal"):
             self.assertIsNone(ws[name]["why"], name)
         self.assertEqual(ws["ltx_alpha_griptape"]["place"], "Griptape Cloud › Masking")
-        self.assertIn("one image", ws["nano_banana2_edit_fal"]["why"])           # a still: still not a flip's
+        self.assertIsNone(ws["nano_banana2_edit_fal"]["why"])                    # a still: its frame is picked
         self.assertIsNone(ws["sam3_mask"]["why"])
 
     def test_a_show_the_policy_doesnt_allow_is_told_why(self):

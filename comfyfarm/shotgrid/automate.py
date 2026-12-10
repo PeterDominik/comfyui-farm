@@ -12,7 +12,9 @@ in a shell on a pipeline blade:
 
 For the farm, sg_process is the farm's graph (comfyfarm_trigger, in the bank folder), which
 asks the manager to queue the workflow on that Version, and to publish the result when the
-job is done if --publish is given (README: Daiquiri).
+job is done if --publish is given (README: Daiquiri). Each of the workflow's inputs is the
+Version that fired it, a placeholder or a path (decision 0300, inputs()); the outputs go to
+the shot of the Version that fired it, whatever the inputs are.
 
 Daiquiri pastes sg_options into that shell as it is, and the Automate's name and description
 go into the double-quoted notice. So the farm writes the options itself, from what the form
@@ -22,6 +24,7 @@ back as a shell would split them before they are offered (shell_safe).
 
 What is here, none of which writes to ShotGrid:
   runs_from_a_flip()  why a workflow can't run from a status flip, or None
+  input_names()       the inputs an Automate gives, each fired, a placeholder or a path
   graph_options()     the options the farm's graph takes, written safely: the only writer
   build()             the Automate's fields and options from the form, what stops it from
                       being published (problems) and what to look at (warnings)
@@ -42,10 +45,11 @@ import math
 import re
 import shlex
 
+from ..publish import resolver as R
+
 __all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "unsafe", "runs_from_a_flip", "runs_from_houdini", "input_param",
-           "form_params", "sequence_of", "sequences", "context_of", "matches", "literal", "graph_options",
-           "dispatch_pairs", "build", "fires",
-           "shell_safe", "options_of", "spec_of"]
+           "input_names", "inputs", "form_params", "split_inputs", "sequence_of", "sequences", "context_of", "matches",
+           "literal", "graph_options", "dispatch_pairs", "build", "fires", "shell_safe", "options_of", "spec_of"]
 
 # What a shell reads in a double-quoted string or around it. Some are safe inside the quotes,
 # but none is needed in a prompt, a name or a description, and refusing them all keeps the
@@ -64,6 +68,11 @@ NAME_MAX, DESCRIPTION_MAX = 100, 300
 # only when set, so Daiquiri's comfyfarm_trigger, which doesn't know it, never gets it from an Automate.
 PUBLISH_KEYS = ("show", "shot", "kind", "step", "template", "description", "dry_run")
 PUBLISH_KINDS = ("shot", "asset", "sequence")
+# The inputs the Version that fired can feed: a daily is one image sequence (or its movie). A geometry or cache input
+# can't be it: one animation daily holds several instances (Peter, 10 December).
+FIRED_TAKES = ("image", "images", "video")
+# A Current context's stand-in, to check a placeholder's words before any Version has fired it.
+SOME_SHOT = {"show": "show", "sequence": "seq", "shot": "seq_0010"}
 
 
 def unsafe(text: str, what: str) -> str | None:
@@ -83,31 +92,22 @@ def unsafe(text: str, what: str) -> str | None:
     return None
 
 
-def runs_from_a_flip(wf, provider=None, refused: str | None = None, one_image: bool = False) -> str | None:
-    """Why a workflow can't run from a status flip, or None. The farm's graph gives it the
-    Version as `input`, and nothing else: so it needs one input of that name that takes frames
-    (or a clip), and no other required input. One at an outside provider may run (decision 0090):
-    the policy (`refused`), the show's cap and the farm's yes above `budgets.confirm_above` stand
-    between a flip and the money, and the builder says what each match spends.
-    `provider`: its catalog.Provider, no longer a reason; `refused`: why the policy refuses it on
-    the show; `one_image`: a workflow that takes one image may run, as from Houdini's node, whose
-    input names its frame (decision 0208). Houdini's node has its own rule: runs_from_houdini."""
+def runs_from_a_flip(wf, provider=None, refused: str | None = None) -> str | None:
+    """Why a workflow can't run from a status flip, or None. Each of its inputs is the Version
+    that fired it, a placeholder looked up on that Version's shot, or a path (decision 0300):
+    the form gives each (build checks them), so any workflow with an input may run. One at an
+    outside provider may run too (decision 0090): the policy (`refused`), the show's cap and the
+    farm's yes above `budgets.confirm_above` stand between a flip and the money, and the builder
+    says what each match spends. `provider`: its catalog.Provider, no longer a reason; `refused`:
+    why the policy refuses it on the show. Houdini's node has its own rule: runs_from_houdini."""
     if not wf.enabled:
         return "it's disabled: " + "; ".join(wf.problems)
     if wf.shotgrid is False:
         return "its definition keeps it out of ShotGrid (shotgrid: false)"
     if getattr(wf, "textures", None):
         return "it makes textures from an asset's texture folder, not from a Version's frames"
-    port = wf.port
-    if port is None:
-        return "it has no image input for the Version"
-    if port.name != "input":
-        return f"its image input is {port.name}, and the farm's graph gives the Version as input"
-    if port.takes == "image" and not one_image:
-        return "it takes one image, so the Version's frame would have to be picked"
-    others = [p for p in wf.other_ports if p.required]
-    if others:
-        return "it also needs " + ", ".join(wf.params[p.name].label or p.name for p in others)
+    if not input_names(wf):
+        return "it takes no input, so a Version has nothing to give it"
     if refused:
         return refused
     return None
@@ -129,6 +129,120 @@ def input_param(wf) -> str | None:
     if wf.port is not None:
         return wf.port.name
     return wf.file_port.name if getattr(wf, "file_port", None) is not None else None
+
+
+def input_names(wf) -> list[str]:
+    """The workflow's inputs, in its order: its image inputs and its files (decision 0264). An
+    Automate gives each as the Version that fired it, a placeholder or a path (decision 0300)."""
+    files = getattr(wf, "files", None) or {}
+    return [n for n in wf.params if n in wf.ports or n in files]
+
+
+def _takes(wf, name: str) -> str:
+    port = wf.ports.get(name)
+    return port.takes if port is not None else wf.files[name].takes
+
+
+def _required(wf, name: str) -> bool:
+    port = wf.ports.get(name)
+    return bool((port if port is not None else wf.files[name]).required)
+
+
+def _placeholder(text: str, takes: str, label: str) -> str | None:
+    """Why an Automate's placeholder won't do, or None. Without project= it is on the Current context, the shot
+    of the Version that fired it (resolver.in_context), so its version is a rule: a number would be the same on
+    every shot. From the job above is Houdini's: no job comes before an Automate."""
+    words = text[len(R.PUBLISH):].split()
+    current = "project" not in [w.split("=", 1)[0] for w in words]
+    try:
+        ref = R.reference(R.in_context(text, SOME_SHOT) if current else text)
+    except R.PublishError as e:
+        return f"{label}: {e}"
+    if ref["version"] == "job":
+        return (f"{label}: From the job above is Houdini's, and an Automate has no job before it. Pick Latest or "
+                f"Latest approved.")
+    if current and isinstance(ref["version"], int):
+        return (f"{label}: v{ref['version']} would be the same version on every shot it fires on. On the Current "
+                f"context, pick Latest or Latest approved, or give it a Custom context.")
+    if "frame" in ref and takes != "image":
+        return f"{label} reads all of its frames: Frame is for an input of one image. Take frame= out."
+    if "frames" in ref and takes == "image":
+        return f"{label} takes one image: give it Frame (frame=), not Frames."
+    return None
+
+
+def inputs(wf, given: dict, problems: list) -> tuple[dict, str]:
+    """The workflow's inputs as --params says them (decision 0300), checked: each is
+    - 'fired', the Version that fired it (an input that takes images), with its frame on one that takes one image:
+      'fired middle' (first, middle, last or a number);
+    - a placeholder, 'publish: type=.. name=.. version=..', on the Current context (no project=: the shot of the
+      Version that fired it) or a Custom one (project= and the asset, or the sequence and shot);
+    - or a path, which the farm checks when the graph asks for the job, as it checks Houdini's node's.
+    -> (those params, --inputParam): the main input left empty is the Version that fired it, as before this, and
+    named `input` it is the graph's default and writes nothing; `none` when the graph must give the Version to no
+    input but those that say fired."""
+    main = input_param(wf)
+    out: dict = {}
+    plain = False                               # `input` is the Version as the graph gives it by default
+    for name in input_names(wf):
+        label = wf.params[name].label or name
+        takes = _takes(wf, name)
+        raw = given.get(name)
+        if raw is not None and not isinstance(raw, str):
+            problems.append(_problem(f"inputs.{name}", f"{label} must be text."))
+            continue
+        text = " ".join((raw or "").split())
+        if not text and name == main and takes in FIRED_TAKES and takes != "image":
+            text = "fired"                      # left empty, the main input is the Version, as before this
+        if not text:
+            if _required(wf, name):
+                problems.append(_problem(f"inputs.{name}", f"{label} is required: {wf.label or wf.name} needs it. "
+                                                           f"Give it the Version that fired, a placeholder or a path."
+                                         if takes in FIRED_TAKES else
+                                         f"{label} is required: {wf.label or wf.name} needs it. Give it a "
+                                         f"placeholder or a path."))
+            continue
+        why = unsafe(text, label)
+        if why:
+            problems.append(_problem(f"inputs.{name}", why))
+            continue
+        m = R.FIRED.match(text)
+        if m or text.split()[0] == "fired":
+            if takes not in FIRED_TAKES:
+                problems.append(_problem(f"inputs.{name}", f"{label} takes {takes}, and a Version's daily is an image "
+                                                           f"sequence (an animation daily holds several instances). "
+                                                           f"Give it a placeholder or a path."))
+            elif not m:
+                problems.append(_problem(f"inputs.{name}", f"{label}: '{text}' isn't the Version that fired with a "
+                                                           f"frame: fired, or fired first, middle, last or a number."))
+            elif takes == "image" and not m.group(1):
+                problems.append(_problem(f"inputs.{name}", f"{label} takes one image: pick which frame of the "
+                                                           f"Version that fired (First, Middle, Last or a number)."))
+            elif takes != "image" and m.group(1):
+                problems.append(_problem(f"inputs.{name}", f"{label} reads all of the Version's frames: a frame is "
+                                                           f"for an input of one image."))
+            elif name == "input" and not m.group(1):
+                plain = True
+            else:
+                out[name] = text
+            continue
+        if text.startswith(R.PUBLISH):
+            why = _placeholder(text, takes, label)
+            if why:
+                problems.append(_problem(f"inputs.{name}", why))
+                continue
+        out[name] = text
+    target = "input" if plain or "input" in out else "none"
+    return out, target
+
+
+def split_inputs(spec: dict, wf) -> dict:
+    """An Automate's form read back (spec_of) with its inputs out of its params, once its workflow is known."""
+    names = set(input_names(wf))
+    params = spec.get("params") or {}
+    spec["inputs"] = {k: v for k, v in params.items() if k in names}
+    spec["params"] = {k: v for k, v in params.items() if k not in names}
+    return spec
 
 
 def form_params(wf) -> list[dict]:
@@ -241,7 +355,8 @@ def graph_options(workflow: str, params: dict | None = None, publish: bool = Fal
         raise ValueError(f"publishParams takes {', '.join(PUBLISH_KEYS)}, not {', '.join(unknown)}")
     words, parts = ["--workflow", workflow], ["--workflow", workflow]
     if input_param != "input":
-        # Houdini's graph only (decision 0277): which param its --input feeds, `none` for no input.
+        # Which param the graph's input feeds (decision 0277): Houdini's --input, Daiquiri's Version (decision 0300);
+        # `none` for no input (Houdini) or none but those --params names (Daiquiri).
         if not _NAME.match(str(input_param or "")):
             raise ValueError(f"{input_param!r} isn't a param's name")
         words += ["--inputParam", input_param]
@@ -337,6 +452,7 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
     - `seqs`: the show's sequences [{code, shots}] (None: ShotGrid can't say).
     - `publish`: what publishing the workflow takes (Publisher.options), or None.
     - `why_not`: why the workflow can't run from a status flip (runs_from_a_flip).
+    - its `inputs`: each the Version that fired it, a placeholder or a path (inputs(), decision 0300).
     - `spends`: for a workflow at an outside provider, {provider, price, cap, confirm_above}, as
       the manager worked them out (cap: the show's, said as text, or None): the warning that each
       match spends money (decision 0090).
@@ -410,7 +526,9 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
                                            "separated by spaces."))
 
     # ------------------------------------------------------------ what runs
-    params = _params(wf, spec.get("params") or {}, problems) if wf is not None and not why_not else {}
+    runs = wf is not None and not why_not
+    params = _params(wf, spec.get("params") or {}, problems, skip=tuple(input_names(wf))) if runs else {}
+    given, input_to = inputs(wf, spec.get("inputs") or {}, problems) if runs else ({}, "input")
     publishes = bool(spec.get("publish"))
     pp: dict = {}
     pstep = None
@@ -461,10 +579,12 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
                                                 f"puts it in the note on every Version it fires for."))
 
     # ------------------------------------------------------------ what Daiquiri runs
+    params = {**params, **given}
     options, words = "", []
     if wf is not None:
         try:
-            options, words = graph_options(wf.name, params, publish=publishes, publish_params=pp, dry_run=dry)
+            options, words = graph_options(wf.name, params, publish=publishes, publish_params=pp, dry_run=dry,
+                                           input_param=input_to)
         except ValueError as e:                    # a value _params let through: never, but never pass it on
             problems.append(_problem("options", f"The farm couldn't write options Daiquiri's shell would read as "
                                                 f"they are ({e}). Tell the farm's admins."))
@@ -520,7 +640,8 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
     command = (f'dispatchGraph {graph} --step <the daily\'s step> --description "<Daiquiri\'s notice>" '
                f"--versionId <the Version> --sgEventId <the event> {options}").rstrip()
     return {"name": name, "fields": fields, "options": options, "words": words, "command": command,
-            "params": params, "publish_params": pp if publishes else None, "publish_step": pstep,
+            "params": params, "inputs": given, "input_param": input_to,
+            "publish_params": pp if publishes else None, "publish_step": pstep,
             "problems": problems, "warnings": warnings, "notes": notes, "shots": shots, "whole": whole,
             "ok": not problems}
 
@@ -564,23 +685,24 @@ def fires(built: dict, version: dict, step: dict | None, step_known: bool) -> li
 
 
 def options_of(options: str | None) -> dict | None:
-    """The farm's options read back: {workflow, params, publish, publish_params, dry_run}, or
+    """The farm's options read back: {workflow, params, publish, publish_params, dry_run, input_param}, or
     None when they aren't what graph_options() writes (typed by hand in ShotGrid, say). Only
     read: nothing here is run, and the dicts are literals (ast.literal_eval), or JSON."""
     try:
         words = shlex.split(options or "")
     except ValueError:
         return None
-    out = {"workflow": "", "params": {}, "publish": False, "publish_params": {}, "dry_run": False}
+    out = {"workflow": "", "params": {}, "publish": False, "publish_params": {}, "dry_run": False,
+           "input_param": "input"}
     i = 0
     while i < len(words):
         w = words[i]
-        if w in ("--workflow", "--params", "--publishParams") and i + 1 < len(words):
+        if w in ("--workflow", "--params", "--publishParams", "--inputParam") and i + 1 < len(words):
             value, i = words[i + 1], i + 2
-            if w == "--workflow":
+            if w in ("--workflow", "--inputParam"):
                 if not _NAME.match(value):
                     return None
-                out["workflow"] = value
+                out["workflow" if w == "--workflow" else "input_param"] = value
                 continue
             try:
                 d = ast.literal_eval(value)
