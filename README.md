@@ -2485,6 +2485,7 @@ retention:
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
 | GET | `/api/v1/shotgrid/projects/{show}/entities?refresh=` | What a publish can go to: the shots, `sequences` (ShotGrid's and the shots') and `assets` `[{code, type, status}]` |
+| GET | `/api/v1/shotgrid/published?show=&kind=&entity=&type=&tokens=&name=&refresh=` | A placeholder's menus: the entity's publish `types`; for a `type`, one menu per name token, the `name` and what Latest and Latest approved take (decision 0293) |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`, and `input_param`, the param the node's Input feeds (null: none, decision 0277). Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
@@ -2615,6 +2616,43 @@ the Nuke panel) ask the manager, so the key never leaves wrk1125l. To set it up:
 3. `shotgrid: {enabled: true}` in `config.yaml` (see `config.example.yaml` for the filters),
    then restart the manager. `GET /api/v1/shotgrid` says whether it's set up, and
    `GET /api/v1/shotgrid/projects` asks ShotGrid (its `why` says what went wrong).
+
+### A placeholder's menus
+
+A placeholder names a publish rather than a path (decision 0230). Its rows, on every input of the
+Nuke panel, the dashboard and Automate, are Context, Type, one menu per token of the type's name, and
+Version, as Rodeo's PlaceholderRdo has them. The manager fills them (decision 0293):
+
+```
+GET /api/v1/shotgrid/published?show=drb3&kind=shot&entity=306025_0430
+GET /api/v1/shotgrid/published?show=drb3&kind=shot&entity=306025_0430&type=precomp&tokens={"step":"comp"}
+```
+
+The first gives the publish types the shot has (`types`, with how many publishes each). The second gives
+the type's tokens in its template's order (`{step}.{variant}.{name}.{part}`) and a menu for each:
+
+- each menu lists the values of the publishes that match the tokens picked before it;
+- a token that only one value fits is filled (`picked`);
+- `name` is the whole name once every token has a value. A typed value works too, for a publish the job
+  above makes.
+
+`publish` is the named publish's versions, newest first, and which ones Latest and Latest approved take
+(`latest`, `approved`), as the pipeline decides:
+
+- Latest leaves out versions in progress, omitted, deleted and voided;
+- Latest approved is the newest `apr`, `psh` or `fin`;
+- `in_progress` says how many newer versions are still being written.
+
+`name=` gives a whole name instead of tokens. A publish whose name doesn't follow its template is under
+`others`, offered whole. `kind` is `shot`, `asset` or `sequence`; `refresh=true` asks ShotGrid again.
+Without menus, `why` says why: off, ShotGrid away or refusing, or no such shot.
+
+The manager reads the pipeline's published files with its own read-only script: one query on
+TankPublishedFile by the entity (Rodeo's site has no PublishedFile), as the pipeline's lookup makes it,
+cached per entity for `shotgrid.placeholders.ttl` seconds. The templates are the flows in
+`docs/rodeo-publish-flows.md`, read from its summary table. Off until `shotgrid.placeholders.enabled`
+(with ShotGrid lookups on). These menus only show what a rule takes now; the job reads what the
+lookup finds when it starts.
 
 ### Publish templates
 

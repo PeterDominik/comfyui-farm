@@ -25,7 +25,8 @@ DOC = REPO / "docs" / "rodeo-publish-flows.md"
 FLOWS = F.load(DOC)
 AT = datetime.datetime(2026, 12, 9, 22, 0, tzinfo=datetime.timezone.utc)
 PROJECTS = [{"type": "Project", "id": 21, "name": "Dragon", "tank_name": "drb3"}]
-SHOT = {"type": "Shot", "id": 5001, "code": "306025_0430", "sg_sequence": {"type": "Sequence", "id": 9, "name": "306025"}}
+SHOT = {"type": "Shot", "id": 5001, "code": "306025_0430",
+        "sg_sequence": {"type": "Sequence", "id": 9, "name": "306025"}}
 ASSET = {"type": "Asset", "id": 7001, "code": "prpLanterns"}
 
 
