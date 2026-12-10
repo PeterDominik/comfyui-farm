@@ -43,8 +43,8 @@ for it.
 
 - Five farm nodes in `comfyui_nodes/comfyfarm_nodes/da3_plates.py`; the farm nodes' version changes, so agents
   restart ComfyUI once after the update.
-- Rodeo's live `policy.yaml` (Peter's copy of 8 December) has no `spikes-on-rnd` rule, so it shows `da3_multi_plate` wherever it
-  shows `da3_shot_camera`.
+- Rodeo's live `policy.yaml` (Peter's copy of 8 December) has no `spikes-on-rnd` rule, so it shows
+  `da3_multi_plate` wherever it shows `da3_shot_camera`.
 - Unproven: how well DA3 lines up plates of different cameras; how the black margin of a plate of another
   shape affects its camera's lens. Its gate (README, *Parameters for `da3_multi_plate`*) is two plates of one
   set on the pilot.
