@@ -172,3 +172,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0290](0290-every-input-on-the-houdini-node-is-a-placeholder-or-a-path.md) | Every input on the Houdini node is a placeholder or a path | accepted |
 | [0291](0291-a-cache-placeholder-says-its-frames.md) | A cache placeholder says its frames | accepted |
 | [0297](0297-every-input-on-the-panel-is-a-path-or-a-placeholder.md) | Every input on the panel is a path or a placeholder | accepted |
+| [0298](0298-the-nodes-placeholder-name-one-row-per-token.md) | The node's placeholder name is one row per token | accepted |

@@ -1152,7 +1152,9 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
   Automates on (`shotgrid.automate.enabled`) and the graph's `input` parameter (below). A path in
   the form's input field, typed or taken with From selected, becomes the node's **A path** as it
-  stands; with the field empty the node starts as **A placeholder** (below).
+  stands; with the field empty the node starts as **A placeholder** (below). An input the form
+  has as A placeholder fills the node's placeholder rows: its context, Type, the name's tokens,
+  Version, Frame, Frames and Only files named (decision 0298).
 - **Right-click in a ROP network ▸ AI Farm ▸ Provider ▸ Task ▸ Workflow** does the same
   without the panel, as Nuke's node graph does (decision 0232). It is Houdini's Tab menu, so
   typing a workflow's name finds it too. Opened on a node's output, the node is wired after that
@@ -1207,7 +1209,7 @@ section, and its job takes its show and shot from the node's Context.
 | Input | What the farm gets |
 |---|---|
 | A placeholder | a published file, as a PlaceholderRdo names one in Nuke (below): by name, or whatever the slapcomp above publishes in this submit. The version is found when the job runs |
-| A path | as typed, for a file that is not published: `/path/x.%04d.exr 1001-1100` |
+| A path | as typed, for a file that is not published: `/path/x.%04d.exr 1001-1100`. An input of one image has a Frame row too: As typed (the frame after the path), or the First, Middle or Last frame of the sequence or movie, or a number (decisions 0296 and 0298) |
 
 **What a new node starts as** (decision 0237). A placeholder, Type `precomp`, the Publish left
 empty, Version From the job above. After a slapcomp that is all: the job takes whatever precomp
@@ -1234,7 +1236,8 @@ a wire only says which jobs run first. The rows:
 |---|---|
 | Context | where the publish is looked up (decision 0290): **Current**, the node's Context folder, or **Custom**, with Show (empty: the node's), Entity (Asset, Sequence or Shot) and Name, their menus the farm's ShotGrid lists |
 | Type | the publish's type as ShotGrid has it (`precomp` for a slapcomp's result). Its menu lists the types its context has |
-| Publish | the publish's name. Its menu lists the ones of that type in its context; one that doesn't exist yet can be typed. Left empty with Version From the job above: whatever the slapcomp above publishes of that type in this submit (below) |
+| one row per token | the type's naming template, as on a PlaceholderRdo (decision 0298): `{step}.{variant}.{name}.{part}` for a precomp. Each menu lists what the context has published of the type, given the tokens picked before it; a value that doesn't exist yet can be typed. A token left empty is its default (`defPart`), but the flow's mandatory ones stop the submit. All left empty with Version From the job above: whatever the slapcomp above publishes of that type in this submit (below) |
+| Publish | for a type no flow names (and a node made before, or a Houdini without the pipeline): the publish's whole name. Its menu lists the ones of that type in its context |
 | Version | **Latest** (versions still in progress, omitted or deleted are left out), **Latest Approved** (approved, pushed or final), **Manual** and a number, or **From the job above** (the version the job the node is wired after makes in this submit, below) |
 | Frame | for a workflow of one image: the first, middle or last frame, or a frame number |
 | Frames | for a cache input (NeDO's body): the frames the job uses of it, `1001-1100`, filled from the playbar when the node is made; a static cache has none of its own. Empty: the frames the cache's file says (decision 0291) |
