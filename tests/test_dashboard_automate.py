@@ -240,6 +240,71 @@ class PickedShots(unittest.TestCase):
         self.assertTrue(none.endswith(" · no shots picked"))
 
 
+@unittest.skipUnless(NODE, "node isn't installed")
+class Inputs(unittest.TestCase):
+    """Each input of the workflow (decision 0300): The Version that fired, A placeholder or A path, with inputs.js's
+    rows; the shot whose menus a Current context lists, and what the rows start as."""
+
+    def run_js(self, *cases):
+        with tempfile.TemporaryDirectory() as tmp:
+            both = Path(tmp) / "both.js"            # the page loads inputs.js first, and automate.js uses it
+            both.write_text((STATIC / "inputs.js").read_text(encoding="utf-8") + "\n"
+                            + SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+            harness, data = Path(tmp) / "harness.js", Path(tmp) / "cases.json"
+            harness.write_text(HARNESS, encoding="utf-8")
+            data.write_text(json.dumps(list(cases)), encoding="utf-8")
+            out = subprocess.run([NODE, str(harness), str(both), str(data)], capture_output=True, text=True,
+                                 encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    OPTS = {"sequences": [{"code": "301011", "shots": 2, "names": ["301011_0010", "301011_0070"]},
+                          {"code": "302065", "shots": 1, "names": ["302065_0030"]}, {"code": "303000", "shots": 0}]}
+
+    def test_the_shot_a_current_context_lists(self):
+        said = self.run_js(["automateSample", [spec(), self.OPTS]],
+                           ["automateSample", [spec(sequences=["302065", "301011"]), self.OPTS]],
+                           ["automateSample", [spec(shots=["301011_0070"]), self.OPTS]],
+                           ["automateSample", [spec(scope="show", sequences=[]), self.OPTS]],
+                           ["automateSample", [spec(sequences=["303000"]), self.OPTS]],
+                           ["automateSample", [spec(sequences=[]), self.OPTS]],
+                           ["automateSample", [spec(show=""), self.OPTS]])
+        self.assertEqual([s and s["entity"] for s in said],
+                         ["301011_0010", "302065_0030", "301011_0070", "301011_0010", None, None, None])
+        self.assertEqual(said[0], {"show": "bri3", "kind": "shot", "entity": "301011_0010"})
+
+    def test_what_the_rows_start_as(self):
+        plate = {"name": "input", "type": "sequence", "required": True}
+        ref = {"name": "reference", "type": "sequence", "takes": "image"}
+        body = {"name": "body", "type": "file", "file_takes": "cache", "required": True}
+        other = {"name": "notes", "type": "file", "file_takes": "file"}
+        said = self.run_js(["automateInputStart", [plate, "input", None]],
+                           ["automateInputStart", [ref, "input", None]],
+                           ["automateInputStart", [body, "garment", None]],
+                           ["automateInputStart", [other, "input", None]],
+                           ["automateInputStart", [plate, "input", ""]],
+                           ["automateInputStart", [ref, "input", "fired middle"]],
+                           ["automateInputStart", [body, "garment", "publish: type=cache name=anim.char01 "
+                                                                    "version=approved"]],
+                           ["automateInputStart", [plate, "input", "/rdo/a.%04d.exr"]])
+        main, image, cache, plain, empty, fired, placeholder, path = said
+        self.assertEqual(main, {"mode": "fired"})                     # as every Automate was before
+        self.assertEqual(image, {"mode": "publish", "ctx": "current"})
+        self.assertEqual(cache, {"mode": "publish", "ctx": "current"})
+        self.assertEqual(plain, {"mode": "path", "path": ""})
+        self.assertIsNone(empty)                                      # the rows last used here for it
+        self.assertEqual((fired["mode"], fired["fframe"]), ("fired", "middle"))
+        self.assertEqual((placeholder["mode"], placeholder["ctx"], placeholder["type"], placeholder["version"]),
+                         ("publish", "current", "cache", "approved"))
+        self.assertEqual((path["mode"], path["path"]), ("path", "/rdo/a.%04d.exr"))
+
+    def test_copy_edit_and_the_form_kept_keep_them(self):
+        s = {**spec(), "params": {"prompt": "people"}, "inputs": {"reference": "fired middle"}, "id": None}
+        copy, edit = self.run_js(["automateCopy", [s, "raa"]], ["automateEdit", [{"id": 901, "spec": s}]])
+        self.assertEqual((copy["inputs"], edit["inputs"]), ({"reference": "fired middle"},) * 2)
+        blank, = self.run_js(["automateCopy", [spec(), "raa"]])
+        self.assertEqual(blank["inputs"], {})
+
 class AutomateTab(unittest.TestCase):
     def setUp(self):
         self.html = (STATIC / "index.html").read_text(encoding="utf-8")
@@ -287,6 +352,14 @@ class AutomateTab(unittest.TestCase):
                                         "data-seqclear>Clear")]
         self.assertEqual(order, sorted(order))                          # Select all, Invert, then Clear
         self.assertIn('many.dataset.seqpick', self.script)
+
+    def test_the_inputs_have_their_own_rows(self):                      # decision 0300
+        self.assertIn('<div class="fields" id="aInputs" role="group"', self.html)
+        self.assertLess(self.html.index('id="aInputs"'), self.html.index('id="aParams"'))
+        self.assertLess(self.html.index('<script src="/inputs.js"></script>'),
+                        self.html.index('<script src="/automate.js"></script>'))      # it uses inputs.js's rows
+        self.assertIn("auto.spec.inputs[p.name] = v;", self.script)
+        self.assertIn("const reads = (t.inputs || []).map(", self.script)              # Try: what each reads
 
     def test_new_and_published(self):
         pages = re.search(r'<div class="seg" id="autoPages".*?</div>', self.html, re.S).group(0)
