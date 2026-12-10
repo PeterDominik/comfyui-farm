@@ -1146,15 +1146,17 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
 
 A `dispatch_graph_rdo` named `aifarm_<workflow>` running the farm's Houdini graph,
 `comfyfarm_houdini` (`shotgrid.automate.houdini_graph`; Daiquiri's `comfyfarm_trigger` is left as
-it is, decision 0198). The node is a form (decision 0231): its AI Farm folder comes first and
-reads like the panel's submission form, and the pipeline's Graph folder (the graph's path and its
-option rows) is hidden, because the farm writes those from the form.
+it is, decision 0198). The node is a form (decision 0231): its AI Farm folder comes right after the
+pipeline's Context folder, which a placeholder's Current context is (decision 0290), and reads like
+the panel's submission form; the pipeline's Graph folder (the graph's path and its option rows) is
+hidden, because the farm writes those from the form.
 
 | In the AI Farm folder | What it is |
 |---|---|
 | Header | the workflow's name as a heading and its description under it, as the panels and the dashboard name a workflow (decision 0260). No picture: Houdini's parameter pane shows text only. A node made before keeps its old Workflow row until it is made again |
 | Input | where the frames come from (the table below) |
-| Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs. A workflow's other image inputs (a reference image, a mask) are path fields here too, as the farm takes them: a file, or a sequence or movie with its frame after it (decision 0277). The submit stops on any field marked `*` left empty, with the farm away too |
+| Its other inputs | a section for each of the workflow's other inputs, images or files (a reference image, a mask, NeDO's body cache), named after it: A placeholder or A path, as the Input (decision 0290, below) |
+| Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs. The submit stops on any field or input marked `*` left empty, with the farm away too |
 | Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there |
 | Plan only | the graph's `--dryRun` (decision 0236): the graph job looks up its input, asks the farm whether it would take the job and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still run. For the first submit of a new set-up |
 | Check | what Tractor's submit would refuse in this node, said now |
@@ -1203,15 +1205,17 @@ a wire only says which jobs run first. The rows:
 
 | Row | What it is |
 |---|---|
-| Type | the publish's type as ShotGrid has it (`precomp` for a slapcomp's result). Its menu lists the types the node's Context has |
-| Publish | the publish's name. Its menu lists the ones of that type in the node's Context; one that doesn't exist yet can be typed. Left empty with Version From the job above: whatever the slapcomp above publishes of that type in this submit (below) |
+| Context | where the publish is looked up (decision 0290): **Current**, the node's Context folder, or **Custom**, with Show (empty: the node's), Entity (Asset, Sequence or Shot) and Name, their menus the farm's ShotGrid lists |
+| Type | the publish's type as ShotGrid has it (`precomp` for a slapcomp's result). Its menu lists the types its context has |
+| Publish | the publish's name. Its menu lists the ones of that type in its context; one that doesn't exist yet can be typed. Left empty with Version From the job above: whatever the slapcomp above publishes of that type in this submit (below) |
 | Version | **Latest** (versions still in progress, omitted or deleted are left out), **Latest Approved** (approved, pushed or final), **Manual** and a number, or **From the job above** (the version the job the node is wired after makes in this submit, below) |
 | Frame | for a workflow of one image: the first, middle or last frame, or a frame number |
-| Only files named | for a publish with several file sequences: part of the name of the one to read |
+| Only files named | for a publish with several files: part of the name of the one to read. Empty: its only image sequence; for an input that is a file, its file of a kind the input takes (decision 0289) |
 | Reads | what the rule takes now, written by the node: `precomp env.primary.main.defPart in bri3 envBriarcliffSchool: Latest is v12 (apr) now.` |
 
-The entity is the node's own Context (its Context rows). The node writes the graph a reference in
-words (`publish: project=... type=... name=... version=latest`, decision 0230), and the graph job
+The entity is the node's own Context (its Context rows), or the input's Custom one. The node writes the
+graph a reference in words (`publish: project=... type=... name=... version=latest`, decision 0230):
+the Input's in its `input` row, another input's in the `--params` the farm writes. The graph job
 looks the version up once, when it starts: after the jobs the node is wired below, so Latest is
 then what those jobs made. Nothing is versioned or looked up for it at submit beyond the check:
 
@@ -1221,6 +1225,16 @@ then what those jobs made. Nothing is versioned or looked up for it at submit be
 - ShotGrid away at submit stops nothing: the job looks when it starts, and says what it found.
 
 The node needs no wire at all: with none, the AI job starts at once and reads what is published.
+
+**Every other input** (decision 0290). Each of the workflow's other inputs has a section named after it,
+with a menu (A placeholder or A path), its Path, and the same placeholder rows (one image: its Frame
+too), so a reference image, a mask or NeDO's body cache can be a publish looked up when the job starts.
+Houdini's default is A placeholder with nothing picked; a path the panel gave stays A path. Its
+reference goes into the graph's `--params`, which the graph looks up as it does the Input; From the job
+above works there too, its `after=` and `job=` written by the submit's check. An optional input left
+empty is left out; a required one stops the submit. An Input that is a file (NeDO's garment) starts
+with nothing picked, not the slapcomp's precomp. A node made before keeps plain path fields: make it
+again to get the sections.
 
 **From the job above** (decision 0234). Wired after the slapcomp, Latest is usually the version
 that slapcomp made, but not always: another artist's submit, or your own next one, can publish a

@@ -283,7 +283,7 @@ token of the type's flow (`docs/rodeo-publish-flows.md`). Work that needs the pi
 to USD) or is long (a conversion over 50 frames) moves to a prep graph on Tractor; everything else goes
 straight to the GPUs, as now. Two tracks, a pull request a step:
 - **A, placeholders.** A1 the Houdini graph picks a publish's files by what the input takes and flattens
-  a USD that references an Alembic (decision 0289, the first to write in `ai_preprocess/`); A2 the Houdini node, every input a placeholder or a path; A3 canvas
+  a USD that references an Alembic (decision 0289, the first to write in `ai_preprocess/`); A2 the Houdini node, every input a placeholder or a path, each with its own context (decision 0290); A3 canvas
   boards for the dashboard, the Nuke panel and Automate; A4 the manager's lookup at submit and its menus
   (ShotGrid's PublishedFile); A5 the panels; A6 the dashboard; A7 Automate and its graph.
 - **B, off the GPUs.** B1 a run frees the card before its outputs are collected (decision 0288); B2 the

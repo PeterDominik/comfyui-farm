@@ -169,3 +169,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0284](0284-nedo-pins-a-point-to-the-body-with-vellums-pintoanimation.md) | NeDO pins a point to the body with Vellum's pintoanimation | accepted |
 | [0288](0288-a-run-frees-the-card-before-its-outputs-are-collected.md) | A run frees the card before its outputs are collected | accepted |
 | [0289](0289-the-houdini-graph-makes-a-publishs-alembic-one-usd.md) | The Houdini graph makes a publish's Alembic one USD | accepted |
+| [0290](0290-every-input-on-the-houdini-node-is-a-placeholder-or-a-path.md) | Every input on the Houdini node is a placeholder or a path | accepted |
