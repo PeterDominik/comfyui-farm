@@ -534,7 +534,7 @@ class TheDefinition(unittest.TestCase):
         import yaml
         rules = yaml.safe_load((REPO / "policy.example.yaml").read_text(encoding="utf-8"))["shows"]
         spike = next(r for r in rules if r["name"] == "spikes-on-rnd")
-        self.assertEqual((spike["shows"], spike["except"], spike["deny"]), (["*"], ["rnd"], ["da3_shot_camera"]))
+        self.assertEqual((spike["shows"], spike["except"], spike["deny"]), (["*"], ["rnd"], ["da3_shot_camera", "da3_multi_plate"]))
 
 
 class TheRunner(unittest.TestCase):

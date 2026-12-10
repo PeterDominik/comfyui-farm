@@ -22,7 +22,8 @@ __all__ = ["CLASSES", "DEPENDS", "version", "marker", "loaded", "stale", "input_
 # Every node class in comfyui_nodes/comfyfarm_nodes.
 CLASSES = ("ComfyFarmLoadImage", "ComfyFarmLoadImages", "ComfyFarmSaveImage", "ComfyFarmProAlpha",
            "ComfyFarmProAlphaPick", "ComfyFarmDA3HeadChunks", "ComfyFarmSampleFrames", "ComfyFarmDA3Metres",
-           "ComfyFarmSaveDA3Geometry")
+           "ComfyFarmSaveDA3Geometry", "ComfyFarmJoinPlates", "ComfyFarmSamplePlates", "ComfyFarmDA3PlatesMetres",
+           "ComfyFarmPlateFrames", "ComfyFarmSaveDA3Plates")
 # The fileio modules the nodes import: a change to one of them is a change to the nodes
 # (tests/test_comfyui_nodes.py checks the list is complete).
 DEPENDS = ("comfyfarm/fileio/errors.py", "comfyfarm/fileio/paths.py", "comfyfarm/fileio/farmnodes.py")
