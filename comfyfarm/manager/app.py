@@ -360,6 +360,11 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """Inputs that are not images, on the Submit form and in a job's details (static/files.js)."""
         return FileResponse(HERE / "static" / "files.js", media_type="text/javascript", headers=FRESH)
 
+    @app.get("/inputs.js", include_in_schema=False)
+    def inputs_js():
+        """Every input on the Submit form, A path or A placeholder (static/inputs.js)."""
+        return FileResponse(HERE / "static" / "inputs.js", media_type="text/javascript", headers=FRESH)
+
     @app.get("/catalog.js", include_in_schema=False)
     def catalog_js():
         """The Submit tab's pickers, Provider > Task > Workflow (static/catalog.js)."""

@@ -498,6 +498,40 @@
   .destmore > br:first-child { display: none; }
   .msg:empty { display: none; }
   .pubbox { border-left-color: var(--accent); }
+  /* An input: A path or A placeholder (decision 0299), as drawn on the A3 board */
+  .inslot { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .inhead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .inlabel { font: 600 11px/1.3 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; color: var(--text); }
+  .inhead .seg { margin-left: auto; }
+  .inslot .seg button { font: 600 10px/1 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; padding: 0 16px; min-height: 40px; }
+  .inslot .seg button.on { background: var(--text); color: var(--bg); }
+  #form .inslot > div > input.mono { width: 100%; box-sizing: border-box; }
+  .inph, .inframe { border: 1px solid var(--line2); background: var(--panel); padding: 20px 22px 22px; display: flex;
+                    flex-direction: column; gap: 18px; min-width: 0; }
+  .inph[hidden], .inframe[hidden], .phrow[hidden] { display: none; }
+  .inframe { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 22px; margin-top: 10px; }
+  .phrow { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .inslot .k { font: 600 11px/1.3 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; color: var(--label); padding-top: 14px; }
+  .inframe .k { padding-top: 0; }
+  .phrow > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .phrow > .inrow { flex-direction: row; flex-wrap: wrap; gap: 12px; }
+  .inrow input[type=number] { flex: none; width: 130px; }
+  .phrow input.mono { flex: none; width: 200px; }
+  .inctx { border: 0; padding: 0; margin: 0; background: none; }
+  .picks { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pick { display: inline-flex; align-items: center; gap: 8px; background: var(--field); border: 1px solid var(--line2); color: var(--text2);
+          font: 13px var(--font); min-height: 40px; padding: 0 12px; border-radius: 2px; letter-spacing: 0; text-transform: none; }
+  .pick.on { background: var(--selbg); border-color: var(--accent); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+  .pick .n { font-size: 11px; color: var(--faint); }
+  .toks { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  form label.tok { gap: 6px; }
+  .tokname { font: 12px var(--mono); letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .reads { padding: 12px 14px; border: 1px solid var(--line2); border-radius: 2px; font-size: 13px; line-height: 1.45; color: var(--text2); }
+  .reads.ok { border-color: var(--ok); color: var(--ok); }
+  .reads.bad { border-color: var(--bad); color: var(--bad); }
+  .insum { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 8px 14px; font-size: 13px; }
+  .insum .k { font-size: 12px; color: var(--muted); }
+  .insum .v { font: 12px var(--mono); word-break: break-word; }
   /* Batch: where the rows come from, then the table */
   .bsrc { padding: 0; gap: 12px; align-items: flex-end; }
   .bsrc label { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -1281,6 +1315,7 @@
 <script src="/queue.js"></script>
 <script src="/spend.js"></script>
 <script src="/files.js"></script>
+<script src="/inputs.js"></script>
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1436,7 +1471,10 @@ function applyDeepLink() {
   else if (d.publish && $("#pubToggle")) { state.wantPublish = false; $("#pubToggle").checked = true; $("#pubBox").hidden = false; }
   const wf = state.workflows.find(w => w.name === $("#wfSelect").value), inputs = (wf?.params || []).filter(p => p.type === "sequence");
   const seqP = inputs.find(p => p.primary) || inputs[0], el = seqP && $("#p_" + seqP.name);
-  if (el && d.input) { el.value = d.input; el.dispatchEvent(new Event("input", { bubbles: true })); el.focus(); }
+  if (el && d.input) {
+    state.inputs?.[seqP.name]?.setMode("path");
+    el.value = d.input; el.dispatchEvent(new Event("input", { bubbles: true })); el.focus();
+  }
 }
 
 // ------------------------------------------------------------- machines
@@ -1585,6 +1623,7 @@ function switchWorkflow() {
   if (old) {
     for (const p of old.params) {
       const el = $("#p_" + p.name);
+      if (state.inputs?.[p.name]?.mode === "publish") continue;   // its rows are kept per workflow (decision 0299)
       if (el && p.type !== "bool" && el.value.trim()) kept[p.name === mainOf(old) ? "$main" : p.name] = { type: p.type, value: el.value };
     }
     if ($("#jobname")?.value.trim()) kept.$name = { value: $("#jobname").value };
@@ -1597,6 +1636,7 @@ function switchWorkflow() {
     const k = p.name === mainOf(wf) ? "$main" : p.name, v = kept[k];
     if (!v || (k !== "$main" && v.type !== p.type)) continue;
     if (p.type === "choice" && !(p.choices || []).map(String).includes(v.value)) continue;
+    state.inputs?.[p.name]?.setMode("path");
     put($("#p_" + p.name), v.value);
   }
   if (kept.$name) put($("#jobname"), kept.$name.value);
@@ -1610,6 +1650,10 @@ function renderForm() {
   const inputs = wf.params.filter(p => p.type === "sequence");
   const seqP = inputs.find(p => p.primary) || inputs[0], outP = wf.params.find(p => p.type === "output_folder");
   const destAfter = (outP || seqP || {}).name;
+  // Every input that can be: A path or A placeholder (decision 0299). Its rows ask for the preview again.
+  state.inputs = {};
+  for (const p of wf.params)
+    if (canBePlaceholder(p)) state.inputs[p.name] = inputSlot(wf, p, () => { scheduleDest(wf, seqP, outP); drawInputSummary(wf); });
   const field = p => {
     // An input also takes a ShotGrid Version's link (its frames, else its movie).
     // One that is not an image (decision 0264) says which extensions it takes.
@@ -1633,6 +1677,8 @@ function renderForm() {
     const ph = p.placeholder || (p.type === "file" ? filePlaceholder(p) : p.type !== "sequence" ? "" : matched
       ? `/rdo/shows/…/shot.step.%04d.png (at the ${matched.label || matched.name}'s frames)` : p.takes === "image"
       ? "/rdo/shows/…/shot.step.%04d.png 1050" : "/rdo/shows/…/shot.step.%04d.png 1001-1100");   // one image: name the frame
+    if (state.inputs[p.name])
+      return state.inputs[p.name].html(`<input id="${id}" class="mono" value="${esc(val)}" placeholder="${esc(ph)}" aria-label="${esc(p.label || p.name)} path">${help}`);
     return `<label class="wide">${esc(p.label)}${p.required ? " *" : ""}<input id="${id}" class="mono" value="${esc(val)}" placeholder="${esc(ph)}">${help}</label>`;
   };
   // The workflow's name and where it is in the menus over its fields; what it will write and the Submit
@@ -1647,9 +1693,13 @@ function renderForm() {
     + `<div class="fields">` + wf.params.map(field).join("")
     + `<label>Job name (optional)<input id="jobname" placeholder="defaults to the shot"></label>`
     + (wf.publish ? '<div id="pubSlot" style="grid-column:1/-1"></div>' : "") + `</div></div>`
-    + `<aside class="jobside" aria-label="What it writes"><span class="lbl">Will write</span>`
+    + `<aside class="jobside" aria-label="What it writes">`
+    + (Object.keys(state.inputs).length ? `<span class="lbl">At submit, the farm looks up</span><div class="insum" id="inSum"></div>` : "")
+    + `<span class="lbl">Will write</span>`
     + `<div class="dest" id="dest" aria-live="polite"><span class="muted">${destAfter ? "Fill in the input to see where the frames go." : ""}</span></div>`
     + `<div class="actions"><button class="primary" type="submit">Submit job</button></div><span class="msg" id="formMsg"></span></aside>`;
+  for (const slot of Object.values(state.inputs)) slot.wire();
+  drawInputSummary(wf);
   // Every field re-runs the preview, as in the Nuke panel: a choice can change what it costs.
   for (const p of wf.params)
     $("#p_" + p.name)?.addEventListener(["choice", "bool"].includes(p.type) ? "change" : "input",
@@ -1665,6 +1715,8 @@ function renderForm() {
         store.set("comfyfarm.last." + wf.name + "." + p.name, String(params[p.name] ?? ""));
     const msg = $("#formMsg");
     if (!state.auth && !$("#user").value.trim()) { msg.className = "msg err"; msg.textContent = "Enter your user name (top right) first."; return; }
+    const why = inputErrors();          // a placeholder that names no publish yet (decision 0299)
+    if (why) { msg.className = "msg err"; msg.textContent = why; return; }
     msg.className = "msg"; msg.textContent = "Checking input…";
     f.querySelector("button[type=submit]").disabled = true;
     try {
@@ -1706,11 +1758,22 @@ function formParams(wf) {
   for (const p of wf.params) {
     const el = $("#p_" + p.name);
     if (!el) continue;
-    let v = p.type === "bool" ? el.checked : el.value;
+    let v = state.inputs?.[p.name] ? state.inputs[p.name].value() : p.type === "bool" ? el.checked : el.value;
     if ((p.type === "int" || p.type === "float") && v !== "") v = Number(v);
     if (v !== "" && v != null) params[p.name] = v;
   }
   return params;
+}
+// The first input that names no publish yet, as the artist reads it: "" when every input gives the farm something.
+function inputErrors() {
+  return Object.values(state.inputs || {}).map(x => x.error()).find(Boolean) || "";
+}
+// The aside's "At submit, the farm looks up": what each input gives the farm.
+function drawInputSummary(wf) {
+  const box = $("#inSum");
+  if (!box) return;
+  box.innerHTML = wf.params.filter(p => state.inputs?.[p.name]).map(p =>
+    `<span class="k">${esc(p.label || p.name)}</span><span class="v">${esc(state.inputs[p.name].summary())}</span>`).join("");
 }
 // What the preview waits for before it asks the farm: the required fields still empty, other
 // than the main input (that one empty leaves the preview blank). The farm would refuse the plan
@@ -1734,7 +1797,12 @@ async function updateDest(wf, seqP, outP) {
   if (!el) return;
   // Every field, as Submit sends it: the estimate depends on them (a resolution), and the farm
   // checks them all.
-  const params = formParams(wf), waits = previewWaitsFor(wf, params);
+  const params = formParams(wf), waits = previewWaitsFor(wf, params), why = inputErrors();
+  if (why) {                   // a placeholder that names no publish yet says why here, as Submit would (0299)
+    ++destSeq;
+    el.className = "dest err"; el.textContent = why;
+    return;
+  }
   if ((seqP && !String(params[seqP.name] ?? "").trim()) || waits) {
     ++destSeq;                   // an answer still on its way is for the form as it was
     el.className = "dest"; el.innerHTML = `<span class="muted">${esc(waits || "Fill in the input to see where the frames go.")}</span>`;
@@ -1770,6 +1838,8 @@ async function updateDest(wf, seqP, outP) {
         `<br>${esc(wf.params.find(p => p.name === name)?.label || name)}: ${x ? esc(fileLine(x)) : '<span class="muted">none</span>'}`).join("")
       + Object.entries(r.sources || {}).map(([name, s]) =>
         `<br>${esc(wf.params.find(p => p.name === name)?.label || name)}: ${versionText(s)}`).join("")
+      + Object.entries(r.placeholders || {}).map(([name, x]) =>      // looked up now (decisions 0295 and 0299)
+        `<br>${esc(wf.params.find(p => p.name === name)?.label || name)}: ${esc(placeholderLine(x))}`).join("")
       // At an outside provider: the estimate (decision 0059), and what its show's cap has left (0060).
       + (r.cost ? `<br><b>Cost</b> ${esc(r.cost.text)}${r.cost.budget ? " " + esc(r.cost.budget.text) : ""}`
                   + (r.cost.confirm ? ` <span class="warn">You are asked to confirm it when you submit.</span>` : "") : "")
@@ -1784,6 +1854,9 @@ async function updateDest(wf, seqP, outP) {
   }
 }
 
+// A placeholder as the farm looked it up at plan: "plate mp01.acescg.undistorted.main v012 (approved), /rdo/…%04d.exr 1001-1084".
+const placeholderLine = x => `${x.type} ${x.name} v${String(x.version ?? "").padStart(3, "0")}`
+  + (x.status ? ` (${IN_STATUS[x.status] || x.status})` : "") + (x.frames ? `, ${x.frames}` : "");
 // A ShotGrid Version given as an input: a link to it, what it is, and what's read of it.
 const versionText = s => `ShotGrid Version <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.code)}</a>`
   + (s.entity ? ` (${esc(s.entity_type || "")} ${esc(s.entity)})` : "")
@@ -2114,7 +2187,7 @@ function prefillTarget(px, r) {
 // The Publish to field: the filter buttons, the field and its list of the show's assets, sequences and
 // shots. Picking one, or typing one of them, sets its kind (data-kind), sent with the publish; a name
 // ShotGrid doesn't list goes without one, and the farm asks ShotGrid when it publishes.
-function wireShotGrid(px) {
+function wireShotGrid(px, notListed = "Not in ShotGrid's lists: the farm asks ShotGrid what it is when it publishes") {
   const el = id => $("#" + px + id);
   const show = el("show"), to = el("shot"), pop = el("toList"), note = el("sgNote"), lead = el("toIcon");
   if (!show || !to) return;
@@ -2132,7 +2205,7 @@ function wireShotGrid(px) {
     lead.innerHTML = kindIcon(k) || SEARCH_SVG;
     const from = to.dataset.from && !to.dataset.touched ? ` · from ${to.dataset.from}` : "";
     el("toKind").textContent = k ? `${KIND_LABEL[k]} of ${show.value.trim() || "the show"}${from}`
-      : to.value.trim() && items.length ? "Not in ShotGrid's lists: the farm asks ShotGrid what it is when it publishes" : "";
+      : to.value.trim() && items.length ? notListed : "";
   };
   const close = () => { pop.hidden = true; to.setAttribute("aria-expanded", "false"); hi = -1; };
   const fill = () => {
@@ -2224,14 +2297,14 @@ function wireShotGrid(px) {
 }
 // The Show and Publish to fields, their ids prefixed (decision 0242). `v`: values to start from ({show,
 // shot, kind}); `hint`: what the input path names.
-function destFields(px, v = {}, hint = {}) {
+function destFields(px, v = {}, hint = {}, to = "Publish to") {
   const name = v.shot || "", kind = name ? (v.kind || (v.shot === hint.shot ? "shot" : v.shot === hint.asset ? "asset" : "")) : "";
   const fromHint = hint.shot || hint.asset;
   return `<label>Show<input id="${px}show" list="${px}showList" autocomplete="off" value="${esc(v.show || "")}" placeholder="${esc(fromPath(hint.show))}"><datalist id="${px}showList"></datalist></label>
     <div class="pubto">
-      <label for="${px}shot">Publish to</label>
+      <label for="${px}shot">${esc(to)}</label>
       <div class="inrow">
-        <div class="kinds" id="${px}kinds" role="group" aria-label="List in Publish to">
+        <div class="kinds" id="${px}kinds" role="group" aria-label="List in ${esc(to)}">
           ${KINDS.map(k => `<button type="button" data-kind="${k}" aria-pressed="true" title="List the show's ${k}s">${kindIcon(k)}${KIND_LABEL[k]}</button>`).join("")}
         </div>
         <div class="combo"><span class="lead" id="${px}toIcon">${kindIcon(kind) || SEARCH_SVG}</span>
