@@ -62,6 +62,16 @@ class Graph(unittest.TestCase):
         self.assertEqual(G.R.__file__, str(HERE / "resources" / "comfyfarm_resolver.py"))
         self.assertIs(G.resolve, G.R.resolve)
 
+    def test_a_bank_folder_without_the_copy_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "comfyfarm_houdini.py"
+            script.write_text((HERE / "resources" / "comfyfarm_houdini.py").read_text(encoding="utf-8"),
+                              encoding="utf-8")
+            with self.assertRaises(ImportError) as e:
+                load("comfyfarm_houdini_alone", script)
+        self.assertIn("comfyfarm_resolver.py is missing", str(e.exception))
+        self.assertIn("Copy the whole graphs/comfyfarm_houdini folder", str(e.exception))
+
     def test_check_says_when_the_copy_is_stale(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(BUILD, "COPY", Path(tmp) / "copy.py"):
             (Path(tmp) / "copy.py").write_text(BUILD.resolver() + "# changed by hand\n", encoding="utf-8")

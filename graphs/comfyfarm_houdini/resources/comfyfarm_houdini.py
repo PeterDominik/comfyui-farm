@@ -95,6 +95,9 @@ RESOLVER = os.path.join(HERE, "comfyfarm_resolver.py")              # build.py's
 def _load_resolver():
     """The lookup, comfyfarm_resolver.py beside this script (decision 0292), loaded by its path as Daiquiri loads
     this script: nothing on sys.path decides which copy it is."""
+    if not os.path.isfile(RESOLVER):
+        raise ImportError("%s is missing: the graph's folder in the bank is incomplete. Copy the whole "
+                          "graphs/comfyfarm_houdini folder there again." % RESOLVER)
     try:
         import importlib.util
     except ImportError:  # Python 2.7

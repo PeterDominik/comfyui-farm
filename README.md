@@ -1300,13 +1300,15 @@ renders -> merge -> dispatch_nuke_rdo --> merge -> tractor_rdo                 b
 
 **The graph** is in the repository, `graphs/comfyfarm_houdini/`: the graph file (written by its
 `build.py`) and the script it runs, `resources/comfyfarm_houdini.py` (standard library, Python 2.7
-and 3, like `comfyfarm_trigger`'s). It takes `--workflow`, `--input` (frames, or `latest:` and
+and 3, like `comfyfarm_trigger`'s), with the publish lookup beside it, `resources/comfyfarm_resolver.py`:
+a copy of `comfyfarm/publish/resolver.py` that `build.py` writes (decision 0292). It takes `--workflow`,
+`--input` (frames, or `latest:` and
 frames: the newest `vN` folder beside the one in the path, when it runs), `--inputParam` (the param
 `--input` feeds, `input` when left out, `none` for a workflow that takes no input, decision 0277), `--params`,
 `--publish`, `--publishParams` and `--dryRun`; a publish's show and shot come from the node's
 ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` names a shot, an asset or
 a sequence (`shot`, with its `kind`; a `show` or `kind` without `shot` is left out, decision 0246). Installing
-it is a step on Rodeo's network: copy the folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
+it is a step on Rodeo's network: copy the whole folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
 **An input can name a publish** instead of a path (decision 0230), the way a PlaceholderRdo
 does in Nuke:
