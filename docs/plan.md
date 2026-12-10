@@ -196,6 +196,11 @@ Nuke's. One pull request a step:
    shot came out about 163 times off its CG scene's size; a plate with a lidar scan is next,
    which also says whether Metric-Large's metres rule (focal length over 300) holds for
    ComfyUI's copy of the model.
+   Several plates at once (Peter, 10 December; decision 0294): `da3_multi_plate`, on rnd,
+   joins two to four plates of one place into the one multi-view run and gives a camera a
+   plate in one world, one cloud, plate A's mesh and depth. Gate: two plates of one set come
+   back with cameras where they were and one cloud. MapAnything (Meta, its Apache-2.0
+   weights) stays the option for when known cameras or lidar should go in too.
 6. **Publishing through a Houdini graph.** The farm's files loaded into a .hip template by
    `update_and_render_houdini`, or a graph of the farm's, which writes the publish in the
    pipeline's format (a camera and a cache as Alembic). A dry run on Rodeo's network first;

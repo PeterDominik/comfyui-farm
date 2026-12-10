@@ -16,6 +16,7 @@ frames). They illustrate the model a workflow runs, not this farm's output.
 | `depth_anything3_normalized` | `utility_depth_anything3_video_depth_estimation-1.webp` |
 | `depth_anything3_raw` | `utility_depth_anything3_video_depth_estimation-1.webp` |
 | `da3_shot_camera` | `utility_depth_anything3_image_depth_estimation-1.webp` |
+| `da3_multi_plate` | `utility_depth_anything3_image_depth_estimation-1.webp` |
 | `flux2_klein_edit` | `image_flux2_klein_image_edit_4b_distilled-1.webp` |
 | `flux2_pro_fal` | `api_flux2-1.webp` |
 | `ltx25_layout_render` | `video_ltx2_5_i2v-1.webp` |
