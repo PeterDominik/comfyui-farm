@@ -1,5 +1,5 @@
 """The conversion cache: an EXR input's converted frames kept beside the EXRs, so a later job that reads the same
-frames the same way copies them instead of converting them again (decision 0NNN).
+frames the same way copies them instead of converting them again (decision 0301).
 
 A frame is kept as <the EXRs' folder>/ai_preprocess/<key>/<the frame's PNG name>. The key names what makes the
 pixels: 8-bit PNG, the colour conversion (from-to), the size limit (work_resolution, or full), and a digest of the

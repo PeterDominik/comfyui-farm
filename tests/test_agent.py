@@ -687,7 +687,7 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(os.path.exists(f"{self.root}/scratch/{job['id']}"))
 
     def test_exr_frames_kept_for_the_next_job(self):
-        # The conversion cache (decision 0NNN): the manager marks the input, the agent keeps its frames beside the
+        # The conversion cache (decision 0301): the manager marks the input, the agent keeps its frames beside the
         # EXRs, and the next job copies them into its own scratch folder instead of converting them.
         self.cfg.convert.cache.enabled = True
         a = self.ready(self.agent(scratch=f"{self.root}/agent-scratch"))

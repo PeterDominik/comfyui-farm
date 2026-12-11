@@ -1,4 +1,4 @@
-"""The conversion cache (fileio.cache, decision 0NNN): an EXR input's converted frames kept in ai_preprocess/ beside
+"""The conversion cache (fileio.cache, decision 0301): an EXR input's converted frames kept in ai_preprocess/ beside
 the EXRs, reused by a later job that reads the same frames the same way."""
 
 import asyncio

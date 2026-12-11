@@ -121,7 +121,7 @@ class MovieConvertConfig(BaseModel):
 
 
 class ConvertCacheConfig(BaseModel):
-    """The conversion cache (decision 0NNN), set in the manager's config.yaml: an EXR input's converted frames are
+    """The conversion cache (decision 0301), set in the manager's config.yaml: an EXR input's converted frames are
     kept in ai_preprocess/<key>/ beside the EXRs, so a later job that reads the same frames the same way copies them
     instead of converting them again. The pipeline's purger removes them with the EXRs; the farm deletes nothing
     there. A machine that can't write there converts as before, and the job says so."""

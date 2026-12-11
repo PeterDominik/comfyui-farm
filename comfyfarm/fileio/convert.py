@@ -12,7 +12,7 @@ reads from there.
   it as they're converted, movies as their frames are extracted, and png/jpg/tif inputs
   larger than it are scaled into the scratch folder too (kind "image"; no colour change).
   Inputs that fit are untouched.
-- The conversion cache (fileio.cache, decision 0NNN): an EXR input the manager marked for it copies the frames
+- The conversion cache (fileio.cache, decision 0301): an EXR input the manager marked for it copies the frames
   kept in ai_preprocess/ beside the EXRs and converts only the others, which it keeps there.
 """
 
