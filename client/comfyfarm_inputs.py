@@ -154,6 +154,31 @@ def join_name(template: str | None, values: dict) -> str:
     return _TOKEN.sub(lambda m: (values.get(m.group(1)) or "").strip() or default_token(m.group(1)), template or "")
 
 
+def split_name(template: str | None, name: str) -> dict | None:
+    """A publish's name as its tokens, by its flow's template (a token is anything but a dot; one that comes back
+    is the same again), or None when the name doesn't follow it: the farm's flows (comfyfarm.shotgrid.flows)."""
+    if not template:
+        return None
+    out, seen, at = [], set(), 0
+    for m in _TOKEN.finditer(template):
+        out.append(re.escape(template[at:m.start()]))
+        out.append(f"(?P={m.group(1)})" if m.group(1) in seen else f"(?P<{m.group(1)}>[^.]+?)")
+        seen.add(m.group(1))
+        at = m.end()
+    out.append(re.escape(template[at:]))
+    m = re.match("^" + "".join(out) + "$", name or "")
+    return {t: m.group(t) for t in seen} if m else None
+
+
+def reference_words(text: str) -> dict:
+    """A reference's words, as the form wrote them: 'publish: project=drb3 type=plate' -> {project, type}. Only
+    what a form writes is read; the farm's own reader checks them (comfyfarm.publish.resolver)."""
+    text = (text or "").strip()
+    if not text.startswith(PREFIX):
+        return {}
+    return dict(w.split("=", 1) for w in text[len(PREFIX):].split() if "=" in w)
+
+
 def frames_words(text: str, label: str) -> str:
     """The Frames row: '1001-1100', '' when left empty (all the publish's frames)."""
     text = (text or "").strip()

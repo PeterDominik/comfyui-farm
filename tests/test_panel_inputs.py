@@ -136,6 +136,23 @@ class APlaceholder(unittest.TestCase):
         self.assertEqual(ref["frames"], (1001, 1100))
 
 
+class TheNodesHalf(unittest.TestCase):
+    """What Houdini's node reads of the panel's placeholder when the panel creates it (decision 0298)."""
+
+    def test_a_name_as_its_tokens(self):
+        self.assertEqual(CI.split_name(PLATE["template"], "mp01.acescg.undistorted.main"), PLATE["tokens"])
+        self.assertEqual(CI.split_name("{step}.{name}.{step}", "comp.key.comp"), {"step": "comp", "name": "key"})
+        self.assertIsNone(CI.split_name("{step}.{name}.{step}", "comp.key.lay"))
+        self.assertIsNone(CI.split_name(PLATE["template"], "hand.made"))
+        self.assertIsNone(CI.split_name("", "x"))
+        self.assertEqual(CI.join_name(PLATE["template"], CI.split_name(PLATE["template"], "a.b.c.d")), "a.b.c.d")
+
+    def test_a_references_words(self):
+        self.assertEqual(CI.reference_words("publish: project=drb3 shot=306025_0430 type=plate version=12"),
+                         {"project": "drb3", "shot": "306025_0430", "type": "plate", "version": "12"})
+        self.assertEqual(CI.reference_words("/a/path.%04d.exr"), {})
+
+
 class MenusAndReads(unittest.TestCase):
     def test_version_menu(self):
         publish = {"latest": 6, "approved": 4, "versions": [{"version": 7, "status": "ip", "by": "ann"},

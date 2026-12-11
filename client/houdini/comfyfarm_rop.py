@@ -63,6 +63,7 @@ from functools import partial
 
 import comfyfarm_client as farm
 import comfyfarm_houdini as H
+import comfyfarm_inputs as CI
 from comfyfarm_panel import PanelModel
 
 GRAPH_TYPE = "rdo::dispatch_graph_rdo"
@@ -147,6 +148,17 @@ CONTEXTS = ("current", "custom")
 CONTEXT_LABELS = ("Current", "Custom")
 SHOWS_KEEP = 300                  # seconds the farm's list of shows is kept for the Show menus
 _shows: dict = {}
+# A placeholder's name, one row per token of its type's naming template (decision 0298), as PlaceholderRdo has it:
+# `<pre>flow` (hidden) holds the Type's flow as the pipeline says it, {type, template, tokens, mandatory}, and
+# `<pre>tok_<token>` each token. A node made before has no `<pre>flow`: its Publish field is the name, as before.
+FLOW, TOKEN = "flow", "tok_"
+TYPE_CALL = "import comfyfarm_rop; comfyfarm_rop.type_changed(kwargs['node'])"
+TYPE_FOR = "import comfyfarm_rop; comfyfarm_rop.type_changed(kwargs['node'], {!r})"
+TOKEN_MENU = ("try:\n    import comfyfarm_rop\n    return comfyfarm_rop.token_menu(kwargs['node'], {!r}, {!r})\n"
+              "except Exception:\n    return []")
+# A path on an input of one image: which frame of a sequence or movie (decision 0296), sent after the path.
+PATH_FRAMES = ("typed",) + CI.FRAMES
+PATH_FRAME_LABELS = ("As typed after the path",) + tuple(CI.FRAME_LABELS[f] for f in CI.FRAMES)
 # A file input's path, as the farm takes it (decision 0264).
 GEO_TIP = ("A path, as the farm takes it: a file (/path/garment.usd), or a cache's frames (/path/body.%04d.usd "
            "1001-1100). It is read as it is when the job starts.")
@@ -216,7 +228,7 @@ def input_value(node) -> str:
         if not value:
             raise InputError(f"{node.path()}: Input is A path, and the path is empty. Type the frames "
                              f"(path.%04d.exr 1001-1100) or set Input to A placeholder.")
-        return check(value, node.path())
+        return check(path_frame(node, MAIN, value), node.path())
     return check(publish_reference(node), node.path())
 
 
@@ -253,6 +265,8 @@ def mode_for(raw: dict, input_param: str | None) -> tuple[str, str]:
     taken From selected, is A path as it stands. With none the node has no Input yet, and starts
     as a placeholder (`start`)."""
     typed = str(raw.get(input_param) or "").strip() if input_param else ""
+    if typed.startswith(CI.PREFIX):
+        return "publish", ""          # the panel's placeholder (decision 0297): create() fills its rows
     return ("path", typed) if typed else ("", "")
 
 
@@ -302,6 +316,16 @@ def _given(node, slot: dict) -> bool:
     return bool(_eval(node, slot["pre"] + "type") or _eval(node, slot["pre"] + "name"))
 
 
+def _flow(node, slot: dict) -> dict:
+    """The Type's flow as the node keeps it (decision 0298): {type, template, tokens, mandatory}, {} when the type
+    has none the pipeline knows, or the node was made before."""
+    try:
+        flow = json.loads(_eval(node, slot["pre"] + FLOW) or "{}")
+    except ValueError:
+        return {}
+    return flow if isinstance(flow, dict) and flow.get("template") else {}
+
+
 def slot_value(node, slot: dict) -> str:
     """What the graph gets for an input: the node's Input row (input_value), or another input's value in the
     graph's --params, a path or a placeholder's reference (decision 0290), "" for one that names nothing."""
@@ -310,8 +334,18 @@ def slot_value(node, slot: dict) -> str:
     if not _given(node, slot):
         return ""
     if _mode(node, slot) == "path":
-        return check(_eval(node, slot["path"]), node.path())
+        return check(path_frame(node, slot, _eval(node, slot["path"])), node.path())
     return check(publish_reference(node, slot=slot), node.path())
+
+
+def path_frame(node, slot: dict, value: str) -> str:
+    """A path on an input of one image with its Frame row's word or number after it (decision 0296): First, Middle,
+    Last of the sequence or movie, or a number. As typed (and a node made before): the path as it is."""
+    how = _eval(node, slot["pre"] + "pframe")
+    if how not in CI.FRAMES:
+        return value
+    number = node.parm(slot["pre"] + "pframe_number")
+    return CI.path_value(value, how, int(number.eval()) if number is not None else 0)
 
 
 # ============================================================== a publish as the input (decision 0233)
@@ -361,6 +395,23 @@ class Pipeline:
         flows = tuple(flow.name for flow in self.store.getPublishFlows())
         return [str(t) for t in self.store.getAllPublishTypes(context, flows)]
 
+    def flow(self, kind: str) -> dict | None:
+        """A publish type's naming template, as the pipeline's flows have it (rdo_flow.PublishFlow): {type,
+        template, tokens, mandatory}, None for a type no flow names."""
+        import rdo_flow
+        try:
+            flow = rdo_flow.PublishFlow(kind)
+        except Exception:  # noqa: BLE001  ValueError for a type no flow names: its Publish is typed whole
+            return None
+        return {"type": kind, "template": str(flow.template), "tokens": [str(t) for t in flow.getTemplateTokens()],
+                "mandatory": [str(t) for t in flow.getTemplateMandatoryTokens()]}
+
+    def token_values(self, context, kind: str) -> list[dict]:
+        """Each publish of a type in the context as its tokens, as PlaceholderRdo's menus read them
+        (rdo_houdini's nodeParmFactory, _getAvailableTokens): one ShotGrid query, kept for the session."""
+        return [{str(k): str(v) for k, v in dict(p.getTokenValues()).items()}
+                for p in self.store.getPublishes(context, kind)]
+
     def versions(self, context, kind: str, fresh: bool = False) -> dict:
         """{a publish's name: [(version, ShotGrid status)], oldest first} for a type: one ShotGrid query,
         which the pipeline keeps for the session. `fresh` asks again (at a submit, at Check)."""
@@ -405,6 +456,18 @@ def publish_words(node, slot: dict = MAIN) -> dict:
     pre, label = slot["pre"], slot["label"]
     kind, name = _eval(node, pre + "type"), _eval(node, pre + "name")
     rule = _eval(node, pre + "version") or "latest"
+    flow = _flow(node, slot) if kind else {}
+    if flow:                                         # one row per token (decision 0298): the name is theirs
+        values = {t: _eval(node, pre + TOKEN + t) for t in flow["tokens"]}
+        missing = [t for t in flow.get("mandatory") or [] if not values.get(t)]
+        if not any(values.values()) and rule == "job":
+            name = ""                                # whatever the slapcomp above publishes (decision 0237)
+        elif missing:
+            raise InputError(f"{_at(node, slot)}A placeholder, and its {' and '.join(missing)} "
+                             f"{'is' if len(missing) == 1 else 'are'} empty: the {kind} flow names every publish "
+                             f"with {'it' if len(missing) == 1 else 'them'}. Pick from the menus.")
+        else:
+            name = CI.join_name(flow["template"], values)
     for value, field in ((kind, "Type"), (name, "Publish")):
         if not value and field == "Publish" and rule == "job":
             continue                  # whatever the slapcomp above publishes of that type (decision 0237)
@@ -854,6 +917,113 @@ def name_menu(node, which: str | None = None) -> list[str]:
         return ["", ANY_LABEL] + _menu(names, current)
     except Exception:  # noqa: BLE001
         return ["", ANY_LABEL] + _menu([], current)
+
+
+def token_menu(node, which: str | None, token: str) -> list[str]:
+    """A token's menu (decision 0298): its values among the type's publishes in the input's context that have the
+    tokens picked before it, as PlaceholderRdo's cascade. Never raises."""
+    current = _typed(node, which, TOKEN + token)
+    try:
+        slot = _slot(node, which)
+        flow = _flow(node, slot)
+        order = flow["tokens"]
+        before = {t: _eval(node, slot["pre"] + TOKEN + t) for t in order[:order.index(token)]}
+        before = {k: v for k, v in before.items() if v}
+        pipe = pipeline()
+        candidates = pipe.token_values(place_of(node, slot, pipe)[0], flow["type"])
+        values = {c.get(token) for c in candidates if c.get(token) and all(c.get(k) == v for k, v in before.items())}
+        return _menu(sorted(values, key=str.lower), current)
+    except Exception:  # noqa: BLE001  no pipeline, ShotGrid away: the field still takes what is typed
+        return _menu([], current)
+
+
+def type_changed(node, which: str | None = None) -> None:
+    """The Type's callback: the rows of its name (decision 0298), then what it reads now."""
+    try:
+        set_tokens(node, _slot(node, which))
+    except Exception:  # noqa: BLE001  a callback must not raise: the Publish field still takes the name
+        pass
+    show_reads(node, which=which)
+
+
+def set_tokens(node, slot: dict, values: dict | None = None) -> dict:
+    """One row per token of the Type's naming template (decision 0298), after Type, as a PlaceholderRdo's: the flow
+    as the pipeline says it, the rows of another type's taken out, a token the two share keeping its value. A type
+    no flow names, or a Houdini without the pipeline, has none: its Publish field is the name. A node made before
+    has no rows for it and is left as it is. Returns the flow ({} without one)."""
+    pre = slot["pre"]
+    holder = node.parm(pre + FLOW)
+    if holder is None:
+        return {}
+    kind_ = _eval(node, pre + "type")
+    old = _flow(node, slot)
+    if old and old.get("type") == kind_ and not values:
+        return old
+    flow = None
+    if kind_:
+        try:
+            flow = pipeline().flow(kind_)
+        except Exception:  # noqa: BLE001  no pipeline here: the Publish field
+            flow = None
+    keep = {t: _eval(node, pre + TOKEN + t) for t in old.get("tokens") or []}
+    keep.update(values or {})
+    hou = H._hou()
+    group = node.parmTemplateGroup()
+    for t in old.get("tokens") or []:
+        if group.find(pre + TOKEN + t) is not None:
+            group.remove(pre + TOKEN + t)
+    for t in reversed((flow or {}).get("tokens") or []):
+        group.insertAfter(pre + "type", _token_row(hou, slot, t, t in flow.get("mandatory", [])))
+    node.setParmTemplateGroup(group)
+    holder.set(json.dumps(flow) if flow else "")
+    for t in (flow or {}).get("tokens") or []:
+        node.parm(pre + TOKEN + t).set(keep.get(t) or "")
+    return flow or {}
+
+
+def fill_from_reference(node, slot: dict, text: str) -> None:
+    """An input the panel's form gave as A placeholder (decision 0297): the node's rows say the same publish. Its
+    context is Current when it is the session's, else Custom; its name goes into the Type's token rows, or into
+    Publish for a type no flow names."""
+    words = CI.reference_words(text)
+    if not words.get("type"):
+        return
+    pre = slot["pre"]
+    node.parm(slot["mode"]).set("publish")
+    where = {k: words[k] for k in ("project", "sequence", "shot", "asset") if words.get(k)}
+    session = CI.current_words(PanelModel.rdo_context())
+    custom = bool(where) and (CI.entity_of(where) != CI.entity_of(session) or where.get("project") != session.get(
+        "project"))
+    if custom:
+        kind_, entity = CI.entity_of(where)
+        for name, value in (("ctx", "custom"), ("show", where.get("project", "")), ("kind", kind_ or "shot"),
+                            ("entity", entity)):
+            if node.parm(pre + name) is not None:
+                node.parm(pre + name).set(value)
+    node.parm(pre + "type").set(words["type"])
+    flow = set_tokens(node, slot)
+    tokens = CI.split_name(flow.get("template"), words.get("name", "")) if flow else None
+    if tokens:
+        for t, v in tokens.items():
+            node.parm(pre + TOKEN + t).set(v)
+    else:
+        node.parm(pre + "name").set(words.get("name", ""))
+    version = words.get("version", "latest")
+    if version in ("latest", "approved"):
+        node.parm(pre + "version").set(version)
+    elif version.isdigit():
+        node.parm(pre + "version").set("manual")
+        node.parm(pre + "number").set(int(version))
+    frame = words.get("frame")
+    if frame and node.parm(pre + "frame") is not None:
+        if frame.lstrip("-").isdigit():
+            node.parm(pre + "frame").set("number")
+            node.parm(pre + "frame_number").set(int(frame))
+        else:
+            node.parm(pre + "frame").set(frame)
+    for name in ("frames", "file"):
+        if node.parm(pre + name) is not None:
+            node.parm(pre + name).set(words.get(name, ""))
 
 
 def show_menu(node, which: str | None = None) -> list[str]:
@@ -1336,21 +1506,21 @@ def _publish_rows(hou, one_image: bool, slot: dict = MAIN) -> list:
     python, pre, mode = hou.scriptLanguage.Python, slot["pre"], slot["mode"]
     files = bool(slot.get("file_takes"))
     if slot["param"] is None:                         # the node's Input: the calls nodes made before have
-        call = READS_CALL
+        call, type_call = READS_CALL, TYPE_CALL
 
         def script(menu: str) -> str:
             return MENU_SCRIPT.format(menu)
     else:
-        call = READS_FOR.format(slot["param"])
+        call, type_call = READS_FOR.format(slot["param"]), TYPE_FOR.format(slot["param"])
 
         def script(menu: str) -> str:
             return MENU_FOR.format(menu, slot["param"])
 
-    def named(name: str, label: str, menu: str, tip: str):
+    def named(name: str, label: str, menu: str, tip: str, callback: str | None = None):
         return hou.StringParmTemplate(pre + name, label, 1, default_value=("",), help=tip,
                                       item_generator_script=script(menu),
                                       item_generator_script_language=python, menu_type=hou.menuType.StringReplace,
-                                      script_callback=call, script_callback_language=python)
+                                      script_callback=callback or call, script_callback_language=python)
     kinds = [k for k, _ in PUB_KINDS]
     context = [
         hou.MenuParmTemplate(pre + "ctx", "Context", CONTEXTS, CONTEXT_LABELS, default_value=0,
@@ -1370,10 +1540,12 @@ def _publish_rows(hou, one_image: bool, slot: dict = MAIN) -> list:
     rows = context + [
         named("type", "Type", "type_menu", "The publish's type, as ShotGrid has it"
               + (" (precomp for a slapcomp's result)" if slot["param"] is None else "")
-              + ". The menu lists the types its context has."),
-        named("name", "Publish", "name_menu", "The publish's name, as ShotGrid has it. The menu lists the "
-              "ones of that type in its context. One that doesn't exist yet can be typed. Left empty, with "
-              "Version From the job above: whatever the slapcomp above publishes of that type in this submit."),
+              + ". The menu lists the types its context has. Its name is then one row per token of the type's "
+                "naming template, as on a PlaceholderRdo.", callback=type_call),
+        named("name", "Publish", "name_menu", "The publish's name, as ShotGrid has it, for a type no flow names. "
+              "The menu lists the ones of that type in its context. One that doesn't exist yet can be typed. Left "
+              "empty, with Version From the job above: whatever the slapcomp above publishes of that type in this "
+              "submit."),
         hou.MenuParmTemplate(pre + "version", "Version", RULES, RULE_LABELS, default_value=0,
                              script_callback=call, script_callback_language=python,
                              help="Which version the job reads, looked up when the job starts. Latest leaves out "
@@ -1389,7 +1561,8 @@ def _publish_rows(hou, one_image: bool, slot: dict = MAIN) -> list:
                  "node was made. Empty: the frames the cache's file says."))
     custom = ' { %sctx != "custom" }' % pre
     manual, numbered = ' { %sversion != "manual" }' % pre, ' { %sframe != "number" }' % pre
-    also = ["", custom, custom, custom, "", "", "", manual]       # when each row is hidden, beyond another mode
+    flowed = ' { %s%s != "" }' % (pre, FLOW)           # the Type's tokens name it: no Publish field (decision 0298)
+    also = ["", custom, custom, custom, "", flowed, "", manual]   # when each row is hidden, beyond another mode
     also += [""] * (len(rows) - len(also))
     if one_image:
         frame = hou.IntParmTemplate(pre + "frame_number", "Frame number", 1, default_value=(1001,))
@@ -1404,7 +1577,37 @@ def _publish_rows(hou, one_image: bool, slot: dict = MAIN) -> list:
     for t, more in zip(rows, also + ["", ""]):
         t.setConditional(hou.parmCondType.HideWhen, '{ %s != "publish" }' % mode + more)
     reads.setConditional(hou.parmCondType.DisableWhen, '{ %s != "" }' % mode)   # always: it is the node's to write
+    rows.append(hou.StringParmTemplate(pre + FLOW, "Flow", 1, default_value=("",), is_hidden=True))
     return rows
+
+
+def _token_row(hou, slot: dict, token: str, mandatory: bool):
+    """One token of a placeholder's name (decision 0298): its menu lists what the context has published, given the
+    tokens before it, as a PlaceholderRdo's."""
+    python, which = hou.scriptLanguage.Python, slot["param"]
+    t = hou.StringParmTemplate(
+        slot["pre"] + TOKEN + token, token, 1, default_value=("",),
+        help=f"The publish's {token}, a token of its type's naming template"
+             + (", which every publish of the type has." if mandatory else
+                f". Empty: {CI.default_token(token)}, as the pipeline names it."),
+        item_generator_script=TOKEN_MENU.format(which, token), item_generator_script_language=python,
+        menu_type=hou.menuType.StringReplace, script_callback=READS_CALL if which is None else READS_FOR.format(which),
+        script_callback_language=python)
+    t.setConditional(hou.parmCondType.HideWhen, '{ %s != "publish" }' % slot["mode"])
+    return t
+
+
+def _path_frame_rows(hou, slot: dict) -> list:
+    """A path on an input of one image: which frame of the sequence or movie (decision 0296)."""
+    pre, mode = slot["pre"], slot["mode"]
+    menu = hou.MenuParmTemplate(pre + "pframe", "Frame", PATH_FRAMES, PATH_FRAME_LABELS, default_value=0,
+                                help="The workflow takes one image. As typed: the frame after the path, or the file "
+                                     "itself. Else the first, middle or last frame of the sequence or movie (or of "
+                                     "the range after it), or a number.")
+    number = hou.IntParmTemplate(pre + "pframe_number", "Frame number", 1, default_value=(1001,))
+    menu.setConditional(hou.parmCondType.HideWhen, '{ %s != "path" }' % mode)
+    number.setConditional(hou.parmCondType.HideWhen, '{ %s != "path" } { %spframe != "number" }' % (mode, pre))
+    return [menu, number]
 
 
 def _playbar(hou) -> str:
@@ -1421,6 +1624,8 @@ def _input_section(hou, spec: dict, value, section):
     gave is A path as it stands; else it starts as A placeholder, Houdini's way (Peter, 8 December)."""
     slot = other_slot(spec)
     given = str(field_value(spec, value) or "")
+    if given.startswith(CI.PREFIX):
+        given, value = "", None       # the panel's placeholder (decision 0297): create() fills its rows
     menu = hou.MenuParmTemplate(slot["mode"], str(spec.get("label") or spec["param"]), INPUT_MODES, INPUT_LABELS,
                                 default_value=INPUT_MODES.index("path" if given else "publish"),
                                 script_callback=READS_FOR.format(spec["param"]),
@@ -1434,7 +1639,7 @@ def _input_section(hou, spec: dict, value, section):
     one = spec.get("takes") == "image"
     name = "cf_f_" + slot["pre"][len("cf_"):].rstrip("_")
     return section(name, str(spec.get("label") or spec["param"]),
-                   [menu, path_t] + _publish_rows(hou, one, slot))
+                   [menu, path_t] + (_path_frame_rows(hou, slot) if one else []) + _publish_rows(hou, one, slot))
 
 
 # The header: the workflow's name and description, as the panels and the dashboard show a workflow
@@ -1506,7 +1711,9 @@ def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = ()
         head = [hou.LabelParmTemplate("cf_workflow", "Workflow", column_labels=(workflow_label,))]
     # A workflow that takes no input (a prompt alone) has no Input section (decision 0277).
     rows = _publish_rows(hou, one_image, dict(MAIN, file_takes=input_file) if input_file else MAIN)
-    parts = head + ([section("cf_f_input", "Input", [menu, path_t] + rows)] if has_input else []) + list(inputs)
+    framed = _path_frame_rows(hou, MAIN) if one_image else []
+    parts = head + ([section("cf_f_input", "Input", [menu, path_t] + framed + rows)] if has_input else []) \
+        + list(inputs)
     if settings:
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
@@ -1691,6 +1898,11 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     how = wire(node, anchor) if anchor is not None else "not wired: connect it between the renders and Tractor"
     if not mode and main is not None:
         start(node)
+    for slot in slots(node):           # the panel's placeholders (decision 0297), into the node's own rows
+        given = str(raw.get(main if slot["param"] is None else slot["param"]) or "")
+        if given.startswith(CI.PREFIX):
+            fill_from_reference(node, slot, given)
+            show_reads(node, which=slot["param"])
     if problems:
         how += ". Its form still needs: " + " ".join(problems)
     node.moveToGoodPosition()

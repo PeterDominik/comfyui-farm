@@ -6,7 +6,9 @@ wired in Peter's ROP networks: after the slapcomp, or beside it below the render
     python -m unittest tests.test_houdini_rop -v
 """
 
+import copy
 import importlib
+import json
 import posixpath
 import sys
 import tempfile
@@ -118,9 +120,40 @@ class Group:
         self.entries.insert(indices[0], t)
 
     def insertAfter(self, indices, t):  # noqa: N802
+        if isinstance(indices, str):                    # a parm's name, as Houdini takes it too
+            holder, at = self._locate(indices)
+            holder.insert(at + 1, t)
+            self._store(holder)
+            return
         if not indices:
             raise RuntimeError("no such folder")
         self.entries.insert(indices[0] + 1, t)
+
+    def _locate(self, name, entries=None, owner=None):
+        """(the list a parm's template is in, its index), anywhere in the folders, as Houdini's find does."""
+        entries = self.entries if entries is None else entries
+        for i, t in enumerate(entries):
+            if t.name == name:
+                return (self.entries, i) if owner is None else (_Held(entries, owner), i)
+            inner = t.kw.get("parm_templates")
+            if inner:
+                found = self._locate(name, list(inner), t)
+                if found:
+                    return found
+        return None
+
+    def _store(self, held):
+        if isinstance(held, _Held):
+            held.owner.kw["parm_templates"] = tuple(held)
+
+    def find(self, name):
+        found = self._locate(name)
+        return found[0][found[1]] if found else None
+
+    def remove(self, name):
+        holder, at = self._locate(name)
+        del holder[at]
+        self._store(holder)
 
     def hideFolder(self, label, on):  # noqa: N802
         for i in self.findIndicesForFolder(label) or self._missing(label):
@@ -131,6 +164,14 @@ class Group:
 
     def names(self):
         return [t.name for t in self.entries]
+
+
+class _Held(list):
+    """A folder's templates as a list, and the folder they go back into."""
+
+    def __init__(self, items, owner):
+        super().__init__(items)
+        self.owner = owner
 
 
 class Node:
@@ -196,12 +237,21 @@ class Node:
     def parmTemplateGroup(self):  # noqa: N802
         if self._type.name() != R.GRAPH_TYPE:
             return Group()
+        if self.group is not None:                    # the node's own, a copy, as Houdini gives it
+            return Group(copy.deepcopy(self.group.entries))
         folder = self.hou.FolderParmTemplate
         return Group([folder("folder0", "Context"), folder("folder2", "Graph")])
 
     def setParmTemplateGroup(self, g):  # noqa: N802
+        # As Houdini: a parm that stays keeps its value, one whose template is gone goes with it.
+        had = {t.name for t in walk(self.group.entries)} if self.group is not None else set()
+        now = {t.name for t in walk(g.entries)}
+        for name in had - now:
+            self._parms.pop(name, None)
         self.group = g
         for p in walk(g.entries):
+            if p.name in had and p.name in self._parms:
+                continue
             default = p.kw.get("default_value")
             if p.kind == "MenuParmTemplate":
                 self._parms[p.name] = MenuParm(list(p.args[1]), default)
@@ -950,7 +1000,23 @@ class FakePipeline:
     def workfile(self):
         return self.published
 
+    def flow(self, kind):
+        return FLOWS.get(kind)
 
+    def token_values(self, context, kind):
+        self.asked.append(("tokens", kind))
+        return [dict(t) for t in TOKENS.get(kind, [])]
+
+
+# rdo_flow's flows and the publishes' tokens, as the pipeline gives them (decision 0298).
+FLOWS = {"plate": {"type": "plate", "template": "{element}.{colorspace}.{distortion}.{variant}",
+                   "tokens": ["element", "colorspace", "distortion", "variant"],
+                   "mandatory": ["element", "colorspace", "distortion"]},
+         "precomp": {"type": "precomp", "template": "{step}.{variant}.{name}.{part}",
+                     "tokens": ["step", "variant", "name", "part"], "mandatory": ["step", "variant", "name", "part"]}}
+TOKENS = {"plate": [{"element": "mp01", "colorspace": "acescg", "distortion": "undistorted", "variant": "main"},
+                    {"element": "mp01", "colorspace": "acescg", "distortion": "distorted", "variant": "main"},
+                    {"element": "mp02", "colorspace": "linear", "distortion": "undistorted", "variant": "alt"}]}
 ASSET = {"project": "bri3", "asset": "envBriarcliffSchool"}
 HAVE = {"precomp": {"env.primary.main.defPart": [(10, "apr"), (11, "omt"), (12, "new"), (13, "ip")],
                     "env.primary.fog.defPart": [(1, "new")]},
@@ -1125,10 +1191,13 @@ class APublish(PublishBase):
         node, _ = self.make()
         rows = {t.name: t for t in walk(node.group.entries) if t.name.startswith("cf_in_")}
         self.assertEqual(list(rows), ["cf_in_ctx", "cf_in_show", "cf_in_kind", "cf_in_entity", "cf_in_type",
-                                      "cf_in_name", "cf_in_version", "cf_in_number", "cf_in_file", "cf_in_reads"])
+                                      "cf_in_name", "cf_in_version", "cf_in_number", "cf_in_file", "cf_in_reads",
+                                      "cf_in_flow"])
+        self.assertTrue(rows.pop("cf_in_flow").kw["is_hidden"])            # the Type's flow (decision 0298)
         self.assertEqual({t.when[1] for t in rows.values()},
                          {'{ cf_input != "publish" }', '{ cf_input != "publish" } { cf_in_version != "manual" }',
-                          '{ cf_input != "publish" } { cf_in_ctx != "custom" }'})
+                          '{ cf_input != "publish" } { cf_in_ctx != "custom" }',
+                          '{ cf_input != "publish" } { cf_in_flow != "" }'})
         self.assertEqual([n for n, t in rows.items() if "cf_in_ctx" in t.when[1]],
                          ["cf_in_show", "cf_in_kind", "cf_in_entity"])        # Custom's rows (decision 0290)
         self.assertEqual(node.parm("cf_in_ctx").evalAsString(), "current")   # the node's Context, as before
@@ -1209,6 +1278,24 @@ class APublish(PublishBase):
                          {"env.primary.main.defPart": [(10, "apr"), (12, "new")]})
         self.assertEqual(calls, [("types", ("precomp", "render")), ("fresh", True, (asset, "precomp")),
                                  ("publishes", "precomp")])
+        # A type's flow (rdo_flow.PublishFlow) and its publishes' tokens (decision 0298), as PlaceholderRdo reads them.
+        flow_mod = types.ModuleType("rdo_flow")
+
+        def publish_flow(name):
+            if name != "precomp":
+                raise ValueError(f"No flow {name}")
+            return types.SimpleNamespace(template="{step}.{variant}.{name}.{part}",
+                                         getTemplateTokens=lambda: ("step", "variant", "name", "part"),
+                                         getTemplateMandatoryTokens=lambda: ("step", "variant"))
+        flow_mod.PublishFlow = publish_flow
+        with mock.patch.dict(sys.modules, {"rdo_flow": flow_mod}):
+            self.assertEqual(pipe.flow("precomp"), {"type": "precomp", "template": "{step}.{variant}.{name}.{part}",
+                                                    "tokens": ["step", "variant", "name", "part"],
+                                                    "mandatory": ["step", "variant"]})
+            self.assertIsNone(pipe.flow("oddType"))
+        tokened = types.SimpleNamespace(getTokenValues=lambda: [("step", "env"), ("variant", "primary")])
+        store.getPublishes = lambda ctx, kind: (calls.append(("tokens", kind)), [tokened])[1]
+        self.assertEqual(pipe.token_values(asset, "precomp"), [{"step": "env", "variant": "primary"}])
         # The submit's workfile, read from the text the pipeline hands the slapcomp's job.
         core = types.ModuleType("rdo_houdini.autoPublish.core")
         core.Publisher = types.SimpleNamespace(_publishedWorkfile=None)
@@ -1481,8 +1568,8 @@ class EveryInput(PublishBase):
         self.assertEqual(section.label(), "Reference image *")             # required, as the settings say it
         names = [t.name for t in section.kw["parm_templates"]]
         self.assertEqual(names, ["cf_x_reference_mode", "cf_p_reference"] + [f"cf_x_reference_{n}" for n in (
-            "ctx", "show", "kind", "entity", "type", "name", "version", "number", "frame", "frame_number", "file",
-            "reads")])
+            "pframe", "pframe_number", "ctx", "show", "kind", "entity", "type", "name", "version", "number", "frame",
+            "frame_number", "file", "reads", "flow")])
         mask = [t.name for t in walk([form]) if t.name.startswith("cf_x_mask_")]
         self.assertNotIn("cf_x_mask_frame", mask)                          # a sequence: no frame to pick
         rows = {t.name: t for t in walk([section])}
@@ -1685,6 +1772,147 @@ class EveryInput(PublishBase):
         self.assertEqual(R.slots(node), [R.MAIN])
         self.assertEqual(R.on_submit(node, []), [])
         self.assertEqual(self.params(node)["reference"], "/rdo/ref.1009.exr")
+
+
+class TokenRows(PublishBase):
+    """A placeholder's name as one row per token of its type's naming template (decision 0298), a path's Frame on an
+    input of one image (decision 0296), and the panel's placeholders carried to the node it creates (0297)."""
+
+    WAN = EveryInput.WAN
+    ONE = {"name": "flux_edit", "label": "Flux edit", "params": [
+        {"name": "input", "type": "sequence", "takes": "image", "required": True, "primary": True},
+        {"name": "prompt", "type": "text", "label": "Prompt", "required": True}]}
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(R.getpass, "getuser", return_value="peterd")
+        patch.start()
+        self.addCleanup(patch.stop)
+        env = mock.patch.dict("os.environ", {"RDO_CURRENT_SHOW": "bri3", "RDO_CURRENT_ASSET": "envBriarcliffSchool"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def wan(self, **raw):
+        node, _ = R.create(self.WAN, raw=dict({"input": "/plates/a.%04d.exr 1001-1080", "prompt": "dance"}, **raw),
+                           input_param="input", anchor=self.slap)
+        return node
+
+    def section(self, node, name):
+        return [t.name for t in walk(node.group.entries) if t.name == name
+                for t in t.kw["parm_templates"]]
+
+    def test_a_row_per_token(self):
+        node = self.wan()
+        node.parm("cf_x_reference_type").set("plate")
+        R.type_changed(node, "reference")
+        names = self.section(node, "cf_f_x_reference")
+        at = names.index("cf_x_reference_type")
+        self.assertEqual(names[at:at + 6], ["cf_x_reference_type"] + [f"cf_x_reference_tok_{t}" for t in (
+            "element", "colorspace", "distortion", "variant")] + ["cf_x_reference_name"])
+        self.assertEqual(json.loads(node.parm("cf_x_reference_flow").eval())["template"], FLOWS["plate"]["template"])
+        rows = {t.name: t for t in walk(node.group.entries)}
+        self.assertEqual(rows["cf_x_reference_tok_element"].kw["item_generator_script"],
+                         R.TOKEN_MENU.format("reference", "element"))
+        self.assertEqual(rows["cf_x_reference_type"].kw["script_callback"], R.TYPE_FOR.format("reference"))
+        # The menus cascade, as PlaceholderRdo's: a token lists what fits the ones picked before it.
+        self.assertEqual(R.token_menu(node, "reference", "element"), ["mp01", "mp01", "mp02", "mp02"])
+        node.parm("cf_x_reference_tok_element").set("mp01")
+        self.assertEqual(R.token_menu(node, "reference", "distortion"),
+                         ["distorted", "distorted", "undistorted", "undistorted"])
+        self.assertEqual(R.token_menu(node, "reference", "variant"), ["main", "main"])
+        self.assertIn("its colorspace and distortion are empty: the plate flow names every publish with them",
+                      R.on_submit(node, [])[0])
+        for t, v in (("colorspace", "acescg"), ("distortion", "undistorted")):
+            node.parm(f"cf_x_reference_tok_{t}").set(v)
+        self.assertEqual(R.publish_words(node, R._slot(node, "reference"))["name"],
+                         "mp01.acescg.undistorted.defVariant")                # an empty token: its default
+        node.parm("cf_x_reference_tok_variant").set("main")
+        R.on_submit(node, [])
+        self.assertIn("type=plate name=mp01.acescg.undistorted.main version=latest", self.params(node)["reference"])
+        # Another type: its own rows; a token the two share keeps its value.
+        FLOWS["plate2"] = dict(FLOWS["plate"], type="plate2", tokens=["element", "lens"], template="{element}.{lens}",
+                               mandatory=["element"])
+        self.addCleanup(FLOWS.pop, "plate2")
+        node.parm("cf_x_reference_type").set("plate2")
+        R.type_changed(node, "reference")
+        names = self.section(node, "cf_f_x_reference")
+        self.assertEqual([n for n in names if "_tok_" in n], ["cf_x_reference_tok_element", "cf_x_reference_tok_lens"])
+        self.assertEqual(node.parm("cf_x_reference_tok_element").eval(), "mp01")
+        self.assertIsNone(node.parm("cf_x_reference_tok_colorspace"))
+        # A type no flow names: no rows, its Publish field is the name.
+        node.parm("cf_x_reference_type").set("render")
+        R.type_changed(node, "reference")
+        self.assertEqual([n for n in self.section(node, "cf_f_x_reference") if "_tok_" in n], [])
+        self.assertEqual(node.parm("cf_x_reference_flow").eval(), "")
+        node.parm("cf_x_reference_name").set("beauty")
+        R.on_submit(node, [])
+        self.assertIn("type=render name=beauty ", self.params(node)["reference"])
+
+    def params(self, node):
+        row = dict(self.rows(node)).get("params")
+        return eval(row) if row else None                               # noqa: S307  the stand-in farm's repr
+
+    def test_from_the_job_above_with_no_token_picked(self):
+        node, _ = self.make()                                          # after the slapcomp: precomp, job
+        R.type_changed(node)
+        self.assertEqual(json.loads(node.parm("cf_in_flow").eval())["type"], "precomp")
+        self.assertNotIn("name", R.publish_words(node))                 # whatever the slapcomp publishes (0237)
+        node.parm("cf_in_tok_step").set("comp")
+        self.assertIn("its variant and name and part are empty", R.input_row(node))
+
+    def test_a_node_made_before_keeps_its_publish_field(self):
+        node = self.wan()
+        group = node.parmTemplateGroup()
+        group.remove("cf_x_reference_flow")
+        node.setParmTemplateGroup(group)
+        node.parm("cf_x_reference_type").set("plate")
+        R.type_changed(node, "reference")
+        self.assertEqual([n for n in self.section(node, "cf_f_x_reference") if "_tok_" in n], [])
+
+    def test_a_paths_frame(self):
+        node = self.wan(reference="/rdo/ref.%04d.exr 1001-1084")
+        self.assertEqual(node.parm("cf_x_reference_mode").evalAsString(), "path")
+        rows = {t.name: t for t in walk(node.group.entries)}
+        self.assertEqual(rows["cf_x_reference_pframe"].when[1], '{ cf_x_reference_mode != "path" }')
+        R.on_submit(node, [])
+        self.assertEqual(self.params(node)["reference"], "/rdo/ref.%04d.exr 1001-1084")      # As typed
+        node.parm("cf_x_reference_pframe").set("middle")
+        R.on_submit(node, [])
+        self.assertEqual(self.params(node)["reference"], "/rdo/ref.%04d.exr 1001-1084 middle")
+        node.parm("cf_x_reference_pframe").set("number")
+        node.parm("cf_x_reference_pframe_number").set(1050)
+        R.on_submit(node, [])
+        self.assertEqual(self.params(node)["reference"], "/rdo/ref.%04d.exr 1050")
+        self.assertNotIn("cf_x_mask_pframe", rows)                          # a sequence input takes them all
+        one, _ = R.create(self.ONE, raw={"input": "/rdo/x.mov", "prompt": "a"}, input_param="input",
+                          anchor=self.slap)
+        one.parm("cf_in_pframe").set("last")
+        self.assertEqual(R.input_value(one), "/rdo/x.mov last")
+
+    def test_the_panels_placeholders(self):
+        # The session's asset: Current. The name into its rows, Version a number, the frame.
+        ref = ("publish: project=bri3 asset=envBriarcliffSchool type=plate name=mp01.acescg.undistorted.main "
+               "version=12 frame=last")
+        other = "publish: project=bri3 sequence=301 shot=301_0010 type=render name=beauty version=approved"
+        node = self.wan(reference=ref, mask=other)
+        self.assertEqual(node.parm("cf_x_reference_mode").evalAsString(), "publish")
+        self.assertEqual(node.parm("cf_x_reference_ctx").evalAsString(), "current")
+        self.assertEqual([node.parm(f"cf_x_reference_tok_{t}").eval() for t in FLOWS["plate"]["tokens"]],
+                         ["mp01", "acescg", "undistorted", "main"])
+        self.assertEqual((node.parm("cf_x_reference_version").evalAsString(), node.parm("cf_x_reference_number").eval(),
+                          node.parm("cf_x_reference_frame").evalAsString()), ("manual", 12, "last"))
+        self.assertEqual(node.parm("cf_p_reference").eval(), "")              # not its path
+        # Another shot's: Custom, and a type no flow names keeps its whole name.
+        self.assertEqual([node.parm(f"cf_x_mask_{k}").evalAsString() for k in ("ctx", "show", "kind", "entity")],
+                         ["custom", "bri3", "shot", "301_0010"])
+        self.assertEqual((node.parm("cf_x_mask_name").eval(), node.parm("cf_x_mask_version").evalAsString()),
+                         ("beauty", "approved"))
+        # The node's own Input.
+        main, _ = R.create(self.ONE, raw={"input": ref, "prompt": "a"}, input_param="input", anchor=self.slap)
+        self.assertEqual((main.parm("cf_input").evalAsString(), main.parm("cf_path").eval(),
+                          main.parm("cf_in_tok_element").eval()), ("publish", "", "mp01"))
+        self.assertEqual(R.input_value(main), "publish: project=bri3 asset=envBriarcliffSchool type=plate "
+                                              "name=mp01.acescg.undistorted.main version=12 frame=last")
 
 
 class Menu(Base):
