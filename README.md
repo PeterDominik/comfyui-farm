@@ -2504,6 +2504,7 @@ retention:
 | GET | `/api/v1/workflows` | Workflows and parameter schemas, plus any preflight problems |
 | GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it, and `production` (decision 0267); `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
 | POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?}}`, kept in the job's `info` as told, decision 0235) |
+| POST | `/api/v1/placeholders/lookup` | `{workflow, param, reference, refresh?}`: a placeholder on that input looked up as a submit would (decision 0295) → `{ok, source: {frames, type, name, version, status, where} | why, seconds, cached}`; the form's Reads line |
 | POST | `/api/v1/plan` | Same body as submit; returns the destination folder and first/last file names without queuing, and `eta` (`run`: its seconds, `done_in`: behind the queue, `workers`); with `publish`, also whether publishing it when done would be accepted (`publish`: `{request}` or `{why}`) |
 | GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `provider` (`{name, label}` of the definition's, or null), `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
 | GET | `/api/v1/jobs?parent={set id}` | A texture set's batches, in order |
@@ -2658,6 +2659,50 @@ the Nuke panel) ask the manager, so the key never leaves wrk1125l. To set it up:
 3. `shotgrid: {enabled: true}` in `config.yaml` (see `config.example.yaml` for the filters),
    then restart the manager. `GET /api/v1/shotgrid` says whether it's set up, and
    `GET /api/v1/shotgrid/projects` asks ShotGrid (its `why` says what went wrong).
+
+### Placeholders at submit
+
+An input of a job from the Nuke panel or the dashboard can be a placeholder too: the same words
+the Houdini node writes (decision 0230), given as the input's value.
+
+```
+publish: project=drb3 sequence=306025 shot=306025_0430 type=precomp name=comp.primary.keyframe.main version=approved frame=middle
+```
+
+The manager looks it up as it plans the job (decision 0295), with the farm's own resolver, the file
+the Houdini graph runs a copy of (`comfyfarm/publish/resolver.py`, decision 0292). It needs the
+pipeline's packages, so it runs as a command in the pipeline's rez environment, in a clean login
+shell, as publishing's dispatchGraph does (`publish.lookup.command`):
+
+```
+source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh drb3 &&
+/rdo/software/rez/.../rez env rdo_publish_pipeline -- python <repo>/comfyfarm/publish/resolver.py
+    --reference '<the placeholder>' --kind '{"takes": "image"}' --on "the input's placeholder" --no-flatten
+```
+
+What the job keeps:
+
+- the files the placeholder names, as its input. A retry reads the same version.
+- what it read, in `published_inputs`, with the placeholder's words.
+
+The files are picked as the Houdini graph picks them: an image input takes the publish's image
+sequence; an input that is a file takes a file of an extension it accepts; `file=` narrows it;
+`frame=` picks one frame for a workflow of one image; `frames=` sets a cache's frames.
+
+Refused, with why:
+
+- a publish that isn't there, or a rule that finds no version;
+- a version in progress;
+- `version=job`, which is the Houdini node's;
+- a value that isn't a plain name, number or range;
+- an Alembic, or a USD over one. The manager makes no USD of it: minutes of usdcat don't belong in a
+  request. If a job from Houdini or an Automate made it already (`ai_preprocess/` beside the
+  version's files), that USD is read.
+
+`POST /api/v1/placeholders/lookup` answers for one input without submitting: the form's Reads line.
+What a lookup found is used again for `cache_seconds` (30), so the Reads line and the submit that
+follows look up once. Each lookup takes a few seconds, the time rez takes to resolve. Off until
+`publish.lookup.enabled`; with it off, a placeholder is refused at submit.
 
 ### Publish templates
 
