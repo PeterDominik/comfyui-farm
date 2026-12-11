@@ -68,7 +68,7 @@ class Held:
     pid: str | None = None          # its id in the runner (the attempt id, unless the runner minted its own)
     rt: RunState | None = None      # its live progress, kept by the runner
     runner: Runner | None = None    # the runner whose definition it is (Agent.runner_for)
-    notes: list = field(default_factory=list)   # warnings for the job from before it ran (the GPU claim)
+    notes: list = field(default_factory=list)   # warnings for the job from before it ran (GPU claim, cache)
     task: asyncio.Task | None = None
     slot: bool = False              # has one of the runner's max_inflight places
     submitting: bool = False
@@ -608,7 +608,7 @@ class Agent:
         await self._report(h, "progress", lossy=True, status="preparing", stage=label)
         log.info("job %s: %s", h.id[:8], label)
         try:
-            await C.convert(seq_info, self.cfg.convert, progress)
+            h.notes += await C.convert(seq_info, self.cfg.convert, progress) or []   # the conversion cache's
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001

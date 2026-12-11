@@ -686,6 +686,39 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(os.path.exists(loader["path"].rpartition("/")[0]))   # scratch cleaned up
         self.assertFalse(os.path.exists(f"{self.root}/scratch/{job['id']}"))
 
+    def test_exr_frames_kept_for_the_next_job(self):
+        # The conversion cache (decision 0NNN): the manager marks the input, the agent keeps its frames beside the
+        # EXRs, and the next job copies them into its own scratch folder instead of converting them.
+        self.cfg.convert.cache.enabled = True
+        a = self.ready(self.agent(scratch=f"{self.root}/agent-scratch"))
+        plate = f"{self.root}/shows/xyz/.published/abc/abc_0010/plate/v1"
+        for n in range(2):
+            Path(self.oiiolog).write_text("")
+            job = self.farm.submit("ltx25_alpha_gen", {"input": f"{EXR} 1001-1003"}, "ann")
+            self.assertTrue(job["info"]["input"]["convert"]["cache"])
+            pid = self.dispatched(a, job)
+            loader = a.runner.client.prompts[pid]["9104"]["inputs"]
+            self.assertEqual(loader["path"], f"{self.root}/agent-scratch/{job['id']}/abc_0010.plate.v1.%04d.png")
+            self.assertEqual(len(Path(self.oiiolog).read_text().splitlines()), 3 if n == 0 else 0)
+            done = self.finish(a, job["id"], pid)
+            self.assertEqual((done["status"], done["warnings"]), ("done", []), done["error"])
+        kept = os.listdir(f"{plate}/ai_preprocess")
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(sorted(os.listdir(f"{plate}/ai_preprocess/{kept[0]}")),
+                         [f"abc_0010.plate.v1.{f}.png" for f in (1001, 1002, 1003)])
+        self.assertFalse(os.path.exists(f"{self.root}/agent-scratch/{job['id']}"))    # its scratch cleaned up
+        self.assertTrue(os.path.isdir(f"{plate}/ai_preprocess/{kept[0]}"))            # the cache never
+
+    def test_exr_frames_that_cant_be_kept_say_so(self):
+        self.cfg.convert.cache.enabled = True
+        Path(f"{self.root}/shows/xyz/.published/abc/abc_0010/plate/v1/ai_preprocess").write_bytes(b"")
+        a = self.ready(self.agent())
+        job = self.farm.submit("ltx25_alpha_gen", {"input": f"{EXR} 1001-1003"}, "ann")
+        done = self.finish(a, job["id"], self.dispatched(a, job))
+        self.assertEqual(done["status"], "done", done["error"])
+        self.assertEqual(len(done["warnings"]), 1, done["warnings"])
+        self.assertIn("so the next job converts them again", done["warnings"][0])
+
     def test_cancel_queued_and_preparing_at_once(self):
         a = self.ready(self.agent())
         queued = self.submit()
