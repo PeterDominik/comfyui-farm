@@ -3079,8 +3079,8 @@ in `config.yaml`.
     GPU machine then copies them.
     - The manager first asks the cache: an input with `over` frames or fewer left to convert goes straight
       to a GPU, so a second job on the same plate never waits for Tractor.
-    - Else it runs `convert.prep.command` (dispatchGraph `comfyfarm_prep --job <id>`) in a clean login
-      shell, as publishing does. The graph reads the job's conversions from
+    - Else it runs `convert.prep.command` (dispatchGraph the bank's `graphs/comfyfarm_prep` `--job <id>`)
+      in a clean login shell, as publishing does. The graph reads the job's conversions from
       `GET /api/v1/jobs/<id>/prep` and says it is done with `POST` to the same address, each of its
       lanes for its share; the job waits for every lane.
     - How a lane runs on a blade is set here, not in the graph: `convert.prep.packages` (the rez

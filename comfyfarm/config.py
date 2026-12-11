@@ -144,7 +144,8 @@ class PrepConfig(BaseModel):
     until enabled, and only with convert.cache.enabled: the cache is where the blades leave the frames."""
     enabled: bool = False
     over: int = Field(50, ge=0)         # frames to convert; a shorter input goes straight to a GPU (Peter, 9 December)
-    graph: str = "comfyfarm_prep"       # graphs/comfyfarm_prep, copied to the bank as the other graphs
+    # graphs/comfyfarm_prep, copied to the bank folder as the other graphs: its path, without .json
+    graph: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_prep/comfyfarm_prep"
     # A clean login shell: the pipeline's environment, not the farm's. {home} {user}
     shell: list[str] = Field(default_factory=lambda: ["env", "-i", "HOME={home}", "USER={user}", "LOGNAME={user}",
                                                       "/bin/bash", "-lc"])

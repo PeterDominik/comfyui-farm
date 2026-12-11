@@ -114,7 +114,8 @@ class Held(Base):
         rec = self.farm.store.prep(job["id"])
         self.assertEqual((rec["state"], rec["tractor_id"], rec["frames"], rec["inputs"]),
                          ("dispatched", "6501887", 4, {"input": 4}))
-        self.assertEqual(self.runs[0], [f"dispatchGraph comfyfarm_prep --job {job['id']} --owner ann --frames 4"])
+        graph = "/rdo/bank/comfy_farm/graphs/comfyfarm_prep/comfyfarm_prep"     # the bank's copy, by its path
+        self.assertEqual(self.runs[0], [f"dispatchGraph {graph} --job {job['id']} --owner ann --frames 4"])
         job = self.farm.store.get(job["id"])
         self.assertIn("being converted on Tractor (job 6501887)", job["stage"])
         self.assertNotIn(job["id"], self.queued())

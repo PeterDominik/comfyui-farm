@@ -227,7 +227,7 @@ convert:
   prep:
     enabled: false
     over: 50               # frames left to convert; fewer go straight to a GPU
-    graph: comfyfarm_prep  # graphs/comfyfarm_prep, copied to the bank
+    graph: /rdo/bank/comfy_farm/graphs/comfyfarm_prep/comfyfarm_prep  # graphs/comfyfarm_prep, copied to the bank
     # {graph} {show} {job} {user} {frames} {description}, each shell-quoted; run in `shell`, a clean login shell
     command: >-
       source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} &&
