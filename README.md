@@ -3084,8 +3084,19 @@ in `config.yaml`.
       `GET /api/v1/jobs/<id>/prep` and says it is done with `POST` to the same address, each of its
       lanes for its share; the job waits for every lane.
     - How a lane runs on a blade is set here, not in the graph: `convert.prep.packages` (the rez
-      packages that give it Python 3 and oiiotool; empty: the blade's own), `python`, `frame_workers`
-      (oiiotool at once per lane), and `repo`, where blades find a copy of the repo's `ocio/` folder.
+      packages that give it Python 3.10 or newer and oiiotool; empty: the blade's own), `python`,
+      `frame_workers` (oiiotool at once per lane), `oiiotool` (a blade's, when it isn't on the PATH), and
+      `repo`, where blades find a copy of the repo's `ocio/` folder.
+    - The graph, `graphs/comfyfarm_prep/` (decision 0305), has eight lanes, each a Tractor task of its own.
+      A lane takes its run of each input's frames (the first eighth, the second, ...), converts those the
+      cache doesn't keep with the farm's own code, a few at a time, keeps them, and tells the farm. That
+      code is `resources/comfyfarm_fileio/`, a copy of `comfyfarm/fileio` written by its `build.py`: run it
+      when `fileio` changes. A lane that fails fails its task in Tractor too.
+    - To deploy it, on Rodeo's network: copy the whole `graphs/comfyfarm_prep` folder to
+      `/rdo/bank/comfy_farm/graphs/comfyfarm_prep/`, and the repo's `ocio/` folder to
+      `/rdo/bank/comfy_farm/ocio/`; set `convert.prep.packages` to rez packages with Python 3.10+ and an
+      oiiotool built with OpenColorIO; check that the artist the Tractor job runs as can write in
+      `.published/.../ai_preprocess/`.
     - While it waits, the job's stage says so: `its 240 frames are being converted on Tractor (job
       6501887)`. Job lists carry `prep`: its state, frames, Tractor job, and dispatchGraph's output.
     - A graph that can't be dispatched, says it failed, or says nothing in `convert.prep.wait_minutes`

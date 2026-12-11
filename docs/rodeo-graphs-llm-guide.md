@@ -21,7 +21,7 @@ statement decides what you do next, re-check it with the commands in "Commands y
 | Run or dry-run an existing graph | 5, 6, 12 |
 | Have ShotGrid or Houdini start one | 7 |
 | Write a new graph | 8, 9, 10, then 13 (pitfalls) |
-| Change `comfyfarm_trigger` or `comfyfarm_houdini` | 11 |
+| Change `comfyfarm_trigger`, `comfyfarm_houdini` or `comfyfarm_prep` | 11 |
 | Find a node for a job | Appendix A |
 
 ## 1. Rules before you touch anything
@@ -457,7 +457,28 @@ a change to one's farm calls should be looked at in the other. The publish looku
 copy `build.py` makes: `resources/comfyfarm_resolver.py` is `comfyfarm/publish/resolver.py`, loaded by its path
 (decision 0292). Edit the original and run `build.py`; `build.py --check` and the tests refuse a stale copy.
 
-### 11.3 The studio's graphs, to learn from
+### 11.3 `comfyfarm_prep` (the farm's manager -> Tractor's blades)
+
+`graphs/comfyfarm_prep/` (decision 0305) has another shape: one parameter, `job` (the farm's job id, required), and
+eight lanes. Each lane is a `Data` node `lane` with the value `{"index": i, "of": 8}`, merged with the job into the
+input of its own `PythonProcess`. The lanes hang on the job alone, so the pre-expanded dispatch makes each a task of
+its own, which Tractor can give to a blade of its own. The farm's manager dispatches it for a job it holds
+(decision 0304, `convert.prep`):
+
+```
+dispatchGraph /rdo/bank/comfy_farm/graphs/comfyfarm_prep/comfyfarm_prep --job <id> --description .. --owner <artist>
+```
+
+Each lane runs `resources/comfyfarm_prep.py` in the job's own process (Python 2.7 or 3, the standard library only).
+It asks the farm for the job's conversions (`GET /api/v1/jobs/<id>/prep`), then runs
+`resources/comfyfarm_prep_lane.py` in the farm's Python (3.10 or newer, from the rez packages that answer names) as
+a process of its own. The lane converts its share of the frames the conversion cache doesn't keep, with the farm's
+own code, and keeps them in `ai_preprocess/`. The script then tells the farm (`POST` to the same address). That
+code is `resources/comfyfarm_fileio/`, a copy of `comfyfarm/fileio` that `build.py` makes: the modules the lane
+imports, and theirs. Edit the originals and run `build.py`, as for the resolver's copy. A lane that fails fails its
+task, after the farm was told.
+
+### 11.4 The studio's graphs, to learn from
 
 Read the README of `create_daily` and `update_and_render_nuke` under
 `/software/rez/packages/rdo_graphs/<version>/graphs/global/`. `create_daily` has about 50 nodes: eight small

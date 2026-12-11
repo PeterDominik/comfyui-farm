@@ -46,7 +46,7 @@ python -m comfyfarm standalone                                   # manager and a
 | `comfyfarm/envs/`, `environments/` | runner environments: uv projects in the repo, locked; published to the bank as releases; built and checked on each machine (`comfyfarm env`) |
 | `comfyfarm/publish/`, `comfyfarm/shotgrid/` | publishing through Daiquiri and Tractor; ShotGrid; `publish/resolver.py`, a placeholder's lookup, which the graphs run a copy of |
 | `client/` | the shared client and the panel; `nuke/` and `houdini/` adapt it to each DCC |
-| `graphs/` | the farm's own rdo_graph_core graphs, copied to the bank folder: `comfyfarm_houdini` (Houdini's dispatch node) and `comfyfarm_trigger` (Daiquiri's), each with a `build.py` that writes its json. The repo is the source: the graphs that run are always copies of these folders in the bank folder, never edited there. What graphs are, how to use and build them: `docs/rodeo-graphs-llm-guide.md` |
+| `graphs/` | the farm's own rdo_graph_core graphs, copied to the bank folder: `comfyfarm_houdini` (Houdini's dispatch node), `comfyfarm_trigger` (Daiquiri's) and `comfyfarm_prep` (the manager's, decision 0305), each with a `build.py` that writes its json. The repo is the source: the graphs that run are always copies of these folders in the bank folder, never edited there. What graphs are, how to use and build them: `docs/rodeo-graphs-llm-guide.md` |
 | `workflows/` | one folder per definition: `process.yaml` (or the older `manifest.yaml`) and the ComfyUI graph, or a process's code; `tasks.yaml`, the menus' tasks |
 | `deploy/` | per-machine install, start-up and update scripts |
 
@@ -72,6 +72,9 @@ decision record first.
 - `comfyfarm/publish/resolver.py` imports the standard library only and parses as Python 2.7: each graph that
   looks a publish up runs a copy, `resources/comfyfarm_resolver.py`, which its `build.py` writes (decision 0292).
   Edit the original and run `build.py`, never the copy.
+- `graphs/comfyfarm_prep` runs the farm's own `fileio` on Tractor's blades from a copy, `resources/comfyfarm_fileio/`,
+  which its `build.py` writes (decision 0305). A change to a module of `fileio` that the copy holds needs
+  `python graphs/comfyfarm_prep/build.py` in the same pull request.
 - `catalog.py` imports neither the manager, the agent, a runner nor the web stack:
   `definitions.py` checks every definition's place in the menus against it.
 - `comfyfarm --help` works without the web stack.

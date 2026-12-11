@@ -297,7 +297,8 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   conversion cache, `ai_preprocess/` beside the files it was made from, cleared by the pipeline's purger
   (built for EXR inputs, decision 0301, `convert.cache`, off by default);
   B3 the prep graph (its manager half: a job with an EXR input over 50 frames is held while the graph converts it
-  into the cache, decision 0304, `convert.prep`, off by default; the graph itself next); B4 a post graph and a
+  into the cache, decision 0304, `convert.prep`, off by default; the graph, `graphs/comfyfarm_prep`, eight lanes that
+  run the farm's own conversion on blades, decision 0305; an Alembic-backed input next); B4 a post graph and a
   publish graph of the farm's, in the shape of the pipeline
   team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
 - A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every
