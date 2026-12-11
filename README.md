@@ -3081,7 +3081,11 @@ in `config.yaml`.
       to a GPU, so a second job on the same plate never waits for Tractor.
     - Else it runs `convert.prep.command` (dispatchGraph `comfyfarm_prep --job <id>`) in a clean login
       shell, as publishing does. The graph reads the job's conversions from
-      `GET /api/v1/jobs/<id>/prep` and says it is done with `POST` to the same address.
+      `GET /api/v1/jobs/<id>/prep` and says it is done with `POST` to the same address, each of its
+      lanes for its share; the job waits for every lane.
+    - How a lane runs on a blade is set here, not in the graph: `convert.prep.packages` (the rez
+      packages that give it Python 3 and oiiotool; empty: the blade's own), `python`, `frame_workers`
+      (oiiotool at once per lane), and `repo`, where blades find a copy of the repo's `ocio/` folder.
     - While it waits, the job's stage says so: `its 240 frames are being converted on Tractor (job
       6501887)`. Job lists carry `prep`: its state, frames, Tractor job, and dispatchGraph's output.
     - A graph that can't be dispatched, says it failed, or says nothing in `convert.prep.wait_minutes`

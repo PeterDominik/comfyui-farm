@@ -21,7 +21,7 @@ import re
 import shutil
 import uuid
 
-__all__ = ["PREPROCESS", "VERSION", "wanted", "key", "folder", "Cache"]
+__all__ = ["PREPROCESS", "VERSION", "wanted", "config_digest", "key", "folder", "Cache"]
 
 PREPROCESS = "ai_preprocess"     # beside the files a conversion was made of, as comfyfarm.publish.resolver's
 VERSION = 1                      # raise it when the conversion changes the pixels in a way the key doesn't say
@@ -38,7 +38,7 @@ def _name(s) -> str:
     return re.sub(r"[^A-Za-z0-9_]+", "", str(s)) or "x"
 
 
-def _config_digest(config: str) -> str:
+def config_digest(config: str) -> str:
     """The OCIO config's contents: the same name with other transforms in it must not share frames. A built-in
     config (ocio://...) is its name."""
     if config.startswith("ocio://"):
@@ -51,7 +51,7 @@ def key(c: dict) -> str:
     """The folder's name in ai_preprocess/: png8_<from>-<to>_<size>_<digest>, e.g.
     png8_scene_linear-color_picking_full_3f2a9c1b. OSError if the OCIO config can't be read."""
     size = c.get("work_resolution") or "full"
-    rest = {"version": VERSION, "extra_args": list(c.get("extra_args") or []), "config": _config_digest(c["config"]),
+    rest = {"version": VERSION, "extra_args": list(c.get("extra_args") or []), "config": config_digest(c["config"]),
             "from": c["from"], "to": c["to"], "size": size}
     digest = hashlib.sha1(json.dumps(rest, sort_keys=True).encode()).hexdigest()[:8]
     return f"png8_{_name(c['from'])}-{_name(c['to'])}_{_name(size)}_{digest}"

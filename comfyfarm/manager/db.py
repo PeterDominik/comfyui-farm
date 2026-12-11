@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS preps (            -- a job's inputs converted on Tra
     output TEXT,                -- dispatchGraph's
     tractor_id TEXT, title TEXT, error TEXT,
     kept INTEGER,               -- frames the graph said it kept
+    lanes TEXT,                 -- JSON: what each of the graph's lanes said, {lane: {ok, kept, why}}
     created_at REAL NOT NULL, dispatched_at REAL, finished_at REAL
 );
 CREATE TABLE IF NOT EXISTS job_events (      -- a job's timeline: what happened to it, and when
@@ -1074,7 +1075,19 @@ class JobStore:
     def _prep_row(r) -> dict:
         d = dict(r)
         d["inputs"] = json.loads(d.get("inputs") or "{}")
+        d["lanes"] = json.loads(d.get("lanes") or "{}")
         return d
+
+    def prep_lane(self, job_id: str, lane: int, said: dict) -> dict | None:
+        """What one of the graph's lanes said, added to the others' (two lanes may say it at once)."""
+        with self._lock:
+            row = self._db.execute("SELECT lanes FROM preps WHERE job_id=?", (job_id,)).fetchone()
+            if row is None:
+                return None
+            lanes = json.loads(row["lanes"] or "{}")
+            lanes[str(lane)] = said
+            self._db.execute("UPDATE preps SET lanes=? WHERE job_id=?", (json.dumps(lanes), job_id))
+        return self.prep(job_id)
 
     def prep(self, job_id: str) -> dict | None:
         rows = self._q("SELECT * FROM preps WHERE job_id=?", (job_id,))

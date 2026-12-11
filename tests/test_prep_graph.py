@@ -135,6 +135,9 @@ class Held(Base):
         self.assertTrue(c["dst_dir"].startswith("@scratch/"))
         self.assertTrue(c["cache"])
         self.assertEqual(c["dst_pattern"], job["info"]["input"]["convert"]["dst_pattern"])  # the cache's names
+        self.assertEqual(one["config_sha1"], K.config_digest(f"{self.root}/ocio/config.ocio"))
+        self.assertEqual(work["run"], {"packages": [], "rez": self.farm.cfg.convert.prep.rez, "python": "python3",
+                                       "frame_workers": 4, "repo": "/rdo/bank/comfy_farm"})
 
     def test_kept_the_job_joins_the_queue(self):
         job = self.submit()
@@ -149,6 +152,37 @@ class Held(Base):
         self.assertEqual((again["released"], again["why"]), (False, "Its prep is done already."))
         stages = [e["detail"].get("stage") for e in self.farm.timeline(job["id"])["events"] if e.get("detail")]
         self.assertIn("its 4 frames are being converted on Tractor (job 6501887)", stages)
+
+    def test_the_job_waits_for_every_lane(self):
+        job = self.submit()
+        self.round()
+        for lane in (2, 0):
+            self.assertEqual(self.farm.preps.report(job["id"], True, kept=1, lane=lane, lanes=3),
+                             {"ok": True, "released": False, "lanes_left": 1 if lane == 0 else 2})
+        self.assertNotIn(job["id"], self.queued())
+        self.assertIn("2 of 3 lanes done", self.farm.store.get(job["id"])["stage"])
+        self.assertEqual(self.farm.preps.report(job["id"], True, kept=2, lane=1, lanes=3)["released"], True)
+        self.assertIn(job["id"], self.queued())
+        rec = self.farm.store.prep(job["id"])
+        self.assertEqual((rec["state"], rec["kept"], sorted(rec["lanes"])), ("done", 4, ["0", "1", "2"]))
+
+    def test_a_lane_that_failed_lets_the_job_go(self):
+        job = self.submit()
+        self.round()
+        self.farm.preps.report(job["id"], True, kept=2, lane=0, lanes=2)
+        self.farm.preps.report(job["id"], False, why="can't write in ai_preprocess", lane=1, lanes=2)
+        job = self.farm.store.get(job["id"])
+        self.assertIn(job["id"], self.queued())
+        self.assertIn("failed: its lane 2 of 2: can't write in ai_preprocess", job["warnings"][0])
+        late = self.farm.preps.report(job["id"], True, kept=2, lane=0, lanes=2)
+        self.assertEqual(late["released"], False)
+
+    def test_a_lane_out_of_range_is_refused(self):
+        job = self.submit()
+        self.round()
+        self.assertEqual(self.farm.preps.report(job["id"], True, lane=3, lanes=3),
+                         {"ok": False, "why": "Lane 3 of 3: a lane is 0 to lanes - 1."})
+        self.assertNotIn(job["id"], self.queued())
 
     def test_a_graph_that_failed_lets_the_job_go_saying_why(self):
         job = self.submit()

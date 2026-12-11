@@ -151,6 +151,8 @@ class PrepReport(BaseModel):
     ok: bool                  # its frames are kept in the conversion cache; false: it failed, `why`
     kept: int | None = Field(None, ge=0)        # frames it kept
     why: str | None = Field(None, max_length=4000)
+    lane: int | None = Field(None, ge=0)        # one of the graph's lanes, 0 to lanes - 1: each says for its share
+    lanes: int | None = Field(None, ge=1, le=256)
 
 
 class TemplateSave(BaseModel):
@@ -525,7 +527,8 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def job_prep_report(job_id: str, req: PrepReport, ident: Identity = Depends(identity)):
         """The prep graph's word: the job's frames are kept (or it failed), so the job joins the queue. It runs
         nothing and moves nothing: at worst a job goes to a GPU early and converts what isn't kept."""
-        return farm.preps.report(_job_or_404(job_id)["id"], req.ok, kept=req.kept, why=req.why)
+        return farm.preps.report(_job_or_404(job_id)["id"], req.ok, kept=req.kept, why=req.why, lane=req.lane,
+                                 lanes=req.lanes)
 
     @app.post("/api/v1/jobs/{job_id}/retry", status_code=201)
     def retry_job(job_id: str, confirm_cost: float | None = None, ident: Identity = Depends(identity)):

@@ -33,6 +33,14 @@ This record is B3's first half, the manager's. The graph itself (`graphs/comfyfa
 - **The graph says when it is done**: `POST /api/v1/jobs/{id}/prep` with `{ok: true, kept}`, or `{ok: false, why}`.
   Either way the job joins the queue; the GPU machine copies what is kept and converts the rest. The endpoint runs
   nothing and moves no files: the worst a wrong call does is let a job go to a GPU early (CLAUDE.md, Identity).
+- **The graph converts in lanes**, each a task of its own on a blade of its own, each saying for its share
+  (`lane` of `lanes` in the same call). The farm counts them: the job waits for every lane, or the first that
+  fails. No lane waits for another, so the graph needs no task that gathers the others' results.
+- **How a lane runs is the manager's to say**, in the answer to `GET`: the rez packages that give it Python 3 and
+  oiiotool, how many oiiotool at once, and `convert.prep.repo`, where blades find the repo's `ocio/` folder (copied
+  to the bank as the graphs are). Each input carries the digest of the OCIO config the cache key was made with, so a
+  lane whose copy differs says so rather than keep frames no GPU job would look for. Rodeo's own names (packages,
+  paths) change in `config.yaml`, not in the graph.
 - **Nothing holds a job for ever.** A graph that can't be dispatched (dispatchGraph fails, or its output names no
   Tractor job), that says it failed, or that says nothing in `convert.prep.wait_minutes` (120) lets the job go, with
   a warning saying why. A dispatch the manager was stopped in the middle of lets the job go too when it starts again,

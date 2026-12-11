@@ -158,6 +158,15 @@ class PrepConfig(BaseModel):
     # kept: a graph that died, or a Tractor queue that is full, never holds a job for ever.
     wait_minutes: float = Field(120.0, gt=0)
     workers: int = 2                    # graphs dispatched at once
+    # How the graph's lanes convert on a blade, told to them with the job's frames (GET /api/v1/jobs/{id}/prep):
+    # the farm's Python and oiiotool, from these rez packages (empty: the blade's own `python` and oiiotool on its
+    # PATH), that many oiiotool at once per lane. `repo`: where blades find the repo's ocio/ folder, copied there
+    # as the graphs are: the frames' cache key is the config's contents, so it must be the farm's own.
+    packages: list[str] = Field(default_factory=list)
+    rez: str = _REZ
+    python: str = "python3"
+    frame_workers: int = Field(4, ge=1)
+    repo: str = "/rdo/bank/comfy_farm"
 
 
 class ConvertConfig(BaseModel):

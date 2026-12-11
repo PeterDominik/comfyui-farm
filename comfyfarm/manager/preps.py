@@ -68,12 +68,20 @@ def _count(c: dict) -> int:
     return len(c.get("frames") or ()) or (c["last"] - c["first"] + 1)
 
 
+def _digest(c: dict) -> str | None:
+    """The OCIO config's digest the cache key has (fileio.cache), so a lane can tell its copy is the farm's."""
+    try:
+        return K.config_digest(c["config"])
+    except (OSError, KeyError):
+        return None
+
+
 def summary(rec: dict | None) -> dict | None:
     """A prep as job lists carry it."""
     if not rec:
         return None
-    keys = ("state", "frames", "inputs", "tractor_id", "title", "error", "kept", "created_at", "dispatched_at",
-            "finished_at")
+    keys = ("state", "frames", "inputs", "tractor_id", "title", "error", "kept", "lanes", "created_at",
+            "dispatched_at", "finished_at")
     return {k: rec.get(k) for k in keys}
 
 
@@ -240,25 +248,43 @@ class Preps:
         if job is None or rec is None:
             return {"ok": False, "why": "The farm has no prep for that job."}
         held = job["status"] == "queued" and job.get("waits_for") == PREP
-        inputs = [{"param": p, "main": m, "convert": c, "frames": _count(c)} for p, m, c in
-                  _inputs(job.get("info") or {}, self._main(job)) if p in (rec.get("inputs") or {})]
+        inputs = [{"param": p, "main": m, "convert": c, "frames": _count(c), "config_sha1": _digest(c)}
+                  for p, m, c in _inputs(job.get("info") or {}, self._main(job)) if p in (rec.get("inputs") or {})]
+        pc = self.cfg.convert.prep
+        run = {"packages": list(pc.packages), "rez": pc.rez, "python": pc.python, "frame_workers": pc.frame_workers,
+               "repo": pc.repo}
         return W.portable({"ok": True, "job": job["id"], "held": held, "state": rec["state"],
-                           "status": job["status"], "inputs": inputs}, self._view())
+                           "status": job["status"], "inputs": inputs, "run": run}, self._view())
 
     def _view(self) -> W.View:
         """The manager's paths, as the desk ports a job for an agent."""
         return W.View(mappings=self.cfg.paths.mappings, scratch=self.farm.scratch_root, repo=P.normalize(str(REPO)))
 
-    def report(self, job_id: str, ok: bool, kept: int | None = None, why: str | None = None) -> dict:
+    def report(self, job_id: str, ok: bool, kept: int | None = None, why: str | None = None,
+               lane: int | None = None, lanes: int | None = None) -> dict:
         """The graph's word (POST /api/v1/jobs/{id}/prep): its frames are kept, or it failed and why. Either way the
         job joins the queue; a failure is a warning on it. Said twice, or for a job let go already, it changes
-        nothing."""
+        nothing. `lane` of `lanes`: one of the graph's lanes, each converting its share on a blade of its own. The
+        job waits for every lane, or the first that failed."""
         job = self.store.get(job_id)
         rec = self.store.prep(job_id) if job else None
         if job is None or rec is None:
             return {"ok": False, "why": "The farm has no prep for that job."}
         if rec["state"] not in ("dispatching", "dispatched", "waiting"):
             return {"ok": True, "released": False, "why": f"Its prep is {rec['state']} already."}
+        if lane is not None:
+            if not lanes or not 0 <= lane < lanes:
+                return {"ok": False, "why": f"Lane {lane} of {lanes}: a lane is 0 to lanes - 1."}
+            rec = self.store.prep_lane(job_id, lane, {"ok": ok, "kept": kept, "why": why})
+            said = rec["lanes"]
+            if ok and len([x for x in said.values() if x.get("ok")]) < lanes:
+                left = lanes - len(said)
+                self.store.hold(job_id, f"its {rec['frames']} frames are being converted on Tractor (job "
+                                        f"{rec['tractor_id'] or '?'}): {lanes - left} of {lanes} lanes done")
+                return {"ok": True, "released": False, "lanes_left": left}
+            kept = sum(x.get("kept") or 0 for x in said.values())
+            if not ok:
+                why = f"its lane {lane + 1} of {lanes}: {why or 'it did not say why'}"
         self.store.update_prep(job_id, state="done" if ok else "failed", kept=kept, finished_at=now(),
                                error=None if ok else (why or "the graph didn't say why")[:2000])
         if ok:
