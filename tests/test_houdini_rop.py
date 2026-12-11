@@ -63,6 +63,15 @@ class MenuParm(Parm):
         return self.items[self.eval()]
 
 
+class GoneParm:
+    """A parm fetched before its node's layout changed (setParmTemplateGroup). Houdini's hou.Parm no longer points at
+    the node's parm then: it raises hou.ObjectWasDeleted or reaches another parm of the new layout. Code that changes
+    a layout fetches its parms again; any use of an old one fails here."""
+
+    def __getattr__(self, name):
+        raise RuntimeError(f"{name}() on a parm fetched before setParmTemplateGroup: fetch it again")
+
+
 class NodeType:
     def __init__(self, name):
         self._name = name
@@ -251,6 +260,10 @@ class Node:
         self.group = g
         for p in walk(g.entries):
             if p.name in had and p.name in self._parms:
+                old = self._parms[p.name]                 # the same value, in a parm of the new layout
+                self._parms[p.name] = copy.copy(old)
+                old.__dict__.clear()
+                old.__class__ = GoneParm
                 continue
             default = p.kw.get("default_value")
             if p.kind == "MenuParmTemplate":
@@ -1859,6 +1872,23 @@ class TokenRows(PublishBase):
         self.assertNotIn("name", R.publish_words(node))                 # whatever the slapcomp publishes (0237)
         node.parm("cf_in_tok_step").set("comp")
         self.assertIn("its variant and name and part are empty", R.input_row(node))
+
+    def test_a_node_that_lost_its_flow_gets_its_rows_anew(self):
+        # The nodes PR 298 made on Rodeo's Houdini: the rows were there, the flow was set on a parm fetched before the
+        # layout changed and stayed empty, so the token menus listed nothing. Picking the Type again mends one.
+        node = self.wan()
+        node.parm("cf_x_reference_type").set("plate")
+        R.type_changed(node, "reference")
+        node.parm("cf_x_reference_tok_element").set("mp01")
+        node.parm("cf_x_reference_flow").set("")
+        self.assertEqual(R.token_menu(node, "reference", "variant"), [])
+        R.type_changed(node, "reference")
+        names = self.section(node, "cf_f_x_reference")
+        self.assertEqual([n for n in names if "_tok_" in n],
+                         [f"cf_x_reference_tok_{t}" for t in FLOWS["plate"]["tokens"]])
+        self.assertEqual(node.parm("cf_x_reference_tok_element").eval(), "mp01")
+        self.assertEqual(json.loads(node.parm("cf_x_reference_flow").eval())["type"], "plate")
+        self.assertEqual(R.token_menu(node, "reference", "variant"), ["main", "main"])
 
     def test_a_node_made_before_keeps_its_publish_field(self):
         node = self.wan()
