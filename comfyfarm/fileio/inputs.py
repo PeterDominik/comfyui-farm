@@ -453,6 +453,11 @@ def resolve_input(raw: str, pc: PathsConfig, cc: ConvertConfig, show: str | None
                        "extra_args": list(cc.exr.extra_args), "png_compression": cc.exr.png_compression,
                        "work_resolution": limit, "scaled": scaled,
                        **ocio_setup(ocio, pc)}
+        kept = getattr(cc, "cache", None)
+        if kept is not None and kept.enabled:      # the agent keeps its frames in ai_preprocess/ (fileio.cache)
+            seq.convert["cache"] = True
+            if kept.png_compression is not None:
+                seq.convert["png_compression"] = kept.png_compression
     elif seq.kind == "frames" and limit and pc.validate_inputs:
         names = loaded_names(seq)
         sizes = _sizes(seq, names, every)

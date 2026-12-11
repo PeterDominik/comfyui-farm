@@ -12,6 +12,8 @@ reads from there.
   it as they're converted, movies as their frames are extracted, and png/jpg/tif inputs
   larger than it are scaled into the scratch folder too (kind "image"; no colour change).
   Inputs that fit are untouched.
+- The conversion cache (fileio.cache, decision 0301): an EXR input the manager marked for it copies the frames
+  kept in ai_preprocess/ beside the EXRs and converts only the others, which it keeps there.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:   # type hints only: fileio never imports pydantic
     from ..config import ConvertConfig
 
+from . import cache as K
 from .errors import ConvertError
 from .media import UNKNOWN_CHANNEL, channel_args, image_size
 from .paths import _pattern_regex
@@ -92,12 +95,13 @@ def image_command(oiiotool: list[str], c: dict, src: str, dst: str, resize: list
 
 
 async def _convert_frames(c: dict, cc: ConvertConfig, progress, by_frame: dict[int, str],
-                          frames: list[int], command, env: dict | None = None) -> None:
+                          frames: list[int], command, env: dict | None = None, ready: int = 0) -> None:
     """Run oiiotool on every frame, frame_workers at a time. `command(src, dst, resize)`
-    builds the call; `resize` is the frame's resize_args() for work_resolution."""
+    builds the call; `resize` is the frame's resize_args() for work_resolution. `ready`:
+    frames of the input there already (from the conversion cache), counted in the progress."""
     sem = asyncio.Semaphore(max(1, cc.frame_workers))
     limit = c.get("work_resolution")
-    done = 0
+    done = ready
 
     async def one(frame: int) -> None:
         nonlocal done
@@ -112,7 +116,7 @@ async def _convert_frames(c: dict, cc: ConvertConfig, progress, by_frame: dict[i
             raise ConvertError(f"{by_frame[frame]} is missing channels, so it would convert black: "
                                f"{out.strip()[-300:]}")
         done += 1
-        progress(done, len(frames))
+        progress(done, ready + len(frames))
 
     tasks = [asyncio.create_task(one(f)) for f in frames]
     try:
@@ -130,7 +134,8 @@ def _listdir(d: str) -> list[str]:
         raise ConvertError(f"Can't open {d}: {e}")
 
 
-async def convert_exr(c: dict, cc: ConvertConfig, progress) -> None:
+async def convert_exr(c: dict, cc: ConvertConfig, progress) -> list[str]:
+    """Returns warnings for the job: the conversion cache's, when the frames couldn't be kept."""
     oiiotool = require_tool(cc, "oiiotool")
     names = _listdir(c["src_dir"])
     rx = _pattern_regex(c["src_pattern"])
@@ -140,10 +145,27 @@ async def convert_exr(c: dict, cc: ConvertConfig, progress) -> None:
     missing = [f for f in frames if f not in by_frame]
     if missing:
         raise ConvertError(f"Frames disappeared since submitting: {missing[:10]}")
-    env = dict(os.environ, **c.get("context", {}))   # jobs frozen before ocio.context went
-    ch = channel_args(c["src_dir"] + by_frame[frames[0]])   # a sequence's frames share their channels
-    await _convert_frames(c, cc, progress, by_frame, frames,
-                          lambda src, dst, resize: exr_command(oiiotool, c, src, dst, ch, resize), env)
+    todo, cache, notes = frames, None, []
+    if K.wanted(c):
+        try:
+            cache = K.Cache(c)
+        except OSError as e:            # the OCIO config can't be read: converting says so
+            notes.append(f"The conversion cache wasn't used: {e.strerror or e}.")
+        if cache is not None:
+            todo, got = await asyncio.to_thread(cache.fetch, by_frame, frames)
+            if got:
+                progress(len(got), len(frames))
+    if todo:
+        env = dict(os.environ, **c.get("context", {}))   # jobs frozen before ocio.context went
+        ch = channel_args(c["src_dir"] + by_frame[todo[0]])   # a sequence's frames share their channels
+        await _convert_frames(c, cc, progress, by_frame, todo,
+                              lambda src, dst, resize: exr_command(oiiotool, c, src, dst, ch, resize), env,
+                              ready=len(frames) - len(todo))
+        if cache is not None:
+            why = await asyncio.to_thread(cache.keep, todo)
+            if why:
+                notes.append(why)
+    return notes
 
 
 async def convert_image(c: dict, cc: ConvertConfig, progress) -> None:
@@ -190,19 +212,22 @@ async def convert_movie(c: dict, cc: ConvertConfig, first: int, count: int, prog
         raise ConvertError(f"ffmpeg wrote {written} of {count} frames: {err.strip()[-600:] or f'exit {code}'}")
 
 
-async def convert(seq_info: dict, cc: ConvertConfig, progress) -> None:
-    """Run the conversion described in a job's info['input']['convert']."""
+async def convert(seq_info: dict, cc: ConvertConfig, progress) -> list[str]:
+    """Run the conversion described in a job's info['input']['convert']. Returns warnings for the job."""
     c = seq_info["convert"]
+    if K.PREPROCESS in c["dst_dir"].replace("\\", "/").split("/"):   # emptied below: never one the cache keeps
+        raise ConvertError(f"{c['dst_dir']} is in {K.PREPROCESS}/, which the farm never empties.")
     shutil.rmtree(c["dst_dir"], ignore_errors=True)
     os.makedirs(c["dst_dir"], exist_ok=True)
     if c["kind"] == "exr":
-        await convert_exr(c, cc, progress)
-    elif c["kind"] == "image":
+        return await convert_exr(c, cc, progress)
+    if c["kind"] == "image":
         await convert_image(c, cc, progress)
     elif c["kind"] == "movie":
         await convert_movie(c, cc, seq_info["first"], seq_info["frame_count"], progress)
     else:
         raise ConvertError(f"Unknown conversion {c['kind']}")
+    return []
 
 
 __all__ = ["ConvertError", "png_compression_args", "resize_args", "exr_command", "image_command",

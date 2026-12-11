@@ -214,6 +214,13 @@ convert:
     extra_args: ['--ch', 'R,G,B', '--croptofull']   # before the colour conversion (see ocio:)
     png_compression: 0     # PNG zlib level 0-9: 0 = off (fastest), 6 = OpenImageIO default, 9 = smallest
                            # (also for images scaled to a workflow's work_resolution)
+  # The conversion cache (decision 0301), the manager's setting: an EXR input's converted frames are kept in
+  # ai_preprocess/<key>/ beside the EXRs, and a later job that reads them the same way copies them instead of
+  # converting. The pipeline's purger removes them with the EXRs; the farm deletes nothing there. A machine that
+  # can't write there converts as before, and the job says so.
+  cache:
+    enabled: false
+    png_compression: null  # zlib level of the frames kept; null = exr.png_compression (a 4K frame is ~25 MB at 0)
   movie:
     default_start: 1001    # when a movie has no timecode (first frame used after any slate)
     # The first frame of these movies is a slate, not plate, and is dropped. The rest keep

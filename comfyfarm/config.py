@@ -120,6 +120,17 @@ class MovieConvertConfig(BaseModel):
     slate: SlateConfig = Field(default_factory=SlateConfig)
 
 
+class ConvertCacheConfig(BaseModel):
+    """The conversion cache (decision 0301), set in the manager's config.yaml: an EXR input's converted frames are
+    kept in ai_preprocess/<key>/ beside the EXRs, so a later job that reads the same frames the same way copies them
+    instead of converting them again. The pipeline's purger removes them with the EXRs; the farm deletes nothing
+    there. A machine that can't write there converts as before, and the job says so."""
+    enabled: bool = False
+    # PNG zlib level of the frames kept (0-9), None: convert.exr.png_compression. They stay on show storage, where
+    # a 4K frame takes about 25 MB uncompressed; a level slows the first job's conversion, not the later ones.
+    png_compression: int | None = Field(None, ge=0, le=9)
+
+
 class ConvertConfig(BaseModel):
     """EXR sequences and movies are converted to PNG frames on the worker that runs the
     job, before the workflow runs, so one ComfyUI graph handles every input format."""
@@ -132,6 +143,7 @@ class ConvertConfig(BaseModel):
     tools: dict[str, str | list[str]] = Field(default_factory=lambda: {"oiiotool": "", "ffmpeg": "", "ffprobe": ""})
     exr: ExrConvertConfig = Field(default_factory=ExrConvertConfig)
     movie: MovieConvertConfig = Field(default_factory=MovieConvertConfig)
+    cache: ConvertCacheConfig = Field(default_factory=ConvertCacheConfig)   # the manager's: it marks the inputs
 
 
 class TexturesConfig(BaseModel):
