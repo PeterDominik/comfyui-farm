@@ -971,6 +971,27 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   tagged *Off-site* or *Hidden from artists*), where it is in the menus, its name and what it
   does on the right, and its form under them. In the Workflow menu the ones artists see come
   first, then those hidden from them.
+  **Every input is A path or A placeholder** (decision 0299), as on the panels and Houdini's node:
+  an image input, or one that takes geometry, a cache or a camera, has the two buttons over it. A
+  path is the default. An input of one image given a sequence or a movie gets a Frame row (First,
+  Middle, Last or a number), sent after the path. A placeholder names a publish, looked up when the
+  job is planned and submitted: its rows are those of the A3 board, from the farm's menus (*A
+  placeholder's menus*):
+
+  | Row | What it is |
+  |---|---|
+  | Context | a show and an asset, a sequence or a shot, picked as in Publish to. The dashboard has no scene, so no Current: an input starts from its own context of last time, else the last one used on this dashboard. Each input has its own |
+  | Type | the types the context has published, with how many publishes of each |
+  | Publish | one menu per token of the type's naming template (`{element}.{colorspace}.{distortion}.{variant}` for a plate), each listing what the context's publishes use given the tokens before it; a token only one value fits is filled in. Empty is its default (`defVariant`), but the flow's mandatory ones. A type no flow names has one menu of its names |
+  | Version | Latest and Latest approved, each with the version it takes now, then every version with its status and who published it. ↻ asks ShotGrid again |
+  | Frame, Frames | Frame for an input of one image; Frames for the others, empty for all the publish's frames (a cache: its own keys) |
+  | Only files named | part of a file's name, for a publish of several files |
+  | Reads | what the farm's lookup finds now (*Placeholders at submit*) |
+
+  *At submit, the farm looks up* beside the form says what each input gives the farm, and the
+  destination line what each placeholder read. A placeholder that names no publish yet says why
+  there, and Submit refuses with the same words. Each input's mode and rows are kept per workflow
+  in the browser; a path never is. Batch keeps paths.
 - **Batch** (Batch Submit): many jobs from one table, e.g. one per Version of a ShotGrid playlist, or
   of a ShotGrid query (the latest `mp01` plates of a sequence; see *Batch Submit*), in three
   steps: the workflow, picked as on Submit; where the rows come from; then the table of jobs.
@@ -2535,7 +2556,7 @@ retention:
 | GET | `/api/v1/health` | Liveness, auth on/off, queue size |
 | GET | `/api/v1/workflows` | Workflows and parameter schemas, plus any preflight problems |
 | GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it, and `production` (decision 0267); `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
-| POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?}}`, kept in the job's `info` as told, decision 0235) |
+| POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?, outputs_at?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?}}`, kept in the job's `info` as told, decision 0235; `outputs_at`: `{show, sequence?, shot?}`, where the outputs go whatever the inputs are, the trigger graph's for the Version that fired, decision 0300) |
 | POST | `/api/v1/placeholders/lookup` | `{workflow, param, reference, refresh?}`: a placeholder on that input looked up as a submit would (decision 0295) → `{ok, source: {frames, type, name, version, status, where} | why, seconds, cached}`; the form's Reads line |
 | POST | `/api/v1/plan` | Same body as submit; returns the destination folder and first/last file names without queuing, and `eta` (`run`: its seconds, `done_in`: behind the queue, `workers`); with `publish`, also whether publishing it when done would be accepted (`publish`: `{request}` or `{why}`) |
 | GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `provider` (`{name, label}` of the definition's, or null), `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
@@ -3063,7 +3084,11 @@ instead of a path, in the dashboard, the Nuke panel and the client:
 https://rodeofx.shotgrid.autodesk.com/detail/Version/4865327
 https://rodeofx.shotgrid.autodesk.com/page/9921#Version_4865327     (a page with it open)
 https://rodeofx.shotgrid.autodesk.com/detail/Version/4865327 1001-1050   (some of its frames)
+https://rodeofx.shotgrid.autodesk.com/detail/Version/4865327 middle      (one frame, an input of one image)
 ```
+
+A frame word (`first`, `middle`, `last`) after the link is kept for an input of one image, as after a path
+(decision 0296): an Automate's input of one image fed by the Version that fired comes so (decision 0300).
 
 The manager asks ShotGrid for the Version (read only) and reads:
 
@@ -3371,17 +3396,30 @@ its title (decision 0202).
    (search them), and none added later. *Select all* picks every shot, or every one the search
    finds, to click the few to leave out; *Invert* swaps the picked and the rest (decision 0212).
    The context is written for you: `hm152_` for a whole sequence, `hm151_1290$` for a picked shot.
-2. **Workflow:** picked as on Submit, among those a status flip can run: one input, named
-   `input`, that takes frames or a clip, nothing else required. That includes the outside
-   providers' (fal.ai, Griptape Cloud) when their definition takes a clip (decision 0090): the
-   builder then warns what each match spends and the show's cap, and Try says what one Version
-   costs. The others are listed with why not (one image: its frame would have to be picked; no
-   input for the Version; a second input; textures; `shotgrid: false`; the policy). Its settings, then *Publish the
-   result* (step, template, description, as on Submit) and *Dry run* (the farm checks the job
-   and queues nothing).
+2. **Workflow:** picked as on Submit, among those a status flip can run: any that takes an input,
+   images or a file. That includes the outside providers' (fal.ai, Griptape Cloud) (decision 0090):
+   the builder then warns what each match spends and the show's cap, and Try says what one Version
+   costs. The others are listed with why not (no input; textures; `shotgrid: false`; the policy).
+   Then each of its inputs (decision 0300), with the Submit form's rows (decision 0299):
+   - **The Version that fired**, on an input that takes images (a daily is one image sequence): its
+     frames, or on an input of one image the Frame picked (First, Middle, Last or a number). The
+     main input starts as it, as every Automate was before. Not on geometry or a cache: one
+     animation daily holds several instances.
+   - **A placeholder**, on the **Current** context, the shot of the Version that fired: looked up
+     each time it fires, on that shot, so one Automate works on every shot. Its menus list a shot
+     it fires on (the first picked), and its Version is Latest or Latest approved (a number would
+     be the same on every shot). Or on a **Custom** context, a show and an asset, a sequence or a
+     shot: the same publish for every Version. Geometry and caches start as a Current placeholder.
+   - **A path**: the same file on every shot.
+
+   The outputs always go to the shot of the Version that fired, whatever the inputs are. Then its
+   settings, *Publish the result* (step, template, description, as on Submit) and *Dry run* (the
+   farm checks the job and queues nothing).
 3. **Try it on a Version:** a Version link or id. The farm says whether the Automate would fire
    for it, for what it can read (the step, the shot; the publish type is Daiquiri's to check),
-   and does the dry run of the job the graph would ask for. Nothing is queued.
+   and does the dry run of the job the graph would ask for, with each input as it would read it
+   on that Version (a placeholder looked up on its shot, with the manager's `publish.lookup`).
+   Nothing is queued.
 4. **Name and publish:** the name (`AI Farm - <workflow> - <prompt>` unless changed, one per
    show) and a description. *Publish* creates it in ShotGrid as **Approved**, with you as its job
    owner: Daiquiri runs it from the next flip. After that, or when it was opened with *Edit*,
@@ -3398,7 +3436,16 @@ the farm's graph uses the same function:
 
 ```
 --workflow sam3_mask --params "{'prompt': 'people'}" --publish --publishParams "{'step': 'roto'}" --dryRun
+--workflow nedo_cloth --params "{'body': 'publish: type=deformedGeometry.usd name=anim.char01.body.A.hi
+  version=approved', 'garment': 'publish: project=bri3 asset=prpLanterns type=geometry.usd
+  name=model.main.cloth.A.hi version=latest'}" --inputParam none
 ```
+
+Each input is in `--params` (decision 0300): `fired` (or `fired middle`, an input of one image) for the
+Version that fired, `publish: …` with no `project=` for a placeholder on the Current context, with
+`project=` for a Custom one, anything else a path. The main input left as the Version that fired, when it
+is named `input`, writes nothing, as before; when no input is `input` the farm writes `--inputParam none`,
+so the graph feeds the Version only to those that say `fired`.
 
 Only the settings that differ from the workflow's defaults are written. A prompt, name or
 description with `` " ' $ ` \ ; | & < > { } ``, a line break or a tab, or a letter outside plain
@@ -3409,9 +3456,14 @@ In `config.yaml` (`shotgrid.automate`): `graph` (the Automate's process, the far
 the bank folder), `publish_types` (offered first), `statuses` (ticked on a new one) and
 `step_field` (the Version's step, for Try). The farm's graph, `comfyfarm_trigger` (in use
 since 8 November; its source is `graphs/comfyfarm_trigger/`, copied to the bank folder), takes
-these options: it queues `--workflow` on the Version (its `input`)
-with `--params` over the defaults, named `daiquiri <Version> <workflow>`, and asks for the
-result to be published with `--publishParams` when the job is done; `--dryRun` only plans it.
+these options: it queues `--workflow` on the Version (its `input`, or the param `--inputParam`
+names) with `--params` over the defaults, named `daiquiri <Version> <workflow>`, and asks for the
+result to be published with `--publishParams` when the job is done; `--dryRun` only plans it. It
+reads each of the workflow's inputs that says `fired` or `publish:` (decision 0300): the Version's
+link, with its frame word after it, or the publish looked up with the studio pipeline on the
+Version's shot (Current) or its own context (Custom), by its own copy of the farm's lookup
+(`resources/comfyfarm_resolver.py`, written by `build.py`, decision 0292: copy the whole folder to
+the bank). It tells the farm to put the outputs on the Version's shot (`outputs_at`).
 
 **Published** (the switch beside the title): every Daiquiri Automate whose process is the farm's
 graph, on every show, read with the manager's own script. Each with what it runs, when it fires,

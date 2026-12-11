@@ -106,11 +106,17 @@ class FakeShotGrid:
 class Links(unittest.TestCase):
     def test_links_and_frames(self):
         self.assertEqual(V.parse(LINK), {"id": 4865327, "link": LINK, "host": "rodeofx.shotgrid.autodesk.com",
-                                         "first": None, "last": None})
+                                         "first": None, "last": None, "word": None})
         page = "https://rodeofx.shotgrid.autodesk.com/page/9921#Version_4865327_abc_0010"
         self.assertEqual(V.parse(page)["id"], 4865327)
         self.assertEqual((V.parse(f"{LINK} 1001-1050")["first"], V.parse(f"{LINK} 1001-1050")["last"]), (1001, 1050))
         self.assertEqual((V.parse(f"  {LINK}  1050 ")["first"], V.parse(f"{LINK} 1050")["last"]), (1050, 1050))
+        # Where the frame is, on an input of one image (an Automate's 'fired middle', decision 0300).
+        self.assertEqual([V.parse(f"{LINK} {w}")["word"] for w in ("first", "Middle", "last")],
+                         ["first", "middle", "last"])
+        self.assertEqual((V.parse(f"{LINK} 1001-1050 middle")["first"], V.parse(f"{LINK} 1001-1050 middle")["word"]),
+                         (1001, "middle"))
+        self.assertIsNone(V.parse(f"{LINK} centre"))
         for not_one in ("/rdo/shows/xyz/Version_12/a.%04d.png", f"{HI}/x.#.exr 1001-1002",
                         "https://rodeofx.shotgrid.autodesk.com/detail/Shot/77", "", None, 12):
             self.assertIsNone(V.parse(not_one), not_one)
