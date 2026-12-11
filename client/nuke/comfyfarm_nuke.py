@@ -40,6 +40,13 @@ SOURCE_CLASSES = ("Read", "Write", "WriteGeo", "DeepRead")
 LOAD_LABEL = "Import outputs"
 AUTO_LOAD_LABEL = "Import the outputs when my jobs finish"
 SELECT_TIP = "Read or Write node's file"
+DEFAULT_INPUT = "path"       # an input starts as A path here, A placeholder in Houdini (decision 0297)
+
+
+def frame_range() -> tuple[int, int]:
+    """The script's frames: a cache placeholder's Frames start as them, as Houdini's start as the playbar's."""
+    root = nuke.root()
+    return int(root.firstFrame()), int(root.lastFrame())
 
 _panel = None
 

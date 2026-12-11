@@ -297,6 +297,9 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   conversion cache, `ai_preprocess/` beside the files it was made from, cleared by the pipeline's purger;
   B3 the prep graph; B4 a post graph and a publish graph of the farm's, in the shape of the pipeline
   team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
+- A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every
+  input on the panel is A path or A placeholder, in Nuke and Houdini (decision 0297); Houdini's node gets a menu
+  per token and a path's Frame, and the panel's Create node fills its rows.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
