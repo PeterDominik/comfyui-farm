@@ -294,7 +294,8 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   A5 the panels; A6 the dashboard; A7 Automate and its graph. A4 is built: the menus (decision 0293) and the
   lookup at submit through the pipeline shell (decision 0295); an Alembic-backed input is refused there until B3.
 - **B, off the GPUs.** B1 a run frees the card before its outputs are collected (decision 0288); B2 the
-  conversion cache, `ai_preprocess/` beside the files it was made from, cleared by the pipeline's purger;
+  conversion cache, `ai_preprocess/` beside the files it was made from, cleared by the pipeline's purger
+  (built for EXR inputs, decision 0301, `convert.cache`, off by default);
   B3 the prep graph; B4 a post graph and a publish graph of the farm's, in the shape of the pipeline
   team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
 - A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every

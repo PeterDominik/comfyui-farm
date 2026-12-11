@@ -39,7 +39,7 @@ python -m comfyfarm standalone                                   # manager and a
 | `comfyfarm/definitions.py` | a definition's head: reading `process.yaml` / `manifest.yaml`, params, validation, the fingerprint |
 | `comfyfarm/catalog.py`, `providers/` | the menus, Provider > Task > Workflow: one file per provider, the tasks in `workflows/tasks.yaml`; each definition's place is checked against them |
 | `comfyfarm/protocol.py` | the only messages manager and agent exchange |
-| `comfyfarm/fileio/` | path mapping, EXR and movie conversion, versioned outputs |
+| `comfyfarm/fileio/` | path mapping, EXR and movie conversion, the conversion cache (`cache.py`, `ai_preprocess/`), versioned outputs |
 | `comfyfarm/artifacts/` | each kind of output, one handler file named by its `writes:` key: where it goes (manager), prepare and collect (agent); `base.Generic` is the route a new kind takes |
 | `comfyfarm/adapters/` | the farm's own converters between what a job leaves and the files a studio reads, run in the `geo` runner environment: `__init__.py` is the farm's half (is the environment built here, run a script in it), each other file a script of that environment (`geometry_out.py`: arrays to USD, PLY, OBJ and a camera's Nuke script; `geometry_in.py`: USD, OBJ, PLY and GLB to arrays, for a process) |
 | `comfyfarm/comfyenv/` | the farm's ComfyUI environment: spec, compare, sync |

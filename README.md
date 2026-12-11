@@ -3049,6 +3049,25 @@ in `config.yaml`.
     - Uncompressed takes about 3 bytes per pixel, so a 4096² frame is 50 MB.
     - Raise the level only if scratch disk space runs short. It changes the files' size on
       disk, not memory: ComfyUI decodes every frame to the same full-size image either way.
+  - **The conversion cache** (decision 0301, off by default): with `convert.cache.enabled` in the
+    manager's `config.yaml`, the converted frames are also kept beside the EXRs, in
+    `ai_preprocess/<key>/`. A later job that reads the same frames the same way copies them into its
+    scratch folder instead of converting them.
+    - The key names what makes the pixels: `png8_<from>-<to>_<size>_<digest>`, e.g.
+      `png8_scene_linear-color_picking_full_3f2a9c1b`. Size is the workflow's `work_resolution`, or
+      `full`. The digest covers `convert.exr.extra_args` and the OCIO config file's contents.
+    - Each kept frame carries its EXR's modification time. An EXR written again since is converted again;
+      a published version's frames are always reused.
+    - Only the frames not kept are converted, and then kept: a longer range on the same plate converts
+      the new frames alone.
+    - The farm deletes nothing in `ai_preprocess/`: the pipeline's purger removes it with the files.
+      Frames are written under a name of the job's own and renamed when whole.
+    - A machine that can't write there (no write access inside the published version) converts as
+      before, and the job carries a warning saying where and why.
+    - The frames stay on show storage: a 4K frame is about 25 MB uncompressed.
+      `convert.cache.png_compression` sets their zlib level (default: `convert.exr.png_compression`);
+      it slows the first job's conversion, not the later ones.
+    - Movies and images scaled to a `work_resolution` are not kept.
 - **If EXR colours look wrong** (lifted, shifted), compare numbers rather than by eye.
   On the farm machine:
 
