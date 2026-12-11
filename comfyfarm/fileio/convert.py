@@ -174,6 +174,48 @@ async def convert_exr(c: dict, cc: ConvertConfig, progress) -> list[str]:
     return notes
 
 
+async def keep_exr(c: dict, cc: ConvertConfig, frames: list[int], progress, chunk: int = 0) -> int:
+    """The prep graph's half (decision 0305): of these frames of an EXR input marked for the cache, convert the ones
+    the cache doesn't keep, into c['dst_dir'], and keep them. Returns how many it converted. A few at a time (`chunk`,
+    else four per oiiotool at once): each lot is kept, then its PNGs leave dst_dir, so a lane needs little disk and a
+    lane stopped midway leaves its work in the cache. ConvertError when the cache can't be read or written: the frames
+    were converted for it, so not keeping them is the failure."""
+    if not K.wanted(c):
+        raise ConvertError("This input isn't an EXR sequence marked for the conversion cache: nothing to keep.")
+    oiiotool = require_tool(cc, "oiiotool")
+    by_frame, _ = exr_frames(c)
+    gone = [f for f in frames if f not in by_frame]
+    if gone:
+        raise ConvertError(f"Frames {gone[:10]} aren't in {c['src_dir']}.")
+    try:
+        cache = K.Cache(c)
+    except OSError as e:            # the OCIO config can't be read
+        raise ConvertError(f"The conversion cache can't be used: {e.strerror or e}.")
+    todo = await asyncio.to_thread(cache.missing, by_frame, frames)
+    ready = len(frames) - len(todo)
+    progress(ready, len(frames))
+    if not todo:
+        return 0
+    os.makedirs(c["dst_dir"], exist_ok=True)
+    env = dict(os.environ, **c.get("context", {}))
+    ch = channel_args(c["src_dir"] + by_frame[todo[0]])
+    step = chunk or 4 * max(1, cc.frame_workers)
+    for i in range(0, len(todo), step):
+        lot = todo[i:i + step]
+        await _convert_frames(c, cc, lambda done, _: progress(done, len(frames)), by_frame, lot,
+                              lambda src, dst, resize: exr_command(oiiotool, c, src, dst, ch, resize), env,
+                              ready=ready + i)
+        why = await asyncio.to_thread(cache.keep, lot)
+        if why:
+            raise ConvertError(why)
+        for f in lot:
+            try:
+                os.remove(c["dst_dir"] + c["dst_pattern"] % f)
+            except OSError:
+                pass                    # the lane's own folder: it goes when the lane ends
+    return len(todo)
+
+
 async def convert_image(c: dict, cc: ConvertConfig, progress) -> None:
     """png/jpg/tif inputs larger than the workflow's work_resolution, scaled down."""
     oiiotool = require_tool(cc, "oiiotool")
@@ -237,4 +279,4 @@ async def convert(seq_info: dict, cc: ConvertConfig, progress) -> list[str]:
 
 
 __all__ = ["ConvertError", "png_compression_args", "resize_args", "exr_command", "image_command",
-           "exr_frames", "convert_exr", "convert_image", "convert_movie", "convert"]
+           "exr_frames", "convert_exr", "keep_exr", "convert_image", "convert_movie", "convert"]
