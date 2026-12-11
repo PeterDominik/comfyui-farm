@@ -300,7 +300,8 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
 - A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every
   input on the panel is A path or A placeholder, in Nuke and Houdini (decision 0297); Houdini's node gets a menu
-  per token and a path's Frame, and the panel's Create node fills its rows (decision 0298).
+  per token and a path's Frame, and the panel's Create node fills its rows (decision 0298). After Peter's test (11
+  December) the panel and Nuke's node are in sections as Houdini's node: each input, Settings, Publish (decision 0302).
 - A6: every input on the dashboard's Submit form is A path or A placeholder, as the A3 board draws it (decision
   0299). Batch keeps paths.
 - A7: an Automate's inputs (decision 0300): each The Version that fired (inputs that take images), A placeholder
