@@ -178,3 +178,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0296](0296-a-paths-frame-named-by-where-it-is.md) | A path's frame named by where it is | accepted |
 | [0297](0297-every-input-on-the-panel-is-a-path-or-a-placeholder.md) | Every input on the panel is a path or a placeholder | accepted |
 | [0298](0298-the-nodes-placeholder-name-one-row-per-token.md) | The node's placeholder name is one row per token | accepted |
+| [0299](0299-every-input-on-the-dashboard-is-a-path-or-a-placeholder.md) | Every input on the dashboard is a path or a placeholder | accepted |
