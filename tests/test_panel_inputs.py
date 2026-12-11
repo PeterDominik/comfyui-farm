@@ -40,6 +40,17 @@ class WhichInputs(unittest.TestCase):
         for p in ({"type": "file"}, {"type": "output_folder"}, {"type": "text"}, {"type": "file", "file_takes": "x"}):
             self.assertFalse(CI.can_be_placeholder(p))
 
+    def test_the_forms_sections(self):
+        # As a Houdini node's folders (decision 0302): each input its own, the primary first, then the rest.
+        panel = importlib.import_module("comfyfarm_panel")
+        prompt = {"name": "prompt", "label": "Prompt", "type": "text"}
+        out = {"name": "output_path", "label": "Output folder", "type": "output_folder"}
+        wf = {"params": [prompt, CACHE, ONE, dict(SEQ, primary=True), out]}
+        ins, rest = panel.PanelModel.form_sections(wf)
+        self.assertEqual(([p["name"] for p in ins], [p["name"] for p in rest]),
+                         (["input", "body", "reference"], ["prompt", "output_path"]))
+        self.assertEqual(panel.PanelModel.form_sections({"params": [prompt]}), ([], [prompt]))
+
     def test_the_mode_it_starts_in(self):
         self.assertEqual(CI.start_mode(None, None), "path")                 # outside a DCC
         self.assertEqual(CI.start_mode(None, "path"), "path")               # Nuke
@@ -335,7 +346,7 @@ class TheRows(unittest.TestCase):
         inp = p.inputs["input"]
         inp.mode_box.setCurrentIndex(inp.mode_box.findData("publish"))
         self.spin(1.0)
-        self.assertTrue(inp.block.isVisible())
+        self.assertTrue(inp.type_box.isVisible())
         self.assertEqual(inp.current_label.text(), "drb3 › 306025 › 306025_0430")
         self.assertEqual([inp.type_box.itemText(i) for i in range(inp.type_box.count())],
                          ["plate  (4)", "precomp  (12)"])
@@ -365,6 +376,47 @@ class TheRows(unittest.TestCase):
         self.assertEqual(self.fake.plans[-1]["input"], want)                         # the destination preview
         p2 = self.panel()                                                           # kept for the next time
         self.assertEqual(p2._raw()["input"], want)
+
+    def test_a_section_for_each_input_and_one_column_of_names(self):
+        p = self.panel()
+        headings = [p.form.itemAt(i, p.form.ItemRole.SpanningRole).widget().text() for i in range(p.form.rowCount())
+                    if p.form.itemAt(i, p.form.ItemRole.SpanningRole) is not None
+                    and p.form.itemAt(i, p.form.ItemRole.SpanningRole).widget().objectName() == "cfSection"]
+        self.assertEqual(headings, ["Input *", "Reference image *", "Body", "Settings"])
+        inp = p.inputs["input"]
+        for w in (inp.ctx_row, inp.type_box, inp.version_box, inp.reads_label):     # the panel's own rows
+            self.assertIsNotNone(p.form.labelForField(w))
+        inp.mode_box.setCurrentIndex(inp.mode_box.findData("publish"))
+        self.spin(1.0)
+        self.assertFalse(inp.name_box.isVisible())               # no type yet: no Publish row
+        inp.type_box.setEditText("precomp")                     # a type the flows don't name: its whole name
+        inp.type_box.lineEdit().editingFinished.emit()
+        self.spin(1.0)
+        self.assertTrue(inp.name_box.isVisible())
+        inp.type_box.setEditText("plate")                        # one they do: a row per token, after Type
+        inp.type_box.lineEdit().editingFinished.emit()
+        self.spin(1.0)
+        self.assertFalse(inp.name_box.isVisible())
+        at = p.form.getWidgetPosition(inp.type_box)[0]
+        self.assertEqual([p.form.getWidgetPosition(b)[0] for b in inp.tokens.values()], [at + 1, at + 2, at + 3,
+                                                                                         at + 4])
+        self.assertTrue(all(b.isVisible() for b in inp.tokens.values()))
+        inp.mode_box.setCurrentIndex(inp.mode_box.findData("path"))
+        self.spin(0.3)
+        self.assertFalse(any(w.isVisible() for w in (inp.type_box, inp.reads_label, *inp.tokens.values())))
+        self.assertTrue(p.fields["input"][1].isVisible())
+
+    def test_a_current_context_follows_the_session(self):
+        p = self.panel()
+        inp = p.inputs["input"]
+        inp.mode_box.setCurrentIndex(inp.mode_box.findData("publish"))
+        self.spin(1.0)
+        self.assertEqual(inp.current_label.text(), "drb3 › 306025 › 306025_0430")
+        with mock.patch.dict(os.environ, {"RDO_CURRENT_SHOT": "306025_0410"}):
+            p._update_plan()
+            self.spin(1.0)
+            self.assertEqual(inp.current_label.text(), "drb3 › 306025 › 306025_0410")
+            self.assertEqual(self.fake.asked[-1][:3], ("drb3", "306025_0410", "shot"))     # its menus, of it
 
     def test_a_custom_context_and_an_optional_input(self):
         p = self.panel()

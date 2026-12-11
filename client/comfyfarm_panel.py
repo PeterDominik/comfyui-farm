@@ -297,6 +297,17 @@ class PanelModel:
         return next((p["name"] for p in ins if p.get("primary")), None) or (ins[0]["name"] if ins else None)
 
     @staticmethod
+    def form_sections(wf: dict) -> tuple[list[dict], list[dict]]:
+        """(the inputs, the rest) as the form's sections show them (decision 0302), as a Houdini node's folders:
+        an image input or a file one (geometry, a cache, a camera) has a section of its own, the primary first and
+        the others in the workflow's order; the rest go under Settings, in the workflow's order."""
+        params = list(wf.get("params") or [])
+        ins = [p for p in params if p["type"] in ("sequence", "file")]
+        main = PanelModel.sequence_param(wf)
+        ins.sort(key=lambda p: p["name"] != main)          # stable: the others keep their order
+        return ins, [p for p in params if p not in ins]
+
+    @staticmethod
     def waiting_for(wf: dict, raw: dict) -> str:
         """What the destination preview waits for before it asks the farm: the required fields
         still empty, other than the primary input (that one empty leaves the preview blank). The
@@ -1131,6 +1142,15 @@ if QtWidgets is not None:
             label.setVisible(on)
         field.setVisible(on)
 
+    def _heading(text: str):
+        """A section's heading on the form, as a Houdini node's folders (Peter, 11 December): each input's own, then
+        Settings, then Publish. A full-width row of the form, so every row's name stays in the one column."""
+        w = QtWidgets.QLabel(text)
+        w.setObjectName("cfSection")
+        w.setStyleSheet("QLabel#cfSection { font-weight: bold; padding: 3px 6px; margin-top: 8px; "
+                        "background: rgba(255, 255, 255, 16); border-bottom: 1px solid rgba(255, 255, 255, 36); }")
+        return w
+
     def _hbox(*widgets, stretch_last: bool = False):
         """A row of widgets in a widget of its own, without margins: a form's field."""
         w = QtWidgets.QWidget()
@@ -1148,7 +1168,10 @@ if QtWidgets is not None:
         rows under it, as the A3 boards drew them and Houdini's node has them (decision 0290): Context (Current,
         the session's, or Custom), Type, one menu per token of the type's name, Version, Frame (one image) or
         Frames, Only files named, and Reads, what the farm finds for it now. The menus come from ShotGrid through
-        the farm (decision 0293), in the background; comfyfarm_inputs builds what the farm is sent."""
+        the farm (decision 0293), in the background; comfyfarm_inputs builds what the farm is sent.
+
+        Every row is a row of the panel's own form, under the input's heading (decision 0302), so their names line
+        up with the rest of the form's; _layout() shows the ones the input's mode and type call for."""
 
         def __init__(self, panel, wf: dict, p: dict, path_widget, path_row):
             self.panel, self.model, self.wf, self.p = panel, panel.model, wf, p
@@ -1176,8 +1199,13 @@ if QtWidgets is not None:
             self.path_host.setLayout(path_row)
             path_row.setContentsMargins(0, 0, 0, 0)
             self.ph_note = QtWidgets.QLabel("<span style='color:#a3a9b0'>looked up by the farm when you submit</span>")
-            self.top = _hbox(self.mode_box, self.path_host, self.ph_note)
-            self.top.layout().setStretch(1, 1)
+            # The path's fields, or the word on the placeholder, take the row's width: one of the two is hidden.
+            self.top = QtWidgets.QWidget()
+            top = QtWidgets.QHBoxLayout(self.top)
+            top.setContentsMargins(0, 0, 0, 0)
+            top.addWidget(self.mode_box)
+            top.addWidget(self.path_host, 1)
+            top.addWidget(self.ph_note, 1)
             # A path of a sequence or a movie, on an input of one image: its Frame (decision 0296).
             self.pframe_box = QtWidgets.QComboBox()
             for f in CI.FRAMES:
@@ -1187,10 +1215,7 @@ if QtWidgets is not None:
             self.pframe_num.setValue(1001)
             self.pframe = _hbox(self.pframe_box, self.pframe_num)
             self.pframe.setToolTip("The path is a sequence or a movie, and the input takes one image: which frame")
-            # A placeholder's rows, in a block of their own under the input.
-            self.block = QtWidgets.QWidget()
-            self.inner = QtWidgets.QFormLayout(self.block)
-            self.inner.setContentsMargins(18, 0, 0, 4)
+            # A placeholder's rows: made here, put on the form by add_to().
             self.ctx_box = QtWidgets.QComboBox()
             for c in CI.CONTEXTS:
                 self.ctx_box.addItem(CI.CONTEXT_LABELS[c], c)
@@ -1208,18 +1233,14 @@ if QtWidgets is not None:
             self.refresh_btn = QtWidgets.QToolButton()
             self.refresh_btn.setText("↻")
             self.refresh_btn.setToolTip("Ask ShotGrid again (something was just published)")
-            self.inner.addRow("Context", _hbox(self.ctx_box, self.current_label, self.show_box, self.entity_box,
-                                               self.refresh_btn))
+            self.ctx_row = _hbox(self.ctx_box, self.current_label, self.show_box, self.entity_box, self.refresh_btn)
             self.type_box = _suggesting(QtWidgets.QComboBox())
             self.type_box.lineEdit().setPlaceholderText("the publish's type")
             self.type_box.setMinimumContentsLength(16)
-            self.inner.addRow("Type", self.type_box)
             self.name_box = _suggesting(QtWidgets.QComboBox())   # a type the flows don't name: its whole name
             self.name_box.setMinimumContentsLength(24)
-            self.inner.addRow("Publish", self.name_box)
             self.version_box = QtWidgets.QComboBox()
             self.version_box.setMinimumContentsLength(24)
-            self.inner.addRow("Version", self.version_box)
             self.frame_box = QtWidgets.QComboBox()
             for f in CI.FRAMES:
                 self.frame_box.addItem(CI.FRAME_LABELS[f], f)
@@ -1227,24 +1248,20 @@ if QtWidgets is not None:
             self.frame_num.setRange(-999999, 999999)
             self.frame_num.setValue(1001)
             self.frame_row = _hbox(self.frame_box, self.frame_num)
-            self.inner.addRow("Frame", self.frame_row)
             self.frames_edit = QtWidgets.QLineEdit()
             self.frames_edit.setPlaceholderText("all its frames" if not CI.is_cache(p) else "the frames its file says")
             self.frames_edit.setToolTip("The first and the last frame, 1001-1100. Empty: all of them.")
-            self.inner.addRow("Frames", self.frames_edit)
             self.file_edit = QtWidgets.QLineEdit()
             self.file_edit.setPlaceholderText("any")
             self.file_edit.setToolTip("Part of a file's name, when the publish has several (a pass, a layer)")
-            self.inner.addRow("Only files named", self.file_edit)
             self.reads_label = QtWidgets.QLabel("")
             self.reads_label.setWordWrap(True)
             self.reads_label.setTextFormat(QtCore.Qt.RichText)
             self.reads_label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-            self.inner.addRow("Reads", self.reads_label)
-            self.ask_timer = QtCore.QTimer(self.block)
+            self.ask_timer = QtCore.QTimer(self.top)
             self.ask_timer.setSingleShot(True)
             self.ask_timer.timeout.connect(lambda: self._ask(False))
-            self.look_timer = QtCore.QTimer(self.block)
+            self.look_timer = QtCore.QTimer(self.top)
             self.look_timer.setSingleShot(True)
             self.look_timer.timeout.connect(lambda: self._look(False))
             self._restore(saved)
@@ -1270,12 +1287,35 @@ if QtWidgets is not None:
 
         # ---- on the form
         def add_to(self, form, label: str):
-            """The input's rows, in the panel's form: its own, its Frame, its placeholder's block."""
+            """The input's rows, on the panel's form under its heading: its own, its path's Frame, then its
+            placeholder's."""
             self.form = form
             form.addRow(label, self.top)
             form.addRow("Frame", self.pframe)
-            form.addRow(self.block)
+            form.addRow("Context", self.ctx_row)
+            form.addRow("Type", self.type_box)
+            for t, box in self.tokens.items():
+                form.addRow(t, box)
+            for name, w in (("Publish", self.name_box), ("Version", self.version_box), ("Frame", self.frame_row),
+                            ("Frames", self.frames_edit), ("Only files named", self.file_edit),
+                            ("Reads", self.reads_label)):
+                form.addRow(name, w)
             self._mode_changed(first=True)
+
+        def _layout(self):
+            """Show the rows the input's mode calls for: A path's Frame for a sequence or a movie on an input of one
+            image; a placeholder's rows, its Frame (one image) or Frames, and Publish only for a type whose name the
+            pipeline's flows don't split into tokens (none before a type is picked)."""
+            if self.form is None:
+                return                          # not on the form yet: a row shown now would be a window of its own
+            ph, one = self.mode() == "publish", CI.one_image(self.p)
+            _row_visible(self.form, self.pframe, not ph and CI.wants_frame(self.p, self.path.text()))
+            for w in (self.ctx_row, self.type_box, self.version_box, self.file_edit, self.reads_label,
+                      *self.tokens.values()):
+                _row_visible(self.form, w, ph)
+            _row_visible(self.form, self.name_box, ph and bool(self._type()) and not self.template)
+            _row_visible(self.form, self.frame_row, ph and one)
+            _row_visible(self.form, self.frames_edit, ph and not one)
 
         def mode(self) -> str:
             return self.mode_box.currentData() or "path"
@@ -1355,7 +1395,6 @@ if QtWidgets is not None:
             ph = self.mode() == "publish"
             self.path_host.setVisible(not ph)
             self.ph_note.setVisible(ph)
-            self.block.setVisible(ph)
             self._path_changed(plan=not first)
             if ph:
                 self._context_changed(first=first)
@@ -1363,8 +1402,7 @@ if QtWidgets is not None:
                 self._keep()
 
         def _path_changed(self, plan: bool = True):
-            if self.form is not None:
-                _row_visible(self.form, self.pframe, self.mode() == "path" and CI.wants_frame(self.p, self.path.text()))
+            self._layout()
             self.pframe_num.setVisible(self.pframe_box.currentData() == "number")
             if plan:
                 self.panel._schedule_plan()
@@ -1374,16 +1412,24 @@ if QtWidgets is not None:
             self.current_label.setVisible(not custom)
             for w in (self.show_box, self.entity_box):
                 w.setVisible(custom)
-            words = CI.current_words(PanelModel.rdo_context())
-            self.current_label.setText(CI.context_text(words) or "this session has no shot or asset")
-            one = CI.one_image(self.p)
-            _row_visible(self.inner, self.frame_row, one)
-            _row_visible(self.inner, self.frames_edit, not one)
+            self.current_label.setText(self._current_text())
             self.frame_num.setVisible(self.frame_box.currentData() == "number")
-            _row_visible(self.inner, self.name_box, not self.template)
+            self._layout()
             if custom:
                 self._load_shows(False)
             self._changed(ask=True, keep=not first)
+
+        def _current_text(self) -> str:
+            return CI.context_text(CI.current_words(PanelModel.rdo_context())) or "this session has no shot or asset"
+
+        def session_moved(self):
+            """The session's context may have changed since the rows were drawn (Houdini's Rodeo Context pane, say):
+            a Current context says the new one, and its menus are asked of it again."""
+            text = self._current_text()
+            if self.alive and self.ctx_box.currentData() != "custom" and text != self.current_label.text():
+                self.current_label.setText(text)
+                if self.mode() == "publish":
+                    self._changed(ask=True, keep=False)
 
         def _show_changed(self):
             self._load_entities(self.show_box.currentText().strip(), False)
@@ -1395,6 +1441,7 @@ if QtWidgets is not None:
                 self._saved_tokens = {}
                 self._tokens_type = self._type()
                 self._set_tokens([], {})
+            self._layout()
             self._changed(ask=True)
 
         def _frame_changed(self):
@@ -1466,7 +1513,7 @@ if QtWidgets is not None:
                         box.setEditText(fits)          # the one value that fits once the others are picked
                 names = [x["name"] for x in answer.get("publishes") or []] + list(answer.get("others") or [])
                 _set_items(self.name_box, names)
-                _row_visible(self.inner, self.name_box, not template)
+                self._layout()
                 self._set_versions(answer.get("publish"))
             self._keep()
             self.look_timer.start(100)
@@ -1488,11 +1535,15 @@ if QtWidgets is not None:
             box.blockSignals(False)
 
         def _set_tokens(self, tokens: list[str], values: dict):
-            """One menu per token of the type's name, after Type, in the template's order."""
+            """One menu per token of the type's name, after Type, in the template's order: on the form once the input
+            is on it (add_to() puts them there before)."""
             for box in self.tokens.values():
-                self.inner.removeRow(box)
+                if self.form is not None:
+                    self.form.removeRow(box)
+                else:
+                    box.deleteLater()
             self.tokens = {}
-            at = self.inner.getWidgetPosition(self.type_box)[0] + 1
+            at = self.form.getWidgetPosition(self.type_box)[0] + 1 if self.form is not None else 0
             for i, t in enumerate(tokens):
                 box = _suggesting(QtWidgets.QComboBox())
                 box.setMinimumContentsLength(16)
@@ -1501,10 +1552,12 @@ if QtWidgets is not None:
                 box.setAccessibleName(f"{self.label}: {t}")
                 box.activated.connect(lambda *_: self._changed(ask=True))
                 box.lineEdit().editingFinished.connect(lambda: self._changed(ask=True))
-                self.inner.insertRow(at + i, t, box)
+                if self.form is not None:
+                    self.form.insertRow(at + i, t, box)
                 self.tokens[t] = box
             if not tokens:
                 self.template = ""
+            self._layout()
 
         def _set_versions(self, publish: dict | None):
             """Version: Latest and Latest approved with what each takes now, then the publish's versions."""
@@ -1982,9 +2035,17 @@ if QtWidgets is not None:
             self.settings.setValue("workflow", wf["name"])
             self.desc_label.setText(self._crumb_html(wf) + PanelModel.card_html(wf, self.model.catalog))
             self._draw_picture(wf)
-            for p in wf["params"]:
+            # As a Houdini node's folders (decision 0302): a section for each input, the main one first, then
+            # Settings (the rest and the job's name), then Publish.
+            ins, rest = PanelModel.form_sections(wf)
+            for p in ins + [None] + rest:
+                if p is None:
+                    self.form.addRow(_heading("Settings"))
+                    continue
                 widget, row = self._field(wf, p)
                 label = p["label"] + (" *" if p.get("required") else "")
+                if p in ins:
+                    self.form.addRow(_heading(label))
                 if CI.can_be_placeholder(p) and isinstance(row, QtWidgets.QLayout):
                     entry = InputRows(self, wf, p, widget, row)        # A path or A placeholder (decision 0297)
                     entry.add_to(self.form, label)
@@ -2016,12 +2077,9 @@ if QtWidgets is not None:
             host.setVisible(False)
             check.setEnabled(False)
             check.toggled.connect(host.setVisible)
-            # Its own group under a line, from the panel's left edge like the fields' names
-            # (decision 0253), not indented under the fields.
-            line = QtWidgets.QFrame()
-            line.setFrameShape(QtWidgets.QFrame.HLine)
-            line.setFrameShadow(QtWidgets.QFrame.Sunken)
-            self.form.addRow(line)
+            # Its own section, as on a Houdini node (decision 0302), from the panel's left edge like the fields'
+            # names (decision 0253), not indented under the fields.
+            self.form.addRow(_heading("Publish"))
             self.form.addRow(check)
             self.form.addRow(host)
             self.pub_check, self.pub_host = check, host
@@ -2205,6 +2263,8 @@ if QtWidgets is not None:
             wf = self._wf()
             if not wf:
                 return
+            for entry in self.inputs.values():
+                entry.session_moved()            # a Current context says the session's context as it is now
             raw = self._raw()
             seq = PanelModel.sequence_param(wf)
             waits = self._input_errors[0] if self._input_errors else PanelModel.waiting_for(wf, raw)

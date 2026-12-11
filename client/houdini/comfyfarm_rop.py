@@ -1561,7 +1561,9 @@ def _publish_rows(hou, one_image: bool, slot: dict = MAIN) -> list:
                  "node was made. Empty: the frames the cache's file says."))
     custom = ' { %sctx != "custom" }' % pre
     manual, numbered = ' { %sversion != "manual" }' % pre, ' { %sframe != "number" }' % pre
-    flowed = ' { %s%s != "" }' % (pre, FLOW)           # the Type's tokens name it: no Publish field (decision 0298)
+    # Publish only names a publish whose Type the pipeline's flows don't split into tokens (decision 0298), so it
+    # shows once a Type is picked: before, a new node showed it, and read as the old one name field (decision 0302).
+    flowed = ' { %s%s != "" } { %stype == "" }' % (pre, FLOW, pre)
     also = ["", custom, custom, custom, "", flowed, "", manual]   # when each row is hidden, beyond another mode
     also += [""] * (len(rows) - len(also))
     if one_image:
