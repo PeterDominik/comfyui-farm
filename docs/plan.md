@@ -296,7 +296,9 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
 - **B, off the GPUs.** B1 a run frees the card before its outputs are collected (decision 0288); B2 the
   conversion cache, `ai_preprocess/` beside the files it was made from, cleared by the pipeline's purger
   (built for EXR inputs, decision 0301, `convert.cache`, off by default);
-  B3 the prep graph; B4 a post graph and a publish graph of the farm's, in the shape of the pipeline
+  B3 the prep graph (its manager half: a job with an EXR input over 50 frames is held while the graph converts it
+  into the cache, decision 0304, `convert.prep`, off by default; the graph itself next); B4 a post graph and a
+  publish graph of the farm's, in the shape of the pipeline
   team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
 - A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every
   input on the panel is A path or A placeholder, in Nuke and Houdini (decision 0297); Houdini's node gets a menu

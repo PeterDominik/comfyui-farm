@@ -3073,6 +3073,20 @@ in `config.yaml`.
       `convert.cache.png_compression` sets their zlib level (default: `convert.exr.png_compression`);
       it slows the first job's conversion, not the later ones.
     - Movies and images scaled to a `work_resolution` are not kept.
+  - **The prep graph** (decision 0304, off by default): with `convert.prep.enabled` too, a job with an
+    EXR input of more than `convert.prep.over` frames (50) is queued held. Its frames are converted on
+    Tractor's blades into the cache, and the job joins the queue when the graph says they are kept; its
+    GPU machine then copies them.
+    - The manager first asks the cache: an input with `over` frames or fewer left to convert goes straight
+      to a GPU, so a second job on the same plate never waits for Tractor.
+    - Else it runs `convert.prep.command` (dispatchGraph `comfyfarm_prep --job <id>`) in a clean login
+      shell, as publishing does. The graph reads the job's conversions from
+      `GET /api/v1/jobs/<id>/prep` and says it is done with `POST` to the same address.
+    - While it waits, the job's stage says so: `its 240 frames are being converted on Tractor (job
+      6501887)`. Job lists carry `prep`: its state, frames, Tractor job, and dispatchGraph's output.
+    - A graph that can't be dispatched, says it failed, or says nothing in `convert.prep.wait_minutes`
+      (120) lets the job go to a GPU, which converts what isn't kept; the job carries a warning that says
+      why. Cancelling the job doesn't stop its Tractor job.
 - **If EXR colours look wrong** (lifted, shifted), compare numbers rather than by eye.
   On the farm machine:
 
