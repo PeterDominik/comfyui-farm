@@ -1058,8 +1058,10 @@ from an AI Farm node (*AI Farm node* below).
 looked for in the name, label, description, task and provider) and pick from the list under
 it, with ↑ ↓ and Enter or a click; or use *Provider*, *Task* and *Workflow*. Under them, the
 picked workflow alone, laid out as on the dashboard (decision 0253): its picture on the left,
-where it is in the menus and what it does on the right, its fields under them, then a line and
-*Publish when done* with its fields, from the panel's left edge. Pictures
+where it is in the menus and what it does on the right, its fields under them. The fields are in
+sections, as a Houdini node's folders (decision 0302): each input under a heading with its name,
+the primary input first; then *Settings*, the other fields and the job's name; then *Publish*, with
+*Publish when done* and its fields. Every row's name is in one column, a placeholder's rows too. Pictures
 are each workflow folder's `thumbnail.webp` (`GET /api/v1/workflows/<name>/thumbnail`, the
 client's `thumbnail(name)`), asked for in the background and kept for the session. A Qt
 without the WebP image plugin (Houdini's) asks for them as PNGs (`?format=png`, the client's
@@ -1074,13 +1076,13 @@ Houdini's panel as A placeholder; the panel remembers each input's choice and ro
   image (a Reference image) given a sequence or a movie, a **Frame** row picks First, Middle, Last
   or a number, sent after the path (`…/ref.%04d.exr middle`, decision 0296).
 - **A placeholder** names a publish, which the farm looks up when the job is submitted (decision
-  0295). Its rows, under the input:
+  0295). Its rows, in the input's section:
 
   | Row | What it is |
   |---|---|
-  | Context | Current: the session's shot or asset (`RDO_CURRENT_*`), greyed. Custom: a show, then an asset, a sequence or a shot from ShotGrid's lists, this input's own |
+  | Context | Current: the session's shot or asset (`RDO_CURRENT_*`), greyed, as it is each time the form is checked. Custom: a show, then an asset, a sequence or a shot from ShotGrid's lists, this input's own |
   | Type | the context's publish types, with how many publishes of each |
-  | one row per token | the type's naming template, as PlaceholderRdo has it (decision 0293): `{element}.{colorspace}.{distortion}.{variant}` for a plate. Each menu lists what the context has published, given the tokens before it, and a token that only one value fits is filled in. A token left empty is its default (`defVariant`), but the flow's mandatory ones. A type no flow names has one Publish menu |
+  | one row per token | the type's naming template, as PlaceholderRdo has it (decision 0293): `{element}.{colorspace}.{distortion}.{variant}` for a plate. Each menu lists what the context has published, given the tokens before it, and a token that only one value fits is filled in. A token left empty is its default (`defVariant`), but the flow's mandatory ones. A type no flow names has one Publish menu instead; before a Type is picked there is neither (also on Houdini's node) |
   | Version | Latest or Latest approved (each with the version it takes now), or a version, with its status and who published it |
   | Frame / Frames | an input of one image: First, Middle, Last or a number. The others: the frames to use, empty for all; a cache's start as the script's (Nuke) or the playbar's (Houdini) |
   | Only files named | part of a file's name, when the publish has several |
@@ -1467,7 +1469,10 @@ its image inputs as input arrows, and its result as its output (decision 0051).
 - **Its label** names its provider, then its workflow, then the picked version: *ComfyUI
   Local / ltx25_layout_render / v003 done*.
 - **Its header**, at the top of its AI Farm tab, is the workflow's picture on the left and its
-  name and description on the right, as in the panel (decision 0258). The node graph shows no
+  name and description on the right, as in the panel (decision 0258). Under it, the knobs are in
+  the panel's sections (decision 0302): each input's path under the input's name, the primary
+  first; *Settings*; *Publish*; then the buttons and *Result*. *Rebuild* puts a node made before
+  in this order. The node graph shows no
   picture on the node. Nuke reads pictures as files: each artist's copy is in
   `~/.nuke/comfyfarm_pictures/` (PNGs made from the farm's `thumbnail.webp`, asked for once a
   session). A node made before this loses its node-graph icon on *Refresh*, and gets the new

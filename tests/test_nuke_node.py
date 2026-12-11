@@ -513,6 +513,17 @@ class TheNode(Base):
         self.assertTrue(node.panel_open and node.selected)
         self.assertIn("comfyfarm_node.knob_changed", node["knobChanged"].value())
 
+    def test_a_section_for_each_input_then_settings_then_publish(self):
+        # As the panel and a Houdini node (decision 0302): the primary input first, though listed second.
+        node = self.m.create_node(LAYOUT, raw={}, job_name="", publish_on=False)
+        added = [n for n in json.loads(node["cf_knob_list"].value())
+                 if n.startswith(("cf_div_", "p_")) or n == "cf_job_name"]
+        self.assertEqual(added, ["cf_div_in_input", "p_input_path", "cf_div_in_reference", "p_reference_path",
+                                 "cf_div_params", "p_prompt", "p_steps", "p_cfg", "p_mode", "p_loop", "p_output_path",
+                                 "cf_job_name", "cf_div_publish", "cf_div_actions", "cf_div_versions"])
+        self.assertEqual([node[n].label for n in ("cf_div_in_input", "cf_div_in_reference", "cf_div_params",
+                                                  "cf_div_publish")], ["Layout *", "Reference", "Settings", "Publish"])
+
     def test_the_workflows_picture_on_the_node(self):
         self.farm.pictures_asked = []
         made = []

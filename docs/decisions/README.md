@@ -181,3 +181,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0299](0299-every-input-on-the-dashboard-is-a-path-or-a-placeholder.md) | Every input on the dashboard is a path or a placeholder | accepted |
 | [0300](0300-an-automates-inputs-the-version-that-fired-a-placeholder-or-a-path.md) | An Automate's inputs: the Version that fired, a placeholder or a path | accepted |
 | [0301](0301-an-exr-inputs-converted-frames-are-kept-beside-it.md) | An EXR input's converted frames are kept beside it | accepted |
+| [0302](0302-the-panel-and-the-nuke-node-in-sections-as-a-houdini-node.md) | The panel and the Nuke node in sections, as a Houdini node | accepted |

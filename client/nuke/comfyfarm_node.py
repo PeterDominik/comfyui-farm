@@ -502,8 +502,9 @@ def _publish_options(wf_name: str) -> dict:
 
 def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pub_values: dict | None,
                keep: dict | None = None, provider: str = "") -> None:
-    """The AI Farm tab, top to bottom: workflow, parameters, job name, publish, actions,
-    versions, status. keep: hidden state carried over by Rebuild."""
+    """The AI Farm tab, top to bottom: workflow, each input under its name, Settings (the other
+    parameters and the job name), Publish, actions, versions, status. keep: hidden state carried
+    over by Rebuild."""
     keep = keep or {}
     added = []
 
@@ -522,8 +523,17 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
     add(_hidden("cf_schema", json.dumps(wf)))
     add(_hidden("cf_jobs", keep.get("cf_jobs", "[]")))
     add(_hidden("cf_knob_list"))
-    add(_divider("cf_div_params", "Parameters"))
-    for spec in knob_specs(wf):
+    # As the panel's form and a Houdini node's folders (decision 0302): each input under its own name, the primary
+    # first, then Settings (the rest and the job's name), then Publish.
+    specs = {spec["param"]: spec for spec in knob_specs(wf)}
+    ins, rest = PanelModel.form_sections(wf)
+    for p in ins + [None] + rest:
+        if p is None:
+            add(_divider("cf_div_params", "Settings"))
+            continue
+        if p in ins:
+            add(_divider(f"cf_div_in_{p['name']}", (p.get("label") or p["name"]) + (" *" if p.get("required") else "")))
+        spec = specs[p["name"]]
         k = add(_make_param_knob(spec))
         k.setValue(knob_value(spec, values.get(spec["param"])))
     add(nuke.String_Knob("cf_job_name", "Job name", job_name or ""))

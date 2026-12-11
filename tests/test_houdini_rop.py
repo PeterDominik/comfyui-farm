@@ -1197,7 +1197,7 @@ class APublish(PublishBase):
         self.assertEqual({t.when[1] for t in rows.values()},
                          {'{ cf_input != "publish" }', '{ cf_input != "publish" } { cf_in_version != "manual" }',
                           '{ cf_input != "publish" } { cf_in_ctx != "custom" }',
-                          '{ cf_input != "publish" } { cf_in_flow != "" }'})
+                          '{ cf_input != "publish" } { cf_in_flow != "" } { cf_in_type == "" }'})
         self.assertEqual([n for n, t in rows.items() if "cf_in_ctx" in t.when[1]],
                          ["cf_in_show", "cf_in_kind", "cf_in_entity"])        # Custom's rows (decision 0290)
         self.assertEqual(node.parm("cf_in_ctx").evalAsString(), "current")   # the node's Context, as before
