@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import stat
 import threading
 import time
@@ -106,6 +107,8 @@ class ShotGrid:
         self._show_codes: dict[int, str] = {}           # project id -> show code, for Versions
         self._schemas: dict[str, tuple[float, dict]] = {}  # entity type -> its fields (schema_field_read)
         self._steps: tuple[float, list[dict]] | None = None   # the pipeline steps (the Automate tab)
+        self._published: dict[str, tuple[float, dict]] = {}   # show/kind/entity -> its published files (published())
+        self._entity_refs: dict[str, dict] = {}              # show/kind/entity -> its ShotGrid type and id
         self.query_options: dict[str, tuple[float, dict]] = {}   # show -> its query's filters (shotgrid.query)
         self._forced: dict[str, float] = {}
         self._down_until = 0.0
@@ -370,6 +373,67 @@ class ShotGrid:
         except Unavailable:
             return "unknown"
         return "neither"
+
+    # ---------------------------------------------------------------- published files (placeholders' menus)
+    def published(self, show: str, kind: str, name: str, refresh: bool = False) -> dict:
+        """What a shot, asset or sequence has published, for a placeholder's menus (decision 0293):
+        {"show", "kind", "entity", "sequence", "rows": [{type, name, version, status, at, by}], "fetched_at"}.
+        One find on the pipeline's published files (shotgrid.placeholders.entity, Rodeo's TankPublishedFile), as
+        the pipeline's own lookup makes it: the entity's, deleted and voided versions left out. A name with the
+        `_v<N>` a legacy publish ends with is read without it, as the pipeline reads it. Cached per entity
+        (placeholders.ttl). Unavailable / Refused as any request; NotFound when the show has no such entity."""
+        why = self.why()
+        if why:
+            raise Unavailable(why)
+        pc = self.cfg.placeholders
+        key = f"{show.strip().lower()}/{kind}/{name.strip().lower()}"
+        cached = self._published.get(key)
+        if self._fresh(cached, pc.ttl, "published:" + key, refresh):
+            return cached[1]
+        ref = self._entity_ref(show, kind, name, refresh)
+        fields = ["name", pc.type_field, "version_number", "sg_status_list", "created_at", pc.user_field]
+        filters = [["entity", "is", {"type": ref["type"], "id": ref["id"]}]]
+        if pc.hidden_statuses:
+            filters.append(["sg_status_list", "not_in", list(pc.hidden_statuses)])
+        found = self._ask("find", pc.entity, filters, fields) or []
+        rows = []
+        for r in found:
+            kind_of = r.get(pc.type_field) or (r.get("tank_type") or {}).get("name")
+            if not (r.get("name") and kind_of and isinstance(r.get("version_number"), int)):
+                continue
+            at = r.get("created_at")
+            rows.append({"type": str(kind_of), "name": re.sub(r"_v\d+$", "", str(r["name"])),
+                         "version": int(r["version_number"]), "status": str(r.get("sg_status_list") or ""),
+                         "at": at.isoformat() if hasattr(at, "isoformat") else (str(at) if at else None),
+                         "by": str(r.get(pc.user_field) or "") or None})
+        rows.sort(key=lambda r: (r["type"].lower(), r["name"].lower(), r["version"]))
+        out = {"show": ref["show"], "kind": kind, "entity": ref["code"], "sequence": ref.get("sequence"),
+               "rows": rows, "fetched_at": time.time()}
+        self._published[key] = (out["fetched_at"], out)
+        return out
+
+    def _entity_ref(self, show: str, kind: str, name: str, refresh: bool = False) -> dict:
+        """{type, id, code, show[, sequence]} of a show's shot, asset or sequence, by its code; kept once found."""
+        key = f"{show.strip().lower()}/{kind}/{name.strip().lower()}"
+        if key in self._entity_refs and not refresh:
+            return self._entity_refs[key]
+        project = self._project(show, refresh)
+        if project is None:
+            raise Unavailable(self.why()) if self.why() else NotFound(f"{show} isn't one of the active shows in "
+                                                                       f"ShotGrid.")
+        entity = {"shot": "Shot", "asset": "Asset", "sequence": "Sequence"}[kind]
+        fields = ["code", "sg_sequence"] if entity == "Shot" else ["code"]
+        row = self._ask("find_one", entity, [["project", "is", {"type": "Project", "id": project["id"]}],
+                                             ["code", "is", name.strip()]], fields)
+        if not row:
+            raise NotFound(f"There's no {kind} {name} in {project['code']} in ShotGrid.")
+        ref = {"type": entity, "id": row["id"], "code": str(row.get("code") or name), "show": project["code"]}
+        if entity == "Shot":
+            ref["sequence"] = (row.get("sg_sequence") or {}).get("name") or ref["code"].rpartition("_")[0] or None
+        elif entity == "Sequence":
+            ref["sequence"] = ref["code"]
+        self._entity_refs[key] = ref
+        return ref
 
     # ---------------------------------------------------------------- Versions (job inputs)
     def version(self, vid: int) -> dict:
