@@ -15,6 +15,8 @@ need made unimportable:
   manager, the agent, a runner nor the web stack: what it needs comes in a context.
 - the API runner (runners/api, the gateway's) needs nothing of ComfyUI: the gateway has no
   ComfyUI and no GPU, and its adapters speak to outside providers with httpx alone.
+- the placeholder's lookup (comfyfarm/publish/resolver.py) is copied into the farm's graphs and
+  runs in a show's Python: the standard library only, and nothing of the farm.
 - the geometry adapters (comfyfarm/adapters) serve an artifact handler, so their farm half
   needs neither side of the farm; their scripts run in the `geo` environment with `python -I`
   and import nothing of the farm.
@@ -167,6 +169,19 @@ class LayoutTests(unittest.TestCase):
         stdlib = set(sys.stdlib_module_names) | {"__future__"}
         self.assertEqual(sorted(imported - stdlib), [])
         self.assertFalse(any(isinstance(n, ast.ImportFrom) and n.level for n in ast.walk(tree)))
+
+    def test_the_resolver_needs_only_the_standard_library(self):
+        """comfyfarm/publish/resolver.py is copied into the farm's graphs (decision 0292) and runs in a show's
+        Python: the standard library, and the pipeline's own packages inside the class that calls them."""
+        tree = ast.parse((REPO / "comfyfarm/publish/resolver.py").read_text(encoding="utf-8"))
+        imported = {(n.module or "").split(".")[0] if isinstance(n, ast.ImportFrom) else a.name.split(".")[0]
+                    for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+                    for a in (n.names if isinstance(n, ast.Import) else [n])}
+        allowed = set(sys.stdlib_module_names) | {"__future__", "pipes", "rdo_context", "rdo_publish_pipeline"}
+        self.assertEqual(sorted(imported - allowed), [])
+        self.assertFalse(any(isinstance(n, ast.ImportFrom) and n.level for n in ast.walk(tree)))
+        top = {a.name.split(".")[0] for n in tree.body if isinstance(n, ast.Import) for a in n.names}
+        self.assertFalse(top & {"rdo_context", "rdo_publish_pipeline"}, "the pipeline is imported as it is asked")
 
     def test_adapters_need_neither_side_of_the_farm(self):
         """Decision 0269: an artifact handler runs them on the agent, and the manager imports the
