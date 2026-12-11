@@ -175,3 +175,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0293](0293-a-placeholders-menus-from-the-pipelines-published-files.md) | A placeholder's menus come from the pipeline's published files | accepted |
 | [0294](0294-depth-anything-3-on-several-plates-at-once.md) | Depth Anything 3 on several plates at once | accepted |
 | [0295](0295-the-manager-looks-a-placeholder-up-at-submit.md) | The manager looks a placeholder up at submit | accepted |
+| [0296](0296-a-paths-frame-named-by-where-it-is.md) | A path's frame named by where it is | accepted |

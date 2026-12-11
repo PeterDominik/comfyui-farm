@@ -787,7 +787,7 @@ class Farm:
                 continue
             label = wf.params[port.name].label or port.name
             path, first, _ = P.parse_input(raw)
-            if port.match and first is None and main.first is not None:
+            if port.match and first is None and main.first is not None and not I.frame_word(raw)[1]:
                 raw = f"{path} {main.first}" + (f"-{main.last}" if main.last != main.first else "")
             try:
                 seq = I.resolve_input(raw, pc, self.cfg.convert, show=show, shot=shot, ocio=self.cfg.ocio,

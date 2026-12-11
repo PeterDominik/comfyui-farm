@@ -27,7 +27,12 @@ from .tools import require_tool
 __all__ = ["Sequence", "MOVIE_EXTENSIONS", "TEXTURE_EXTENSIONS", "resolve_sequence", "loaded_names", "texture_numbers",
            "folder_input", "texture_input", "resolve_movie", "has_slate", "scaled_text", "resolve_input", "work_sizes",
            "batch_sequence", "frame_numbers", "load_path", "load_file", "one_image", "frame_limit", "clip",
-           "summary"]
+           "summary", "FRAME_WORDS", "frame_word"]
+
+# A sequence's or a movie's frame named by where it is, after the path, for an input that takes one image
+# (decision 0296): the forms' Frame menu, First, Middle or Last, as a placeholder's (comfyfarm.publish.resolver).
+FRAME_WORDS = ("first", "middle", "last")
+_FRAME_WORD_RE = re.compile(r"^(?P<path>.*?\S)\s+(?P<word>first|middle|last)\s*$", re.IGNORECASE)
 
 
 @dataclass
@@ -416,6 +421,15 @@ def resolve_input(raw: str, pc: PathsConfig, cc: ConvertConfig, show: str | None
     to show what will happen and doesn't read hundreds of headers per keystroke."""
     if not raw or not raw.strip():
         raise SequenceError("No input sequence given.")
+    given, word = frame_word(raw)
+    if word:
+        # The frames there are first, then the one the word names: a second look at the same files.
+        whole = resolve_input(given, pc, cc, show, shot, texture, ocio, work_resolution, preview, listing)
+        numbers = frame_numbers(whole)
+        if not numbers or len(numbers) == 1:
+            return whole                      # a still, or one frame already: that image
+        number = numbers[{"first": 0, "middle": (len(numbers) - 1) // 2, "last": -1}[word]]
+        raw = f"{parse_input(whole.raw)[0]} {number}"     # the files' own pattern: a folder given is its sequence
     path, _, _ = parse_input(raw)
     if os.path.splitext(path)[1].lower() in MOVIE_EXTENSIONS:
         if texture:
@@ -457,6 +471,16 @@ def resolve_input(raw: str, pc: PathsConfig, cc: ConvertConfig, show: str | None
                            "png_compression": cc.exr.png_compression, "work_resolution": limit,
                            "scaled": scaled, "notes": []}
     return seq
+
+
+def frame_word(raw: str) -> tuple[str, str | None]:
+    """'<path> middle' -> ('<path>', 'middle'): the frame named by where it is in the sequence or movie (or in the
+    range given before it), for an input that takes one image (decision 0296). Anything else: (raw, None). The
+    middle frame is the one halfway, the earlier of two, as a placeholder's Middle (comfyfarm.publish.resolver)."""
+    m = _FRAME_WORD_RE.match(raw or "")
+    if not m:
+        return raw, None
+    return m.group("path"), m.group("word").lower()
 
 
 def work_sizes(seq: Sequence, names: list[str], limit: int | None) -> list[tuple[int, int] | None]:
@@ -544,7 +568,7 @@ def one_image(seq: Sequence, pc: PathsConfig, who: str = "This workflow") -> Non
     else:
         has, example = " (a sequence)", 1001
     raise SequenceError(f"{who} takes one image, and {shown} gives more{has}. Put the frame to use after "
-                        f"it, e.g. {shown} {example}.")
+                        f"it, e.g. {shown} {example}, or first, middle or last.")
 
 
 def frame_limit(seq: Sequence, most: int | None) -> None:

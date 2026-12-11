@@ -50,7 +50,9 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
   convention: `acescg_map1_noTile_defState_color01.1001.0000.exr`. See *Texture workflows*.
 - **One-image workflows.** `wan22_i2i` reworks one image with Wan 2.2 (image to image,
   steered by a prompt). It takes a still, or one frame of a sequence or movie, named after
-  the path (`…/plate.%04d.exr 1050`); the result is numbered like that frame.
+  the path (`…/plate.%04d.exr 1050`), or by where it is: `first`, `middle` or `last`
+  (`…/plate.%04d.exr middle`, of the whole sequence or of a range before it, `… 1001-1100 last`);
+  the result is numbered like that frame.
 - **Several inputs.** `ltx25_layout_render` renders a layout sequence with LTX 2.5's
   layout-to-render IC-LoRA, taking its look from a reference frame and a prompt.
 - **One subject, named by a word.** `sam3_ltx_alpha` mattes the subject an artist names
@@ -1454,7 +1456,7 @@ and `show` / `shot` overrides for inputs outside the publish layout.
 
 | Param | Default | Notes |
 |---|---|---|
-| `input` | required | One image: a file, or a sequence or movie with the frame after it (`…/plate.%04d.exr 1050`; a movie's frames are numbered from its timecode). A sequence or movie without its frame is refused, saying which frames it has. Used at its own size |
+| `input` | required | One image: a file, or a sequence or movie with the frame after it (`…/plate.%04d.exr 1050`, or `first`, `middle`, `last`; a movie's frames are numbered from its timecode). A sequence or movie without its frame is refused, saying which frames it has. Used at its own size |
 | `prompt` | empty | What the image should become. Empty runs with the negative prompt only |
 | `steps` | 12 | 1–100 |
 | `cfg` | 3 | 0–30 |

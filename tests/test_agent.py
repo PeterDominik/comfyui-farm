@@ -36,6 +36,7 @@ from comfyfarm import adapters
 from comfyfarm.comfyenv import spec as ES
 from comfyfarm.config import AgentConfig, Config
 from comfyfarm.fileio import farmnodes
+from comfyfarm.fileio import inputs as I
 from comfyfarm.fileio import wire as W
 from comfyfarm.fileio.errors import SequenceError
 from comfyfarm.fileio.media import read_movie_info
@@ -1393,12 +1394,30 @@ class AgentTests(unittest.TestCase):
             with self.assertRaises(SequenceError) as e:
                 self.farm.plan("wan22_i2i", {"input": given})
             self.assertIn(f"This workflow takes one image, and {shown} gives more (a sequence of", str(e.exception))
-            self.assertIn(f"Put the frame to use after it, e.g. {shown} 1001.", str(e.exception))
+            self.assertIn(f"Put the frame to use after it, e.g. {shown} 1001, or first, middle or last.",
+                          str(e.exception))
         with self.assertRaisesRegex(SequenceError, r"Missing frames .*1004"):
             self.farm.plan("wan22_i2i", {"input": f"{SEQ} 1004"})
         Path(self.root, "shows/xyz/.published/abc/abc_0010/render.comp/pre/v1/main/hi/photo.png").write_bytes(b"x")
         plan = self.farm.plan("wan22_i2i", {"input": shown.rpartition("/")[0] + "/photo.png"})   # a still: as it is
         self.assertEqual((plan["seq"].frame_count, plan["first_file"].endswith(".0001.png")), (1, True))
+
+    def test_one_image_named_by_where_it_is(self):
+        # The forms' Frame menu (decision 0296): first, middle or last of the sequence, or of the range before it.
+        for given, frame in ((f"{SEQ} first", 1001), (f"{SEQ} middle", 1002), (f"{SEQ} last", 1003),
+                             (f"{SEQ}  Middle ", 1002), (f"{SEQ} 1002-1003 middle", 1002),
+                             (f"{SEQ} 1002-1003 last", 1003), (f"{SEQ.rpartition('/')[0]} last", 1003)):
+            plan = self.farm.plan("wan22_i2i", {"input": given})
+            self.assertEqual((plan["seq"].first, plan["seq"].last, plan["seq"].frame_count), (frame, frame, 1), given)
+        plan = self.farm.plan("wan22_i2i", {"input": f"{EXR} middle"})          # converted: that frame alone
+        self.assertEqual((plan["seq"].convert["first"], plan["seq"].convert["last"]), (1002, 1002))
+        Path(self.root, "shows/xyz/.published/abc/abc_0010/render.comp/pre/v1/main/hi/photo.png").write_bytes(b"x")
+        plan = self.farm.plan("wan22_i2i", {"input": SEQ.rpartition("/")[0] + "/photo.png last"})  # a still: itself
+        self.assertEqual(plan["seq"].frame_count, 1)
+        with self.assertRaisesRegex(SequenceError, r"Missing frames .*1004"):
+            self.farm.plan("wan22_i2i", {"input": f"{SEQ} 1003-1004 first"})
+        self.assertEqual(I.frame_word(f"{SEQ} 1001"), (f"{SEQ} 1001", None))
+        self.assertEqual(I.frame_word(f"{SEQ} LAST"), (SEQ, "last"))
 
     # ------------------------------------------------------------ several inputs
     def plate_matte(self):
@@ -1550,6 +1569,8 @@ class AgentTests(unittest.TestCase):
             self.farm.plan("plate_matte", {"plate": f"{SEQ} 1001-1003", "reference": SEQ})
         plan = self.farm.plan("plate_matte", {"plate": f"{SEQ} 1002", "reference": f"{SEQ} 1001"})
         self.assertEqual(self.farm.plan_summary(plan)["inputs"]["reference"]["first"], 1001)
+        plan = self.farm.plan("plate_matte", {"plate": f"{SEQ} 1001-1003", "reference": f"{SEQ} last"})
+        self.assertEqual(self.farm.plan_summary(plan)["inputs"]["reference"]["first"], 1003)
         self.assertIsNone(self.farm.plan_summary(plan)["inputs"]["matte"])
 
     # ------------------------------------------------------------ farm nodes after a pull
