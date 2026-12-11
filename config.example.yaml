@@ -237,12 +237,14 @@ convert:
     wait_minutes: 120      # no word from the graph by then: the job goes to a GPU
     workers: 2             # graphs dispatched at once
     # How the graph's lanes run on a blade (told to them with the job's frames): rez packages that give them
-    # Python 3 and oiiotool (empty: the blade's own on its PATH), oiiotool at once per lane, and where blades find
-    # a copy of the repo's ocio/ folder (the frames' cache key is that config's contents).
+    # Python 3.10 or newer and oiiotool (empty: the blade's own on its PATH), oiiotool at once per lane, its command
+    # when it isn't the one on the PATH, and where blades find a copy of the repo's ocio/ folder (the frames' cache
+    # key is that config's contents).
     packages: []
     rez: /rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez
     python: python3
     frame_workers: 4
+    oiiotool: null
     repo: /rdo/bank/comfy_farm
   movie:
     default_start: 1001    # when a movie has no timecode (first frame used after any slate)

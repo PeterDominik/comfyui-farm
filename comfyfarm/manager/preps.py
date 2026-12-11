@@ -252,9 +252,10 @@ class Preps:
                   for p, m, c in _inputs(job.get("info") or {}, self._main(job)) if p in (rec.get("inputs") or {})]
         pc = self.cfg.convert.prep
         run = {"packages": list(pc.packages), "rez": pc.rez, "python": pc.python, "frame_workers": pc.frame_workers,
-               "repo": pc.repo}
-        return W.portable({"ok": True, "job": job["id"], "held": held, "state": rec["state"],
-                           "status": job["status"], "inputs": inputs, "run": run}, self._view())
+               "repo": pc.repo, "tools": {"oiiotool": pc.oiiotool} if pc.oiiotool else {}}
+        # `run` is the blades' own settings, as config.yaml says them: never one of the manager's paths.
+        return {"ok": True, "job": job["id"], "held": held, "state": rec["state"], "status": job["status"],
+                "inputs": W.portable(inputs, self._view()), "run": run}
 
     def _view(self) -> W.View:
         """The manager's paths, as the desk ports a job for an agent."""
