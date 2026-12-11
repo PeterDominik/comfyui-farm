@@ -134,9 +134,8 @@ def _listdir(d: str) -> list[str]:
         raise ConvertError(f"Can't open {d}: {e}")
 
 
-async def convert_exr(c: dict, cc: ConvertConfig, progress) -> list[str]:
-    """Returns warnings for the job: the conversion cache's, when the frames couldn't be kept."""
-    oiiotool = require_tool(cc, "oiiotool")
+def exr_frames(c: dict) -> tuple[dict[int, str], list[int]]:
+    """An EXR conversion's frames: ({frame: its file's name}, the frames in order). ConvertError when some are gone."""
     names = _listdir(c["src_dir"])
     rx = _pattern_regex(c["src_pattern"])
     by_frame = {int(m.group(1)): n for n, m in ((n, rx.match(n)) for n in names) if m} if rx \
@@ -145,6 +144,13 @@ async def convert_exr(c: dict, cc: ConvertConfig, progress) -> list[str]:
     missing = [f for f in frames if f not in by_frame]
     if missing:
         raise ConvertError(f"Frames disappeared since submitting: {missing[:10]}")
+    return by_frame, frames
+
+
+async def convert_exr(c: dict, cc: ConvertConfig, progress) -> list[str]:
+    """Returns warnings for the job: the conversion cache's, when the frames couldn't be kept."""
+    oiiotool = require_tool(cc, "oiiotool")
+    by_frame, frames = exr_frames(c)
     todo, cache, notes = frames, None, []
     if K.wanted(c):
         try:
@@ -231,4 +237,4 @@ async def convert(seq_info: dict, cc: ConvertConfig, progress) -> list[str]:
 
 
 __all__ = ["ConvertError", "png_compression_args", "resize_args", "exr_command", "image_command",
-           "convert_exr", "convert_image", "convert_movie", "convert"]
+           "exr_frames", "convert_exr", "convert_image", "convert_movie", "convert"]

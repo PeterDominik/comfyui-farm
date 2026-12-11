@@ -127,6 +127,17 @@ CREATE TABLE IF NOT EXISTS publishes (
     finished_at REAL
 );
 CREATE INDEX IF NOT EXISTS publishes_job ON publishes(job_id, created_at);
+CREATE TABLE IF NOT EXISTS preps (            -- a job's inputs converted on Tractor before a GPU takes it (0304)
+    job_id TEXT PRIMARY KEY,
+    state TEXT NOT NULL,        -- waiting (for its graph to be dispatched), dispatched, done, failed, cancelled
+    frames INTEGER,             -- to convert, as planned at submit
+    inputs TEXT,                -- JSON: {param: frames to convert}
+    command TEXT,
+    output TEXT,                -- dispatchGraph's
+    tractor_id TEXT, title TEXT, error TEXT,
+    kept INTEGER,               -- frames the graph said it kept
+    created_at REAL NOT NULL, dispatched_at REAL, finished_at REAL
+);
 CREATE TABLE IF NOT EXISTS job_events (      -- a job's timeline: what happened to it, and when
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id TEXT NOT NULL,
@@ -274,6 +285,8 @@ class JobStore:
                 self._db.execute("ALTER TABLE jobs ADD COLUMN lease_until REAL")
             if "gpu" not in have:           # the GPU type of the machine it was given to, for its metrics
                 self._db.execute("ALTER TABLE jobs ADD COLUMN gpu TEXT")
+            if "waits_for" not in have:     # queued, but no machine takes it yet: "prep", its graph (0304)
+                self._db.execute("ALTER TABLE jobs ADD COLUMN waits_for TEXT")
             if "kind" not in {r[1] for r in self._db.execute("PRAGMA table_info(publishes)")}:   # 0242
                 self._db.execute("ALTER TABLE publishes ADD COLUMN kind TEXT")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
@@ -859,7 +872,8 @@ class JobStore:
         can't hog the GPU), then the set (or job) with the fewest (so a big set lets other
         jobs in between its batches, the same artist's too), then age."""
         rows = self._q("SELECT *, json_extract(info, '$.class') = 'batch' AS is_batch FROM jobs "
-                       "WHERE status='queued' AND kind != 'set' ORDER BY created_at ASC, rowid ASC")
+                       "WHERE status='queued' AND kind != 'set' AND waits_for IS NULL "
+                       "ORDER BY created_at ASC, rowid ASC")
         busy = self._q("SELECT user, COALESCE(parent_id, id) AS grp FROM jobs "
                        "WHERE status IN ('preparing','dispatched','running') AND kind != 'set'")
         users, groups = Counter(r["user"] for r in busy), Counter(r["grp"] for r in busy)
@@ -1034,6 +1048,81 @@ class JobStore:
         rows = self._q("SELECT * FROM jobs WHERE status='done' AND json_extract(info, '$.publish_request') IS NOT NULL "
                        "AND NOT EXISTS (SELECT 1 FROM publishes p WHERE p.job_id = jobs.id) ORDER BY finished_at")
         return [self._row(r) for r in rows]
+
+    # ---------------------------------------------------------------- preps (decision 0304)
+    def insert_prep(self, rec: dict) -> dict:
+        rec = dict(rec, inputs=json.dumps(rec.get("inputs") or {}))
+        with self._lock:
+            self._db.execute(f"INSERT OR REPLACE INTO preps ({','.join(rec)}) VALUES ({','.join('?' * len(rec))})",
+                             tuple(rec.values()))
+        return self.prep(rec["job_id"])
+
+    def update_prep(self, job_id: str, only_from: tuple | None = None, **fields) -> dict | None:
+        """`only_from`: only while its state is one of these (the graph may answer before its dispatch is noted)."""
+        if "inputs" in fields:
+            fields["inputs"] = json.dumps(fields["inputs"] or {})
+        where, args = "job_id=?", [job_id]
+        if only_from:
+            where += f" AND state IN ({','.join('?' * len(only_from))})"
+            args += list(only_from)
+        with self._lock:
+            self._db.execute(f"UPDATE preps SET {', '.join(f'{k}=?' for k in fields)} WHERE {where}",
+                             (*fields.values(), *args))
+        return self.prep(job_id)
+
+    @staticmethod
+    def _prep_row(r) -> dict:
+        d = dict(r)
+        d["inputs"] = json.loads(d.get("inputs") or "{}")
+        return d
+
+    def prep(self, job_id: str) -> dict | None:
+        rows = self._q("SELECT * FROM preps WHERE job_id=?", (job_id,))
+        return self._prep_row(rows[0]) if rows else None
+
+    def preps_for(self, job_ids: list[str]) -> dict[str, dict]:
+        """Each job's prep, for job lists."""
+        out = {}
+        for i in range(0, len(job_ids), 500):
+            part = job_ids[i:i + 500]
+            for r in self._q(f"SELECT * FROM preps WHERE job_id IN ({','.join('?' * len(part))})", tuple(part)):
+                out[r["job_id"]] = self._prep_row(r)
+        return out
+
+    def preps_open(self) -> list[dict]:
+        """Preps not over yet: waiting, dispatching or dispatched."""
+        return [self._prep_row(r) for r in self._q("SELECT * FROM preps WHERE state IN "
+                                                   "('waiting', 'dispatching', 'dispatched')")]
+
+    def held_for_prep(self) -> list[dict]:
+        """Queued jobs that wait for their prep graph, oldest first, each with its prep (None: none recorded)."""
+        rows = self._q("SELECT * FROM jobs WHERE status='queued' AND waits_for='prep' ORDER BY created_at")
+        jobs = [self._row(r) for r in rows]
+        preps = self.preps_for([j["id"] for j in jobs])
+        return [dict(j, prep=preps.get(j["id"])) for j in jobs]
+
+    def hold(self, job_id: str, stage: str) -> dict | None:
+        """A queued job's step while it waits for its prep graph: its stage, and a line in its timeline."""
+        with self._lock:
+            n = self._db.execute("UPDATE jobs SET stage=? WHERE id=? AND status='queued' AND waits_for IS NOT NULL",
+                                 (stage, job_id)).rowcount
+            if n:
+                self._event(job_id, "stage", "queued", stage=stage_label(stage))
+        return self.get(job_id)
+
+    def release(self, job_id: str, warning: str | None = None) -> dict | None:
+        """A job held for its prep graph joins the queue, with why when its graph didn't do its part. None if it
+        wasn't held (any more): cancelled, or released already."""
+        with self._lock:
+            row = self._db.execute("SELECT warnings FROM jobs WHERE id=? AND status='queued' AND waits_for IS NOT NULL",
+                                   (job_id,)).fetchone()
+            if row is None:
+                return None
+            warnings = json.loads(row["warnings"] or "[]") + ([warning] if warning else [])
+            self._db.execute("UPDATE jobs SET waits_for=NULL, stage='queued', warnings=? WHERE id=?",
+                             (json.dumps(warnings), job_id))
+            self._event(job_id, "stage", "queued", stage="queued", reason=warning)
+        return self.get(job_id)
 
     # ---------------------------------------------------------------- stats
     def run_stats(self) -> dict[tuple[str, str], dict]:

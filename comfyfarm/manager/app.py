@@ -146,6 +146,13 @@ class PlaceholderLookup(BaseModel):
     refresh: bool = False     # look it up again rather than take what was found in the last seconds
 
 
+class PrepReport(BaseModel):
+    """The prep graph's word on a job's frames (decision 0304)."""
+    ok: bool                  # its frames are kept in the conversion cache; false: it failed, `why`
+    kept: int | None = Field(None, ge=0)        # frames it kept
+    why: str | None = Field(None, max_length=4000)
+
+
 class TemplateSave(BaseModel):
     text: str                 # the whole Nuke script
     user: str | None = None   # ignored when API keys are configured
@@ -507,6 +514,18 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         job = _job_or_404(job_id)
         _may_touch(ident, job)
         return await farm.cancel(job["id"])
+
+    @app.get("/api/v1/jobs/{job_id}/prep")
+    def job_prep(job_id: str, ident: Identity = Depends(identity)):
+        """What the prep graph converts for a job (decision 0304): each EXR input's conversion, as an agent gets it,
+        and whether the job is still held for it. Plain `def`: read from the database."""
+        return farm.preps.work(_job_or_404(job_id)["id"])
+
+    @app.post("/api/v1/jobs/{job_id}/prep")
+    def job_prep_report(job_id: str, req: PrepReport, ident: Identity = Depends(identity)):
+        """The prep graph's word: the job's frames are kept (or it failed), so the job joins the queue. It runs
+        nothing and moves nothing: at worst a job goes to a GPU early and converts what isn't kept."""
+        return farm.preps.report(_job_or_404(job_id)["id"], req.ok, kept=req.kept, why=req.why)
 
     @app.post("/api/v1/jobs/{job_id}/retry", status_code=201)
     def retry_job(job_id: str, confirm_cost: float | None = None, ident: Identity = Depends(identity)):

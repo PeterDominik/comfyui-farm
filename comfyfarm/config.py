@@ -131,6 +131,35 @@ class ConvertCacheConfig(BaseModel):
     png_compression: int | None = Field(None, ge=0, le=9)
 
 
+# Rodeo's rez launcher, which publishing, the lookup and the prep graph run through.
+_LAUNCHER = "/rdo/rodeo/setup/rdo_rez_launcher/current"
+# rez itself: in a terminal `rez` is an alias for this, which a script's shell doesn't expand.
+_REZ = "/rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez"
+
+
+class PrepConfig(BaseModel):
+    """The prep graph (decision 0304), set in the manager's config.yaml: an EXR input of more than `over` frames is
+    converted on Tractor's blades, into the conversion cache, before its job reaches a GPU. The job is queued at submit
+    and held until the graph says its frames are kept; the GPU machine then copies them instead of converting. Off
+    until enabled, and only with convert.cache.enabled: the cache is where the blades leave the frames."""
+    enabled: bool = False
+    over: int = Field(50, ge=0)         # frames to convert; a shorter input goes straight to a GPU (Peter, 9 December)
+    graph: str = "comfyfarm_prep"       # graphs/comfyfarm_prep, copied to the bank as the other graphs
+    # A clean login shell: the pipeline's environment, not the farm's. {home} {user}
+    shell: list[str] = Field(default_factory=lambda: ["env", "-i", "HOME={home}", "USER={user}", "LOGNAME={user}",
+                                                      "/bin/bash", "-lc"])
+    # {graph} {show} {job} (the farm's job id) {user} {frames} (how many to convert) {description}, each shell-quoted.
+    # The graph asks the farm for the job's frames (GET /api/v1/jobs/{job}/prep) and says when they are kept.
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_LAUNCHER}/rdo_rez_launcher.bash -a graph "
+                    f"-c dispatchGraph {{graph}} --job {{job}} --description {{description}} --owner {{user}}")
+    job_id_pattern: str = r"#ID:\s*(\d+)"    # the Tractor job in dispatchGraph's output
+    timeout: float = 300.0              # seconds dispatchGraph may take
+    # A job whose graph hasn't said its frames are kept after this long goes to a GPU, which converts what isn't
+    # kept: a graph that died, or a Tractor queue that is full, never holds a job for ever.
+    wait_minutes: float = Field(120.0, gt=0)
+    workers: int = 2                    # graphs dispatched at once
+
+
 class ConvertConfig(BaseModel):
     """EXR sequences and movies are converted to PNG frames on the worker that runs the
     job, before the workflow runs, so one ComfyUI graph handles every input format."""
@@ -144,6 +173,7 @@ class ConvertConfig(BaseModel):
     exr: ExrConvertConfig = Field(default_factory=ExrConvertConfig)
     movie: MovieConvertConfig = Field(default_factory=MovieConvertConfig)
     cache: ConvertCacheConfig = Field(default_factory=ConvertCacheConfig)   # the manager's: it marks the inputs
+    prep: PrepConfig = Field(default_factory=PrepConfig)                   # the manager's: long inputs on Tractor
 
 
 class TexturesConfig(BaseModel):
@@ -271,9 +301,6 @@ class ShareConfig(BaseModel):
 PUBLISH_STEPS = ["ai", "ani", "bmm", "cfx", "cmm", "comp", "crw", "env", "flo", "fx", "hair", "lay", "lig", "lin", "md",
                  "mcp", "mod", "mp", "mptd", "paint", "pnt", "prep", "pre", "pub", "qcenv", "rig", "roto", "std",
                  "shd", "tex", "uv"]
-_LAUNCHER = "/rdo/rodeo/setup/rdo_rez_launcher/current"
-# rez itself: in a terminal `rez` is an alias for this, which a script's shell doesn't expand.
-_REZ = "/rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez"
 
 
 class PreviewConfig(BaseModel):

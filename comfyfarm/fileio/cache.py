@@ -72,28 +72,39 @@ class Cache:
         self.stamps: dict[int, int] = {}            # frame -> its EXR's modification time, read before converting
         self.token = uuid.uuid4().hex[:8]           # the job's own name for a frame being written
 
+    def _kept(self, f: int, by_frame: dict[int, str]) -> bool:
+        """Whether the cache holds frame f as its EXR is now. Notes the EXR's time, which keep() gives the frame."""
+        try:
+            stamp = os.stat(self.c["src_dir"] + by_frame[f]).st_mtime_ns
+        except OSError:
+            return False                            # converting it says what is wrong with it
+        self.stamps[f] = stamp
+        try:
+            st = os.stat(self.folder + self.c["dst_pattern"] % f)
+        except OSError:
+            return False
+        return st.st_size > 0 and abs(st.st_mtime_ns - stamp) < SAME_TIME_NS
+
     def fetch(self, by_frame: dict[int, str], frames: list[int]) -> tuple[list[int], list[int]]:
         """(the frames to convert, the frames copied from the cache). A kept frame is used when its time is its
         EXR's; one that can't be read is converted."""
         todo, got = [], []
         for f in frames:
             name = self.c["dst_pattern"] % f
-            try:
-                stamp = os.stat(self.c["src_dir"] + by_frame[f]).st_mtime_ns
-            except OSError:
-                todo.append(f)                      # converting it says what is wrong with it
-                continue
-            self.stamps[f] = stamp
-            try:
-                st = os.stat(self.folder + name)
-                if st.st_size > 0 and abs(st.st_mtime_ns - stamp) < SAME_TIME_NS:
+            if self._kept(f, by_frame):
+                try:
                     shutil.copyfile(self.folder + name, self.c["dst_dir"] + name)
                     got.append(f)
                     continue
-            except OSError:
-                pass
+                except OSError:
+                    pass
             todo.append(f)
         return todo, got
+
+    def missing(self, by_frame: dict[int, str], frames: list[int]) -> list[int]:
+        """The frames the cache doesn't hold as their EXRs are now: what a job would convert. Reads only: the
+        manager asks before it sends a job's frames to the prep graph (decision 0304)."""
+        return [f for f in frames if not self._kept(f, by_frame)]
 
     def keep(self, frames: list[int]) -> str | None:
         """Copy these converted frames from the job's folder into the cache, each with its EXR's time. None when
