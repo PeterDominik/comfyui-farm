@@ -952,8 +952,7 @@ def set_tokens(node, slot: dict, values: dict | None = None) -> dict:
     no flow names, or a Houdini without the pipeline, has none: its Publish field is the name. A node made before
     has no rows for it and is left as it is. Returns the flow ({} without one)."""
     pre = slot["pre"]
-    holder = node.parm(pre + FLOW)
-    if holder is None:
+    if node.parm(pre + FLOW) is None:
         return {}
     kind_ = _eval(node, pre + "type")
     old = _flow(node, slot)
@@ -965,18 +964,24 @@ def set_tokens(node, slot: dict, values: dict | None = None) -> dict:
             flow = pipeline().flow(kind_)
         except Exception:  # noqa: BLE001  no pipeline here: the Publish field
             flow = None
-    keep = {t: _eval(node, pre + TOKEN + t) for t in old.get("tokens") or []}
+    new = (flow or {}).get("tokens") or []
+    # The rows the node has: the old flow's, and the new one's too. A node that lost its flow to the bug below has
+    # rows and no flow: picking its Type again makes them anew instead of adding a second row of the same name.
+    had = [t for t in dict.fromkeys((old.get("tokens") or []) + new) if node.parm(pre + TOKEN + t) is not None]
+    keep = {t: _eval(node, pre + TOKEN + t) for t in had}
     keep.update(values or {})
     hou = H._hou()
     group = node.parmTemplateGroup()
-    for t in old.get("tokens") or []:
+    for t in had:
         if group.find(pre + TOKEN + t) is not None:
             group.remove(pre + TOKEN + t)
-    for t in reversed((flow or {}).get("tokens") or []):
+    for t in reversed(new):
         group.insertAfter(pre + "type", _token_row(hou, slot, t, t in flow.get("mandatory", [])))
     node.setParmTemplateGroup(group)
-    holder.set(json.dumps(flow) if flow else "")
-    for t in (flow or {}).get("tokens") or []:
+    # Every parm is fetched again: a hou.Parm fetched before setParmTemplateGroup isn't the node's parm after it.
+    # Setting one kept from before left the flow empty on Rodeo's Houdini, and with it the token menus.
+    node.parm(pre + FLOW).set(json.dumps(flow) if flow else "")
+    for t in new:
         node.parm(pre + TOKEN + t).set(keep.get(t) or "")
     return flow or {}
 
