@@ -595,6 +595,53 @@ def _source(ref, published, where, how=None, kind=None):
     return source
 
 
+# ------------------------------------------------------------------ an Automate's inputs (decision 0300)
+# Daiquiri's graph (comfyfarm_trigger) runs an Automate when a Version's status changes. Each of the workflow's inputs
+# is the Version that fired it, a placeholder or a path. Both readings are here, once: the graph runs them, and the
+# manager's Try on a Version runs the same to show what the graph will do.
+FIRED = re.compile(r"^fired(?:\s+(first|middle|last|-?\d+))?$")       # the Version that fired, then its frame
+CONTEXT_KEYS = ("project", "sequence", "shot", "asset")
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")                     # a show's, a sequence's, a shot's or an asset's
+
+
+def fired(text, link):
+    """An Automate's input that is the Version that fired it: 'fired', or 'fired middle' on an input of one image
+    (first, middle, last or a frame number) -> the Version's link as the farm reads it, with that frame after it.
+    None when the input is something else."""
+    m = FIRED.match(_text(text))
+    if not m:
+        return None
+    return link + (" " + m.group(1) if m.group(1) else "")
+
+
+def in_context(text, version):
+    """A placeholder on an Automate's Current context names no project=: it is on the shot (or asset) of the Version
+    that fired the Automate, so one Automate works on every shot. `version`: that Version as the farm gives it,
+    {show, sequence, shot, asset}. -> the reference with that context in front. One that names its project is on its
+    own (Custom) context and comes back as it is."""
+    text = _text(text)
+    words = text[len(PUBLISH):].split()
+    keys = [w.split("=", 1)[0] for w in words]
+    if "project" in keys:
+        return text
+    named = [k for k in keys if k in CONTEXT_KEYS]
+    if named:
+        raise PublishError("The input '%s' has %s= without project=: a Current context names neither, and a Custom "
+                           "one names both." % (text, named[0]))
+    show, sequence, shot, asset = [_text((version or {}).get(k)) for k in ("show", "sequence", "shot", "asset")]
+    if shot:
+        where = ["sequence=%s" % sequence, "shot=%s" % shot] if sequence else []
+    elif asset:
+        where = ["asset=%s" % asset]
+    else:
+        where = ["sequence=%s" % sequence] if sequence else []
+    if not show or not where or not all(NAME.match(w.split("=", 1)[1]) for w in where) or not NAME.match(show):
+        raise PublishError("The input '%s' is looked up on the shot of the Version that fired, and that Version (%s) "
+                           "has no shot, sequence or asset to look it up on. Give the input a Custom context."
+                           % (text, " ".join(x for x in (show, sequence, shot, asset) if x) or "no context"))
+    return " ".join([PUBLISH, "project=%s" % show] + where + words)
+
+
 def main(argv=None):
     """The manager's lookup at submit (decision 0295), run in the pipeline shell with the pipeline's Python:
 

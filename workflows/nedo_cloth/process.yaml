@@ -29,7 +29,7 @@ class: interactive
 limits: {max_minutes: 60}
 requires: {tags: [linux]}       # NeDO runs on Linux only (its README); a machine's OS is one of its tags
 publish: false                  # geometry is published through Houdini, later (decision 0263)
-shotgrid: false                 # not in ShotGrid's right-click menu
+shotgrid: {menu: false}         # not in ShotGrid's right-click menu; an Automate may run it (decision 0300)
 
 # The weights it loads and their licence (decisions 0044, 0070). NeDO ships its checkpoint under
 # its Apache-2.0, but trained it on HOOD, ContourCraft and VTO-Dataset, which rest on SMPL bodies

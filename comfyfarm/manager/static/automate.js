@@ -1,7 +1,8 @@
 // The dashboard's Automate tab (README: Automates; decisions 0084, 0085): a Daiquiri Automate
 // that runs a farm workflow when a Version changes status. The artist picks the show and when it
 // fires (statuses, steps, publish type, the whole show or some sequences), the workflow and its
-// settings, and whether the result is published. The farm writes the Automate as the form
+// settings, each of its inputs (The Version that fired, A placeholder or A path, decision 0300,
+// with inputs.js's rows), and whether the result is published. The farm writes the Automate as the form
 // changes (POST /api/v1/automates/build), its options for Daiquiri too, which nobody types:
 // Daiquiri runs them in a shell. Try checks it against a Version and does the farm's dry run of
 // the job (POST /api/v1/automates/try). Publish writes it to ShotGrid as Approved (POST
@@ -9,12 +10,13 @@
 // Automates on every show (GET /api/v1/automates): edit one, copy it to another show, hold,
 // approve or delete it.
 //
-// Loaded after the dashboard's own script and catalog.js, whose helpers it uses ($, esc, api,
-// store, catalogTree, catalogOnly, catalogPicker). Its entry points: automateInit() once the
-// workflows are in, automateShown() when the tab opens. automateChain(), automateFieldRows(),
-// automateMatch(), automateNotes(), automateSteps(), automateVerdict(), automateMark(),
-// automateRow(), automateCopy(), automateEdit() and automatePubNote() touch no page, so a test
-// runs them alone (tests/test_dashboard_automate.py).
+// Loaded after the dashboard's own script, catalog.js and inputs.js, whose helpers it uses ($, esc,
+// api, store, catalogTree, catalogOnly, catalogPicker; inputSlot, rowsOf, canBeFired,
+// canBePlaceholder). Its entry points: automateInit() once the workflows are in, automateShown()
+// when the tab opens. automateChain(), automateFieldRows(), automateMatch(), automateNotes(),
+// automateSteps(), automateVerdict(), automateMark(), automateRow(), automateCopy(),
+// automateEdit(), automatePubNote(), automateSample() and automateInputStart() (with inputs.js)
+// touch no page, so a test runs them alone (tests/test_dashboard_automate.py).
 "use strict";
 
 const AUTO_KEY = "comfyfarm.automate";             // the form, kept in this browser
@@ -22,11 +24,14 @@ const AUTO_PAGE_KEY = "comfyfarm.automate.page";    // New or Published, the one
 const AUTO_STEPS_SHOWN = 30;                        // steps listed for a search; the picked ones always are
 const AUTO_BLANK = {
   show: "", statuses: null, steps: [], publish_type: "", scope: "sequences", sequences: [], shots: [], context_type: "",
-  tokens: "", workflow: "", params: {}, publish: false, publish_step: "", template: "", publish_description: "",
+  tokens: "", workflow: "", params: {}, inputs: {},
+  publish: false, publish_step: "", template: "", publish_description: "",
   dry_run: false, name: "", description: "", id: null };
 const auto = { opts: null, spec: null, built: null, tried: null, picker: null, timer: 0, asked: 0, stepFind: "",
                wired: false, page: "new", list: null, listShow: "", publishing: false, drawn: false,
-               picking: new Set(), shotFind: {} };   // the sequences whose shots are picked, and their searches
+               picking: new Set(), shotFind: {},     // the sequences whose shots are picked, and their searches
+               slots: {}, slotsFor: "", opened: 0, sampleKey: "" };   // the inputs' rows (decision 0300)
+const AUTO_IN_KEY = (wf, name) => `comfyfarm.automate.input.${wf}.${name}`;   // an input's rows, kept here
 
 // ------------------------------------------------------------- what the page says
 // A check's mark: ✓ it passes, ✕ it doesn't, – the farm can't tell.
@@ -214,6 +219,30 @@ function automatePubNote(opts, spec) {
     + "Hold it or delete it from Published.";
 }
 
+// A shot it fires on, whose publishes an input's menus list on the Current context (decision 0300): {show, kind,
+// entity}, or null before it fires anywhere. The first shot picked, else the first shot of the first sequence
+// picked, or of the show's first sequence when it fires on the whole show.
+function automateSample(spec, opts) {
+  if (!spec?.show) return null;
+  const seqs = opts?.sequences || [], first = q => (q?.names || [])[0];
+  const shot = spec.scope === "show" ? first(seqs.find(q => (q.names || []).length))
+    : (spec.shots || [])[0] || first((spec.sequences || []).map(c => seqs.find(q => q.code === c))
+                                       .find(q => (q?.names || []).length));
+  return shot ? { show: spec.show, kind: "shot", entity: shot } : null;
+}
+
+// What an input's rows start as (decision 0300), from what the Automate says for it (its options read back, or the
+// form kept here): null for nothing said, so the rows last used here for it. With nothing given at all, its main
+// input that takes images is The Version that fired, as every Automate was before; another input the farm can look
+// up is A placeholder on the Current context, so one Automate fits every shot; the rest A path. Uses inputs.js.
+function automateInputStart(p, main, given) {
+  if (given === "") return null;
+  if (given != null) return rowsOf(given);
+  if (canBeFired(p) && p.name === main) return { mode: "fired" };
+  if (canBePlaceholder(p)) return { mode: "publish", ctx: "current" };
+  return { mode: "path", path: "" };
+}
+
 // A row of Published: {status: {text, cls}, fires, runs, acts}. `acts`: what the viewer can do
 // with it (edit, copy, hold or approve, delete).
 function automateRow(a, canPublish) {
@@ -234,22 +263,23 @@ function automateRow(a, canPublish) {
 // on its own show; on that show, its name marked as a copy (a show's names are unique).
 function automateCopy(spec, show) {
   const same = show === spec.show;
-  return { ...AUTO_BLANK, ...spec, params: { ...(spec.params || {}) }, id: null, show,
-           sequences: same ? [...(spec.sequences || [])] : [], shots: same ? [...(spec.shots || [])] : [],
+  return { ...AUTO_BLANK, ...spec, params: { ...(spec.params || {}) }, inputs: { ...(spec.inputs || {}) }, id: null,
+           show, sequences: same ? [...(spec.sequences || [])] : [], shots: same ? [...(spec.shots || [])] : [],
            scope: spec.scope === "show" ? "show" : "sequences",
            name: same && spec.name ? `${spec.name} (copy)` : spec.name || "" };
 }
 
 // The form to change a farm Automate: publishing it saves the changes to it.
 function automateEdit(row) {
-  return { ...AUTO_BLANK, ...row.spec, params: { ...(row.spec?.params || {}) }, id: row.id };
+  return { ...AUTO_BLANK, ...row.spec, params: { ...(row.spec?.params || {}) },
+           inputs: { ...(row.spec?.inputs || {}) }, id: row.id };
 }
 
 // ------------------------------------------------------------- the form, kept in this browser
 function automateRestore() {
   let kept = {};
   try { kept = JSON.parse(store.get(AUTO_KEY) || "{}") || {}; } catch { kept = {}; }
-  return { ...AUTO_BLANK, ...kept, params: { ...(kept.params || {}) } };
+  return { ...AUTO_BLANK, ...kept, params: { ...(kept.params || {}) }, inputs: { ...(kept.inputs || {}) } };
 }
 function automateKeep() { store.set(AUTO_KEY, JSON.stringify(auto.spec)); }
 
@@ -311,7 +341,9 @@ async function automateLoad(show, refresh) {
     s.statuses = (o.default_statuses || []).filter(v => !o.statuses || o.statuses.some(x => x.value === v));
   }
   const eligible = (o.workflows || []).filter(w => !w.why);
-  if (!eligible.some(w => w.name === s.workflow)) { s.workflow = eligible[0]?.name || ""; s.params = {}; }
+  if (!eligible.some(w => w.name === s.workflow)) {
+    s.workflow = eligible[0]?.name || ""; s.params = {}; s.inputs = {};
+  }
   $("#autoBanner").hidden = !o.why;
   $("#autoBanner").textContent = o.why ? `The farm can't read everything it needs from ShotGrid now: ${o.why}` : "";
   $("#autoGrid").hidden = auto.page !== "new";
@@ -359,6 +391,7 @@ function automateWorkflow(name) {
   if (name === auto.spec.workflow) return;
   auto.spec.workflow = name;
   auto.spec.params = {};
+  auto.spec.inputs = {};
   auto.spec.publish_step = "";
   auto.spec.template = "";
   automateDraw();
@@ -386,6 +419,8 @@ function automateDraw() {
   automateDrawSeqBoxes();
   $("#aCtx").value = s.context_type || "";
   $("#aTokens").value = s.tokens || "";
+  automateDrawInputs();
+  automateSampleCheck();
   automateDrawParams();
   $("#aDry").checked = !!s.dry_run;
   $("#aName").value = s.name || "";
@@ -478,6 +513,54 @@ function automateDrawParams() {
   }
 }
 
+// ------------------------------------------------------------- the inputs (decision 0300)
+// Each input's rows are inputs.js's, as on Submit, with The Version that fired on one that takes images and a
+// Current context: the shot of the Version that fired. They are drawn again only for another workflow or another
+// Automate opened, since the rest of the form redraws on every click and the rows keep their menus.
+function automateDrawInputs() {
+  const wf = autoWf(), s = auto.spec, at = wf ? `${wf.name}#${auto.opened}` : "";
+  if (at === auto.slotsFor) return;
+  auto.slotsFor = at;
+  auto.slots = {};
+  s.inputs = s.inputs || {};
+  auto.sampleKey = JSON.stringify(automateSample(s, auto.opts));
+  const parts = [];
+  for (const p of wf?.inputs || []) {
+    if (!canBePlaceholder(p)) {               // a file the farm can't look up: a path, the same on every shot
+      const star = p.required ? ' <span class="faint" title="required">*</span>' : "";
+      parts.push(`<label class="field wide" data-field="inputs.${esc(p.name)}"><span>${esc(p.label || p.name)}`
+        + `${star}</span><input class="mono" data-input="${esc(p.name)}" autocomplete="off" `
+        + `value="${esc(s.inputs[p.name] || "")}"><span class="help">A path: the same file on every shot it fires `
+        + "on.</span></label>");
+      continue;
+    }
+    const changed = () => {
+      const v = slot.value();
+      if (auto.spec.inputs[p.name] === v) { automateDrawPublish(); return; }
+      auto.spec.inputs[p.name] = v;
+      automateChanged();
+    };
+    const slot = inputSlot(wf, p, changed, {
+      prefix: "ax_", pathId: "ap_" + p.name, key: AUTO_IN_KEY, fired: canBeFired(p), current: true,
+      sample: () => automateSample(auto.spec, auto.opts), start: automateInputStart(p, wf.main, s.inputs[p.name]) });
+    auto.slots[p.name] = slot;
+    parts.push(slot.html());
+  }
+  $("#aInputs").innerHTML = parts.join("");
+  for (const slot of Object.values(auto.slots)) slot.wire();
+}
+
+// The shot a Current context lists may have changed (other sequences, shots or show): its menus are asked again.
+function automateSampleCheck() {
+  const sample = JSON.stringify(automateSample(auto.spec, auto.opts));
+  if (sample === auto.sampleKey) return;
+  auto.sampleKey = sample;
+  for (const slot of Object.values(auto.slots)) slot.sampleChanged();
+}
+
+// What an input's rows say is wrong before the farm can check it (a placeholder half picked), or "".
+const automateInputError = () => Object.values(auto.slots).map(x => x.error()).find(Boolean) || "";
+
 // ------------------------------------------------------------- the side: how it will run
 function automateDrawSide() {
   const b = auto.built, s = auto.spec, wf = autoWf();
@@ -516,9 +599,10 @@ function automateDrawPublish() {
   const s = auto.spec, canPublish = !!auto.opts?.can_publish;
   $("#aPubNote").textContent = automatePubNote(auto.opts, s);
   $("#aPublishGo").textContent = s.id ? "Save changes" : "Publish";
-  $("#aPublishGo").disabled = !canPublish || !auto.built?.ok || auto.publishing;
+  const inputs = automateInputError();
+  $("#aPublishGo").disabled = !canPublish || !auto.built?.ok || !!inputs || auto.publishing;
   $("#aPublishGo").title = !canPublish ? "Publishing to ShotGrid is off on this farm"
-    : auto.built?.ok ? "" : "Fix what the form says first";
+    : !auto.built?.ok ? "Fix what the form says first" : inputs;
   $("#aNewInstead").hidden = !s.id;
 }
 
@@ -527,6 +611,7 @@ function automateChanged() {
   automateKeep();
   auto.tried = null;
   $("#aTried").innerHTML = "";
+  automateSampleCheck();
   clearTimeout(auto.timer);
   auto.timer = setTimeout(automateBuild, 250);
 }
@@ -546,7 +631,7 @@ async function automateBuild() {
 }
 
 async function automatePublish() {
-  if (auto.publishing || !auto.built?.ok) return;
+  if (auto.publishing || !auto.built?.ok || automateInputError()) return;
   auto.publishing = true;
   automateDrawPublish();
   $("#aMsg").className = "msg";
@@ -620,6 +705,7 @@ function automateListDraw() {
 // Opens a farm Automate's form in New: to change it (Edit) or as a copy on a show.
 function automateOpen(spec) {
   auto.spec = spec;
+  auto.opened++;                                          // its own inputs' rows
   auto.built = null;
   auto.tried = null;
   $("#aTried").innerHTML = "";
@@ -673,9 +759,12 @@ async function automateTry() {
       return `<div class="check"><span class="mk ${m.cls}" aria-label="${m.cls}">${m.mark}</span>` +
              `<span class="help">${esc(c.what)}</span><span>${esc(c.says)}</span></div>`;
     }).join("");
+    // What each input reads on this Version (decision 0300): its frames, the publish found, or the path.
+    const reads = (t.inputs || []).map(r => `<div class="check"><span class="mk maybe" aria-hidden="true">→</span>`
+      + `<span class="help">${esc(r.what)}</span><span>${esc(r.says)}</span></div>`).join("");
     $("#aTried").innerHTML = `<div class="tried"><div class="trhead"><a class="mono" href="${esc(v.url)}" ` +
       `target="_blank" rel="noopener">${esc(v.code)}</a><span class="help">${esc(about)}</span></div>${checks}` +
-      `<div>${esc(automateVerdict(t))}</div></div>`;
+      `${reads}<div>${esc(automateVerdict(t))}</div></div>`;
   } catch (err) {
     $("#aTried").innerHTML = `<span class="msg err">${esc(err.message)}</span>`;
   }
@@ -745,6 +834,12 @@ function automateWire() {
     s().params[el.dataset.param] = el.type === "checkbox" ? el.checked : el.value;
     automateChanged();
   };
+  $("#aInputs").addEventListener("input", e => {          // an input that is a path alone; the rows say their own
+    const el = e.target.closest("input[data-input]");
+    if (!el) return;
+    s().inputs[el.dataset.input] = el.value.trim();
+    automateChanged();
+  });
   $("#aParams").addEventListener("input", param);
   $("#aParams").addEventListener("change", param);
   $("#aPublish").onchange = () => { s().publish = $("#aPublish").checked; automateDrawParams(); automateChanged(); };

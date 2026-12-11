@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import threading
 import uuid
@@ -94,6 +95,33 @@ def published_inputs(wf, given) -> dict:
         if "type" not in entry or "name" not in entry:
             raise ParamError(f"published_inputs: {param} doesn't say which publish (its type and name).")
         out[param] = entry
+    return out
+
+
+OUTPUTS_AT = ("show", "sequence", "shot")
+P_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")                        # a show's, a sequence's or a shot's
+
+
+def outputs_at(given) -> dict | None:
+    """Where a job's outputs go, whatever its inputs' paths say (decision 0300): {show, sequence, shot}, each a plain
+    name or left out, or None. Daiquiri's graph sends the Version's that fired an Automate, so a job whose inputs are
+    an asset's cloth and a shot's animation still writes to that shot (Peter, 10 December). Names only: they become
+    a folder of the show's, under the farm's output root."""
+    if not given:
+        return None
+    shape = "outputs_at is {show, sequence, shot}: plain names, the show at least"
+    if not isinstance(given, dict) or set(given) - set(OUTPUTS_AT):
+        raise ParamError(f"{shape}, not {given!r:.200}.")
+    out = {}
+    for key in OUTPUTS_AT:
+        value = given.get(key)
+        if value in (None, ""):
+            continue
+        if not isinstance(value, str) or not P_NAME.match(value) or len(value) > 64:
+            raise ParamError(f"{shape}; its {key} is {value!r:.60}.")
+        out[key] = value
+    if "show" not in out:
+        raise ParamError(f"{shape}.")
     return out
 
 
@@ -361,7 +389,8 @@ class Farm:
 
     # ================================================================ submit / cancel
     def plan(self, workflow: str, params: dict, show: str | None = None, shot: str | None = None,
-             job_id: str = "preview", user: str | None = None, evaluation: str | None = None) -> dict:
+             job_id: str = "preview", user: str | None = None, evaluation: str | None = None,
+             at: dict | None = None) -> dict:
         """Work out everything about a job without queuing it: validated params, what the
         loader reads, and exactly where the frames will land and what they're called.
         Used by submit() and by the dashboard's live destination preview. `user`: who would
@@ -369,7 +398,10 @@ class Farm:
 
         `evaluation`: an eval's (decision 0053), planned by the farm itself from its definition's
         files: its outputs may go into this folder, the farm's own (evals/ in its scratch
-        folder), and the policy doesn't apply: it is the farm testing a machine, for no show."""
+        folder), and the policy doesn't apply: it is the farm testing a machine, for no show.
+
+        `at`: where the outputs go, whatever the inputs say (outputs_at(), decision 0300): an
+        Automate's, the shot of the Version that fired it."""
         wf = self.registry.get(workflow)
         off = self.provider_off(wf)
         if off:
@@ -423,6 +455,11 @@ class Farm:
         elif not wf.sequence_param:
             show_, seq_name, shot_ = self._folder_context(wf, values, cfg.paths, show_, shot_,
                                                           needs_show=evaluation is None)
+        at = outputs_at(at)
+        if at:                              # an Automate's: the fired Version's shot, whatever its inputs are (0300)
+            show_ = at["show"]
+            if at.get("shot"):
+                seq_name, shot_ = at.get("sequence"), at["shot"]
         # The farm's policy, once the show is known (decisions 0043, 0044): a refused job is never planned.
         # The farm's own reference jobs skip its show rules, but not an outside provider's (0058).
         try:
@@ -463,7 +500,8 @@ class Farm:
                 "files": files, "weights": weights,
                 "show": show_, "shot": shot_, "seq_name": seq_name,
                 "source": source, "out_dir": None, "version": None, "picked": None, "artifacts": [], "cfg": cfg,
-                "cost": cost, "budget": budget, "provider_label": label, "placeholders": placeholders}
+                "cost": cost, "budget": budget, "provider_label": label, "placeholders": placeholders,
+                "outputs_at": at}
         # No machine may take it now (requires, drained, offline): shown before submitting
         # and as a queued job's stage, but not kept as a warning (it passes).
         plan["waits"] = self.desk.requires_note(wf.name) if self.desk and evaluation is None else None
@@ -766,7 +804,8 @@ class Farm:
                 if why:
                     notes.append(f"{label}: the frames of ShotGrid Version {v['code']} can't be read ({why}), "
                                  f"so its movie is.")
-            use[port.name] = V.input_text(path, first, last)
+            # Where its frame is, for an input of one image (decision 0300): after the frames, as after a path.
+            use[port.name] = V.input_text(path, first, last) + (f" {ref['word']}" if ref.get("word") else "")
             sources[port.name] = {"id": v["id"], "code": v["code"], "url": v["url"], "kind": kind, "path": path,
                                   "first": first, "last": last, "status": v["status"],
                                   "entity_type": v["entity_type"], "entity": v["entity"], "show": v["show"],
@@ -888,6 +927,7 @@ class Farm:
             "first": seq.first if seq else None, "last": seq.last if seq else None,
             "output_dir": out, "output_dir_posix": P.to_posix(out, pc.mappings) if out else None,
             "picked": plan["picked"], "version": plan["version"],
+            "outputs_at": plan.get("outputs_at"),      # told where the outputs go: an Automate's (decision 0300)
             # Each placeholder, as the farm looked it up (decision 0295): the files and the version it reads.
             "placeholders": {n: {**x, "frames": plan["values"].get(n)}
                              for n, x in (plan.get("placeholders") or {}).items()},
@@ -912,11 +952,11 @@ class Farm:
     def submit(self, workflow: str, params: dict, user: str, name: str | None = None,
                priority: int = 0, show: str | None = None, shot: str | None = None,
                publish: dict | None = None, evaluation: dict | None = None,
-               confirm_cost: float | None = None, published: dict | None = None) -> dict:
+               confirm_cost: float | None = None, published: dict | None = None, at: dict | None = None) -> dict:
         """Validate and queue a job. Runs in a thread (touches network storage). `publish`:
         publish it when it's done ({show, shot, step, template, description}, checked now).
         `published`: the published files the client read its inputs from, kept in the job's info
-        as told (published_inputs, decision 0235).
+        as told (published_inputs, decision 0235). `at`: where its outputs go (plan(), decision 0300).
         `evaluation`: an eval (manager/evals.py, decision 0053): its machine, its checks, and
         `folder`, the farm's folder its outputs go into; kept in the job's info.
         `confirm_cost`: what the artist said yes to, for a job that costs at least the
@@ -925,7 +965,7 @@ class Farm:
         job_id = str(uuid.uuid4())
         with self._submit_lock:   # output folders are reserved by inserting the job
             plan = self.plan(workflow, params, show=show, shot=shot, job_id=job_id, user=user,
-                             evaluation=evaluation["root"] if evaluation else None)
+                             evaluation=evaluation["root"] if evaluation else None, at=at)
             if evaluation and plan.get("batches"):
                 raise FarmError("Its eval input makes a texture set of several batches: give the eval fewer tiles, "
                                 "so it is one job.")
@@ -1015,6 +1055,9 @@ class Farm:
             "class": wf.job_class,              # batch: queued after artists' jobs, preempted and resumed (0063)
             **artifact,
         }
+        if plan.get("outputs_at"):
+            # Where the outputs were told to go, whatever the inputs say: an Automate's; Run again keeps it (0300).
+            info["outputs_at"] = plan["outputs_at"]
         if plan.get("weights"):
             # The weights a process loads from the farm's weights folder, by file (decision 0283).
             info["weights"] = {n: P.to_posix(x, pc.mappings) or x for n, x in plan["weights"].items()}
@@ -1113,7 +1156,7 @@ class Farm:
         # The same params are the same files: what they were read from still holds.
         again = dict(workflow=old["workflow"], params=old["params"], user=user, name=old["name"],
                      priority=old["priority"], show=info.get("show"), shot=info.get("shot"), confirm_cost=confirm_cost,
-                     published=info.get("published_inputs") or None)
+                     published=info.get("published_inputs") or None, at=info.get("outputs_at"))
         asked = {k: v for k, v in (info.get("publish_request") or {}).items() if k != "user"}
         if asked:                           # published when done, as the first run was
             try:

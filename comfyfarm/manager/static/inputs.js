@@ -13,6 +13,11 @@
 //
 //   publish: project=drb3 sequence=306025 shot=306025_0430 type=plate name=mp01.acescg.undistorted.main version=latest
 //
+// On the Automate tab (decision 0300) an input that takes images can also be The Version that fired (`fired`, or
+// `fired middle` on an input of one image), and a placeholder's context can be Current: the shot of the Version that
+// fired, so its reference names no project (`publish: type=.. name=.. version=approved`) and the trigger graph puts
+// the Version's in front when it fires. Its version is then a rule: a number would be the same on every shot.
+//
 // The first part touches no page and returns plain values, so node runs it alone (tests/test_dashboard_inputs.py);
 // it says what client/comfyfarm_inputs.py says on the panels, the two kept alike by hand. The second part, the
 // rows, runs on the page and uses index.html's helpers ($, esc, api, store, destFields, wireShotGrid).
@@ -33,6 +38,7 @@ const IN_RANGE = /^(.*?\S)\s+(-?\d+)\s*-\s*(-?\d+)\s*$/;
 const IN_ONE = /^(.*?\S)\s+(-?\d+)\s*$/;
 const IN_WORD = /^(.*?\S)\s+(first|middle|last)\s*$/i;
 const IN_SPAN = /^\s*(-?\d+)\s*-\s*(-?\d+)\s*$/;
+const IN_FIRED = /^fired(?:\s+(first|middle|last|-?\d+))?$/;     // the Version that fired an Automate, its frame
 
 // ------------------------------------------------------------ which inputs
 function canBePlaceholder(p) {
@@ -40,6 +46,15 @@ function canBePlaceholder(p) {
 }
 function oneImage(p) { return p.type === "sequence" && p.takes === "image"; }
 function inputIsCache(p) { return p.file_takes === "cache"; }
+// An Automate's input the Version that fired can feed (decision 0300): one that takes images, since a daily is one
+// image sequence. Not geometry or a cache: one animation daily holds several instances (Peter, 10 December).
+function canBeFired(p) { return p.type === "sequence"; }
+// The Version that fired, as the trigger graph reads it: `fired`, or on an input of one image its frame after it.
+function firedValue(p, frame, number) {
+  if (!oneImage(p)) return "fired";
+  if (frame === "number") return `fired ${parseInt(number, 10) || 0}`;
+  return `fired ${IN_FRAMES.includes(frame) ? frame : "first"}`;
+}
 
 // ------------------------------------------------------------ A path
 // The Frame row under A path: an input of one image given a sequence, a movie or a folder, with no frame after it
@@ -101,15 +116,16 @@ function framesWords(text, label) {
 
 // The input's placeholder as the farm reads one: {reference} or {why}, what it lacks as the artist reads it.
 // `v`: the rows' {show, kind, entity, type, template, mandatory, tokens, name, version ('latest', 'approved' or a
-// number), frame, number, frames, file}. A token left empty is its default, but for the flow's mandatory ones. An
-// optional input left with no Type sends nothing: {reference: ""}.
+// number), frame, number, frames, file, current}. A token left empty is its default, but for the flow's mandatory
+// ones. An optional input left with no Type sends nothing: {reference: ""}. `current`: an Automate's Current context,
+// the shot of the Version that fired (decision 0300): no project, and a rule for its version.
 function inputReference(v, label, p) {
   p = p || {};
-  const kind = v.kind || "shot", type = String(v.type || "").trim();
-  if (!type && !p.required && !String(v.entity || "").trim()) return { reference: "" };
-  if (!String(v.show || "").trim())
+  const kind = v.kind || "shot", type = String(v.type || "").trim(), current = !!v.current;
+  if (!type && !p.required && (current || !String(v.entity || "").trim())) return { reference: "" };
+  if (!current && !String(v.show || "").trim())
     return { why: `${label} is A placeholder, and its context names no show. Pick the Show.` };
-  if (!String(v.entity || "").trim())
+  if (!current && !String(v.entity || "").trim())
     return { why: `${label} is A placeholder, and its context names no asset, sequence or shot. Pick one from the `
                   + "list." };
   if (!type) {
@@ -131,13 +147,16 @@ function inputReference(v, label, p) {
     name = String(v.name || "").trim();
     if (!name) return { why: `${label} is A placeholder, and its Publish is empty. Pick one from its menu.` };
   }
-  const words = { ...contextWords(v.show, kind, v.entity), type, name };
+  const words = current ? { type, name } : { ...contextWords(v.show, kind, v.entity), type, name };
   if (!words.sequence) delete words.sequence;
   let rule = v.version == null || v.version === "" ? "latest" : v.version;
   if (!IN_RULES.includes(rule)) {
     const n = parseInt(String(rule).replace(/^v/, ""), 10);
     if (Number.isNaN(n)) return { why: `${label}: Version is ${rule}: Latest, Latest approved or a version's number.` };
     if (n < 1) return { why: `${label}: Version is ${rule}: give the version's number, or pick Latest.` };
+    if (current)
+      return { why: `${label}: v${n} would be the same version on every shot it fires on. On the Current context, `
+                    + "pick Latest or Latest approved, or give it a Custom context." };
     rule = n;
   }
   words.version = rule;
@@ -191,6 +210,11 @@ function readsText(answer) {
 }
 // The aside's line for an input, "At submit, the farm looks up": what the input gives the farm.
 function inputSummary(mode, value, why, p) {
+  if (mode === "fired") {
+    const at = (IN_FIRED.exec(value || "") || [])[1];
+    return !at ? "The Version that fired, its frames" : /^-?\d+$/.test(at) ? `The Version that fired, frame ${at}`
+      : `The Version that fired, its ${at} frame`;
+  }
   if (mode !== "publish") {
     if (!value) return "nothing";
     const word = IN_WORD.exec(value), one = oneImage(p || {}) && !IN_RANGE.test(value) ? IN_ONE.exec(value) : null;
@@ -201,20 +225,46 @@ function inputSummary(mode, value, why, p) {
   const w = Object.fromEntries(value.slice(IN_PREFIX.length).trim().split(/\s+/).map(x => x.split("=")));
   const rule = w.version === "latest" ? "Latest" : w.version === "approved" ? "Latest approved"
     : inVersionText(w.version);
-  return `${w.type} ${w.name}, ${rule} of ${w.shot || w.asset || w.sequence}`
+  return `${w.type} ${w.name}, ${rule} of ${w.shot || w.asset || w.sequence || "the shot of the Version that fired"}`
     + (w.frame ? `, frame ${w.frame}` : w.frames ? `, ${w.frames}` : "") + (w.file ? `, files named ${w.file}` : "");
 }
 // What an input's rows start as: its own from last time, else the context last used on this dashboard.
 function startRows(saved, last) {
   const s = saved && typeof saved === "object" ? saved : {}, l = last && typeof last === "object" ? last : {};
-  const own = !!String(s.show || "").trim();
-  return { mode: s.mode === "publish" ? "publish" : "path",
+  const own = !!String(s.show || "").trim() || s.ctx === "current";
+  return { mode: ["publish", "fired"].includes(s.mode) ? s.mode : "path",
+           ctx: s.ctx === "custom" ? "custom" : "current",
+           fframe: s.fframe || "first", fnumber: s.fnumber ?? "", path: s.path || "",
            show: own ? s.show : l.show || "", entity: own ? s.entity || "" : l.entity || "",
            kind: own ? s.kind || "" : l.kind || "",
            type: own ? s.type || "" : "", tokens: own && s.tokens && typeof s.tokens === "object" ? s.tokens : {},
            name: own ? s.name || "" : "", version: s.version ?? "latest", frame: s.frame || "first",
            number: s.number ?? "", frames: s.frames || "", file: s.file || "", pframe: s.pframe || "first",
            pnumber: s.pnumber ?? "" };
+}
+// An Automate's input read back from what its options say (decision 0300), to edit it: the rows that write it, or
+// null for nothing. A placeholder's tokens come back from the menus, asked with its name.
+function rowsOf(value) {
+  value = String(value || "").trim();
+  if (!value) return null;
+  const f = IN_FIRED.exec(value);
+  if (f) {
+    const at = f[1] || "first", num = /^-?\d+$/.test(at);
+    return { mode: "fired", fframe: num ? "number" : at, fnumber: num ? at : "" };
+  }
+  if (value.startsWith(IN_PREFIX)) {
+    const w = Object.fromEntries(value.slice(IN_PREFIX.length).trim().split(/\s+/).filter(x => x.includes("="))
+      .map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]));
+    const num = /^-?\d+$/.test(w.frame || ""), version = IN_RULES.includes(w.version) ? w.version
+      : w.version ? parseInt(String(w.version).replace(/^v/, ""), 10) || "latest" : "latest";
+    return { mode: "publish", ctx: w.project ? "custom" : "current", show: w.project || "",
+             kind: w.asset ? "asset" : w.shot ? "shot" : w.sequence ? "sequence" : "",
+             entity: w.shot || w.asset || w.sequence || "", type: w.type || "", name: w.name || "", tokens: {},
+             version, frame: num ? "number" : w.frame || "first", number: num ? w.frame : "", frames: w.frames || "",
+             file: w.file || "" };
+  }
+  const word = IN_WORD.exec(value);
+  return { mode: "path", path: word ? word[1] : value, pframe: word ? word[2].toLowerCase() : "first", pnumber: "" };
 }
 
 // ------------------------------------------------------------ the rows (on the page)
@@ -234,59 +284,89 @@ async function inPublished(q, refresh) {
   return r;
 }
 
-// One input's rows. `changed` is called on every change, for the form's preview.
-function inputSlot(wf, p, changed) {
-  const px = `ix_${p.name}_`, label = p.label || p.name, one = oneImage(p), cache = inputIsCache(p);
+// One input's rows. `changed` is called on every change, for the form's preview. `o`, the Automate tab's (decision
+// 0300): {prefix, pathId, key, fired, current, sample, start}: its ids' start, its path field's id and where its rows
+// are kept, so they are its own beside Submit's; whether it offers The Version that fired and the Current context;
+// sample(), the shot ({show, kind, entity}) whose menus a Current context lists; start, the rows it starts from (an
+// Automate opened to edit). With no field given, the rows make their own path field.
+function inputSlot(wf, p, changed, o = {}) {
+  const px = `${o.prefix || "ix_"}${p.name}_`, pathId = o.pathId || "p_" + p.name;
+  const label = p.label || p.name, one = oneImage(p), cache = inputIsCache(p), key = o.key || IN_KEY;
   const read = k => { try { return JSON.parse(store.get(k) || "null"); } catch { return null; } };
-  const s = startRows(read(IN_KEY(wf.name, p.name)), read(IN_LAST));
-  let types = null, why = "", flow = null, n = 0, readsN = 0, readsTimer, lastRef = null;
+  const s = { ...startRows(read(key(wf.name, p.name)), read(IN_LAST)), ...(o.start || {}) };
+  if (s.mode === "fired" && !o.fired) s.mode = "path";
+  let types = null, why = "", flow = null, n = 0, readsN = 0, readsTimer, lastRef = null, near = null;
   const el = id => $("#" + px + id);
+  const current = () => !!o.current && s.ctx === "current";
   const save = () => {
-    const { mode, show, entity, kind, type, tokens, name, version, frame, number, frames, file, pframe, pnumber } = s;
-    store.set(IN_KEY(wf.name, p.name), JSON.stringify({ mode, show, entity, kind, type, tokens, name, version, frame,
-                                                         number, frames, file, pframe, pnumber }));
-    if (s.show && s.entity) store.set(IN_LAST, JSON.stringify({ show: s.show, entity: s.entity, kind: s.kind }));
+    const { mode, ctx, show, entity, kind, type, tokens, name, version, frame, number, frames, file, pframe, pnumber,
+            fframe, fnumber, path } = s;
+    store.set(key(wf.name, p.name), JSON.stringify({ mode, ctx, show, entity, kind, type, tokens, name, version, frame,
+                                                     number, frames, file, pframe, pnumber, fframe, fnumber, path }));
+    if (s.show && s.entity && !current())
+      store.set(IN_LAST, JSON.stringify({ show: s.show, entity: s.entity, kind: s.kind }));
   };
-  const values = () => ({ ...s, template: flow?.template || null, mandatory: flow?.mandatory || [] });
+  const values = () => ({
+    ...s, current: current(), template: flow?.template || null, mandatory: flow?.mandatory || [],
+  });
   const result = () => s.mode === "publish" ? inputReference(values(), label, p) : { reference: null };
-  const frameButtons = (key, cur) => Object.entries(IN_FRAME_LABELS).map(([k, t]) =>
-    `<button type="button" class="pick${cur === k ? " on" : ""}" data-${key}="${k}" aria-pressed="${cur === k}">`
+  // Where the menus come from: the context picked, or on Current a shot it fires on (sample()).
+  const where = () => current() ? o.sample?.() || null
+    : s.show && s.entity ? { show: s.show, kind: s.kind || "shot", entity: s.entity } : null;
+  const frameButtons = (k, cur) => Object.entries(IN_FRAME_LABELS).map(([f, t]) =>
+    `<button type="button" class="pick${cur === f ? " on" : ""}" data-${k}="${f}" aria-pressed="${cur === f}">`
     + `${t}</button>`).join("");
   const aria = what => `aria-label="${esc(label)}${what}"`;
   const row = (title, body, attrs = "", cls = "") => `<div class="phrow"${attrs}><span class="k">${title}</span>`
     + `<div${cls ? ` class="${cls}"` : ""}>${body}</div></div>`;
   const help = text => `<span class="help">${text}</span>`;
   // A Frame row: First, Middle, Last, or a number typed.
-  const frameRow = (key, num) => `<div class="picks" role="group" ${aria(", frame")}>`
-    + `${frameButtons(key, s[key] === "number" ? "" : s[key])}</div>`
+  const frameRow = (k, num) => `<div class="picks" role="group" ${aria(", frame")}>`
+    + `${frameButtons(k, s[k] === "number" ? "" : s[k])}</div>`
     + `<input id="${px}${num}" type="number" ${aria(", frame number")} placeholder="or a number" `
-    + `value="${esc(s[key] === "number" ? s[num] : "")}">`;
+    + `value="${esc(s[k] === "number" ? s[num] : "")}">`;
   const FRAMES_HELP = cache ? "Empty: the cache's own keyed frames. A static cache needs them, such as 1001-1100."
+    : o.current ? "Optional. Empty: all of the publish's frames (on Current, each shot's own range)."
     : "Optional. Empty: all of the publish's frames. Give first-last to take part of them.";
 
   function html(field) {
     const req = p.required ? " *" : "";
+    field = field ?? `<input id="${pathId}" class="mono" ${aria(" path")} autocomplete="off" value="${esc(s.path)}" `
+      + `placeholder="${one ? "/rdo/shows/…/look.jpg, or a sequence or movie" : "/rdo/shows/…"}">`;
     const pframe = !one ? "" : `<div class="inframe" id="${px}pframeRow" hidden><span class="k">Frame</span>`
       + frameRow("pframe", "pnumber")
       + help("The path is a sequence or a movie, and the input takes one image: this frame of it.") + "</div>";
+    const fired = !o.fired ? "" : `<div id="${px}firedBox" hidden>` + (one
+      ? `<div class="inframe"><span class="k">Frame</span>${frameRow("fframe", "fnumber")}`
+        + help("The Version's daily is a sequence or a movie, and the input takes one image: this frame of it.")
+        + "</div>"
+      : help("Its own frames, as an Automate always read them.")) + "</div>";
     const context = destFields(px, { show: s.show, shot: s.entity, kind: s.kind }, {}, "Asset, sequence or shot");
+    const ctxPick = !o.current ? "" : row("Context",
+      `<div class="seg" role="group" ${aria(" context: Current or Custom")}>`
+      + `<button type="button" data-ctx="current">Current</button><button type="button" data-ctx="custom">Custom`
+      + `</button></div><span id="${px}curText">The shot of the Version that fired</span>`
+      + `<span class="help" id="${px}ctxHelp"></span>`, "", "inrow");
     const again = `<button type="button" class="small" id="${px}again" title="Ask ShotGrid again (a version was just `
       + `published)" aria-label="Ask ShotGrid again">↻</button>`;
-    return `<div class="inslot" id="${px}slot">`
+    const modes = (o.fired ? [["fired", "The Version that fired"]] : []).concat([["path", "A path"],
+                                                                                ["publish", "A placeholder"]]);
+    return `<div class="inslot" id="${px}slot" data-field="inputs.${esc(p.name)}">`
       + `<div class="inhead"><span class="inlabel">${esc(label)}${req}</span>`
-      + `<div class="seg" role="group" ${aria(": A path or A placeholder")}>`
-      + `<button type="button" data-mode="path">A path</button>`
-      + `<button type="button" data-mode="publish">A placeholder</button></div></div>`
+      + `<div class="seg" role="group" ${aria(o.fired ? ": the Version that fired, A path or A placeholder"
+                                                       : ": A path or A placeholder")}>`
+      + modes.map(([m, t]) => `<button type="button" data-mode="${m}">${t}</button>`).join("") + `</div></div>`
+      + fired
       + `<div id="${px}pathBox">${field}${pframe}</div>`
       + `<div class="inph" id="${px}ph" hidden>`
-      + row("Context", context, "", "pubbox inctx")
+      + ctxPick
+      + row(o.current ? "" : "Context", context, ` id="${px}cusRow"`, "pubbox inctx")
       + row("Type", `<div class="picks" id="${px}types" role="group" ${aria(", publish type")}></div>`
                     + `<span class="help" id="${px}typeHelp"></span>`)
       + row("Publish", `<div class="toks" id="${px}toks"></div><span class="help" id="${px}pubHelp"></span>`,
             ` id="${px}pubRow"`)
       + row("Version", `<select id="${px}version" ${aria(", version")}></select>${again}`
-                       + help("Latest skips versions in progress or omitted. Latest approved is the newest apr, psh "
-                              + "or fin."), "", "inrow")
+                       + `<span class="help" id="${px}verHelp"></span>`, "", "inrow")
       + (one ? row("Frame", frameRow("frame", "number") + help("The input takes one image: this frame of the publish."),
                    "", "inrow")
              : row("Frames", `<input id="${px}frames" class="mono" ${aria(", frames")} placeholder="`
@@ -303,41 +383,64 @@ function inputSlot(wf, p, changed) {
   // The Frame row under A path, shown when the path wants one.
   function showPathFrame() {
     const row = el("pframeRow");
-    if (row) row.hidden = !wantsFrame(p, $("#p_" + p.name)?.value);
+    if (row) row.hidden = !wantsFrame(p, $("#" + pathId)?.value);
+  }
+  function pressed(box, attr, value) {
+    box?.querySelectorAll(`button[data-${attr}]`).forEach(b => {
+      b.classList.toggle("on", b.dataset[attr] === value);
+      b.setAttribute("aria-pressed", b.dataset[attr] === value ? "true" : "false");
+    });
   }
   function setMode(mode) {
-    s.mode = mode === "publish" ? "publish" : "path";
-    for (const b of el("slot").querySelectorAll(".inhead button[data-mode]")) {
-      b.classList.toggle("on", b.dataset.mode === s.mode);
-      b.setAttribute("aria-pressed", b.dataset.mode === s.mode ? "true" : "false");
-    }
+    s.mode = mode === "publish" ? "publish" : mode === "fired" && o.fired ? "fired" : "path";
+    pressed(el("slot").querySelector(".inhead"), "mode", s.mode);
     el("pathBox").hidden = s.mode !== "path";
+    if (el("firedBox")) el("firedBox").hidden = s.mode !== "fired";
     el("ph").hidden = s.mode !== "publish";
     if (s.mode === "publish" && types === null) loadTypes();
     save(); update();
+  }
+  // Current or Custom (an Automate's): Current lists a shot it fires on, and its version is a rule.
+  function setCtx(ctx) {
+    s.ctx = ctx === "custom" ? "custom" : "current";
+    if (current() && !IN_RULES.includes(s.version)) s.version = "approved";
+    pressed(el("slot"), "ctx", s.ctx);
+    if (el("curText")) el("curText").hidden = !current();
+    el("cusRow").hidden = current();
+    types = null; flow = null; save();
+    if (s.mode === "publish") loadTypes(); else update();
   }
   function update() { scheduleReads(); changed(); }
 
   // The context's types, then the picked type's menus.
   async function loadTypes(refresh) {
-    const mine = ++n;
-    if (!s.show || !s.entity) {
+    const mine = ++n, at = where();
+    near = at;
+    if (el("ctxHelp")) el("ctxHelp").textContent = !current() ? ""
+      : at ? `So one Automate works on every shot it fires on. The menus list what ${at.entity} publishes.`
+      : "So one Automate works on every shot it fires on.";
+    if (!at) {
       types = [];
-      why = s.show ? "Pick an asset, a sequence or a shot of the show."
+      why = current() ? "Pick the sequences or shots it fires on first: the menus list what one of them publishes."
+        : s.show ? "Pick an asset, a sequence or a shot of the show."
         : "Pick the show, then an asset, a sequence or a shot.";
       flow = null; drawTypes(); drawFlow(); update(); return;
     }
     el("typeHelp").textContent = "Asking ShotGrid…";
-    const r = await inPublished({ show: s.show, kind: s.kind || "shot", entity: s.entity }, refresh);
+    const r = await inPublished(at, refresh);
     if (mine !== n || !document.body.contains(el("slot"))) return;
     types = r.types || []; why = r.why || "";
-    if (s.type && !r.why && !types.some(t => t.type === s.type)) { s.type = ""; s.tokens = {}; s.name = ""; }
+    if (s.type && !r.why && !types.some(t => t.type === s.type) && !current()) {
+      s.type = ""; s.tokens = {}; s.name = "";
+    }
     drawTypes();
     if (s.type) await loadFlow(refresh); else { flow = null; drawFlow(); update(); }
   }
   async function loadFlow(refresh) {
+    const at = where();
+    if (!at) return;
     const mine = ++n, picked = Object.fromEntries(Object.entries(s.tokens).filter(([, v]) => v));
-    const q = { show: s.show, kind: s.kind || "shot", entity: s.entity, type: s.type };
+    const q = { ...at, type: s.type };
     let r = await inPublished(Object.keys(picked).length ? { ...q, tokens: JSON.stringify(picked) }
                               : s.name ? { ...q, name: s.name } : q, refresh);
     // A token that no longer fits the ones before it (another was picked) is let go, as PlaceholderRdo does.
@@ -355,14 +458,18 @@ function inputSlot(wf, p, changed) {
   }
 
   function drawTypes() {
-    el("types").innerHTML = (types || []).map(t =>
+    const shown = [...(types || [])];
+    if (s.type && current() && !shown.some(t => t.type === s.type)) shown.push({ type: s.type, publishes: 0 });
+    el("types").innerHTML = shown.map(t =>
       `<button type="button" class="pick${t.type === s.type ? " on" : ""}" data-type="${esc(t.type)}" `
       + `aria-pressed="${t.type === s.type}">`
       + `<span class="mono">${esc(t.type)}</span><span class="n">${t.publishes}</span></button>`).join("");
     el("typeHelp").className = "help" + (why ? " warn" : "");
+    const who = near?.entity || s.entity;
     el("typeHelp").textContent = why || (types?.length
-      ? `The types ${s.entity} has published, with how many publishes of each.`
-                                                       : types ? `${s.entity} has published nothing yet.` : "");
+      ? (current() ? `The types ${who} has published, a shot it fires on; each Version's own shot is looked up when `
+                     + "it fires." : `The types ${who} has published, with how many publishes of each.`)
+      : types ? `${who} has published nothing yet.` : "");
   }
   function drawFlow() {
     const row = el("pubRow"), toks = el("toks"), help = el("pubHelp");
@@ -397,14 +504,20 @@ function inputSlot(wf, p, changed) {
     drawVersions(flow.publish);
   }
   function drawVersions(publish) {
-    const items = versionItems(publish), sel = el("version");
+    // On Current, a rule alone: a number would be the same version on every shot (decision 0300).
+    const items = versionItems(current() ? publish && { latest: publish.latest, approved: publish.approved } : publish);
+    const sel = el("version");
     if (!items.some(([, v]) => String(v) === String(s.version)) && s.version !== "" && s.version != null)
       items.push([inVersionText(s.version), parseInt(s.version, 10)]);
     sel.innerHTML = items.map(([t, v]) =>
       `<option value="${esc(v)}"${String(v) === String(s.version) ? " selected" : ""}>${esc(t)}</option>`).join("");
+    el("verHelp").textContent = current()
+      ? "Looked up again each time it fires, on that shot, so a newer approval counts. A number would be the same "
+        + "version on every shot, so Current offers none."
+      : "Latest skips versions in progress or omitted. Latest approved is the newest apr, psh or fin.";
   }
 
-  // Reads: what the farm's lookup finds for the placeholder now.
+  // Reads: what the farm's lookup finds for the placeholder now. On Current there is no shot yet: Try shows it.
   function scheduleReads() {
     clearTimeout(readsTimer);
     const box = el("reads");
@@ -414,6 +527,14 @@ function inputSlot(wf, p, changed) {
       ++readsN; lastRef = null;
       box.className = "reads" + (r.why ? " bad" : "");
       box.textContent = r.why || "Nothing: an optional input left empty.";
+      return;
+    }
+    if (current()) {
+      ++readsN; lastRef = null;
+      box.className = "reads info";
+      box.textContent = "Looked up each time it fires, on the shot of the Version that fired. Try it on a Version "
+        + "(step 3) to see what it reads there. A shot with no such publish stops that run; the Automate stays "
+        + "live for the others.";
       return;
     }
     if (r.reference === lastRef) return;
@@ -436,17 +557,18 @@ function inputSlot(wf, p, changed) {
   function wire() {
     const slot = el("slot");
     slot.querySelectorAll(".inhead button[data-mode]").forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
-    const path = $("#p_" + p.name);
-    path?.addEventListener("input", () => { showPathFrame(); changed(); });
+    slot.querySelectorAll("button[data-ctx]").forEach(b => { b.onclick = () => setCtx(b.dataset.ctx); });
+    const path = $("#" + pathId);
+    path?.addEventListener("input", () => { s.path = path.value; save(); showPathFrame(); changed(); });
+    const FRAMES = { pframe: "pnumber", frame: "number", fframe: "fnumber" };
     slot.addEventListener("click", e => {
       const b = e.target.closest("button");
       if (!b) return;
-      if (b.dataset.pframe || b.dataset.frame) {
-        const key = b.dataset.pframe ? "pframe" : "frame";
-        s[key] = b.dataset[key];
-        b.parentElement.querySelectorAll("button").forEach(x => {
-          x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
-        const num = el(key === "pframe" ? "pnumber" : "number");
+      const k = Object.keys(FRAMES).find(x => b.dataset[x]);
+      if (k) {
+        s[k] = b.dataset[k];
+        pressed(b.parentElement, k, s[k]);
+        const num = el(FRAMES[k]);
         if (num) num.value = "";
         save(); update();
       } else if (b.dataset.type) {
@@ -454,13 +576,11 @@ function inputSlot(wf, p, changed) {
         drawTypes(); drawFlow(); save(); loadFlow(false);
       }
     });
-    for (const [key, num] of [["pframe", "pnumber"], ["frame", "number"]]) {
+    for (const [k, num] of Object.entries(FRAMES)) {
       el(num)?.addEventListener("input", e => {
         const v = e.target.value.trim();
-        s[key] = v ? "number" : "first"; s[num] = v;
-        e.target.closest(".inframe, .inrow")?.querySelectorAll("button[data-" + key + "]").forEach(x => {
-          const on = !v && x.dataset[key] === "first";
-          x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+        s[k] = v ? "number" : "first"; s[num] = v;
+        pressed(e.target.closest(".inframe, .inrow"), k, v ? "" : "first");
         save(); update();
       });
     }
@@ -494,19 +614,27 @@ function inputSlot(wf, p, changed) {
     for (const id of ["show", "shot"]) for (const ev of ["input", "change"]) el(id).addEventListener(ev, ctx);
     el("shot").addEventListener("kindchange", ctx);
     showPathFrame();
+    if (o.current) {
+      pressed(slot, "ctx", s.ctx);
+      el("curText").hidden = !current();
+      el("cusRow").hidden = current();
+    }
     setMode(s.mode);
   }
 
   return {
     html, wire, setMode,
     get mode() { return s.mode; },
-    // What the form sends for it: the path (with its Frame) or the reference; "" with nothing.
+    // What the form sends for it: the path (with its Frame), the Version that fired or the reference; "" with nothing.
     value() {
       if (s.mode === "publish") return result().reference || "";
-      const path = $("#p_" + p.name)?.value || "";
+      if (s.mode === "fired") return firedValue(p, s.fframe, s.fnumber);
+      const path = $("#" + pathId)?.value || "";
       return wantsFrame(p, path) ? pathValue(path, s.pframe, s.pnumber) : path.trim();
     },
     error() { return s.mode === "publish" ? result().why || "" : ""; },
     summary() { const r = result(); return inputSummary(s.mode, this.value(), r.why, p); },
+    // The shot a Current context lists changed (an Automate's sequences): its menus are asked again.
+    sampleChanged() { if (current() && s.mode === "publish") { types = null; flow = null; loadTypes(); } },
   };
 }

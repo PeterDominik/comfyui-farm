@@ -134,6 +134,9 @@ class JobRequest(BaseModel):
     # The published files the client read the inputs from, by input name: {input: {type, name,
     # version, status, where, how}}. Kept with the job as told (decision 0235).
     published_inputs: dict | None = None
+    # Where the outputs go, whatever the inputs' paths say: {show, sequence, shot} (decision 0300). Daiquiri's graph
+    # sends the shot of the Version that fired an Automate.
+    outputs_at: dict | None = None
 
 
 class PlaceholderLookup(BaseModel):
@@ -448,7 +451,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
             raise HTTPException(403, "Only admins can submit with priority above 0.")
         job = farm.submit(req.workflow, req.params, user, name=req.name, priority=req.priority,
                           show=req.show, shot=req.shot, publish=req.publish, confirm_cost=req.confirm_cost,
-                          published=req.published_inputs)
+                          published=req.published_inputs, at=req.outputs_at)
         return farm.annotate([job])[0]
 
     @app.post("/api/v1/plan")
@@ -457,7 +460,8 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         `publish`, also whether publishing it when done would be accepted (`publish`:
         {request} or {why})."""
         user = ident.user if cfg.auth.api_keys else ((req.user or ident.user).strip()[:64] or "anonymous")
-        plan = farm.plan(req.workflow, req.params, show=req.show, shot=req.shot, user=user)   # as submit names them
+        plan = farm.plan(req.workflow, req.params, show=req.show, shot=req.shot, user=user,   # as submit names them
+                         at=req.outputs_at)
         published_inputs(plan["wf"], req.published_inputs)       # refused now as a submit would refuse it
         out = farm.plan_summary(plan)
         if req.publish is not None:

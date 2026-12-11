@@ -1,6 +1,7 @@
 """Every input on the dashboard's Submit form is A path or A placeholder (static/inputs.js, decision 0299): which
 inputs, a path's Frame, the reference a placeholder's rows send (read back by the farm's own reader), the Version
-menu, Reads, the aside's lines and the rows a form starts with; and the page using them.
+menu, Reads, the aside's lines and the rows a form starts with; and the page using them. On the Automate tab
+(decision 0300) also The Version that fired and the Current context, and an Automate's inputs read back.
 
 The functions touch no page, so node runs them alone. Skipped where node isn't installed; GitHub's runners have
 it."""
@@ -187,6 +188,63 @@ class Inputs(unittest.TestCase):
         self.assertEqual((broken["mode"], broken["show"], broken["version"]), ("path", "", "latest"))
 
 
+    # ------------------------------------------------------------ an Automate's (decision 0300)
+    def test_the_version_that_fired(self):
+        said = self.run_js(*[["canBeFired", [p]] for p in (SEQ, ONE, MASK, GARMENT, BODY)])
+        self.assertEqual(said, [True, True, True, False, False])      # an animation daily holds several instances
+        said = self.run_js(["firedValue", [SEQ, "middle", ""]], ["firedValue", [ONE, "middle", ""]],
+                           ["firedValue", [ONE, "number", "1050"]], ["firedValue", [ONE, None, ""]])
+        self.assertEqual(said, ["fired", "fired middle", "fired 1050", "fired first"])
+        for value in said:
+            self.assertIsNotNone(reader().FIRED.match(value), value)       # as the trigger graph reads it
+        lines = self.run_js(["inputSummary", ["fired", "fired", "", SEQ]],
+                            ["inputSummary", ["fired", "fired middle", "", ONE]],
+                            ["inputSummary", ["fired", "fired 1050", "", ONE]])
+        self.assertEqual(lines, ["The Version that fired, its frames", "The Version that fired, its middle frame",
+                                 "The Version that fired, frame 1050"])
+
+    def test_a_current_context(self):
+        current = rows(show="", entity="", kind="", current=True, version="approved")
+        r = self.ref(current)
+        self.assertEqual(r, {"reference": "publish: type=plate name=mp01.acescg.undistorted.main version=approved"})
+        fired = {"show": "drb3", "sequence": "306025", "shot": "306025_0430"}
+        words = reader().reference(reader().in_context(r["reference"], fired))   # the trigger graph's
+        self.assertEqual((words["project"], words["shot"], words["name"]),
+                         ("drb3", "306025_0430", "mp01.acescg.undistorted.main"))
+        self.assertIn("would be the same version on every shot", self.ref({**current, "version": 12})["why"])
+        self.assertEqual(self.ref({**current, "type": ""}, p=MASK, label="Mask"), {"reference": ""})
+        self.assertEqual(self.ref({**current, "type": ""})["why"],
+                         "Input is A placeholder, and its Type is empty. Pick one.")
+        line = self.run_js(["inputSummary", ["publish", r["reference"], "", SEQ]])[0]
+        self.assertEqual(line, "plate mp01.acescg.undistorted.main, Latest approved of the shot of the Version that "
+                               "fired")
+
+    def test_an_automates_input_read_back(self):
+        said = self.run_js(*[["rowsOf", [v]] for v in (
+            "fired", "fired middle", "fired 1050", "/rdo/a.%04d.exr 1001-1084 last", "/rdo/a.exr", "", None,
+            "publish: type=plate name=mp01.acescg.undistorted.main version=approved frame=last",
+            "publish: project=bri3 asset=prpLanterns type=geometry.usd name=model.main.cloth.A.hi version=v3 "
+            "frames=1001-1100 file=cloth")])
+        fired, middle, number, word, path, empty, none, current, custom = said
+        self.assertEqual(fired, {"mode": "fired", "fframe": "first", "fnumber": ""})
+        self.assertEqual((middle["fframe"], number["fframe"], number["fnumber"]), ("middle", "number", "1050"))
+        self.assertEqual(word, {"mode": "path", "path": "/rdo/a.%04d.exr 1001-1084", "pframe": "last", "pnumber": ""})
+        self.assertEqual((path["path"], path["pframe"]), ("/rdo/a.exr", "first"))
+        self.assertEqual((empty, none), (None, None))
+        self.assertEqual((current["mode"], current["ctx"], current["show"], current["type"], current["name"],
+                          current["version"], current["frame"]),
+                         ("publish", "current", "", "plate", "mp01.acescg.undistorted.main", "approved", "last"))
+        self.assertEqual((custom["ctx"], custom["show"], custom["kind"], custom["entity"], custom["version"],
+                          custom["frames"], custom["file"]),
+                         ("custom", "bri3", "asset", "prpLanterns", 3, "1001-1100", "cloth"))
+
+    def test_an_automates_rows_start(self):
+        kept = {"mode": "fired", "ctx": "custom", "fframe": "last", "path": "/rdo/a.exr"}
+        mine, fresh = self.run_js(["startRows", [kept, None]], ["startRows", [None, None]])
+        self.assertEqual((mine["mode"], mine["ctx"], mine["fframe"], mine["path"]), ("fired", "custom", "last",
+                                                                                    "/rdo/a.exr"))
+        self.assertEqual((fresh["mode"], fresh["ctx"], fresh["fframe"]), ("path", "current", "first"))
+
 class ThePage(unittest.TestCase):
     def setUp(self):
         self.html = (STATIC / "index.html").read_text(encoding="utf-8")
@@ -215,6 +273,14 @@ class ThePage(unittest.TestCase):
         self.assertIn('api("/api/v1/placeholders/lookup", { method: "POST"', self.js)        # Reads (0295)
         self.assertIn('destFields(px, { show: s.show, shot: s.entity, kind: s.kind }, {}, "Asset, sequence or shot")',
                       self.js)                                                             # Publish to's field (0242)
+
+    def test_the_automate_tab_uses_the_same_rows(self):                 # decision 0300
+        auto = (STATIC / "automate.js").read_text(encoding="utf-8")
+        self.assertIn("const slot = inputSlot(wf, p, changed, {", auto)
+        self.assertIn('prefix: "ax_", pathId: "ap_" + p.name, key: AUTO_IN_KEY, fired: canBeFired(p), current: true,',
+                      auto)
+        self.assertIn('data-field="inputs.${esc(p.name)}"', self.js)       # the farm's problems are said under it
+        self.assertIn("sampleChanged()", self.js)
 
     def test_batch_keeps_paths(self):
         batch = (STATIC / "batch.js").read_text(encoding="utf-8")

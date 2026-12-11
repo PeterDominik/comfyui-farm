@@ -302,6 +302,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   per token and a path's Frame, and the panel's Create node fills its rows (decision 0298).
 - A6: every input on the dashboard's Submit form is A path or A placeholder, as the A3 board draws it (decision
   0299). Batch keeps paths.
+- A7: an Automate's inputs (decision 0300): each The Version that fired (inputs that take images), A placeholder
+  on the Current context (the shot of the Version that fired) or a Custom one, or A path; the trigger graph reads
+  them with its own copy of the resolver, and the outputs go to the shot of the Version that fired (`outputs_at`).
+  Not yet run on Tractor with the pipeline, nor against Rodeo's ShotGrid.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

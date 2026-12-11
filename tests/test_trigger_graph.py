@@ -14,10 +14,12 @@ import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 HERE = REPO / "graphs" / "comfyfarm_trigger"
@@ -40,11 +42,26 @@ class Graph(unittest.TestCase):
         self.assertEqual((HERE / "comfyfarm_trigger.json").read_text(encoding="utf-8"), BUILD.text(),
                          "Run python graphs/comfyfarm_trigger/build.py")
 
+    def test_the_lookup_is_a_copy_of_the_farms(self):
+        """One resolver (decisions 0292, 0300): the script loads the copy build.py makes of
+        comfyfarm/publish/resolver.py, beside it, so the folder stands alone in the bank."""
+        copy = (HERE / "resources" / "comfyfarm_resolver.py").read_text(encoding="utf-8")
+        self.assertEqual(copy, BUILD.resolver(), "Run python graphs/comfyfarm_trigger/build.py")
+        self.assertTrue(copy.endswith((REPO / "comfyfarm" / "publish" / "resolver.py").read_text(encoding="utf-8")))
+        self.assertEqual(G.R.__file__, str(HERE / "resources" / "comfyfarm_resolver.py"))
+        self.assertEqual(G.R.ON, "the Automate's input (Automate tab)")         # where the artist changes it
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "comfyfarm_trigger.py"
+            script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaises(ImportError) as e:
+                load("comfyfarm_trigger_alone", script)
+        self.assertIn("Copy the whole graphs/comfyfarm_trigger folder", str(e.exception))
+
     def test_its_parameters(self):
         g = json.loads(BUILD.text())
         values = {k: v[0]["_value"][0]["parameters"]["value"] for k, v in g["parameters"].items()}
         self.assertEqual(values, {"versionId": "REQUIRED", "workflow": "REQUIRED", "params": {}, "dryRun": False,
-                                  "publish": False, "publishParams": {}, "description": ""})
+                                  "publish": False, "publishParams": {}, "description": "", "inputParam": "input"})
         # What dispatchGraph needs to make Daiquiri's --versionId and --workflow required, a flag of --dryRun and
         # --publish, and dicts of the two others: the default's type is how each value is cast.
         self.assertIsInstance(values["dryRun"], bool)
@@ -93,7 +110,8 @@ class WhatAGraphJobCanRun(unittest.TestCase):
     # Python 3 only syntax; ast.parse in Python 3 can't tell us a 2.7 parser would refuse it, so look for it.
     NOT_IN_27 = (ast.JoinedStr, ast.AnnAssign, ast.Nonlocal, ast.YieldFrom, ast.AsyncFunctionDef, ast.Await,
                  ast.NamedExpr)
-    STDLIB = {"__future__", "ast", "getpass", "json", "os", "re", "socket", "sys", "urllib", "urllib2"}
+    STDLIB = {"__future__", "ast", "getpass", "imp", "importlib", "json", "os", "re", "socket", "sys", "urllib",
+              "urllib2"}
 
     def setUp(self):
         self.tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
@@ -238,6 +256,150 @@ class Execute(unittest.TestCase):
             self.calls.clear()
             self.run_graph(workflow="w", versionId=given)
             self.assertEqual(self.calls[0][0], "/api/v1/shotgrid/versions?ids=4898930")
+
+
+sys.path.insert(0, str(REPO))
+from comfyfarm.definitions import Definition  # noqa: E402
+from tests.test_houdini_graph import Publish, Published, Usdcat, stand_in  # noqa: E402
+
+LINK = "https://sg.example/detail/Version/4898930"
+SHOT = ("Shot", "drb3", "306025", "306025_0430")
+HERO = ("Asset", "drb3", "chrHero")
+
+
+class ExecuteInputs(unittest.TestCase):
+    """Decision 0300: each input the Automate names is the Version that fired it, a placeholder (on the Current
+    context, the Version's shot, or a Custom one) or a path; the outputs go to the Version's shot."""
+
+    def setUp(self):
+        self.calls = []
+        self.workflows = {"workflows": [Definition(REPO / "workflows" / n).schema()
+                                        for n in ("nedo_cloth", "flux2_klein_edit", "wan_vace_inpainting")
+                                        if (REPO / "workflows" / n).is_dir()]}
+        self.version = {"code": "306025_0430_anim_v012", "show": "drb3", "sequence": "306025",
+                        "shot": "306025_0430", "asset": None}
+
+        def call(path, body=None):
+            self.calls.append((path, body))
+            if path.startswith("/api/v1/shotgrid/versions"):
+                return {"rows": [{"input": LINK, "version": self.version}]}
+            if path == "/api/v1/workflows":
+                return self.workflows
+            if path == "/api/v1/plan":
+                return {}
+            return {"id": "j1"}
+        G._call, self._call = call, G._call
+        self.addCleanup(setattr, G, "_call", self._call)
+        os.environ["COMFYFARM_URL"] = "http://farm.example:9090"
+        self.addCleanup(os.environ.pop, "COMFYFARM_URL", None)
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, True))
+        self.anim = root / "anim" / "v12"
+        self.anim.mkdir(parents=True)
+        (root / "cloth" / "v3").mkdir(parents=True)
+        body = Publish("animation.char01.body.A.hi", "deformedGeometry.usd",
+                       [Published(12, "apr", [self.anim.as_posix() + "/body.usd"])])
+        cloth = Publish("model.main.cloth.A.hi", "geometry.usd",
+                        [Published(3, "apr", [(root / "cloth" / "v3").as_posix() + "/cloth.usd"])])
+        plate = Publish("mp01.acescg.undistorted.main", "plate",
+                        [Published(5, "apr", ["/s/p5/p.1001-1084#.exr"])])
+        contexts, package, self.manager = stand_in({SHOT: [body, plate], HERO: [cloth]})
+        patch = mock.patch.dict(sys.modules, {"rdo_context": contexts, "rdo_publish_pipeline": package,
+                                              "rdo_publish_pipeline.manager": self.manager})
+        patch.start()
+        self.addCleanup(patch.stop)
+        G.R._shell, shell = Usdcat(), G.R._shell
+        self.addCleanup(setattr, G.R, "_shell", shell)
+
+    def run_graph(self, **data):
+        data.setdefault("versionId", 4898930)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            result = G.execute(data)
+        return result, out.getvalue()
+
+    def test_nedo_on_the_shots_animation(self):
+        """Peter's case: the cloth is the character's (Custom), the body the animation of the shot that fired
+        (Current), and the outputs go to that shot."""
+        garment = "publish: project=drb3 asset=chrHero type=geometry.usd name=model.main.cloth.A.hi version=approved"
+        body = "publish: type=deformedGeometry.usd name=animation.char01.body.A.hi version=approved frames=1001-1100"
+        result, log = self.run_graph(workflow="nedo_cloth", inputParam="none",
+                                     params={"garment": garment, "body": body, "fabric": "medium"})
+        sent = self.calls[-1][1]
+        self.assertEqual(self.calls[-1][0], "/api/v1/jobs")
+        self.assertEqual(sent["params"]["body"], self.anim.as_posix() + "/body.usd 1001-1100")
+        self.assertTrue(sent["params"]["garment"].endswith("/cloth/v3/cloth.usd"))
+        self.assertEqual(sent["params"]["fabric"], "medium")
+        self.assertNotIn("input", sent["params"])                            # --inputParam none
+        self.assertEqual(sent["outputs_at"], {"show": "drb3", "sequence": "306025", "shot": "306025_0430"})
+        self.assertEqual(sent["published_inputs"]["body"]["where"], "drb3 306025 306025_0430")
+        self.assertEqual(sent["published_inputs"]["garment"]["version"], 3)
+        self.assertEqual([c[0] for c in self.calls].count("/api/v1/workflows"), 1)   # asked once, for both
+        self.assertIn("body: deformedGeometry.usd animation.char01.body.A.hi in drb3 306025 306025_0430, Latest "
+                      "Approved is v12 (apr)", log)
+        self.assertIn("its outputs go to drb3 306025_0430, the Version's", log)
+        self.assertEqual(result["sources"]["body"]["version"], 12)
+
+    def test_the_version_with_its_frame(self):
+        self.run_graph(workflow="flux2_klein_edit", inputParam="none", params={"input": "fired middle",
+                                                                               "prompt": "fired"})
+        sent = self.calls[-1][1]
+        self.assertEqual(sent["params"], {"input": LINK + " middle", "prompt": "fired"})   # a prompt stays text
+        self.assertEqual(self.calls[1][0], "/api/v1/workflows")
+        self.run_graph(workflow="flux2_klein_edit", params={"input": "fired 1042"})
+        self.assertEqual(self.calls[-1][1]["params"]["input"], LINK + " 1042")
+
+    def test_as_before_the_version_is_the_input(self):
+        self.run_graph(workflow="sam3_mask", params={"prompt": "people"})
+        self.assertEqual([c[0] for c in self.calls], ["/api/v1/shotgrid/versions?ids=4898930", "/api/v1/jobs"])
+        self.assertEqual(self.calls[-1][1]["params"], {"input": LINK, "prompt": "people"})
+        self.assertEqual(self.calls[-1][1]["outputs_at"]["shot"], "306025_0430")
+        self.assertNotIn("published_inputs", self.calls[-1][1])
+
+    def test_a_current_placeholder_on_a_version_with_no_shot(self):
+        self.version = {"code": "x", "show": "drb3", "sequence": None, "shot": None, "asset": None}
+        with self.assertRaises(G.PublishError) as e:
+            self.run_graph(workflow="flux2_klein_edit", params={"input": "publish: type=plate name=x frame=first"})
+        self.assertIn("Give the input a Custom context", str(e.exception))
+        self.assertNotIn("/api/v1/jobs", [c[0] for c in self.calls])
+
+    def test_a_missing_publish_names_the_automate(self):
+        with self.assertRaises(G.PublishError) as e:
+            self.run_graph(workflow="nedo_cloth", inputParam="none",
+                           params={"garment": "/r/cloth.usd", "body": "publish: type=deformedGeometry.usd name=nope"})
+        self.assertIn("the Automate's input (Automate tab)", str(e.exception))
+        self.assertNotIn("wire", str(e.exception))
+        self.assertNotIn("/api/v1/jobs", [c[0] for c in self.calls])
+
+    def test_an_input_param_that_isnt_a_name(self):
+        with self.assertRaises(ValueError):
+            self.run_graph(workflow="w", inputParam="a b")
+
+
+class AutomateWords(unittest.TestCase):
+    """The resolver's two readings for an Automate (decision 0300), as the graph's copy has them."""
+
+    def test_fired(self):
+        self.assertEqual(G.R.fired("fired", LINK), LINK)
+        self.assertEqual(G.R.fired(" fired last ", LINK), LINK + " last")
+        self.assertEqual(G.R.fired("fired -3", LINK), LINK + " -3")
+        for other in ("fire", "fired up", "/r/fired.exr", "publish: type=x name=y", ""):
+            self.assertIsNone(G.R.fired(other, LINK), other)
+
+    def test_in_context(self):
+        shot = {"show": "drb3", "sequence": "306025", "shot": "306025_0430"}
+        self.assertEqual(G.R.in_context("publish: type=plate name=x", shot),
+                         "publish: project=drb3 sequence=306025 shot=306025_0430 type=plate name=x")
+        self.assertEqual(G.R.in_context("publish: type=plate name=x", {"show": "drb3", "asset": "chrHero"}),
+                         "publish: project=drb3 asset=chrHero type=plate name=x")
+        custom = "publish: project=bri3 asset=envSchool type=precomp name=x"
+        self.assertEqual(G.R.in_context(custom, shot), custom)                # its own context
+        for version in ({}, {"show": "drb3"}, {"show": "drb3", "shot": "loose"}, {"show": "a b", "asset": "x"}):
+            with self.assertRaises(G.PublishError, msg=version):
+                G.R.in_context("publish: type=plate name=x", version)
+        with self.assertRaises(G.PublishError) as e:
+            G.R.in_context("publish: asset=x type=plate name=x", shot)
+        self.assertIn("without project=", str(e.exception))
 
 
 class TheFarmsAddress(unittest.TestCase):
