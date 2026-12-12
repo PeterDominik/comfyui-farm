@@ -490,7 +490,8 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         if not cfg.publish.lookup.enabled:
             return {"ok": False, "enabled": False, "why": "The farm doesn't look placeholders up yet "
                                                           "(publish.lookup.enabled is off in its config.yaml)."}
-        return {"enabled": True, **farm.lookup.find(req.reference, kinds[req.param], refresh=req.refresh)}
+        return {"enabled": True, **farm.lookup_answer(farm.lookup.find(req.reference, kinds[req.param],
+                                                                      refresh=req.refresh))}
 
     @app.get("/api/v1/jobs")
     def list_jobs(user: str | None = None, status: str | None = None,

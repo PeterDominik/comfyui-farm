@@ -161,16 +161,22 @@ class TheResolversCommand(Pipeline):
         geometry = '{"takes": "cache", "accepts": ["usd", "usda", "usdc"]}'
         cache = self.ref(type="deformedGeometry.usd", name="animation.char01.body.A.hi")
         got = self.tool("--reference", cache, "--kind", geometry, "--on", "the input's placeholder", "--no-flatten")
-        self.assertFalse(got["ok"])
+        self.assertTrue(got["ok"])
+        made = (self.cache / "ai_preprocess" / "payload.usdc").as_posix()
+        self.assertEqual(got["source"]["frames"], made)                              # where it will be (0307)
+        later = got["source"]["flatten"]
+        self.assertEqual((later["from"], later["to"], later["show"]),
+                         ((self.cache / "payload.usd").as_posix(), made, "drb3"))
         self.assertIn("is a USD over Alembic, which the farm can't read, and a job submitted from here can't make "
-                      "it one USD yet", got["why"])
-        self.assertIn("give the input's placeholder a USD path", got["why"])
+                      "it one USD yet", later["why"])                                 # the manager's, if it doesn't
+        self.assertIn("give the input's placeholder a USD path", later["why"])
         self.assertFalse((self.cache / "ai_preprocess").exists())                    # nothing written
         # Made by a job from Houdini before: read as it is.
         (self.cache / "ai_preprocess").mkdir()
         (self.cache / "ai_preprocess" / "payload.usdc").write_bytes(b"PXR-USDC flattened")
         got = self.tool("--reference", cache, "--kind", geometry, "--no-flatten")
         self.assertEqual(got["source"]["frames"], (self.cache / "ai_preprocess" / "payload.usdc").as_posix())
+        self.assertNotIn("flatten", got["source"])
 
     def test_a_reference_it_cant_read(self):
         got = self.tool("--reference", "publish: project=drb3 type=precomp")
@@ -261,6 +267,13 @@ class AJobWithAPlaceholder(Pipeline):
             "type": "precomp", "name": PRECOMP, "version": 7, "status": "new", "where": "drb3 306025 306025_0430",
             "reference": self.ref(version="latest")}})
         self.assertEqual((job["info"]["show"], job["info"]["shot"]), ("drb3", "306025_0430"))
+
+    def test_run_again_reads_the_same_files(self):
+        job = self.farm.submit("ltx25_alpha_gen", {"input": self.ref(version="latest")}, "ann")
+        again = self.farm.retry(job["id"], "ann")
+        self.assertEqual(again["params"]["input"], job["params"]["input"])         # v7's frames, not looked up again
+        self.assertEqual(again["info"]["published_inputs"], job["info"]["published_inputs"])
+        self.assertEqual(len(self.runs), 1)
 
     def test_the_plan_says_what_it_reads(self):
         plan = self.farm.plan_summary(self.farm.plan("ltx25_alpha_gen", {"input": self.ref()}))

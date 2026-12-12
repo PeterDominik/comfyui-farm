@@ -154,14 +154,18 @@ class Inputs(unittest.TestCase):
         one = {"ok": True, "source": {**found["source"], "frames": "/rdo/x.%04d.exr 1042"}}
         usd = {"ok": True, "source": {"type": "geometry", "name": "main.hi.A.cloth", "version": 3, "status": "apr",
                                       "frames": "/rdo/ai_preprocess/cloth.usdc", "converted": True}}
+        later = {"ok": True, "source": {**usd["source"], "flatten": {"to": "/rdo/ai_preprocess/cloth.usdc"}}}
         said = self.run_js(["readsText", [found]], ["readsText", [one]], ["readsText", [usd]],
-                           ["readsText", [{"ok": False, "why": "No approved version yet."}]], ["readsText", [None]])
+                           ["readsText", [{"ok": False, "why": "No approved version yet."}]], ["readsText", [None]],
+                           ["readsText", [later]])
         self.assertEqual(said, [
             {"text": "✓ plate mp01.acescg.undistorted.main v012 (approved) · 1001-1084 (84 frames)", "ok": True},
             {"text": "✓ plate mp01.acescg.undistorted.main v012 (approved) · frame 1042", "ok": True},
             {"text": "✓ geometry main.hi.A.cloth v003 (approved) · one file · an Alembic, read as the USD made of "
                      "it", "ok": True},
-            {"text": "No approved version yet.", "ok": False}, {"text": "", "ok": True}])
+            {"text": "No approved version yet.", "ok": False}, {"text": "", "ok": True},
+            {"text": "✓ geometry main.hi.A.cloth v003 (approved) · one file · an Alembic, made one USD on Tractor "
+                     "before the job runs", "ok": True}])                              # decision 0307
 
     def test_the_asides_lines(self):
         ref = self.ref(rows(version="approved", frame="middle"), p=ONE)["reference"]

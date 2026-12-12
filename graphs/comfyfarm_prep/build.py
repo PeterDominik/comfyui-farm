@@ -4,11 +4,13 @@ saying which lane it is, merged with the job into the input of a PythonProcess t
 The lanes hang on nothing but the job, so dispatchGraph makes each a task of its own, which Tractor gives to a blade
 of its own.
 
-    python graphs/comfyfarm_prep/build.py          # rewrite the json, and the copy of the farm's fileio
-    python graphs/comfyfarm_prep/build.py --check  # exit 1 when either isn't what this writes
+    python graphs/comfyfarm_prep/build.py          # rewrite the json, and the copies of the farm's code
+    python graphs/comfyfarm_prep/build.py --check  # exit 1 when any isn't what this writes
 
 A lane converts with the farm's own code: comfyfarm/fileio, copied into resources/comfyfarm_fileio/ (the modules the
-lane imports, and theirs), so the folder stands alone in the bank, as the resolver's copy does (decision 0292).
+lane imports, and theirs), so the folder stands alone in the bank, as the resolver's copy does (decision 0292). The
+first lane makes an Alembic input one USD with the resolver's flatten (decision 0307): comfyfarm/publish/resolver.py,
+copied into resources/comfyfarm_resolver.py as the Houdini graph's is.
 """
 
 import ast
@@ -21,13 +23,17 @@ LANES = 8                      # blades per job at most; a lane with no frames o
 HERE = Path(__file__).resolve().parent
 FILEIO = HERE.parent.parent / "comfyfarm" / "fileio"
 COPY = HERE / "resources" / "comfyfarm_fileio"
+RESOLVER = HERE.parent.parent / "comfyfarm" / "publish" / "resolver.py"
+RESOLVER_COPY = HERE / "resources" / "comfyfarm_resolver.py"
+RESOLVER_COPIED = ("# A copy of comfyfarm/publish/resolver.py, written by graphs/comfyfarm_prep/build.py "
+                   "(decision 0307).\n# Edit that file and run build.py: never this one.\n")
 NEEDED = ("__init__", "cache", "convert", "wire")      # what comfyfarm_prep_lane.py imports
 COPIED = ("# A copy of comfyfarm/fileio/{name}, written by graphs/comfyfarm_prep/build.py (decision 0305).\n"
           "# Edit that file and run build.py: never this one.\n")
 DESCRIPTION = ("Convert an AI Farm job's long EXR inputs into the conversion cache (ai_preprocess/ beside the EXRs) "
-               "on Tractor's blades, before a GPU machine takes the job. The farm's manager dispatches it: --job "
-               "<the farm's job id>. Each of its %d lanes converts its share of the frames and tells the farm."
-               % LANES)
+               "on Tractor's blades, before a GPU machine takes the job, and make its Alembic inputs one USD with the "
+               "pipeline's usdcat. The farm's manager dispatches it: --job <the farm's job id>. Each of its %d "
+               "lanes converts its share of the frames and tells the farm; the first makes the USDs." % LANES)
 
 
 def modules() -> list[str]:
@@ -50,6 +56,11 @@ def copies() -> dict:
     """{the copy's path: its text} for each module the lane needs."""
     return {COPY / f"{m}.py": COPIED.format(name=f"{m}.py") + (FILEIO / f"{m}.py").read_text(encoding="utf-8")
             for m in modules()}
+
+
+def resolver() -> str:
+    """The resolver's copy, as it goes in resources/ (decision 0307)."""
+    return RESOLVER_COPIED + RESOLVER.read_text(encoding="utf-8")
 
 
 def graph() -> dict:
@@ -88,7 +99,7 @@ def text() -> str:
 
 
 def main(argv) -> int:
-    written = {HERE / f"{NAME}.json": text(), **copies()}
+    written = {HERE / f"{NAME}.json": text(), RESOLVER_COPY: resolver(), **copies()}
     extra = sorted(p for p in COPY.glob("*.py") if p not in written) if COPY.is_dir() else []
     if "--check" in argv:
         stale = 0

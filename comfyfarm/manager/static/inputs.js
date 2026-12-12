@@ -206,7 +206,9 @@ function readsText(answer) {
   const s = answer.source || {}, status = IN_STATUS[s.status] || s.status || "";
   return { text: `✓ ${s.type} ${s.name} ${inVersionText(s.version)}${status ? ` (${status})` : ""}`
                  + ` · ${framesSaid(s.frames)}`
-                 + (s.converted ? " · an Alembic, read as the USD made of it" : ""), ok: true };
+                 // its USD made on Tractor before the job runs (decision 0307), or made before
+                 + (s.flatten ? " · an Alembic, made one USD on Tractor before the job runs"
+                    : s.converted ? " · an Alembic, read as the USD made of it" : ""), ok: true };
 }
 // The aside's line for an input, "At submit, the farm looks up": what the input gives the farm.
 function inputSummary(mode, value, why, p) {

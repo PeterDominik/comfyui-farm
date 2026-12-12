@@ -185,3 +185,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0304](0304-a-long-exr-input-is-converted-on-tractor-before-a-gpu-takes-the-job.md) | A long EXR input is converted on Tractor before a GPU takes the job | accepted |
 | [0305](0305-the-prep-graph-runs-the-farms-own-conversion-in-eight-lanes.md) | The prep graph runs the farm's own conversion, in eight lanes | accepted |
 | [0306](0306-the-prep-graph-races-the-gpu-instead-of-holding-the-job.md) | The prep graph races the GPU instead of holding the job | accepted |
+| [0307](0307-an-alembic-input-from-a-form-is-made-one-usd-by-the-prep-graph.md) | An Alembic input from a form is made one USD by the prep graph | accepted |

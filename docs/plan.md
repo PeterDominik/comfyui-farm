@@ -299,8 +299,9 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   B3 the prep graph (its manager half: a job with an EXR input over 50 frames is held while the graph converts it
   into the cache, decision 0304, `convert.prep`, off by default; the graph, `graphs/comfyfarm_prep`, eight lanes that
   run the farm's own conversion on blades, decision 0305; the first real runs showed Tractor's start takes minutes, so
-  the job may race the graph instead of being held, decision 0306, `convert.prep.hold: false`; an Alembic-backed
-  input next); B4 a post graph and a
+  the job may race the graph instead of being held, decision 0306, `convert.prep.hold: false`; an Alembic input
+  from Nuke or the dashboard is made one USD by the graph's first lane, decision 0307, `convert.prep.alembic`;
+  movies are not sent to it yet); B4 a post graph and a
   publish graph of the farm's, in the shape of the pipeline
   team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
 - A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every

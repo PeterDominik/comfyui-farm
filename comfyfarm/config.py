@@ -150,6 +150,11 @@ class PrepConfig(BaseModel):
     # (decision 0306). Tractor's own start takes minutes, which holding a job adds to every run.
     hold: bool = True
     after_seconds: float = Field(60.0, ge=0)
+    # An input from Nuke or the dashboard that is Alembic, or a USD over one (the animation department's caches),
+    # which the farm's USD can't read: the job is held while the graph's first lane makes it one USD with the
+    # pipeline's usdcat, into ai_preprocess/ beside it, whatever `hold` says (no GPU machine can make it). Off: such an
+    # input is refused at submit, unless a job from Houdini or an Automate made its USD already (decision 0307).
+    alembic: bool = False
     # graphs/comfyfarm_prep, copied to the bank folder as the other graphs: its path, without .json
     graph: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_prep/comfyfarm_prep"
     # A clean login shell: the pipeline's environment, not the farm's. {home} {user}

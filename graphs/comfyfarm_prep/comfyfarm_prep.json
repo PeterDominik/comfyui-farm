@@ -1,7 +1,7 @@
 {
  "_id": 1,
  "_type": "rodeofx.com:rdo_graph_core/Graph",
- "description": "Convert an AI Farm job's long EXR inputs into the conversion cache (ai_preprocess/ beside the EXRs) on Tractor's blades, before a GPU machine takes the job. The farm's manager dispatches it: --job <the farm's job id>. Each of its 8 lanes converts its share of the frames and tells the farm.",
+ "description": "Convert an AI Farm job's long EXR inputs into the conversion cache (ai_preprocess/ beside the EXRs) on Tractor's blades, before a GPU machine takes the job, and make its Alembic inputs one USD with the pipeline's usdcat. The farm's manager dispatches it: --job <the farm's job id>. Each of its 8 lanes converts its share of the frames and tells the farm; the first makes the USDs.",
  "name": "comfyfarm_prep",
  "parameters": {
   "job": [
