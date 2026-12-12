@@ -129,7 +129,9 @@ CREATE TABLE IF NOT EXISTS publishes (
 CREATE INDEX IF NOT EXISTS publishes_job ON publishes(job_id, created_at);
 CREATE TABLE IF NOT EXISTS preps (            -- a job's inputs converted on Tractor before a GPU takes it (0304)
     job_id TEXT PRIMARY KEY,
-    state TEXT NOT NULL,        -- waiting (for its graph to be dispatched), dispatched, done, failed, cancelled
+    state TEXT NOT NULL,        -- waiting (for its graph to be dispatched), dispatching, dispatched, done, failed,
+                                -- cancelled, skipped (the cache kept enough), overtaken (a GPU took its job first)
+    race INTEGER,               -- 1: its job isn't held for it, it races the GPU (0306)
     frames INTEGER,             -- to convert, as planned at submit
     inputs TEXT,                -- JSON: {param: frames to convert}
     command TEXT,
@@ -288,6 +290,8 @@ class JobStore:
                 self._db.execute("ALTER TABLE jobs ADD COLUMN gpu TEXT")
             if "waits_for" not in have:     # queued, but no machine takes it yet: "prep", its graph (0304)
                 self._db.execute("ALTER TABLE jobs ADD COLUMN waits_for TEXT")
+            if "race" not in {r[1] for r in self._db.execute("PRAGMA table_info(preps)")}:      # 0306
+                self._db.execute("ALTER TABLE preps ADD COLUMN race INTEGER")
             if "kind" not in {r[1] for r in self._db.execute("PRAGMA table_info(publishes)")}:   # 0242
                 self._db.execute("ALTER TABLE publishes ADD COLUMN kind TEXT")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
@@ -1122,6 +1126,14 @@ class JobStore:
             if n:
                 self._event(job_id, "stage", "queued", stage=stage_label(stage))
         return self.get(job_id)
+
+    def prep_note(self, job_id: str, text: str, error: bool = False) -> None:
+        """A line in a queued job's timeline about the prep graph that races its GPU (decision 0306): its stage
+        doesn't change, as the job isn't held. Nothing once a machine has taken it, so a run's time stays whole."""
+        with self._lock:
+            row = self._db.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if row is not None and row["status"] == "queued":
+                self._event(job_id, "prep", "queued", **({"error": text} if error else {"stage": text}))
 
     def release(self, job_id: str, warning: str | None = None) -> dict | None:
         """A job held for its prep graph joins the queue, with why when its graph didn't do its part. None if it

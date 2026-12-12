@@ -147,7 +147,7 @@ class PrepConfig(BaseModel):
     # true: the job is held until its graph says the frames are kept (decision 0304). false: it is never held, and is
     # queued as any other; its graph is dispatched only if no machine has taken it `after_seconds` after it was queued,
     # so Tractor converts while it waits for a GPU, and a GPU machine that frees first converts what isn't kept yet
-    # (decision 0XXX). Tractor's own start takes minutes, which holding a job adds to every run.
+    # (decision 0306). Tractor's own start takes minutes, which holding a job adds to every run.
     hold: bool = True
     after_seconds: float = Field(60.0, ge=0)
     # graphs/comfyfarm_prep, copied to the bank folder as the other graphs: its path, without .json
