@@ -61,7 +61,9 @@ def publish_target_ok(cfg, show: str) -> bool:
     return folder is None or folder.is_dir()
 
 
-PUBLISHED_INPUT = ("type", "name", "version", "status", "where", "how")     # what a client says of each
+# What a client says of each; `reference`: the placeholder the farm looked up itself (decision 0295), which a job run
+# again hands back with the rest.
+PUBLISHED_INPUT = ("type", "name", "version", "status", "where", "how", "reference")
 WEIGHTS = "weights"             # the farm's weights folder, in its bank folder (share.dir): a process's (0283)
 
 
@@ -73,7 +75,7 @@ def published_inputs(wf, given) -> dict:
     ShotGrid nothing, and plans nothing from it."""
     if not given:
         return {}
-    shape = "published_inputs is a dict by input name: {input: {type, name, version, status, where, how}}"
+    shape = "published_inputs is a dict by input name: {input: {type, name, version, status, where, how, reference}}"
     if not isinstance(given, dict) or len(given) > 16:
         raise ParamError(f"{shape}.")
     out = {}
@@ -86,7 +88,7 @@ def published_inputs(wf, given) -> dict:
         if isinstance(version, bool) or not isinstance(version, int) or version < 0:
             raise ParamError(f"published_inputs: {param}'s version is a number, not {version!r:.60}.")
         entry = {"version": version}
-        for key in ("type", "name", "status", "where", "how"):
+        for key in ("type", "name", "status", "where", "how", "reference"):
             value = source.get(key)
             if value in (None, ""):
                 continue
@@ -397,7 +399,7 @@ class Farm:
     # ================================================================ submit / cancel
     def plan(self, workflow: str, params: dict, show: str | None = None, shot: str | None = None,
              job_id: str = "preview", user: str | None = None, evaluation: str | None = None,
-             at: dict | None = None) -> dict:
+             at: dict | None = None, made: dict | None = None) -> dict:
         """Work out everything about a job without queuing it: validated params, what the
         loader reads, and exactly where the frames will land and what they're called.
         Used by submit() and by the dashboard's live destination preview. `user`: who would
@@ -415,8 +417,13 @@ class Farm:
             raise FarmError(off, 403)
         cfg = self.cfg if evaluation is None else self.cfg.model_copy(update={
             "paths": self.cfg.paths.model_copy(update={"allowed_output_roots": [evaluation]})})
-        # Inputs named as a placeholder: looked up now, each replaced by the files it names (decision 0295).
-        params, placeholders = self._placeholders(wf, params or {})
+        # Inputs named as a placeholder: looked up now, each replaced by the files it names (decision 0295). An
+        # Alembic's (or a USD's over one) is the USD the prep graph makes of it before the job runs (decision 0307);
+        # `made`: such inputs of the job run again (retry()).
+        params, placeholders, flatten = self._placeholders(wf, params or {})
+        if made and self.flattens():
+            flatten = {**{k: v for k, v in made.items() if (params or {}).get(k) is not None
+                          and not os.path.isfile(P.to_farm(v["to"], self.cfg.paths.mappings))}, **flatten}
         values = wf.validate(params)
         pc = self.cfg.paths
         # ShotGrid Version links among the inputs: read as the paths ShotGrid has for them
@@ -451,7 +458,7 @@ class Farm:
             S.point_loader_at_scratch(seq, self.scratch_root, job_id)
         others = self._plan_other_inputs(wf, use, seq, show, shot, job_id) if seq is not None else {}
         # The inputs that are not images (decision 0264): checked here, read by the run as they are.
-        files = self._plan_files(wf, values, show, shot, preview=job_id == "preview")
+        files = self._plan_files(wf, values, show, shot, preview=job_id == "preview", made=flatten)
         weights = self._plan_weights(wf)                # a process's, from the farm's weights folder (0283)
         main_file = files.get(wf.file_port.name) if wf.file_port else None
         show_ = seq.show if seq else show
@@ -508,7 +515,7 @@ class Farm:
                 "show": show_, "shot": shot_, "seq_name": seq_name,
                 "source": source, "out_dir": None, "version": None, "picked": None, "artifacts": [], "cfg": cfg,
                 "cost": cost, "budget": budget, "provider_label": label, "placeholders": placeholders,
-                "outputs_at": at}
+                "outputs_at": at, "flatten": flatten}
         # No machine may take it now (requires, drained, offline): shown before submitting
         # and as a queued job's stage, but not kept as a warning (it passes).
         plan["waits"] = self.desk.requires_note(wf.name) if self.desk and evaluation is None else None
@@ -855,19 +862,25 @@ class Farm:
             out[port.name] = seq
         return out
 
-    def _plan_files(self, wf, values: dict, show, shot, preview: bool = False) -> dict:
+    def _plan_files(self, wf, values: dict, show, shot, preview: bool = False, made: dict | None = None) -> dict:
         """The inputs that are not images (decision 0264), resolved: {name: FileInput, or None
         when left empty}. Each is checked as its definition says (its extension, that it is
         there, a cache's frames, its size); none is converted or copied here. One its
         definition has the farm read into arrays (decision 0273) says so, with the studio's
         scene unit, which a file that names no unit is read in, and every USD too where the
-        studio says so (usd_unit, decision 0279): the machine that runs the job reads it."""
+        studio says so (usd_unit, decision 0279): the machine that runs the job reads it. `made`: the USDs the
+        prep graph makes before the job runs (decision 0307), there once it has."""
         out = {}
+        later = {P.to_farm(m["to"], self.cfg.paths.mappings) for m in (made or {}).values()}
+
+        def isfile(path: str) -> bool:
+            return path in later or os.path.isfile(path)
         for port in wf.files.values():
             raw = values.get(port.name)
             label = wf.params[port.name].label or port.name
             out[port.name] = F.resolve_file(raw, self.cfg.paths, port.takes, port.extensions, show=show, shot=shot,
-                                            who=label, max_gb=port.max_gb, sizes=not preview) if raw else None
+                                            who=label, max_gb=port.max_gb, sizes=not preview,
+                                            isfile=isfile) if raw else None
             if out[port.name] is not None and port.adapt:
                 g = self.cfg.geometry
                 out[port.name].adapt = {**port.adapt, "scene_unit": g.scene_unit}
@@ -897,31 +910,51 @@ class Farm:
             out[file] = path
         return out
 
-    def _placeholders(self, wf, params: dict) -> tuple[dict, dict]:
+    def flattens(self) -> bool:
+        """Whether an input that is Alembic, or a USD over one, from a form is made one USD by the prep graph before
+        its job runs (convert.prep.alembic, decision 0307), rather than refused."""
+        pc = self.cfg.convert.prep
+        return pc.enabled and pc.alembic
+
+    def lookup_answer(self, answer: dict) -> dict:
+        """A placeholder's lookup as a form shows it (its Reads line): one whose USD the prep graph would make is
+        refused, as a submit refuses it, when the farm doesn't make it."""
+        later = (answer.get("source") or {}).get("flatten") if answer.get("ok") else None
+        if later is None:
+            return answer
+        if not self.flattens():
+            return {**{k: v for k, v in answer.items() if k != "source"}, "ok": False, "why": later["why"]}
+        return {**answer, "note": f"{later['label']} is made one USD on Tractor before the job runs, a few minutes."}
+
+    def _placeholders(self, wf, params: dict) -> tuple[dict, dict, dict]:
         """Inputs given as a placeholder, 'publish: project=.. sequence=.. shot=.. type=.. name=.. version=..'
         (decision 0295), from the Nuke panel or the dashboard: each is looked up now with the pipeline and replaced
-        by the files it names, so a retry reads the same version. -> (params, {input: what it read}), the second
-        kept as the job's published_inputs (decision 0235). Only an input can be one: a prompt that starts with the
+        by the files it names, so a retry reads the same version. -> (params, {input: what it read}, {input: the
+        USD the prep graph makes of its Alembic}), the second kept as the job's published_inputs (decision 0235),
+        the third as its info's `flatten` (decision 0307). Only an input can be one: a prompt that starts with the
         same word is text."""
         inputs = PL.kinds(wf.schema())
         named = {k: v.strip() for k, v in params.items()
                  if k in inputs and isinstance(v, str) and v.strip().startswith(PL.R.PUBLISH)}
         if not named:
-            return params, {}
-        out, found = dict(params), {}
+            return params, {}, {}
+        out, found, flatten = dict(params), {}, {}
         for param, text in sorted(named.items()):
             label = (wf.params[param].label or param) if param in wf.params else param
             if not self.cfg.publish.lookup.enabled:
                 raise ParamError(f"{label} is a placeholder, and this farm doesn't look placeholders up yet "
                                  "(publish.lookup.enabled is off in the manager's config.yaml): give it a path.")
-            answer = self.lookup.find(text, inputs[param])
+            answer = self.lookup_answer(self.lookup.find(text, inputs[param]))
             if not answer["ok"]:
                 raise ParamError(f"{label}: {answer['why']}")
             src = answer["source"]
             out[param] = src["frames"]
             found[param] = {**{k: src[k] for k in ("type", "name", "version", "status", "where")
                                if src.get(k) not in (None, "")}, "reference": " ".join(text.split())}
-        return out, found
+            later = src.get("flatten")
+            if later and not os.path.isfile(P.to_farm(later["to"], self.cfg.paths.mappings)):
+                flatten[param] = {k: later[k] for k in ("from", "to", "show", "label")}
+        return out, found, flatten
 
     def plan_summary(self, plan: dict) -> dict:
         """The JSON-safe part of a plan, as the dashboard shows it."""
@@ -938,6 +971,8 @@ class Farm:
             # Each placeholder, as the farm looked it up (decision 0295): the files and the version it reads.
             "placeholders": {n: {**x, "frames": plan["values"].get(n)}
                              for n, x in (plan.get("placeholders") or {}).items()},
+            # Alembic inputs the prep graph makes one USD of before the job runs (decision 0307): {input: the USD}
+            "flatten": {n: x["to"] for n, x in (plan.get("flatten") or {}).items()},
             "notes": plan["notes"] + ([plan["waits"]] if plan.get("waits") else []),
             "eta": self.plan_eta(plan),
             "cost": plan.get("cost"),                       # at an outside provider: the estimate (decision 0059)
@@ -959,7 +994,8 @@ class Farm:
     def submit(self, workflow: str, params: dict, user: str, name: str | None = None,
                priority: int = 0, show: str | None = None, shot: str | None = None,
                publish: dict | None = None, evaluation: dict | None = None,
-               confirm_cost: float | None = None, published: dict | None = None, at: dict | None = None) -> dict:
+               confirm_cost: float | None = None, published: dict | None = None, at: dict | None = None,
+               made: dict | None = None) -> dict:
         """Validate and queue a job. Runs in a thread (touches network storage). `publish`:
         publish it when it's done ({show, shot, step, template, description}, checked now).
         `published`: the published files the client read its inputs from, kept in the job's info
@@ -968,11 +1004,12 @@ class Farm:
         `folder`, the farm's folder its outputs go into; kept in the job's info.
         `confirm_cost`: what the artist said yes to, for a job that costs at least the
         policy's budgets.confirm_above (decision 0060); without it, or below the estimate, such
-        a job is refused with `confirm` (its estimate) for the client to ask."""
+        a job is refused with `confirm` (its estimate) for the client to ask. `made`: a job run
+        again, the USDs its prep graph was to make (decision 0307)."""
         job_id = str(uuid.uuid4())
         with self._submit_lock:   # output folders are reserved by inserting the job
             plan = self.plan(workflow, params, show=show, shot=shot, job_id=job_id, user=user,
-                             evaluation=evaluation["root"] if evaluation else None, at=at)
+                             evaluation=evaluation["root"] if evaluation else None, at=at, made=made)
             if evaluation and plan.get("batches"):
                 raise FarmError("Its eval input makes a texture set of several batches: give the eval fewer tiles, "
                                 "so it is one job.")
@@ -1014,9 +1051,10 @@ class Farm:
             def fits(spent: float) -> None:
                 L.fits(plan["budget"], plan["show"], spent, cost["amount"], plan["provider_label"])
             # A long EXR input: held until the prep graph has converted it on Tractor (decision 0304), or queued as
-            # any other while the graph races its GPU (convert.prep.hold false, decision 0306).
+            # any other while the graph races its GPU (convert.prep.hold false, decision 0306). An Alembic input is
+            # always held: no GPU machine can make the USD the job reads of it (decision 0307).
             prep = PP.wanted(self.cfg, info, wf.sequence_param)
-            held = prep and self.cfg.convert.prep.hold
+            held = (prep and self.cfg.convert.prep.hold) or bool(plan.get("flatten"))
             try:
                 job = self.store.insert({
                     "id": job_id, "workflow": wf.name, "user": user,
@@ -1072,6 +1110,8 @@ class Farm:
             "class": wf.job_class,              # batch: queued after artists' jobs, preempted and resumed (0063)
             **artifact,
         }
+        if plan.get("flatten"):
+            info["flatten"] = plan["flatten"]      # {input: {from, to, show, label}}, made on Tractor (0307)
         if plan.get("outputs_at"):
             # Where the outputs were told to go, whatever the inputs say: an Automate's; Run again keeps it (0300).
             info["outputs_at"] = plan["outputs_at"]
@@ -1173,7 +1213,8 @@ class Farm:
         # The same params are the same files: what they were read from still holds.
         again = dict(workflow=old["workflow"], params=old["params"], user=user, name=old["name"],
                      priority=old["priority"], show=info.get("show"), shot=info.get("shot"), confirm_cost=confirm_cost,
-                     published=info.get("published_inputs") or None, at=info.get("outputs_at"))
+                     published=info.get("published_inputs") or None, at=info.get("outputs_at"),
+                     made=info.get("flatten"))
         asked = {k: v for k, v in (info.get("publish_request") or {}).items() if k != "user"}
         if asked:                           # published when done, as the first run was
             try:

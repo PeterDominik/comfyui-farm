@@ -73,8 +73,9 @@ decision record first.
   looks a publish up runs a copy, `resources/comfyfarm_resolver.py`, which its `build.py` writes (decision 0292).
   Edit the original and run `build.py`, never the copy.
 - `graphs/comfyfarm_prep` runs the farm's own `fileio` on Tractor's blades from a copy, `resources/comfyfarm_fileio/`,
-  which its `build.py` writes (decision 0305). A change to a module of `fileio` that the copy holds needs
-  `python graphs/comfyfarm_prep/build.py` in the same pull request.
+  which its `build.py` writes (decision 0305), and the resolver from its copy, `resources/comfyfarm_resolver.py`
+  (decision 0307). A change to a module of `fileio` that the copy holds, or to the resolver, needs
+  `python graphs/comfyfarm_prep/build.py` in the same pull request (and the resolver the other graphs' `build.py`).
 - `catalog.py` imports neither the manager, the agent, a runner nor the web stack:
   `definitions.py` checks every definition's place in the menus against it.
 - `comfyfarm --help` works without the web stack.

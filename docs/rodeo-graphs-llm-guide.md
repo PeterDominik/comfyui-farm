@@ -478,6 +478,11 @@ code is `resources/comfyfarm_fileio/`, a copy of `comfyfarm/fileio` that `build.
 imports, and theirs. Edit the originals and run `build.py`, as for the resolver's copy. A lane that fails fails its
 task, after the farm was told.
 
+The first lane also makes the job's Alembic inputs one USD when the answer lists them under `flatten` (decision
+0307): it loads `resources/comfyfarm_resolver.py`, the resolver's copy that `build.py` writes as the Houdini graph's
+does, and calls its `flatten`, which runs the pipeline's `usdcat --flatten` in a clean login shell into
+`ai_preprocess/` beside the Alembic. A lane with no frames to convert runs no lane process.
+
 ### 11.4 The studio's graphs, to learn from
 
 Read the README of `create_daily` and `update_and_render_nuke` under

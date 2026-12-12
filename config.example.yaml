@@ -232,6 +232,9 @@ convert:
     # converts. Tractor's own start takes minutes, which holding adds to every job.
     hold: true
     after_seconds: 60
+    # An input from Nuke or the dashboard that is an Alembic, or a USD over one: the job is held while the graph's
+    # first lane makes it one USD with the pipeline's usdcat. Off: refused at submit, as before (decision 0307).
+    alembic: false
     graph: /rdo/bank/comfy_farm/graphs/comfyfarm_prep/comfyfarm_prep  # graphs/comfyfarm_prep, copied to the bank
     # {graph} {show} {job} {user} {frames} {description}, each shell-quoted; run in `shell`, a clean login shell
     command: >-

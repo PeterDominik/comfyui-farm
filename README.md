@@ -2561,7 +2561,7 @@ retention:
 | GET | `/api/v1/health` | Liveness, auth on/off, queue size |
 | GET | `/api/v1/workflows` | Workflows and parameter schemas, plus any preflight problems |
 | GET | `/api/v1/catalog?show=&hidden=` | The menus, Provider > Task > Workflow, for a show: each workflow with its family's siblings, and `allowed: false` with the policy's `reason` when the show may not use it, and `production` (decision 0267); `hidden=true` adds the farm's hidden ones (see *Menus: providers and tasks*) |
-| POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?, outputs_at?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?}}`, kept in the job's `info` as told, decision 0235; `outputs_at`: `{show, sequence?, shot?}`, where the outputs go whatever the inputs are, the trigger graph's for the Version that fired, decision 0300) |
+| POST | `/api/v1/jobs` | Submit `{workflow, params, name?, priority?, show?, shot?, publish?, published_inputs?, outputs_at?}` → job (`publish`: publish it when done, the fields below; `published_inputs`: the published files the client read the inputs from, `{input: {type, name, version, status?, where?, how?, reference?}}`, kept in the job's `info` as told, decision 0235; `outputs_at`: `{show, sequence?, shot?}`, where the outputs go whatever the inputs are, the trigger graph's for the Version that fired, decision 0300) |
 | POST | `/api/v1/placeholders/lookup` | `{workflow, param, reference, refresh?}`: a placeholder on that input looked up as a submit would (decision 0295) → `{ok, source: {frames, type, name, version, status, where} | why, seconds, cached}`; the form's Reads line |
 | POST | `/api/v1/plan` | Same body as submit; returns the destination folder and first/last file names without queuing, and `eta` (`run`: its seconds, `done_in`: behind the queue, `workers`); with `publish`, also whether publishing it when done would be accepted (`publish`: `{request}` or `{why}`) |
 | GET | `/api/v1/jobs?user=&status=&active=true&limit=` | List jobs and texture sets, with `provider` (`{name, label}` of the definition's, or null), `queue_position`, `eta_seconds` (until done) and, while queued, `next_worker` |
@@ -2793,7 +2793,9 @@ Refused, with why:
 - a value that isn't a plain name, number or range;
 - an Alembic, or a USD over one. The manager makes no USD of it: minutes of usdcat don't belong in a
   request. If a job from Houdini or an Automate made it already (`ai_preprocess/` beside the
-  version's files), that USD is read.
+  version's files), that USD is read. With `convert.prep.alembic` (decision 0307, off by default) it
+  isn't refused: the job is held while the prep graph makes the USD (see *The prep graph*), and the
+  Reads line says so.
 
 `POST /api/v1/placeholders/lookup` answers for one input without submitting: the form's Reads line.
 What a lookup found is used again for `cache_seconds` (30), so the Reads line and the submit that
@@ -3102,6 +3104,15 @@ in `config.yaml`.
     - A graph that can't be dispatched, says it failed, or says nothing in `convert.prep.wait_minutes`
       (120) lets the job go to a GPU, which converts what isn't kept; the job carries a warning that says
       why. Cancelling the job doesn't stop its Tractor job.
+    - **`convert.prep.alembic`** (decision 0307, off by default): a placeholder from the Nuke panel or the
+      dashboard whose publish is an Alembic, or a USD over one, and whose USD no job made yet, isn't
+      refused at submit. The job reads the USD that will be made, `ai_preprocess/<name>.usdc` beside the
+      version's files, and is held, whatever `hold` says: no GPU machine can make it. The graph's first
+      lane makes it with the pipeline's usdcat, as the Houdini graph does (the resolver's copy in the
+      graph's `resources/`); the other lanes convert frames, if the job has any to convert. When the graph
+      is done and the USD is there, the job joins the queue. When the graph fails, can't be dispatched or
+      says nothing in time, or says it is done and the USD isn't there, the job fails, saying why: it can't
+      run without it. *Run again* holds the new job the same way if the USD still isn't there.
     - **`convert.prep.hold: false`** (decision 0306): the job is never held. Tractor's own start takes
       minutes (over five on the first real runs), which holding adds to every job. The job is queued as any
       other, and its graph is dispatched only if no machine has taken it `convert.prep.after_seconds` (60)

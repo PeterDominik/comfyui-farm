@@ -66,7 +66,8 @@ NUMBERED = re.compile(r"^(.*[._])(\d+)(\.[A-Za-z0-9]+)$")                  # x.1
 RV_RANGE = re.compile(r"^(.*?)(\d+)-(\d+)(#|@+)(\.[A-Za-z0-9]+)$")         # x.1001-1007#.exr, the pipeline's notation
 # Where the artist changes a placeholder, as the messages name it. A graph job's is the AI Farm node, which can be
 # wired after the job that publishes it; the manager's lookup at submit (main(), --on) names its form's input, which
-# can't, and makes no USD of an Alembic (--no-flatten) until the prep graph does it before the job (decision 0295).
+# can't, and makes no USD of an Alembic (--no-flatten, decision 0295): it says where the USD goes, and the farm's prep
+# graph makes it before the job runs, or the manager refuses the input (decision 0307).
 ON = "the AI Farm node"
 WIRED = True
 FLATTEN = True
@@ -288,11 +289,24 @@ def _shell(argv):
     return process.returncode, output.decode("utf-8", "replace")
 
 
+def _what(source):
+    return "is Alembic" if _ext(source) == ALEMBIC else "is a USD over Alembic"
+
+
+def not_made(label, source):
+    """Why an input that is Alembic, or a USD over one, can't be read from a job submitted from a form, when the
+    farm's prep graph doesn't make its USD (decision 0307)."""
+    return ("%s %s, which the farm can't read, and a job submitted from here can't make it one USD yet: a job from "
+            "Houdini's AI Farm node or an Automate does, and later jobs from here reuse what it made. Submit it from "
+            "Houdini once, or give %s a USD path." % (label, _what(source), ON))
+
+
 def flatten(found, show, label, run=None):
     """A publish's Alembic, or its USD over one, as one USD the farm reads: (path, None, None). Made once per
     version, with the pipeline's usdcat, in ai_preprocess/ beside the version's files; a version's files never
     change, so a later job reuses it. Written under a name of this job's own and renamed when whole, so two jobs
-    never read half a file. Nothing is deleted there: the pipeline's purger removes the folder with the version."""
+    never read half a file. Nothing is deleted there: the pipeline's purger removes the folder with the version.
+    With --no-flatten (the manager's lookup) nothing is made: the path the USD will have comes back, not there yet."""
     source = found[0]
     if found[1] is not None:
         raise PublishError("%s is a cache of one Alembic or USD file a frame (%s): the farm can't read it, and this "
@@ -301,14 +315,12 @@ def flatten(found, show, label, run=None):
     folder = os.path.dirname(source) + "/" + PREPROCESS
     stem = os.path.splitext(os.path.basename(source))[0]
     target = folder + "/" + stem + ".usdc"
-    what = "is Alembic" if _ext(source) == ALEMBIC else "is a USD over Alembic"
+    what = _what(source)
     if os.path.isfile(target) and os.path.getsize(target) > 0:
         _say("%s %s: made into one USD before, %s" % (label, what, target))
         return (target, None, None)
     if not FLATTEN:
-        raise PublishError("%s %s, which the farm can't read, and a job submitted from here can't make it one USD "
-                           "yet: a job from Houdini's AI Farm node or an Automate does, and later jobs from here reuse "
-                           "what it made. Submit it from Houdini once, or give %s a USD path." % (label, what, ON))
+        return (target, None, None)
     try:
         os.makedirs(folder)
     except OSError as error:
@@ -592,6 +604,11 @@ def _source(ref, published, where, how=None, kind=None):
         source["how"] = how
     if converted:
         source["converted"] = converted
+        if not os.path.isfile(found[0]):
+            # Not made yet (--no-flatten): what the farm's prep graph is to make, and why the input is refused
+            # where it doesn't (decision 0307).
+            source["flatten"] = {"from": converted, "to": found[0], "show": ref["project"], "label": label,
+                                 "why": not_made(label, converted)}
     return source
 
 
@@ -651,7 +668,9 @@ def main(argv=None):
 
     Its last line is MARK and JSON: {"ok": true, "source": {frames, type, name, version, status, where}} or
     {"ok": false, "why": <what the artist reads>}. Anything else the pipeline prints goes before it. Exit 0 either
-    way; another code is a lookup that broke (the output says how)."""
+    way; another code is a lookup that broke (the output says how). With --no-flatten, an input that is Alembic, or a
+    USD over one, whose USD wasn't made yet has source.flatten {from, to, show, label, why}: frames name the USD to
+    be made, and `why` is what the artist reads when the farm doesn't make it (decision 0307)."""
     import argparse
     import json
     global ON, WIRED, FLATTEN, PIPELINE_HELP
@@ -659,7 +678,8 @@ def main(argv=None):
     parser.add_argument("--reference", required=True, help="publish: <key>=<value> ...")
     parser.add_argument("--kind", default="", help="what the input takes, as JSON: {takes[, accepts]}")
     parser.add_argument("--on", default="", help="where the artist changes the placeholder, for the messages")
-    parser.add_argument("--no-flatten", action="store_true", help="make no USD of an Alembic: refuse it instead")
+    parser.add_argument("--no-flatten", action="store_true",
+                        help="make no USD of an Alembic: say where it goes and what it is made of instead")
     args = parser.parse_args(argv)
     if args.on:
         ON, WIRED = args.on, False
