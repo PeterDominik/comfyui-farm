@@ -161,16 +161,22 @@ class TheResolversCommand(Pipeline):
         geometry = '{"takes": "cache", "accepts": ["usd", "usda", "usdc"]}'
         cache = self.ref(type="deformedGeometry.usd", name="animation.char01.body.A.hi")
         got = self.tool("--reference", cache, "--kind", geometry, "--on", "the input's placeholder", "--no-flatten")
-        self.assertFalse(got["ok"])
+        self.assertTrue(got["ok"])
+        made = (self.cache / "ai_preprocess" / "payload.usdc").as_posix()
+        self.assertEqual(got["source"]["frames"], made)                              # where it will be (0307)
+        later = got["source"]["flatten"]
+        self.assertEqual((later["from"], later["to"], later["show"]),
+                         ((self.cache / "payload.usd").as_posix(), made, "drb3"))
         self.assertIn("is a USD over Alembic, which the farm can't read, and a job submitted from here can't make "
-                      "it one USD yet", got["why"])
-        self.assertIn("give the input's placeholder a USD path", got["why"])
+                      "it one USD yet", later["why"])                                 # the manager's, if it doesn't
+        self.assertIn("give the input's placeholder a USD path", later["why"])
         self.assertFalse((self.cache / "ai_preprocess").exists())                    # nothing written
         # Made by a job from Houdini before: read as it is.
         (self.cache / "ai_preprocess").mkdir()
         (self.cache / "ai_preprocess" / "payload.usdc").write_bytes(b"PXR-USDC flattened")
         got = self.tool("--reference", cache, "--kind", geometry, "--no-flatten")
         self.assertEqual(got["source"]["frames"], (self.cache / "ai_preprocess" / "payload.usdc").as_posix())
+        self.assertNotIn("flatten", got["source"])
 
     def test_a_reference_it_cant_read(self):
         got = self.tool("--reference", "publish: project=drb3 type=precomp")
