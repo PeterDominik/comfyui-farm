@@ -15,6 +15,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import sys
 import tempfile
 import unittest
@@ -26,7 +27,7 @@ REPO = Path(__file__).resolve().parent.parent
 HERE = REPO / "graphs" / "comfyfarm_prep"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_prep_graph import FRAMES, PLATE, Base  # noqa: E402
+from test_prep_graph import FRAMES, LABEL, PLATE, STUDIO, USDC, AlembicBase, Base  # noqa: E402
 from test_textures import FAKE_OIIOTOOL  # noqa: E402
 
 from comfyfarm.fileio import cache as K  # noqa: E402
@@ -41,6 +42,7 @@ def load(name, path):
 
 BUILD = load("comfyfarm_prep_build", HERE / "build.py")
 G = load("comfyfarm_prep_script", HERE / "resources" / "comfyfarm_prep.py")
+LOAD_RESOLVER = G._load_resolver                  # the script's own, before a test stands in for it
 LANE = load("comfyfarm_prep_lane", HERE / "resources" / "comfyfarm_prep_lane.py")
 NODE = "rodeofx.com:rdo_graph_core/Node"
 
@@ -66,6 +68,15 @@ class Graph(unittest.TestCase):
             self.assertTrue(copy.endswith((REPO / "comfyfarm" / "fileio" / path.name).read_text(encoding="utf-8")))
         self.assertLessEqual({"cache.py", "convert.py", "wire.py", "errors.py", "outputs.py"},
                              {p.name for p in written})
+
+    def test_the_first_lanes_resolver_is_a_copy_of_the_farms(self):
+        """One resolver: the first lane makes an Alembic input one USD with the flatten the Houdini graph runs, from
+        a copy beside the script (decision 0307)."""
+        copy = (HERE / "resources" / "comfyfarm_resolver.py").read_text(encoding="utf-8")
+        self.assertEqual(copy, BUILD.resolver(), "Run python graphs/comfyfarm_prep/build.py")
+        self.assertTrue(copy.startswith("# A copy of comfyfarm/publish/resolver.py, written by "
+                                        "graphs/comfyfarm_prep/build.py"))
+        self.assertTrue(copy.endswith((REPO / "comfyfarm" / "publish" / "resolver.py").read_text(encoding="utf-8")))
 
     def test_check_says_when_a_copy_is_stale_or_left_over(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(BUILD, "COPY", Path(tmp)), \
@@ -134,7 +145,8 @@ class WhatAGraphJobCanRun(unittest.TestCase):
 
     NOT_IN_27 = (ast.JoinedStr, ast.AnnAssign, ast.Nonlocal, ast.YieldFrom, ast.AsyncFunctionDef, ast.Await,
                  ast.NamedExpr)
-    STDLIB = {"__future__", "getpass", "json", "os", "socket", "subprocess", "sys", "tempfile", "urllib", "urllib2"}
+    STDLIB = {"__future__", "getpass", "json", "os", "socket", "subprocess", "sys", "tempfile", "urllib", "urllib2",
+              "imp", "importlib"}                   # the resolver's copy, loaded by its path (decision 0307)
 
     def setUp(self):
         self.tree = ast.parse((HERE / "resources" / "comfyfarm_prep.py").read_text(encoding="utf-8"))
@@ -222,7 +234,7 @@ class TheLaneStandsAlone(unittest.TestCase):
                           "/tmp/w.json", "0", "8"])
 
 
-class Lanes(Base):
+class LaneBase(Base):
     """The graph's eight lanes for a job the manager held, each run as Tractor would run its task."""
 
     blade = None          # a stand-in for the OCIO config a blade reads, when it isn't the farm's
@@ -268,6 +280,9 @@ class Lanes(Base):
         where = K.folder(c)
         return sorted(os.listdir(where)) if os.path.isdir(where) else []
 
+
+
+class Lanes(LaneBase):
     def test_the_lanes_keep_the_frames_and_the_job_joins_the_queue(self):
         job = self.submit()
         self.round()
@@ -362,6 +377,83 @@ class Lanes(Base):
             G.execute({"job": "x", "lane": {"index": 8, "of": 8}})
         with self.assertRaisesRegex(ValueError, "build the graph again"):
             G.execute({"job": "x", "lane": None})
+
+
+
+class AlembicLanes(LaneBase, AlembicBase):
+    """A job whose input is a USD over an Alembic (decision 0307): the graph's first lane makes it one USD with the
+    resolver's flatten, from the graph's own copy of the resolver; usdcat is a stand-in that writes the file."""
+
+    def setUp(self):
+        super().setUp()
+        self.usdcats = []
+        self.usdcat_fails = None
+        resolver = load("comfyfarm_prep_resolver", HERE / "resources" / "comfyfarm_resolver.py")
+        resolver._shell = self.usdcat
+        mock.patch.object(G, "_load_resolver", lambda: resolver).start()
+
+    def usdcat(self, argv):
+        """The pipeline's usdcat in its login shell: the target after -o, written whole (or not, failing)."""
+        self.usdcats.append(argv[-1])
+        if self.usdcat_fails:
+            return 1, self.usdcat_fails
+        words = shlex.split(argv[-1])
+        Path(words[words.index("-o") + 1]).write_bytes(b"PXR-USDC flattened")
+        return 0, ""
+
+    def test_the_first_lane_makes_the_usd_and_the_job_joins_the_queue(self):
+        job = self.submit()
+        self.round()
+        result, log = self.lane(job, 0)
+        self.assertEqual(result["kept"], 0)
+        self.assertEqual(Path(self.made_at).read_bytes(), b"PXR-USDC flattened")
+        [command] = self.usdcats
+        self.assertIn("set_context.sh xyz && ", command)
+        self.assertIn(f"usdcat --flatten {self.root}/shows/xyz/.published/abc/abc_0010/deformedGeometry/v3/"
+                      f"payload.usd -o ", command)
+        self.assertIn(f"{LABEL}: one USD in ", log)
+        self.assertNotIn("running ", log)                                   # no frames: no lane process
+        for i in range(1, 8):                                               # the other lanes have nothing to do
+            self.assertEqual(self.lane(job, i)[0]["kept"], 0)
+        self.assertEqual(len(self.usdcats), 1)
+        job = self.farm.store.get(job["id"])
+        self.assertEqual((job["status"], job["waits_for"]), ("queued", None))
+        self.assertIn(job["id"], self.queued())
+        self.assertEqual(job["params"]["geometry"], USDC)
+
+    def test_a_usdcat_that_fails_fails_the_lane_and_the_job(self):
+        job = self.submit()
+        self.round()
+        self.usdcat_fails = "Error: no plugin to read abc files"
+        with self.assertRaises(G.LaneError) as e:
+            self.lane(job, 0)
+        self.assertIn("Lane 1 of 8: " + LABEL + " is a USD over Alembic, and the pipeline's usdcat couldn't make it "
+                      "one USD the farm reads (exit code 1 on ", str(e.exception))
+        self.assertIn("Error: no plugin to read abc files", str(e.exception))
+        job = self.farm.store.get(job["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertIn("Error: no plugin to read abc files", job["error"])
+        self.assertIn(f"needs the USD it makes of the Alembic ({USDC}), which isn't there", job["error"])
+
+    def test_made_by_a_job_before_the_lane_reads_it_as_it_is(self):
+        job = self.submit()
+        self.round()
+        self.make_usd()
+        result, log = self.lane(job, 0)
+        self.assertEqual(self.usdcats, [])
+        self.assertIn("made into one USD before", log)
+
+    def test_a_graph_folder_without_its_resolver(self):
+        mock.patch.object(G, "RESOLVER", f"{self.root}/nowhere/comfyfarm_resolver.py").start()
+        mock.patch.object(G, "_load_resolver", LOAD_RESOLVER).start()      # the script's own, not the stand-in
+        job = self.submit()
+        self.round()
+        with self.assertRaises(G.LaneError) as e:
+            self.lane(job, 0)
+        self.assertIn("comfyfarm_resolver.py is missing: the graph's folder in the bank is incomplete. Copy the whole "
+                      "graphs/comfyfarm_prep folder there again.", str(e.exception))
+        self.assertEqual(self.farm.store.get(job["id"])["status"], "failed")
+
 
 
 if __name__ == "__main__":

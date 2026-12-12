@@ -2793,7 +2793,9 @@ Refused, with why:
 - a value that isn't a plain name, number or range;
 - an Alembic, or a USD over one. The manager makes no USD of it: minutes of usdcat don't belong in a
   request. If a job from Houdini or an Automate made it already (`ai_preprocess/` beside the
-  version's files), that USD is read.
+  version's files), that USD is read. With `convert.prep.alembic` (decision 0307, off by default) it
+  isn't refused: the job is held while the prep graph makes the USD (see *The prep graph*), and the
+  Reads line says so.
 
 `POST /api/v1/placeholders/lookup` answers for one input without submitting: the form's Reads line.
 What a lookup found is used again for `cache_seconds` (30), so the Reads line and the submit that
@@ -3102,6 +3104,15 @@ in `config.yaml`.
     - A graph that can't be dispatched, says it failed, or says nothing in `convert.prep.wait_minutes`
       (120) lets the job go to a GPU, which converts what isn't kept; the job carries a warning that says
       why. Cancelling the job doesn't stop its Tractor job.
+    - **`convert.prep.alembic`** (decision 0307, off by default): a placeholder from the Nuke panel or the
+      dashboard whose publish is an Alembic, or a USD over one, and whose USD no job made yet, isn't
+      refused at submit. The job reads the USD that will be made, `ai_preprocess/<name>.usdc` beside the
+      version's files, and is held, whatever `hold` says: no GPU machine can make it. The graph's first
+      lane makes it with the pipeline's usdcat, as the Houdini graph does (the resolver's copy in the
+      graph's `resources/`); the other lanes convert frames, if the job has any to convert. When the graph
+      is done and the USD is there, the job joins the queue. When the graph fails, can't be dispatched or
+      says nothing in time, or says it is done and the USD isn't there, the job fails, saying why: it can't
+      run without it. *Run again* holds the new job the same way if the USD still isn't there.
     - **`convert.prep.hold: false`** (decision 0306): the job is never held. Tractor's own start takes
       minutes (over five on the first real runs), which holding adds to every job. The job is queued as any
       other, and its graph is dispatched only if no machine has taken it `convert.prep.after_seconds` (60)
