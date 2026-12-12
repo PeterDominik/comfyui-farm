@@ -221,6 +221,29 @@ convert:
   cache:
     enabled: false
     png_compression: null  # zlib level of the frames kept; null = exr.png_compression (a 4K frame is ~25 MB at 0)
+  # The prep graph (decision 0304), the manager's setting, with the cache on: an EXR input of more than `over` frames
+  # is converted on Tractor's blades into the cache before a GPU takes its job, which waits queued. A graph that
+  # can't be dispatched, fails, or says nothing in wait_minutes lets the job go to a GPU, which converts as before.
+  prep:
+    enabled: false
+    over: 50               # frames left to convert; fewer go straight to a GPU
+    graph: /rdo/bank/comfy_farm/graphs/comfyfarm_prep/comfyfarm_prep  # graphs/comfyfarm_prep, copied to the bank
+    # {graph} {show} {job} {user} {frames} {description}, each shell-quoted; run in `shell`, a clean login shell
+    command: >-
+      source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} &&
+      /rdo/rodeo/setup/rdo_rez_launcher/current/rdo_rez_launcher.bash -a graph -c dispatchGraph {graph}
+      --job {job} --description {description} --owner {user}
+    timeout: 300           # seconds dispatchGraph may take
+    wait_minutes: 120      # no word from the graph by then: the job goes to a GPU
+    workers: 2             # graphs dispatched at once
+    # How the graph's lanes run on a blade (told to them with the job's frames): rez packages that give them
+    # Python 3 and oiiotool (empty: the blade's own on its PATH), oiiotool at once per lane, and where blades find
+    # a copy of the repo's ocio/ folder (the frames' cache key is that config's contents).
+    packages: []
+    rez: /rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez
+    python: python3
+    frame_workers: 4
+    repo: /rdo/bank/comfy_farm
   movie:
     default_start: 1001    # when a movie has no timecode (first frame used after any slate)
     # The first frame of these movies is a slate, not plate, and is dropped. The rest keep

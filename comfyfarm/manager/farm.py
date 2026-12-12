@@ -41,6 +41,7 @@ from ..shotgrid import versions as V
 from ..shotgrid.lookup import NotFound, Refused, Unavailable
 from . import eta as E
 from . import ledger as L
+from . import preps as PP
 from . import prices as PR
 from .db import PREEMPTED, JobStore
 from .events import EventBus
@@ -153,6 +154,8 @@ class Farm:
         self.publisher = Publisher(self)
         # A placeholder on an input, looked up at submit with the pipeline (decision 0295).
         self.lookup = PL.Lookup(cfg.publish.lookup)
+        # Long EXR inputs converted on Tractor before a GPU takes the job (decision 0304).
+        self.preps = PP.Preps(self)
         # Expired outputs, listed once a day (retention; a dry run for now).
         self.sweeper = Sweeper(cfg, store)
         # Which shows may use the farm, and with what (policy.yaml in the bank folder).
@@ -176,11 +179,13 @@ class Farm:
         if self.desk:
             await self.desk.start()
         await self.publisher.start()
+        await self.preps.start()
         await self.sweeper.start()
         log.info("manager started")
 
     async def stop(self) -> None:
         await self.sweeper.stop()
+        await self.preps.stop()
         await self.publisher.stop()
         if self.desk:
             await self.desk.stop()
@@ -324,11 +329,13 @@ class Farm:
         fc = self.desk.forecast() if self.desk else {}
         position = {j["id"]: i + 1 for i, j in enumerate(self.store.queued(with_prompt=False))}
         published = self.store.latest_publishes([j["id"] for j in jobs if j["status"] == "done"])
+        preps = self.store.preps_for([j["id"] for j in jobs if j.get("kind") != "set"])
         spend = self.store.spend_for([j["id"] for j in jobs if L.paid(j)])
         providers = C.current().providers
         for j in jobs:
             j["provider"] = self.job_provider(j, providers)             # where it runs (decision 0201)
             j["publish"] = publish_summary(published.get(j["id"]))     # the latest publish of it
+            j["prep"] = PP.summary(preps.get(j["id"]))                  # its inputs on Tractor (decision 0304)
             if j["id"] in spend:
                 j["spend"] = spend[j["id"]]                             # where its money is (decision 0060)
             j["queue_position"] = position.get(j["id"])
@@ -1006,6 +1013,8 @@ class Farm:
 
             def fits(spent: float) -> None:
                 L.fits(plan["budget"], plan["show"], spent, cost["amount"], plan["provider_label"])
+            # A long EXR input: held until the prep graph has converted it on Tractor (decision 0304).
+            held = PP.wanted(self.cfg, info, wf.sequence_param)
             try:
                 job = self.store.insert({
                     "id": job_id, "workflow": wf.name, "user": user,
@@ -1013,14 +1022,18 @@ class Farm:
                     "status": "queued",
                     "priority": priority, "params": values, "info": info,
                     "prompt": None, "request": request, "output_dir": out_dir, "output_key": plan.get("output_key"),
-                    "created_at": t, "stage": plan.get("waits") or "queued",
-                    "warnings": list(plan["notes"]),
+                    "created_at": t, "stage": PP.CHECKING if held else plan.get("waits") or "queued",
+                    "warnings": list(plan["notes"]), "waits_for": PP.PREP if held else None,
                 }, spend=spend, check=fits if cost else None)
             except PolicyRefused as e:
                 raise FarmError(str(e), 403) from None
-        log.info("job %s queued by %s: %s %s -> %s", job_id[:8], user, wf.name, plan["source"], out_dir)
+        log.info("job %s queued by %s: %s %s -> %s%s", job_id[:8], user, wf.name, plan["source"], out_dir,
+                 ", held for the prep graph" if held else "")
         self._emit(job)
-        self.wake()
+        if held:
+            self.preps.wake()
+        else:
+            self.wake()
         return job
 
     def _info(self, plan: dict, seq, artifact: dict, what: str | None = None) -> dict:
