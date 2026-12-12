@@ -306,6 +306,8 @@ def reads_text(answer: dict | None) -> tuple[str, bool]:
     text = f"✓ {s.get('type')} {s.get('name')} {version_text(s.get('version') or 0)}"
     text += f" ({status})" if status else ""
     text += f" · {_frames_said(s.get('frames') or '')}"
-    if s.get("converted"):
+    if s.get("flatten"):            # its USD made on Tractor before the job runs (decision 0307)
+        text += " · an Alembic, made one USD on Tractor before the job runs"
+    elif s.get("converted"):
         text += " · an Alembic, read as the USD made of it"
     return text, True

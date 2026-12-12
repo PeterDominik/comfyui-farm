@@ -183,7 +183,11 @@ class MenusAndReads(unittest.TestCase):
         found["source"].update(frames="/p/ref.%04d.exr 1042", converted="/p/x.abc")
         self.assertEqual(CI.reads_text(found)[0], "✓ plate mp01 v012 (approved) · frame 1042 · an Alembic, read as the "
                                                   "USD made of it")
-        found["source"].update(frames="/p/body.usd", converted=None)
+        found["source"].update(frames="/p/ai_preprocess/body.usdc", converted="/p/body.usd",
+                               flatten={"to": "/p/ai_preprocess/body.usdc"})            # decision 0307
+        self.assertTrue(CI.reads_text(found)[0].endswith("· one file · an Alembic, made one USD on Tractor before the "
+                                                         "job runs"))
+        found["source"].update(frames="/p/body.usd", converted=None, flatten=None)
         self.assertTrue(CI.reads_text(found)[0].endswith("· one file"))
         self.assertEqual(CI.reads_text({"ok": False, "why": "There's no plate."}), ("There's no plate.", False))
         self.assertEqual(CI.reads_text(None), ("", True))
