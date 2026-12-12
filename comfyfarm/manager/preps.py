@@ -23,12 +23,18 @@ added to every run. The job is queued as any other, its prep row waits, and the 
 has taken the job convert.prep.after_seconds after it was queued: Tractor converts while the job waits for a GPU. A
 GPU machine that takes it first copies what the lanes kept so far and converts the rest, as it would without a prep
 graph (overtaken, if the graph wasn't dispatched yet); the lanes convert only what the cache doesn't keep when they
-start. Their word changes nothing for the job, and their frames are kept for the next one."""
+start. Their word changes nothing for the job, and their frames are kept for the next one.
+
+An input from a form that is Alembic, or a USD over one (decision 0307, convert.prep.alembic), is a USD the graph's
+first lane makes with the pipeline's usdcat (the resolver's flatten, which the Houdini graph runs too). No GPU
+machine can make it, so its job is always held, and fails, saying why, when the USD isn't there once the graph is
+done or gave up: without it the job can't run."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -71,6 +77,21 @@ def wanted(cfg, info: dict, main: str | None) -> bool:
     return any(_count(c) > pc.over for _, _, c in _inputs(info, main))
 
 
+def made_of(info: dict) -> dict:
+    """{input: {from, to, show, label}}: the job's inputs whose Alembic the graph makes one USD of (decision 0307)."""
+    return info.get("flatten") or {}
+
+
+def _doing(frames: int, files: int) -> str:
+    """What the graph does for a job, as its stage says it."""
+    if not files:
+        return f"its {frames} frames are being converted"
+    usd = "its Alembic input" if files == 1 else f"its {files} Alembic inputs"
+    if not frames:
+        return f"{usd} {'is' if files == 1 else 'are'} being made into USD"
+    return f"its {frames} frames are being converted and {usd} made into USD"
+
+
 def _count(c: dict) -> int:
     return len(c.get("frames") or ()) or (c["last"] - c["first"] + 1)
 
@@ -87,7 +108,7 @@ def summary(rec: dict | None) -> dict | None:
     """A prep as job lists carry it."""
     if not rec:
         return None
-    keys = ("state", "frames", "inputs", "tractor_id", "title", "error", "kept", "lanes", "created_at",
+    keys = ("state", "frames", "inputs", "files", "tractor_id", "title", "error", "kept", "lanes", "created_at",
             "dispatched_at", "finished_at")
     return dict({k: rec.get(k) for k in keys}, race=bool(rec.get("race")))
 
@@ -244,9 +265,10 @@ class Preps:
             return
         self.store.hold(job_id, CHECKING)
         todo = self.to_convert(job)
+        files = sorted(self.to_make(job))
         frames = sum(todo.values())
         pc = self.cfg.convert.prep
-        if not todo or max(todo.values()) <= pc.over:
+        if not files and (not todo or max(todo.values()) <= pc.over):
             self.store.update_prep(job_id, state="skipped", frames=frames, inputs=todo, finished_at=now())
             self._let_go(job_id)
             log.info("job %s: %d frames left to convert, on its GPU machine", job_id[:8], frames)
@@ -254,10 +276,11 @@ class Preps:
         if race and self.store.get(job_id)["status"] != "queued":     # a machine took it while the cache was read
             self._overtaken(job_id)
             return
-        self.store.update_prep(job_id, state="dispatching", frames=frames, inputs=todo)
+        self.store.update_prep(job_id, state="dispatching", frames=frames, inputs=todo, files=files)
         info = job.get("info") or {}
+        what = " and ".join(([f"{frames} frames"] if frames else []) + ([f"{len(files)} Alembic"] if files else []))
         values = {"graph": pc.graph, "show": info.get("show") or "", "job": job_id, "user": job["user"],
-                  "frames": frames, "description": f"AI Farm {job_id[:8]}: {frames} frames for {job['name'] or ''}"}
+                  "frames": frames, "description": f"AI Farm {job_id[:8]}: {what} for {job['name'] or ''}"}
         if not values["show"]:
             self._give_up(job_id, "The job names no show, which the prep graph is dispatched in")
             return
@@ -266,7 +289,7 @@ class Preps:
         except ValueError as e:
             self._give_up(job_id, str(e))
             return
-        self.store.hold(job_id, f"sending {frames} frames to the prep graph on Tractor")
+        self.store.hold(job_id, f"sending {what} to the prep graph on Tractor")
         code, output = self._run(argv, pc.timeout)
         found = D.parse(output, pc.job_id_pattern)
         if code != 0 or not found.get("tractor_id"):
@@ -278,13 +301,13 @@ class Preps:
         self.store.update_prep(job_id, command=argv[-1], output=(output or "")[-OUTPUT_KEPT:],
                                tractor_id=found["tractor_id"], title=found.get("title"), dispatched_at=now())
         self.store.update_prep(job_id, only_from=("dispatching",), state="dispatched")   # unless it answered already
-        said = f"its {frames} frames are being converted on Tractor (job {found['tractor_id']})"
+        said = f"{_doing(frames, len(files))} on Tractor (job {found['tractor_id']})"
         if race:
             self.store.prep_note(job_id, said + " while it waits for a GPU")
         else:
             self.store.hold(job_id, said)
-        log.info("job %s: %d frames sent to the prep graph, Tractor job %s%s", job_id[:8], frames,
-                 found["tractor_id"], " while it waits for a GPU" if race else "")
+        log.info("job %s: %s sent to the prep graph, Tractor job %s%s", job_id[:8], what, found["tractor_id"],
+                 " while it waits for a GPU" if race else "")
 
     def to_convert(self, job: dict) -> dict[str, int]:
         """{param: frames the cache doesn't keep} for each EXR input the cache keeps. An input that can't be read
@@ -298,6 +321,19 @@ class Preps:
             except (CV.ConvertError, OSError) as e:
                 log.warning("job %s: %s isn't sent to the prep graph: %s", job["id"][:8], param, e)
         return {k: v for k, v in out.items() if v}
+
+    def to_make(self, job: dict) -> dict[str, dict]:
+        """{input: its flatten} for each Alembic input whose USD isn't there yet (decision 0307), as this machine
+        sees it: one a job before made is read as it is."""
+        out = {}
+        for param, m in made_of(job.get("info") or {}).items():
+            try:
+                if os.path.getsize(P.to_farm(m["to"], self.cfg.paths.mappings)) > 0:
+                    continue
+            except OSError:
+                pass
+            out[param] = m
+        return out
 
     def _main(self, job: dict) -> str | None:
         wf = self.farm.registry.workflows.get(job["workflow"])
@@ -318,9 +354,12 @@ class Preps:
         pc = self.cfg.convert.prep
         run = {"packages": list(pc.packages), "rez": pc.rez, "python": pc.python, "frame_workers": pc.frame_workers,
                "repo": pc.repo, "tools": {"oiiotool": pc.oiiotool} if pc.oiiotool else {}}
+        # The Alembic inputs to make one USD of (decision 0307), as the pipeline's lookup named them: studio paths.
+        flatten = [dict(m, param=p) for p, m in sorted(made_of(job.get("info") or {}).items())
+                   if p in (rec.get("files") or ())]
         # `run` is the blades' own settings, as config.yaml says them: never one of the manager's paths.
         return {"ok": True, "job": job["id"], "held": held, "race": bool(rec.get("race")), "state": rec["state"],
-                "status": job["status"], "inputs": W.portable(inputs, self._view()), "run": run}
+                "status": job["status"], "inputs": W.portable(inputs, self._view()), "flatten": flatten, "run": run}
 
     def _view(self) -> W.View:
         """The manager's paths, as the desk ports a job for an agent."""
@@ -348,8 +387,8 @@ class Preps:
             if ok and len([x for x in said.values() if x.get("ok")]) < lanes:
                 left = lanes - len(said)
                 if not race:
-                    self.store.hold(job_id, f"its {rec['frames']} frames are being converted on Tractor (job "
-                                            f"{rec['tractor_id'] or '?'}): {lanes - left} of {lanes} lanes done")
+                    self.store.hold(job_id, f"{_doing(rec['frames'] or 0, len(rec.get('files') or ()))} on Tractor "
+                                            f"(job {rec['tractor_id'] or '?'}): {lanes - left} of {lanes} lanes done")
                 return {"ok": True, "released": False, "lanes_left": left}
             kept = sum(x.get("kept") or 0 for x in said.values())
             if not ok:
@@ -384,7 +423,17 @@ class Preps:
             self._let_go(job_id, why)
 
     def _let_go(self, job_id: str, why: str | None = None):
-        """The job joins the queue; `why`: its prep graph didn't do its part, so its GPU machine converts."""
+        """The job joins the queue; `why`: its prep graph didn't do its part, so its GPU machine converts. One whose
+        Alembic input's USD isn't there fails instead, saying why: no GPU machine can make it (decision 0307)."""
+        job = self.store.get(job_id)
+        missing = self.to_make(job) if job and job["status"] == "queued" else {}
+        if missing:
+            m = missing[sorted(missing)[0]]
+            message = (f"{why or 'The prep graph said it was done'}, and {m['label']} needs the USD it makes of the "
+                       f"Alembic ({m['to']}), which isn't there. The job can't read the Alembic itself: submit it "
+                       f"again, or give the input a USD path.")
+            self.farm._fail(job_id, message, from_statuses=("queued",))
+            return None
         warning = f"{why}: its GPU machine converts the frames the cache doesn't keep." if why else None
         job = self.store.release(job_id, warning)
         if job is not None:

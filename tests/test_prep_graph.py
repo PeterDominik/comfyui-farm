@@ -20,6 +20,7 @@ from comfyfarm.config import Config
 from comfyfarm.fileio import cache as K
 from comfyfarm.manager.db import JobStore
 from comfyfarm.manager.events import EventBus
+from comfyfarm.definitions import DefinitionRegistry, ParamError
 from comfyfarm.manager.farm import Farm
 from comfyfarm.runners.comfyui_workflow import WorkflowRegistry
 
@@ -495,6 +496,157 @@ class OldDatabase(unittest.TestCase):
         store = JobStore(Path(f"{tmp}/farm.db"))
         self.addCleanup(store.close)
         self.assertIsNone(store.prep("j1")["race"])                       # held, as every prep before it
+
+
+STUDIO = "/rdo/shows/xyz/.published/abc/abc_0010/deformedGeometry/v3"     # a USD over an Alembic, published
+USDC = f"{STUDIO}/ai_preprocess/payload.usdc"                                # what the graph makes of it
+REFERENCE = ("publish: project=xyz sequence=abc shot=abc_0010 type=deformedGeometry.usd name=animation.body "
+             "version=approved")
+LABEL = "deformedGeometry.usd animation.body v3"
+WHY = (f"{LABEL} is a USD over Alembic, which the farm can't read, and a job submitted from here can't make it one "
+       f"USD yet")
+
+
+class AlembicBase(Base):
+    """A placeholder on a geometry input whose publish is a USD over an Alembic (decision 0307): the pipeline's
+    lookup, stood in, says where the USD the prep graph makes of it goes, as the resolver's --no-flatten does."""
+
+    def make(self, **prep) -> Farm:
+        cfg = Config.model_validate(config(self.root, **{"alembic": True, **prep}))
+        cfg.publish.lookup.enabled = True
+        store = JobStore(Path(cfg.database))
+        self.addCleanup(store.close)
+        farm = Farm(cfg, store, DefinitionRegistry(REPO / "workflows"), EventBus())    # processes too: geo_read_test
+        farm.preps._run = self.run_tool
+        self.addCleanup(farm.preps._pool.shutdown, True)
+        farm.lookup.find = self.find
+        return farm
+
+    def setUp(self):
+        super().setUp()
+        self.made_at = f"{self.root}/shows/xyz/.published/abc/abc_0010/deformedGeometry/v3/ai_preprocess/payload.usdc"
+
+    def find(self, reference, kind=None, refresh=False):
+        later = {"from": f"{STUDIO}/payload.usd", "to": USDC, "show": "xyz", "label": LABEL, "why": WHY}
+        return {"ok": True, "seconds": 1.0, "cached": False, "source": {
+            "frames": USDC, "type": "deformedGeometry.usd", "name": "animation.body", "version": 3, "status": "apr",
+            "where": "xyz abc abc_0010", "converted": later["from"],
+            **({} if os.path.isfile(self.made_at) else {"flatten": later})}}
+
+    def submit(self, frames=None) -> dict:
+        return self.farm.submit("geo_read_test", {"geometry": REFERENCE}, "ann")
+
+    def make_usd(self) -> None:
+        """The graph's first lane made the USD."""
+        os.makedirs(os.path.dirname(self.made_at), exist_ok=True)
+        Path(self.made_at).write_bytes(b"PXR-USDC flattened")
+
+
+class AlembicInputs(AlembicBase):
+    def test_held_while_the_graph_makes_its_usd(self):
+        job = self.submit()
+        self.assertEqual((job["status"], job["waits_for"]), ("queued", "prep"))
+        self.assertEqual(job["params"]["geometry"], USDC)                    # the USD it will read
+        self.assertEqual(job["info"]["flatten"], {"geometry": {"from": f"{STUDIO}/payload.usd", "to": USDC,
+                                                               "show": "xyz", "label": LABEL}})
+        self.round()
+        rec = self.farm.store.prep(job["id"])
+        self.assertEqual((rec["state"], rec["frames"], rec["files"]), ("dispatched", 0, ["geometry"]))
+        self.assertIn("--frames 0", self.runs[0][0])
+        self.assertEqual(self.farm.store.get(job["id"])["stage"],
+                         "its Alembic input is being made into USD on Tractor (job 6501887)")
+        work = self.farm.preps.work(job["id"])
+        self.assertEqual((work["inputs"], work["flatten"]), ([], [{
+            "param": "geometry", "from": f"{STUDIO}/payload.usd", "to": USDC, "show": "xyz", "label": LABEL}]))
+
+    def test_made_the_job_joins_the_queue(self):
+        job = self.submit()
+        self.round()
+        self.make_usd()
+        for lane in range(2):
+            self.farm.preps.report(job["id"], True, kept=0, lane=lane, lanes=2)
+        job = self.farm.store.get(job["id"])
+        self.assertEqual((job["status"], job["waits_for"], job["warnings"]), ("queued", None, []))
+        self.assertIn(job["id"], self.queued())
+
+    def test_said_done_without_its_usd_the_job_fails(self):
+        job = self.submit()
+        self.round()
+        self.assertEqual(self.farm.preps.report(job["id"], True, kept=0)["released"], False)
+        job = self.farm.store.get(job["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertEqual(job["error"], f"The prep graph said it was done, and {LABEL} needs the USD it makes of the "
+                                       f"Alembic ({USDC}), which isn't there. The job can't read the Alembic itself: "
+                                       f"submit it again, or give the input a USD path.")
+
+    def test_a_lane_that_couldnt_make_it_fails_the_job_saying_why(self):
+        job = self.submit()
+        self.round()
+        self.farm.preps.report(job["id"], False, why="usdcat: exit 1: no plugin for abc", lane=0, lanes=8)
+        job = self.farm.store.get(job["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertIn("failed: its lane 1 of 8: usdcat: exit 1: no plugin for abc, and " + LABEL, job["error"])
+        self.assertNotIn(job["id"], self.queued())
+
+    def test_no_word_in_time_fails_the_job(self):
+        job = self.submit()
+        self.round()
+        self.farm.store.update_prep(job["id"], dispatched_at=time.time() - 121 * 60)
+        self.round()
+        job = self.farm.store.get(job["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertIn("said nothing in 120 minutes", job["error"])
+
+    def test_made_before_it_goes_straight_to_a_gpu(self):
+        job = self.submit()
+        self.make_usd()                                     # by another job, between the submit and the round
+        self.round()
+        self.assertEqual(self.runs, [])
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "skipped")
+        self.assertIn(job["id"], self.queued())
+        later = self.submit()                               # the lookup finds it made: not held at all
+        self.assertIsNone(later["waits_for"])
+        self.assertNotIn("flatten", later["info"])
+
+    def test_held_even_when_frames_race(self):
+        self.farm = self.make(hold=False)
+        job = self.submit()
+        self.assertEqual(job["waits_for"], "prep")
+        self.assertIsNone(self.farm.store.prep(job["id"]))  # its prep starts on the next round, held
+
+    def test_run_again_after_it_failed(self):
+        job = self.submit()
+        self.round()
+        self.farm.preps.report(job["id"], False, why="usdcat crashed")
+        again = self.farm.retry(job["id"], "ann")
+        self.assertEqual((again["waits_for"], again["params"]["geometry"]), ("prep", USDC))
+        self.assertEqual(again["info"]["flatten"]["geometry"]["to"], USDC)
+
+    def test_off_it_is_refused_as_before(self):
+        self.farm = self.make(alembic=False)
+        with self.assertRaises(ParamError) as e:
+            self.submit()
+        self.assertIn(WHY, str(e.exception))
+        self.assertEqual(self.farm.lookup_answer(self.find(REFERENCE))["ok"], False)
+
+    def test_the_reads_line_says_so(self):
+        answer = self.farm.lookup_answer(self.find(REFERENCE))
+        self.assertTrue(answer["ok"])
+        self.assertEqual(answer["note"], f"{LABEL} is made one USD on Tractor before the job runs, a few minutes.")
+        s = self.farm.plan_summary(self.farm.plan("geo_read_test", {"geometry": REFERENCE}))
+        self.assertEqual(s["flatten"], {"geometry": USDC})
+
+
+class AlembicNotDispatched(AlembicBase):
+    answer = (1, "dispatchGraph: graph comfyfarm_prep not found in the bank\n")
+
+    def test_a_graph_that_cant_be_dispatched_fails_the_job(self):
+        job = self.submit()
+        self.round()
+        job = self.farm.store.get(job["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertIn("The prep graph couldn't be dispatched (exit 1: dispatchGraph: graph comfyfarm_prep not found in "
+                      "the bank), and " + LABEL, job["error"])
 
 
 class OverTheApi(Base):

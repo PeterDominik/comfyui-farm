@@ -19,6 +19,12 @@ a blade of its own, and runs this script, which
    lane has said its frames are kept, or as soon as one fails; its GPU machine then copies the kept frames and
    converts any others itself.
 
+The first lane makes the job's Alembic inputs one USD first (decision 0307), when the answer lists some under
+`flatten`: the resolver's flatten (comfyfarm_resolver.py beside this script, build.py's copy of
+comfyfarm/publish/resolver.py) runs the pipeline's usdcat in a clean login shell, into ai_preprocess/ beside the
+Alembic, as the Houdini graph does. The job can't run without them: a lane that can't make one fails, and so does
+the job.
+
 A lane that fails fails its task too, so Tractor shows it; the farm has been told already. A job cancelled while
 it waited is converted all the same: the frames are kept for the next job on that plate.
 
@@ -55,6 +61,7 @@ MARK = "COMFYFARM_PREP "                                           # the lane's 
 TAIL = 30                                                          # lines of a lane that died, told to the farm
 HERE = os.path.dirname(os.path.abspath(__file__))
 LANE = os.path.join(HERE, "comfyfarm_prep_lane.py")
+RESOLVER = os.path.join(HERE, "comfyfarm_resolver.py")              # build.py's copy of comfyfarm/publish/resolver.py
 
 
 class FarmError(RuntimeError):
@@ -164,8 +171,51 @@ def _run_lane(argv):
     return proc.wait(), result, tail
 
 
+def _load_resolver():
+    """The resolver, comfyfarm_resolver.py beside this script (decision 0307), loaded by its path: nothing on
+    sys.path decides which copy it is."""
+    if not os.path.isfile(RESOLVER):
+        raise ImportError("%s is missing: the graph's folder in the bank is incomplete. Copy the whole "
+                          "graphs/comfyfarm_prep folder there again." % RESOLVER)
+    try:
+        import importlib.util
+    except ImportError:  # Python 2.7
+        import imp
+        return imp.load_source("comfyfarm_resolver", RESOLVER)
+    spec = importlib.util.spec_from_file_location("comfyfarm_resolver", RESOLVER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def flatten(items):
+    """The first lane's part (decision 0307): each Alembic input of the job made one USD with the pipeline's
+    usdcat, as the resolver's flatten makes it for the Houdini graph. {"ok": True} or {"ok": False, "why"} on the
+    first it couldn't make."""
+    try:
+        resolver = _load_resolver()
+    except ImportError as error:
+        return {"ok": False, "why": "%s" % (error,)}
+    resolver.ON = "the input"           # the form's, which can't be wired after a job, as the manager's lookup says
+    resolver.WIRED = False
+    for item in items:
+        source, show = _text(item.get("from")), _text(item.get("show"))
+        label = _text(item.get("label")) or _text(item.get("param")) or "The input"
+        if not source or not show:
+            return {"ok": False, "why": "The farm asked for an Alembic made one USD without its file or show: %r"
+                                        % (item,)}
+        try:
+            made = resolver.flatten((source, None, None), show, label)[0]
+        except resolver.PublishError as error:
+            return {"ok": False, "why": "%s" % (error,)}
+        if made != _text(item.get("to")):
+            _say("WARNING: %s was made as %s, not %s as the farm said" % (label, made, item.get("to")))
+    return {"ok": True}
+
+
 def execute(processInput, processArguments=None):
-    """Convert this lane's share of the job's frames into the conversion cache, and tell the farm.
+    """Convert this lane's share of the job's frames into the conversion cache (and, the first lane, its Alembic
+    inputs into USD), and tell the farm.
 
     Args:
         processInput (:class:`GenericContainer`): job (the farm's job id), lane ({"index": i, "of": n}, the lane's
@@ -178,7 +228,7 @@ def execute(processInput, processArguments=None):
     Raises:
         ValueError: When the job or the lane is missing or malformed.
         FarmError: When the farm can't be reached.
-        LaneError: When the lane couldn't convert or keep its frames (the farm was told).
+        LaneError: When the lane couldn't convert or keep its frames, or make a USD (the farm was told).
     """
     data = dict(processInput)
     job = _text(data.get("job"))
@@ -194,6 +244,25 @@ def execute(processInput, processArguments=None):
     if not work.get("held"):
         _say("The job isn't waiting for it any more (%s): its frames are kept for the next job all the same."
              % work.get("status"))
+    result = {"ok": True, "kept": 0}
+    if lane == 0 and work.get("flatten"):
+        result = flatten(work["flatten"])
+    if result.get("ok") and work.get("inputs"):
+        result = _convert(work, lane, lanes)
+    report = {"ok": bool(result.get("ok")), "kept": int(result.get("kept") or 0), "lane": lane, "lanes": lanes}
+    if not report["ok"]:
+        report["why"] = _text(result.get("why"))[:4000] or "it did not say why"
+    answer = _call("/api/v1/jobs/%s/prep" % job, report)
+    _say("told the farm: %s" % json.dumps(answer, sort_keys=True))
+    if not report["ok"]:
+        raise LaneError("Lane %d of %d: %s" % (lane + 1, lanes, report["why"]))
+    _say("lane %d of %d: %d frames converted and kept" % (lane + 1, lanes, report["kept"]))
+    return {"job": job, "lane": lane, "kept": report["kept"]}
+
+
+def _convert(work, lane, lanes):
+    """The lane's share of the frames, converted and kept by comfyfarm_prep_lane.py in the farm's Python: its
+    result, {ok, kept, why}."""
     handle, work_file = tempfile.mkstemp(prefix="comfyfarm_prep_", suffix=".json")
     try:
         with os.fdopen(handle, "w") as out:
@@ -207,15 +276,7 @@ def execute(processInput, processArguments=None):
     if result is None:
         last = " | ".join(line for line in tail[-8:] if line.strip()) or "no output"
         result = {"ok": False, "why": "The lane stopped before it said how it went (exit %s): %s" % (code, last)}
-    report = {"ok": bool(result.get("ok")), "kept": int(result.get("kept") or 0), "lane": lane, "lanes": lanes}
-    if not report["ok"]:
-        report["why"] = _text(result.get("why"))[:4000] or "it did not say why"
-    answer = _call("/api/v1/jobs/%s/prep" % job, report)
-    _say("told the farm: %s" % json.dumps(answer, sort_keys=True))
-    if not report["ok"]:
-        raise LaneError("Lane %d of %d: %s" % (lane + 1, lanes, report["why"]))
-    _say("lane %d of %d: %d frames converted and kept" % (lane + 1, lanes, report["kept"]))
-    return {"job": job, "lane": lane, "kept": report["kept"]}
+    return result
 
 
 if __name__ == "__main__":

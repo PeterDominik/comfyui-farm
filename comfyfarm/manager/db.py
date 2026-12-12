@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS preps (            -- a job's inputs converted on Tra
     state TEXT NOT NULL,        -- waiting (for its graph to be dispatched), dispatching, dispatched, done, failed,
                                 -- cancelled, skipped (the cache kept enough), overtaken (a GPU took its job first)
     race INTEGER,               -- 1: its job isn't held for it, it races the GPU (0306)
+    files TEXT,                 -- JSON: the inputs whose Alembic it makes one USD of, [param] (0307)
     frames INTEGER,             -- to convert, as planned at submit
     inputs TEXT,                -- JSON: {param: frames to convert}
     command TEXT,
@@ -290,8 +291,11 @@ class JobStore:
                 self._db.execute("ALTER TABLE jobs ADD COLUMN gpu TEXT")
             if "waits_for" not in have:     # queued, but no machine takes it yet: "prep", its graph (0304)
                 self._db.execute("ALTER TABLE jobs ADD COLUMN waits_for TEXT")
-            if "race" not in {r[1] for r in self._db.execute("PRAGMA table_info(preps)")}:      # 0306
+            preps = {r[1] for r in self._db.execute("PRAGMA table_info(preps)")}
+            if "race" not in preps:         # 0306
                 self._db.execute("ALTER TABLE preps ADD COLUMN race INTEGER")
+            if "files" not in preps:        # 0307
+                self._db.execute("ALTER TABLE preps ADD COLUMN files TEXT")
             if "kind" not in {r[1] for r in self._db.execute("PRAGMA table_info(publishes)")}:   # 0242
                 self._db.execute("ALTER TABLE publishes ADD COLUMN kind TEXT")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
@@ -1056,7 +1060,7 @@ class JobStore:
 
     # ---------------------------------------------------------------- preps (decision 0304)
     def insert_prep(self, rec: dict) -> dict:
-        rec = dict(rec, inputs=json.dumps(rec.get("inputs") or {}))
+        rec = dict(rec, inputs=json.dumps(rec.get("inputs") or {}), files=json.dumps(rec.get("files") or []))
         with self._lock:
             self._db.execute(f"INSERT OR REPLACE INTO preps ({','.join(rec)}) VALUES ({','.join('?' * len(rec))})",
                              tuple(rec.values()))
@@ -1066,6 +1070,8 @@ class JobStore:
         """`only_from`: only while its state is one of these (the graph may answer before its dispatch is noted)."""
         if "inputs" in fields:
             fields["inputs"] = json.dumps(fields["inputs"] or {})
+        if "files" in fields:
+            fields["files"] = json.dumps(fields["files"] or [])
         where, args = "job_id=?", [job_id]
         if only_from:
             where += f" AND state IN ({','.join('?' * len(only_from))})"
@@ -1080,6 +1086,7 @@ class JobStore:
         d = dict(r)
         d["inputs"] = json.loads(d.get("inputs") or "{}")
         d["lanes"] = json.loads(d.get("lanes") or "{}")
+        d["files"] = json.loads(d.get("files") or "[]")
         return d
 
     def prep_lane(self, job_id: str, lane: int, said: dict) -> dict | None:
