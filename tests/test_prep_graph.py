@@ -138,7 +138,9 @@ class Held(Base):
         self.assertEqual(c["dst_pattern"], job["info"]["input"]["convert"]["dst_pattern"])  # the cache's names
         self.assertEqual(one["config_sha1"], K.config_digest(f"{self.root}/ocio/config.ocio"))
         self.assertEqual(work["run"], {"packages": [], "rez": self.farm.cfg.convert.prep.rez, "python": "python3",
-                                       "frame_workers": 4, "repo": "/rdo/bank/comfy_farm"})
+                                       "frame_workers": 4, "repo": "/rdo/bank/comfy_farm", "tools": {}})
+        self.farm.cfg.convert.prep.oiiotool = "/opt/oiio/bin/oiiotool"         # a blade's, as config.yaml says it
+        self.assertEqual(self.farm.preps.work(job["id"])["run"]["tools"], {"oiiotool": "/opt/oiio/bin/oiiotool"})
 
     def test_kept_the_job_joins_the_queue(self):
         job = self.submit()

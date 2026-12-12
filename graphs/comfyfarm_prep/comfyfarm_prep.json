@@ -1,0 +1,519 @@
+{
+ "_id": 1,
+ "_type": "rodeofx.com:rdo_graph_core/Graph",
+ "description": "Convert an AI Farm job's long EXR inputs into the conversion cache (ai_preprocess/ beside the EXRs) on Tractor's blades, before a GPU machine takes the job. The farm's manager dispatches it: --job <the farm's job id>. Each of its 8 lanes converts its share of the frames and tells the farm.",
+ "name": "comfyfarm_prep",
+ "parameters": {
+  "job": [
+   {
+    "_id": 2,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 3,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "job",
+      "name": "Data1",
+      "parameters": {
+       "name": "job",
+       "value": "REQUIRED"
+      }
+     },
+     "value"
+    ]
+   }
+  ]
+ },
+ "topLevelNodes": [
+  {
+   "_id": 3,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 4,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "ResourceFile",
+   "inputParameters": {},
+   "label": "Script",
+   "name": "ResourceFile1",
+   "parameters": {
+    "exists": true,
+    "filePath": "resources/comfyfarm_prep.py"
+   }
+  },
+  {
+   "_id": 5,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Data",
+   "inputParameters": {},
+   "label": "lane 1 of 8",
+   "name": "Data2",
+   "parameters": {
+    "name": "lane",
+    "value": {
+     "index": 0,
+     "of": 8
+    }
+   }
+  },
+  {
+   "_id": 6,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 5,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "job + lane 1",
+   "name": "Merge1",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 7,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 6,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Convert, lane 1 of 8",
+   "name": "PythonProcess1",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  },
+  {
+   "_id": 8,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Data",
+   "inputParameters": {},
+   "label": "lane 2 of 8",
+   "name": "Data3",
+   "parameters": {
+    "name": "lane",
+    "value": {
+     "index": 1,
+     "of": 8
+    }
+   }
+  },
+  {
+   "_id": 9,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 8,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "job + lane 2",
+   "name": "Merge2",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 10,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 9,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Convert, lane 2 of 8",
+   "name": "PythonProcess2",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  },
+  {
+   "_id": 11,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Data",
+   "inputParameters": {},
+   "label": "lane 3 of 8",
+   "name": "Data4",
+   "parameters": {
+    "name": "lane",
+    "value": {
+     "index": 2,
+     "of": 8
+    }
+   }
+  },
+  {
+   "_id": 12,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 11,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "job + lane 3",
+   "name": "Merge3",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 13,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 12,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Convert, lane 3 of 8",
+   "name": "PythonProcess3",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  },
+  {
+   "_id": 14,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Data",
+   "inputParameters": {},
+   "label": "lane 4 of 8",
+   "name": "Data5",
+   "parameters": {
+    "name": "lane",
+    "value": {
+     "index": 3,
+     "of": 8
+    }
+   }
+  },
+  {
+   "_id": 15,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 14,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "job + lane 4",
+   "name": "Merge4",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 16,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 15,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Convert, lane 4 of 8",
+   "name": "PythonProcess4",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  },
+  {
+   "_id": 17,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Data",
+   "inputParameters": {},
+   "label": "lane 5 of 8",
+   "name": "Data6",
+   "parameters": {
+    "name": "lane",
+    "value": {
+     "index": 4,
+     "of": 8
+    }
+   }
+  },
+  {
+   "_id": 18,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 17,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "job + lane 5",
+   "name": "Merge5",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 19,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 18,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Convert, lane 5 of 8",
+   "name": "PythonProcess5",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  },
+  {
+   "_id": 20,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Data",
+   "inputParameters": {},
+   "label": "lane 6 of 8",
+   "name": "Data7",
+   "parameters": {
+    "name": "lane",
+    "value": {
+     "index": 5,
+     "of": 8
+    }
+   }
+  },
+  {
+   "_id": 21,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 20,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "job + lane 6",
+   "name": "Merge6",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 22,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 21,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Convert, lane 6 of 8",
+   "name": "PythonProcess6",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  },
+  {
+   "_id": 23,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Data",
+   "inputParameters": {},
+   "label": "lane 7 of 8",
+   "name": "Data8",
+   "parameters": {
+    "name": "lane",
+    "value": {
+     "index": 6,
+     "of": 8
+    }
+   }
+  },
+  {
+   "_id": 24,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 23,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "job + lane 7",
+   "name": "Merge7",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 25,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 24,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Convert, lane 7 of 8",
+   "name": "PythonProcess7",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  },
+  {
+   "_id": 26,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Data",
+   "inputParameters": {},
+   "label": "lane 8 of 8",
+   "name": "Data9",
+   "parameters": {
+    "name": "lane",
+    "value": {
+     "index": 7,
+     "of": 8
+    }
+   }
+  },
+  {
+   "_id": 27,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "Merge",
+   "inputParameters": {
+    "data1": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "data2": {
+     "_id": 26,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "job + lane 8",
+   "name": "Merge8",
+   "parameters": {
+    "name1": "",
+    "name2": ""
+   }
+  },
+  {
+   "_id": 28,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 27,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Convert, lane 8 of 8",
+   "name": "PythonProcess8",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  }
+ ]
+}

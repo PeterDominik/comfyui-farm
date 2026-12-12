@@ -187,5 +187,61 @@ class Reuse(Base):
             self.run_job("job1", seq)
 
 
+class KeptOnTractor(Base):
+    """keep_exr, the prep graph's lanes' half (decision 0305): a lane converts its share of an input's frames that the
+    cache doesn't keep, and keeps them, so the job's GPU machine only copies."""
+
+    def keep(self, frames, seq=None, chunk=0, cc=None):
+        """One lane: (how many it converted, the frames oiiotool converted, progress seen, what is left in its
+        folder)."""
+        seq = seq or self.seq()
+        S.point_loader_at_scratch(seq, f"{self.root}/lane", "job1")
+        c = seq.as_dict()["convert"]
+        Path(self.log).write_text("")
+        seen = []
+        n = asyncio.run(C.keep_exr(c, cc or self.cc(), frames, lambda d, t: seen.append((d, t)), chunk=chunk))
+        calls = [json.loads(line)["args"] for line in Path(self.log).read_text().splitlines()]
+        left = sorted(os.listdir(c["dst_dir"])) if os.path.isdir(c["dst_dir"]) else []
+        return n, self.converted(calls), seen, left
+
+    def test_a_lane_keeps_its_share_and_the_job_copies_it(self):
+        n, converted, seen, left = self.keep([1001, 1002])
+        self.assertEqual((n, converted, left), (2, [1001, 1002], []))     # its own folder emptied as it goes
+        self.assertEqual((seen[0], seen[-1]), ((0, 2), (2, 2)))
+        self.assertEqual(self.kept()[1], [f"{PLATE}.{f}.png" for f in (1001, 1002)])
+        n, converted, _, _ = self.keep([1003, 1004])                      # another lane
+        self.assertEqual((n, converted), (2, [1003, 1004]))
+        calls, notes, seen = self.run_job("job2")
+        self.assertEqual((calls, notes, seen), ([], [], [(4, 4)]))      # the GPU machine converts nothing
+
+    def test_what_the_cache_keeps_is_not_converted_again(self):
+        self.keep([1001, 1002])
+        n, converted, seen, _ = self.keep([1001, 1002, 1003])
+        self.assertEqual((n, converted, seen[0]), (1, [1003], (2, 3)))
+        self.assertEqual(self.keep([1001, 1002, 1003])[:2], (0, []))     # said twice: nothing to do
+
+    def test_a_few_at_a_time(self):
+        n, converted, seen, left = self.keep([1001, 1002, 1003, 1004], chunk=3)
+        self.assertEqual((n, converted, left), (4, [1001, 1002, 1003, 1004], []))
+        self.assertEqual(seen[-1], (4, 4))
+        self.assertEqual(len(self.kept()[1]), 4)
+
+    def test_a_cache_it_cant_write_fails_the_lane(self):
+        Path(f"{self.dir}/ai_preprocess").write_bytes(b"")          # in the way: no folder can be made there
+        with self.assertRaisesRegex(C.ConvertError, "The converted frames couldn't be kept in"):
+            self.keep([1001, 1002])
+
+    def test_what_it_refuses(self):
+        off = ConvertConfig(tools={"oiiotool": FAKE_OIIOTOOL})
+        with self.assertRaisesRegex(C.ConvertError, "isn't an EXR sequence marked for the conversion cache"):
+            self.keep([1001], self.seq(cc=off), cc=off)
+        with self.assertRaisesRegex(C.ConvertError, r"Frames \[1009\] aren't in"):
+            self.keep([1004, 1009])
+        gone = self.seq()
+        gone.convert["config"] = f"{self.root}/ocio/gone.ocio"            # the blade can't read the config
+        with self.assertRaisesRegex(C.ConvertError, "The conversion cache can't be used"):
+            self.keep([1001], gone)
+
+
 if __name__ == "__main__":
     unittest.main()

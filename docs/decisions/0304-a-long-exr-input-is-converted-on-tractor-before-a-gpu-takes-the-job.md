@@ -12,7 +12,7 @@ over 50 frames. The design doc (track B, step B3) has the job exist from submit,
 and join the GPU queue when its frames are ready. Cancelling a job does not stop its Tractor job in the pilot (Peter,
 9 December: on the master plan for later).
 
-This record is B3's first half, the manager's. The graph itself (`graphs/comfyfarm_prep`) is the next pull request.
+This record is B3's first half, the manager's. The graph itself (`graphs/comfyfarm_prep`) is decision 0305.
 
 ## Decision
 
