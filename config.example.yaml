@@ -227,6 +227,11 @@ convert:
   prep:
     enabled: false
     over: 50               # frames left to convert; fewer go straight to a GPU
+    # true: the job is held until its frames are kept. false (decision 0306): it is queued as any other, and the graph
+    # is dispatched only if no machine has taken it after_seconds after it was queued; whoever gets there first
+    # converts. Tractor's own start takes minutes, which holding adds to every job.
+    hold: true
+    after_seconds: 60
     graph: /rdo/bank/comfy_farm/graphs/comfyfarm_prep/comfyfarm_prep  # graphs/comfyfarm_prep, copied to the bank
     # {graph} {show} {job} {user} {frames} {description}, each shell-quoted; run in `shell`, a clean login shell
     command: >-
