@@ -2471,7 +2471,7 @@ function batchLine(j) {
 const EVENT_LABEL = { submitted: "Submitted", queued: "Queued", preparing: "Taken by an agent", dispatched: "Sent to ComfyUI",
   running: "Running", postprocessing: "Collecting outputs", done: "Done", failed: "Failed", cancelled: "Cancelled",
   requeued: "Queued again", retried: "Retried", cancel_requested: "Cancel asked for", stage: "Step",
-  preempted: "Preempted" };
+  preempted: "Preempted", prep: "Prep graph" };
 async function openTimeline(id) {
   const j = state.jobs.get(id) || {};
   const t = await api(`/api/v1/jobs/${id}/events`);

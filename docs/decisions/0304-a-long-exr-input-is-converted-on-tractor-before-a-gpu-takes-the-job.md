@@ -54,7 +54,8 @@ This record is B3's first half, the manager's. The graph itself (`graphs/comfyfa
 
 - With the graph (next pull request) a long plate is converted on blades, and the GPU machine only copies frames.
 - A job held waits at least for dispatchGraph and Tractor to start the graph: a minute or so, worth it for a long
-  input only, which is what `over` is for.
+  input only, which is what `over` is for. (The first real runs measured over five minutes: decision 0306 lets the
+  job race the graph instead, with `convert.prep.hold: false`.)
 - Until the graph exists in the bank, turning this on dispatches nothing that works: every job goes to a GPU with a
   warning. It stays off until the graph is copied there.
 - Movies, scaled stills and an Alembic-backed USD (decision 0295 refuses it from the manager) are not sent to the

@@ -16,7 +16,14 @@ convert.prep.wait_minutes, lets the job go to a GPU, which converts what isn't k
 job cancelled meanwhile stays cancelled: its Tractor job is not stopped (Peter, 9 December: later, master plan).
 
 Each job's prep is a row in the preps table: waiting, dispatching, dispatched, done, failed, or skipped (the cache
-held enough)."""
+held enough).
+
+With convert.prep.hold false (decision 0306), the job is never held: Tractor's own start takes minutes, which holding
+added to every run. The job is queued as any other, its prep row waits, and the graph is dispatched only if no machine
+has taken the job convert.prep.after_seconds after it was queued: Tractor converts while the job waits for a GPU. A
+GPU machine that takes it first copies what the lanes kept so far and converts the rest, as it would without a prep
+graph (overtaken, if the graph wasn't dispatched yet); the lanes convert only what the cache doesn't keep when they
+start. Their word changes nothing for the job, and their frames are kept for the next one."""
 
 from __future__ import annotations
 
@@ -55,9 +62,9 @@ def _inputs(info: dict, main: str | None) -> list[tuple[str, bool, dict]]:
 
 
 def wanted(cfg, info: dict, main: str | None) -> bool:
-    """Whether a job is queued held for its prep graph (convert.prep.enabled, with the cache): one of its EXR inputs
-    has more than convert.prep.over frames. The cache isn't asked yet: that reads show storage, which a submit
-    doesn't wait for."""
+    """Whether a job's frames go to the prep graph (convert.prep.enabled, with the cache): one of its EXR inputs has
+    more than convert.prep.over frames. Held for it at submit unless convert.prep.hold is false (then it races the
+    GPU). The cache isn't asked yet: that reads show storage, which a submit doesn't wait for."""
     pc = cfg.convert.prep
     if not (pc.enabled and cfg.convert.cache.enabled):
         return False
@@ -82,7 +89,7 @@ def summary(rec: dict | None) -> dict | None:
         return None
     keys = ("state", "frames", "inputs", "tractor_id", "title", "error", "kept", "lanes", "created_at",
             "dispatched_at", "finished_at")
-    return {k: rec.get(k) for k in keys}
+    return dict({k: rec.get(k) for k in keys}, race=bool(rec.get("race")))
 
 
 class Preps:
@@ -111,6 +118,10 @@ class Preps:
             if (job["prep"] or {}).get("state") == "dispatching":
                 await asyncio.to_thread(self._give_up, job["id"], "The farm's manager restarted while it dispatched "
                                                                   "the prep graph")
+        for rec in await asyncio.to_thread(self.store.preps_open):
+            if rec.get("race") and rec["state"] == "dispatching":
+                await asyncio.to_thread(self._give_up, rec["job_id"], "The farm's manager restarted while it "
+                                                                      "dispatched the prep graph")
         self._task = asyncio.create_task(self._loop_run(), name="preps")
 
     async def stop(self) -> None:
@@ -120,10 +131,19 @@ class Preps:
             self._task = None
         self._pool.shutdown(wait=False, cancel_futures=True)
 
-    def wake(self) -> None:
-        """A job was queued held. Safe from any thread."""
+    def wake(self, after: float = 0) -> None:
+        """A job was queued held (now), or racing (`after` seconds). Safe from any thread."""
         if self._loop and self._wake:
-            self._loop.call_soon_threadsafe(self._wake.set)
+            if after > 0:
+                self._loop.call_soon_threadsafe(self._loop.call_later, after, self._wake.set)
+            else:
+                self._loop.call_soon_threadsafe(self._wake.set)
+
+    def race(self, job_id: str) -> None:
+        """A job queued as any other whose frames go to the prep graph if no machine takes it in time
+        (convert.prep.hold false, decision 0306)."""
+        self.store.insert_prep({"job_id": job_id, "state": "waiting", "race": 1, "created_at": now()})
+        self.wake(self.cfg.convert.prep.after_seconds + 0.5)
 
     async def _loop_run(self) -> None:
         while True:
@@ -140,7 +160,7 @@ class Preps:
     # ================================================================ one round
     def tick(self) -> None:
         """Each held job: a new one checked (and its graph dispatched) in the pool; one waited for too long let go.
-        A job no longer held (cancelled) has its prep closed."""
+        Each racing job's prep, then. A job no longer held (cancelled) has its prep closed."""
         limit = self.cfg.convert.prep.wait_minutes * 60
         for job in self.store.held_for_prep():
             rec = job["prep"]
@@ -152,7 +172,31 @@ class Preps:
             elif rec["state"] == "dispatched" and now() - (rec["dispatched_at"] or rec["created_at"]) > limit:
                 self._give_up(job["id"], f"The prep graph (Tractor job {rec['tractor_id'] or '?'}) said nothing in "
                                          f"{self.cfg.convert.prep.wait_minutes:g} minutes")
+        self._races(limit)
         self._close_cancelled()
+
+    def _races(self, limit: float) -> None:
+        """Each racing job's prep (decision 0306): its graph dispatched once the job has waited after_seconds with no
+        machine taking it; overtaken when a machine took it first; failed when its graph says nothing in time."""
+        after = self.cfg.convert.prep.after_seconds
+        for rec in self.store.preps_open():
+            if not rec.get("race"):
+                continue
+            job = self.store.get(rec["job_id"])
+            if job is None or job["status"] == "cancelled":
+                continue                                    # closed below
+            if rec["state"] == "waiting":
+                if job["status"] != "queued":
+                    self._overtaken(job["id"])
+                elif now() - rec["created_at"] >= after:
+                    self._submit(job["id"])
+            elif rec["state"] == "dispatched" and now() - (rec["dispatched_at"] or rec["created_at"]) > limit:
+                self._give_up(job["id"], f"The prep graph (Tractor job {rec['tractor_id'] or '?'}) said nothing in "
+                                         f"{self.cfg.convert.prep.wait_minutes:g} minutes")
+
+    def _overtaken(self, job_id: str) -> None:
+        if self.store.update_prep(job_id, only_from=("waiting",), state="overtaken", finished_at=now()):
+            log.info("job %s: a GPU machine took it before its frames went to the prep graph", job_id[:8])
 
     def _submit(self, job_id: str) -> None:
         with self._lock:
@@ -173,18 +217,30 @@ class Preps:
 
     def _close_cancelled(self) -> None:
         """A prep whose job isn't held any more (cancelled while it waited) is over: its Tractor job runs on, and
-        what it converts is kept for the next job."""
+        what it converts is kept for the next job. A racing one is over when its job is cancelled: a machine taking
+        the job doesn't stop its graph."""
         for rec in self.store.preps_open():
             job = self.store.get(rec["job_id"])
-            if job is None or job["status"] != "queued" or job.get("waits_for") != PREP:
+            if rec.get("race"):
+                over = job is None or job["status"] == "cancelled"
+            else:
+                over = job is None or job["status"] != "queued" or job.get("waits_for") != PREP
+            if over:
                 self.store.update_prep(rec["job_id"], only_from=("waiting", "dispatching", "dispatched"),
                                        state="cancelled", finished_at=now())
 
     # ================================================================ a job's prep
     def prepare(self, job_id: str) -> None:
-        """Ask the cache, then dispatch the graph or let the job go. In a thread."""
+        """Ask the cache, then dispatch the graph or let the job go. In a thread. A racing job (decision 0306) isn't
+        held: it is dispatched for while no machine has taken it, and never let go, as it never waited."""
         job = self.store.get(job_id)
-        if job is None or job.get("waits_for") != PREP:
+        rec = self.store.prep(job_id) if job else None
+        race = bool(rec and rec.get("race"))
+        if job is None or (not race and job.get("waits_for") != PREP):
+            return
+        if race and (rec["state"] != "waiting" or job["status"] != "queued"):
+            if job["status"] not in ("queued", "cancelled"):
+                self._overtaken(job_id)
             return
         self.store.hold(job_id, CHECKING)
         todo = self.to_convert(job)
@@ -194,6 +250,9 @@ class Preps:
             self.store.update_prep(job_id, state="skipped", frames=frames, inputs=todo, finished_at=now())
             self._let_go(job_id)
             log.info("job %s: %d frames left to convert, on its GPU machine", job_id[:8], frames)
+            return
+        if race and self.store.get(job_id)["status"] != "queued":     # a machine took it while the cache was read
+            self._overtaken(job_id)
             return
         self.store.update_prep(job_id, state="dispatching", frames=frames, inputs=todo)
         info = job.get("info") or {}
@@ -219,8 +278,13 @@ class Preps:
         self.store.update_prep(job_id, command=argv[-1], output=(output or "")[-OUTPUT_KEPT:],
                                tractor_id=found["tractor_id"], title=found.get("title"), dispatched_at=now())
         self.store.update_prep(job_id, only_from=("dispatching",), state="dispatched")   # unless it answered already
-        self.store.hold(job_id, f"its {frames} frames are being converted on Tractor (job {found['tractor_id']})")
-        log.info("job %s: %d frames sent to the prep graph, Tractor job %s", job_id[:8], frames, found["tractor_id"])
+        said = f"its {frames} frames are being converted on Tractor (job {found['tractor_id']})"
+        if race:
+            self.store.prep_note(job_id, said + " while it waits for a GPU")
+        else:
+            self.store.hold(job_id, said)
+        log.info("job %s: %d frames sent to the prep graph, Tractor job %s%s", job_id[:8], frames,
+                 found["tractor_id"], " while it waits for a GPU" if race else "")
 
     def to_convert(self, job: dict) -> dict[str, int]:
         """{param: frames the cache doesn't keep} for each EXR input the cache keeps. An input that can't be read
@@ -247,15 +311,16 @@ class Preps:
         rec = self.store.prep(job_id) if job else None
         if job is None or rec is None:
             return {"ok": False, "why": "The farm has no prep for that job."}
-        held = job["status"] == "queued" and job.get("waits_for") == PREP
+        # `held`: the job still waits for these frames, held for them or queued for a GPU while they race it
+        held = job["status"] == "queued" and (job.get("waits_for") == PREP or bool(rec.get("race")))
         inputs = [{"param": p, "main": m, "convert": c, "frames": _count(c), "config_sha1": _digest(c)}
                   for p, m, c in _inputs(job.get("info") or {}, self._main(job)) if p in (rec.get("inputs") or {})]
         pc = self.cfg.convert.prep
         run = {"packages": list(pc.packages), "rez": pc.rez, "python": pc.python, "frame_workers": pc.frame_workers,
                "repo": pc.repo, "tools": {"oiiotool": pc.oiiotool} if pc.oiiotool else {}}
         # `run` is the blades' own settings, as config.yaml says them: never one of the manager's paths.
-        return {"ok": True, "job": job["id"], "held": held, "state": rec["state"], "status": job["status"],
-                "inputs": W.portable(inputs, self._view()), "run": run}
+        return {"ok": True, "job": job["id"], "held": held, "race": bool(rec.get("race")), "state": rec["state"],
+                "status": job["status"], "inputs": W.portable(inputs, self._view()), "run": run}
 
     def _view(self) -> W.View:
         """The manager's paths, as the desk ports a job for an agent."""
@@ -266,13 +331,15 @@ class Preps:
         """The graph's word (POST /api/v1/jobs/{id}/prep): its frames are kept, or it failed and why. Either way the
         job joins the queue; a failure is a warning on it. Said twice, or for a job let go already, it changes
         nothing. `lane` of `lanes`: one of the graph's lanes, each converting its share on a blade of its own. The
-        job waits for every lane, or the first that failed."""
+        job waits for every lane, or the first that failed. A racing job (decision 0306) waits for none: its prep is
+        noted, and the job goes on as it is."""
         job = self.store.get(job_id)
         rec = self.store.prep(job_id) if job else None
         if job is None or rec is None:
             return {"ok": False, "why": "The farm has no prep for that job."}
         if rec["state"] not in ("dispatching", "dispatched", "waiting"):
             return {"ok": True, "released": False, "why": f"Its prep is {rec['state']} already."}
+        race = bool(rec.get("race"))
         if lane is not None:
             if not lanes or not 0 <= lane < lanes:
                 return {"ok": False, "why": f"Lane {lane} of {lanes}: a lane is 0 to lanes - 1."}
@@ -280,14 +347,23 @@ class Preps:
             said = rec["lanes"]
             if ok and len([x for x in said.values() if x.get("ok")]) < lanes:
                 left = lanes - len(said)
-                self.store.hold(job_id, f"its {rec['frames']} frames are being converted on Tractor (job "
-                                        f"{rec['tractor_id'] or '?'}): {lanes - left} of {lanes} lanes done")
+                if not race:
+                    self.store.hold(job_id, f"its {rec['frames']} frames are being converted on Tractor (job "
+                                            f"{rec['tractor_id'] or '?'}): {lanes - left} of {lanes} lanes done")
                 return {"ok": True, "released": False, "lanes_left": left}
             kept = sum(x.get("kept") or 0 for x in said.values())
             if not ok:
                 why = f"its lane {lane + 1} of {lanes}: {why or 'it did not say why'}"
         self.store.update_prep(job_id, state="done" if ok else "failed", kept=kept, finished_at=now(),
                                error=None if ok else (why or "the graph didn't say why")[:2000])
+        if race:
+            graph = f"The prep graph (Tractor job {rec['tractor_id'] or '?'})"
+            if ok:
+                self.store.prep_note(job_id, f"{graph} kept {kept} frames: its GPU machine copies them")
+            else:
+                self.store.prep_note(job_id, f"{graph} failed: {(why or 'it did not say why')[:400]}", error=True)
+            log.info("job %s: the prep graph it raced %s", job_id[:8], f"kept {kept} frames" if ok else "failed")
+            return {"ok": True, "released": False}
         if ok:
             log.info("job %s: the prep graph kept %s frames", job_id[:8], kept)
             released = self._let_go(job_id)
@@ -297,9 +373,15 @@ class Preps:
         return {"ok": True, "released": released is not None}
 
     def _give_up(self, job_id: str, why: str) -> None:
-        self.store.update_prep(job_id, state="failed", error=why, finished_at=now())
+        """The prep graph can't do its part. A held job joins the queue with why; a racing one has it in its timeline
+        while it is queued (it waited for nothing)."""
+        rec = self.store.update_prep(job_id, state="failed", error=why, finished_at=now())
         log.warning("job %s: %s", job_id[:8], why)
-        self._let_go(job_id, why)
+        if rec and rec.get("race"):
+            self.store.prep_note(job_id, f"{why}: its GPU machine converts the frames the cache doesn't keep.",
+                                 error=True)
+        else:
+            self._let_go(job_id, why)
 
     def _let_go(self, job_id: str, why: str | None = None):
         """The job joins the queue; `why`: its prep graph didn't do its part, so its GPU machine converts."""

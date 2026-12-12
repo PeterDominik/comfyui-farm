@@ -1,6 +1,6 @@
 """The prep graph (manager/preps.py, decision 0304): a job with a long EXR input is queued held, its frames are sent to
 a graph on Tractor that converts them into the conversion cache, and the job joins the queue when the graph says so,
-or when it can't do its part.
+or when it can't do its part. With convert.prep.hold false (decision 0306) the job isn't held: the graph races its GPU.
 
     python -m unittest tests.test_prep_graph -v
 """
@@ -264,6 +264,7 @@ class NotHeld(Base):
         self.assertTrue(cfg.convert.prep.enabled)
         self.assertFalse(Config().convert.prep.enabled)
         self.assertEqual(Config().convert.prep.over, 50)                  # Peter, 9 December
+        self.assertEqual((Config().convert.prep.hold, Config().convert.prep.after_seconds), (True, 60))   # 0306
         farm = self.make(enabled=False)
         job = farm.submit("ltx25_alpha_gen", {"input": FRAMES}, "ann")
         self.assertIsNone(job["waits_for"])
@@ -296,6 +297,204 @@ class Restarted(Base):
         job = self.farm.store.get(job["id"])
         self.assertIn(job["id"], self.queued())
         self.assertIn("restarted while it dispatched the prep graph", job["warnings"][0])
+
+
+class RacingBase(Base):
+    """convert.prep.hold false (decision 0306): the job is queued as any other, and its frames go to the graph only
+    if no machine has taken it after_seconds after it was queued."""
+
+    def prep(self) -> dict:
+        return {"hold": False, "after_seconds": 60}
+
+    def submit(self, frames=FRAMES) -> dict:
+        job = super().submit(frames)
+        self.assertEqual((job["status"], job["waits_for"]), ("queued", None))
+        self.assertIn(job["id"], self.queued())                          # a machine may take it at once
+        return job
+
+    def waited(self, job: dict, seconds: float = 61) -> None:
+        """The job has been in the queue that long."""
+        self.farm.store.update_prep(job["id"], created_at=time.time() - seconds)
+
+    def take(self, job: dict) -> None:
+        """A GPU machine takes the job."""
+        self.assertIsNotNone(self.farm.store.transition(job["id"], ("queued",), status="preparing", worker="gpu1"))
+
+    def notes(self, job: dict) -> list[dict]:
+        return [e["detail"] for e in self.farm.timeline(job["id"])["events"] if e["event"] == "prep"]
+
+
+class Racing(RacingBase):
+    def test_the_graph_waits_while_a_machine_may_take_the_job(self):
+        job = self.submit()
+        rec = self.farm.store.prep(job["id"])
+        self.assertEqual((rec["state"], rec["race"]), ("waiting", 1))
+        self.round()
+        self.assertEqual(self.runs, [])
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "waiting")
+
+    def test_a_job_no_machine_took_in_time_sends_its_frames_and_stays_queued(self):
+        job = self.submit()
+        self.waited(job)
+        self.round()
+        rec = self.farm.store.prep(job["id"])
+        self.assertEqual((rec["state"], rec["tractor_id"], rec["frames"]), ("dispatched", "6501887", 4))
+        self.assertEqual(len(self.runs), 1)
+        job = self.farm.store.get(job["id"])
+        self.assertEqual((job["waits_for"], job["stage"], job["warnings"]), (None, "queued", []))
+        self.assertIn(job["id"], self.queued())                          # never held
+        self.assertEqual(self.notes(job), [{"stage": "its 4 frames are being converted on Tractor (job 6501887) "
+                                                     "while it waits for a GPU"}])
+        work = self.farm.preps.work(job["id"])
+        self.assertEqual((work["held"], work["race"], work["state"]), (True, True, "dispatched"))
+        self.assertTrue(self.farm.annotate([job])[0]["prep"]["race"])
+        self.round()
+        self.assertEqual(len(self.runs), 1)                              # dispatched once
+
+    def test_a_machine_that_takes_the_job_first_overtakes_the_graph(self):
+        job = self.submit()
+        self.take(job)
+        self.waited(job)
+        self.round()
+        self.assertEqual(self.runs, [])
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "overtaken")
+        self.assertEqual(self.notes(job), [])
+
+    def test_the_graph_goes_on_when_a_machine_takes_the_job_meanwhile(self):
+        job = self.submit()
+        self.waited(job)
+        self.round()
+        self.take(job)
+        self.round()
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "dispatched")      # its frames are kept all the same
+        work = self.farm.preps.work(job["id"])
+        self.assertEqual((work["held"], work["status"]), (False, "preparing"))
+        self.assertEqual(self.farm.preps.report(job["id"], True, kept=2, lane=0, lanes=2),
+                         {"ok": True, "released": False, "lanes_left": 1})
+        self.assertEqual(self.farm.preps.report(job["id"], True, kept=2, lane=1, lanes=2),
+                         {"ok": True, "released": False})
+        rec = self.farm.store.prep(job["id"])
+        self.assertEqual((rec["state"], rec["kept"]), ("done", 4))
+        self.assertEqual(len(self.notes(job)), 1)                        # nothing in the middle of its run
+        self.assertEqual(self.farm.store.get(job["id"])["status"], "preparing")
+
+    def test_kept_frames_are_a_note_on_the_queued_job(self):
+        job = self.submit()
+        self.waited(job)
+        self.round()
+        self.assertEqual(self.farm.preps.report(job["id"], True, kept=4), {"ok": True, "released": False})
+        job = self.farm.store.get(job["id"])
+        self.assertEqual((job["waits_for"], job["stage"], job["warnings"]), (None, "queued", []))
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "done")
+        self.assertEqual(self.notes(job)[-1], {"stage": "The prep graph (Tractor job 6501887) kept 4 frames: its GPU "
+                                                        "machine copies them"})
+
+    def test_a_graph_that_failed_is_a_note_not_a_warning(self):
+        job = self.submit()
+        self.waited(job)
+        self.round()
+        self.farm.preps.report(job["id"], False, why="oiiotool not found on the blade", lane=0, lanes=8)
+        job = self.farm.store.get(job["id"])
+        self.assertEqual((job["status"], job["warnings"]), ("queued", []))
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "failed")
+        self.assertEqual(self.notes(job)[-1], {"error": "The prep graph (Tractor job 6501887) failed: its lane 1 of "
+                                                        "8: oiiotool not found on the blade"})
+
+    def test_no_word_in_time_closes_the_prep(self):
+        job = self.submit()
+        self.waited(job)
+        self.round()
+        self.farm.store.update_prep(job["id"], dispatched_at=time.time() - 121 * 60)
+        self.round()
+        rec = self.farm.store.prep(job["id"])
+        self.assertEqual(rec["state"], "failed")
+        self.assertIn("said nothing in 120 minutes", rec["error"])
+        self.assertEqual(self.farm.store.get(job["id"])["warnings"], [])
+        self.assertIn(job["id"], self.queued())
+
+    def test_cancelled_closes_the_prep(self):
+        job = self.submit()
+        self.waited(job)
+        self.round()
+        asyncio.run(self.farm.cancel(job["id"]))
+        self.round()
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "cancelled")
+        self.assertEqual(self.farm.preps.report(job["id"], True, kept=4)["released"], False)
+        self.assertEqual(self.farm.store.get(job["id"])["status"], "cancelled")
+
+    def test_cancelled_before_it_was_sent_closes_the_prep(self):
+        job = self.submit()
+        asyncio.run(self.farm.cancel(job["id"]))
+        self.waited(job)
+        self.round()
+        self.assertEqual(self.runs, [])
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "cancelled")
+
+    def test_frames_kept_already_send_nothing(self):
+        first = self.submit()
+        self.keep(first, range(1001, 1004))                              # 1 left: not over 2
+        job = self.submit()
+        self.waited(job)
+        self.waited(first)
+        self.round()
+        self.assertEqual(self.runs, [])
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "skipped")
+        self.assertIn(job["id"], self.queued())
+
+    def test_held_jobs_are_left_as_they_were(self):
+        held = self.make(hold=True)
+        job = held.submit("ltx25_alpha_gen", {"input": FRAMES}, "ann")
+        self.assertEqual(job["waits_for"], "prep")
+        self.assertIsNone(held.store.prep(job["id"]))                    # its prep starts on the next round
+
+
+class RacingNotDispatched(RacingBase):
+    answer = (1, "dispatchGraph: graph comfyfarm_prep not found in the bank\n")
+
+    def test_a_graph_that_cant_be_dispatched_is_a_note(self):
+        job = self.submit()
+        self.waited(job)
+        self.round()
+        job = self.farm.store.get(job["id"])
+        self.assertEqual((job["status"], job["warnings"]), ("queued", []))
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "failed")
+        self.assertIn("couldn't be dispatched (exit 1: dispatchGraph: graph comfyfarm_prep not found in the bank): its "
+                      "GPU machine converts", self.notes(job)[-1]["error"])
+
+
+class RacingRestarted(Base):
+    def test_a_dispatch_the_manager_stopped_in_is_closed(self):
+        farm = self.make(hold=False)
+        self.farm = farm
+        job = farm.submit("ltx25_alpha_gen", {"input": FRAMES}, "ann")
+        farm.store.update_prep(job["id"], state="dispatching")
+
+        async def start_and_stop():
+            await farm.preps.start()
+            await farm.preps.stop()
+        asyncio.run(start_and_stop())
+        rec = farm.store.prep(job["id"])
+        self.assertEqual(rec["state"], "failed")
+        self.assertIn("restarted while it dispatched", rec["error"])
+        self.assertEqual(farm.store.get(job["id"])["warnings"], [])
+        self.assertIn(job["id"], [j["id"] for j in farm.store.queued()])
+
+
+class OldDatabase(unittest.TestCase):
+    def test_a_preps_table_from_before_the_race_gets_its_column(self):
+        import sqlite3
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        db = sqlite3.connect(f"{tmp}/farm.db")
+        db.execute("CREATE TABLE preps (job_id TEXT PRIMARY KEY, state TEXT NOT NULL, frames INTEGER, inputs TEXT, "
+                   "command TEXT, output TEXT, tractor_id TEXT, title TEXT, error TEXT, kept INTEGER, lanes TEXT, "
+                   "created_at REAL NOT NULL, dispatched_at REAL, finished_at REAL)")
+        db.execute("INSERT INTO preps (job_id, state, created_at) VALUES ('j1', 'done', 1.0)")
+        db.commit()
+        db.close()
+        store = JobStore(Path(f"{tmp}/farm.db"))
+        self.addCleanup(store.close)
+        self.assertIsNone(store.prep("j1")["race"])                       # held, as every prep before it
 
 
 class OverTheApi(Base):

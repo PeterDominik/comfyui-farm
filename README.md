@@ -2571,7 +2571,7 @@ retention:
 | POST | `/api/v1/jobs/{id}/retry` | Same params, new version |
 | POST | `/api/v1/jobs/{id}/retry-failed` | A texture set: run its failed and cancelled batches again, same folder |
 | GET | `/api/v1/jobs/{id}/prompt` | The exact API JSON sent to ComfyUI, as the machine that ran the job reported it (there once the job has started) |
-| GET | `/api/v1/jobs/{id}/events` | Its timeline, oldest first: `{at, event, status, worker, attempt, detail, seconds}` per line. `event` is `submitted`, a status, `requeued`, `retried`, `cancel_requested` or `stage` (a new step while preparing or collecting outputs); `seconds` is how long it lasted. The dashboard's *Timeline* button shows it |
+| GET | `/api/v1/jobs/{id}/events` | Its timeline, oldest first: `{at, event, status, worker, attempt, detail, seconds}` per line. `event` is `submitted`, a status, `requeued`, `retried`, `cancel_requested`, `stage` (a new step while preparing or collecting outputs) or `prep` (the prep graph racing a queued job, decision 0306); `seconds` is how long it lasted. The dashboard's *Timeline* button shows it |
 | GET | `/api/v1/jobs/{id}/preview` | The job's preview movie (MP4); `?key=` instead of the header, for players |
 | GET | `/api/v1/workers` | Online state, GPU, free VRAM, slots, preflight problems |
 | GET | `/api/v1/workers/{name}/gpu-history?hours=` | A machine's GPU use and memory over the last hours (GPU history) |
@@ -3102,6 +3102,13 @@ in `config.yaml`.
     - A graph that can't be dispatched, says it failed, or says nothing in `convert.prep.wait_minutes`
       (120) lets the job go to a GPU, which converts what isn't kept; the job carries a warning that says
       why. Cancelling the job doesn't stop its Tractor job.
+    - **`convert.prep.hold: false`** (decision 0306): the job is never held. Tractor's own start takes
+      minutes (over five on the first real runs), which holding adds to every job. The job is queued as any
+      other, and its graph is dispatched only if no machine has taken it `convert.prep.after_seconds` (60)
+      after it was queued, so Tractor converts while it waits for a GPU. A GPU machine that takes it first
+      copies what the lanes kept so far and converts the rest; a graph not dispatched yet is then
+      `overtaken` and never sent. The graph's word changes nothing for the job: while it is queued, its
+      timeline says when its frames went to Tractor and when they were kept, or why not.
 - **If EXR colours look wrong** (lifted, shifted), compare numbers rather than by eye.
   On the farm machine:
 

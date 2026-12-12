@@ -1013,8 +1013,10 @@ class Farm:
 
             def fits(spent: float) -> None:
                 L.fits(plan["budget"], plan["show"], spent, cost["amount"], plan["provider_label"])
-            # A long EXR input: held until the prep graph has converted it on Tractor (decision 0304).
-            held = PP.wanted(self.cfg, info, wf.sequence_param)
+            # A long EXR input: held until the prep graph has converted it on Tractor (decision 0304), or queued as
+            # any other while the graph races its GPU (convert.prep.hold false, decision 0306).
+            prep = PP.wanted(self.cfg, info, wf.sequence_param)
+            held = prep and self.cfg.convert.prep.hold
             try:
                 job = self.store.insert({
                     "id": job_id, "workflow": wf.name, "user": user,
@@ -1028,7 +1030,9 @@ class Farm:
             except PolicyRefused as e:
                 raise FarmError(str(e), 403) from None
         log.info("job %s queued by %s: %s %s -> %s%s", job_id[:8], user, wf.name, plan["source"], out_dir,
-                 ", held for the prep graph" if held else "")
+                 ", held for the prep graph" if held else ", racing the prep graph" if prep else "")
+        if prep and not held:
+            self.preps.race(job_id)
         self._emit(job)
         if held:
             self.preps.wake()
