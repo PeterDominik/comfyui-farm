@@ -409,8 +409,8 @@ class AlembicLanes(LaneBase, AlembicBase):
         self.assertEqual(Path(self.made_at).read_bytes(), b"PXR-USDC flattened")
         [command] = self.usdcats
         self.assertIn("set_context.sh xyz && ", command)
-        self.assertIn(f"usdcat --flatten {self.root}/shows/xyz/.published/abc/abc_0010/deformedGeometry/v3/"
-                      f"payload.usd -o ", command)
+        source = f"{self.root}/shows/xyz/.published/abc/abc_0010/deformedGeometry/v3/payload.usd"
+        self.assertIn(f"usdcat --flatten {shlex.quote(source)} -o ", command)   # quoted where needed (Windows: ~)
         self.assertIn(f"{LABEL}: one USD in ", log)
         self.assertNotIn("running ", log)                                   # no frames: no lane process
         for i in range(1, 8):                                               # the other lanes have nothing to do
