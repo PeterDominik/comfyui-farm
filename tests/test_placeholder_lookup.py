@@ -268,6 +268,13 @@ class AJobWithAPlaceholder(Pipeline):
             "reference": self.ref(version="latest")}})
         self.assertEqual((job["info"]["show"], job["info"]["shot"]), ("drb3", "306025_0430"))
 
+    def test_run_again_reads_the_same_files(self):
+        job = self.farm.submit("ltx25_alpha_gen", {"input": self.ref(version="latest")}, "ann")
+        again = self.farm.retry(job["id"], "ann")
+        self.assertEqual(again["params"]["input"], job["params"]["input"])         # v7's frames, not looked up again
+        self.assertEqual(again["info"]["published_inputs"], job["info"]["published_inputs"])
+        self.assertEqual(len(self.runs), 1)
+
     def test_the_plan_says_what_it_reads(self):
         plan = self.farm.plan_summary(self.farm.plan("ltx25_alpha_gen", {"input": self.ref()}))
         self.assertEqual(plan["placeholders"]["input"]["version"], 7)

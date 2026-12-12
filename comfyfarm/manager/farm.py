@@ -61,7 +61,9 @@ def publish_target_ok(cfg, show: str) -> bool:
     return folder is None or folder.is_dir()
 
 
-PUBLISHED_INPUT = ("type", "name", "version", "status", "where", "how")     # what a client says of each
+# What a client says of each; `reference`: the placeholder the farm looked up itself (decision 0295), which a job run
+# again hands back with the rest.
+PUBLISHED_INPUT = ("type", "name", "version", "status", "where", "how", "reference")
 WEIGHTS = "weights"             # the farm's weights folder, in its bank folder (share.dir): a process's (0283)
 
 
@@ -73,7 +75,7 @@ def published_inputs(wf, given) -> dict:
     ShotGrid nothing, and plans nothing from it."""
     if not given:
         return {}
-    shape = "published_inputs is a dict by input name: {input: {type, name, version, status, where, how}}"
+    shape = "published_inputs is a dict by input name: {input: {type, name, version, status, where, how, reference}}"
     if not isinstance(given, dict) or len(given) > 16:
         raise ParamError(f"{shape}.")
     out = {}
@@ -86,7 +88,7 @@ def published_inputs(wf, given) -> dict:
         if isinstance(version, bool) or not isinstance(version, int) or version < 0:
             raise ParamError(f"published_inputs: {param}'s version is a number, not {version!r:.60}.")
         entry = {"version": version}
-        for key in ("type", "name", "status", "where", "how"):
+        for key in ("type", "name", "status", "where", "how", "reference"):
             value = source.get(key)
             if value in (None, ""):
                 continue
