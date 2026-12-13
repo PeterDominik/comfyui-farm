@@ -223,6 +223,8 @@ class AutomateSpec(BaseModel):
     tokens: str = Field("", max_length=400)                                 # publish-flow tokens
     workflow: str = Field("", max_length=200)
     params: dict = Field(default_factory=dict)
+    # What each of the workflow's inputs reads (decision 0300): fired, a placeholder or a path, by input name.
+    inputs: dict[str, str] = Field(default_factory=dict)
     publish: bool = False
     publish_step: str = Field("", max_length=64)
     template: str = Field("", max_length=200)
