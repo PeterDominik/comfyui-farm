@@ -329,6 +329,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   run until said): `comfyfarm/publish/work.py` and `workfile.py`, the publisher's graph road, the two
   `/api/v1/publishes/{id}/work` endpoints and `graphs/comfyfarm_publish`, tested against a stand-in for the
   pipeline's publish manager. Not yet run on Rodeo's network: the dry run, then a real `render.ai` publish.
+  Step 2 is built (decision 0312): each USD of a job's geometry its own publish of the type its role names, no
+  workfile, `publish.graph.geometry` for the names, `publish: {template: false}` in the six geometry definitions,
+  and a request's `outputs` to leave one out or name it. Not yet run on Rodeo's network either; a PLY point cloud
+  is not published until its workflow writes USD.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

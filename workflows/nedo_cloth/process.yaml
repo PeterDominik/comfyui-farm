@@ -28,7 +28,8 @@ task: simulation                # in the menus: Python Local > Simulation > NeDO
 class: interactive
 limits: {max_minutes: 60}
 requires: {tags: [linux]}       # NeDO runs on Linux only (its README); a machine's OS is one of its tags
-publish: false                  # geometry is published through Houdini, later (decision 0263)
+# By the farm's own publish graph only (decision 0312), where publish.graph is on: the cache as deformedGeometry.usd.
+publish: {template: false}
 shotgrid: {menu: false}         # not in ShotGrid's right-click menu; an Automate may run it (decision 0300)
 
 # The weights it loads and their licence (decisions 0044, 0070). NeDO ships its checkpoint under

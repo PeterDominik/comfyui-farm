@@ -24,7 +24,9 @@ tag: da3plates                  # in the output file names: <source>.da3plates_v
 task: utility                   # in the menus: ComfyUI Local > Utility > Depth Anything 3 on several plates
 # Plates are scaled down to 1920 on their longer side first, by the farm (decision 0072).
 work_resolution: 1920
-publish: false                  # until its gate, and the Houdini publish of step 6
+# By the farm's own publish graph only (decision 0312), where publish.graph is on: the depth as render.ai, each
+# camera as camera.usd, the mesh as geometry.usd. The cloud is a PLY, which the pipeline's particles.usd doesn't take.
+publish: {template: false}
 shotgrid: false                 # nor offered on ShotGrid Versions
 
 # The same two weights as da3_shot_camera, both Apache-2.0 (decisions 0044, 0070). The DA3

@@ -357,7 +357,9 @@ class GeoTest(unittest.TestCase):
         self.assertEqual((wf.file_port.name, wf.file_port.extensions, wf.ports), ("geometry", ("obj",), {}))
         self.assertEqual(list(wf.writes["geometry"]), ["cloud", "mesh", "cache"])
         self.assertEqual([h.kind for h in A.for_definition(wf)], ["geometry"])
-        self.assertEqual((wf.hidden, wf.task, wf.publish, wf.shotgrid), (True, "tests", {"off": True}, False))
+        self.assertEqual((wf.hidden, wf.task, wf.shotgrid), (True, "tests", False))
+        # published by the farm's own publish graph, where it is on, and by no Nuke template (decision 0312)
+        self.assertEqual((wf.publish["template"], wf.publish["step"]), (False, None))
         self.assertEqual(wf.eval_files(), ["eval/cube.obj"])
         self.assertEqual(DefinitionRegistry(REPO / "workflows").workflows["geo_test"].digest, wf.digest)
 

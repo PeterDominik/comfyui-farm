@@ -344,6 +344,15 @@ publish:
     variant: main            # {step}.{variant}.{name}: the step is the publish's own
     name: "{tag}"            # the workflow's tag
     workfile: true           # the Nuke script that recreates the job, published and linked to the frames
+    # A job's geometry (decision 0312): each USD file its own publish, a mesh as geometry.usd, a cache as
+    # deformedGeometry.usd, a point cloud as particles.usd, a camera as camera.usd, with no workfile. Their names
+    # are {step}.{instanceName}.{part}.{variant}.{lod} (a camera's has no lod); the step is the publish's own.
+    geometry:
+      instance_name: "{tag}"   # the workflow's tag
+      part: "{output}"         # the output's name in the definition's writes:, so two cameras are two publishes
+      variant: defVariant
+      lod: hi
+      layer: ""                # a folder under the publish's version for the file (usd); empty: the version folder
     wait_minutes: 120        # a graph that hasn't said how it went by then: the publish is failed, saying so
     timeout: 300             # seconds dispatchGraph may take
     # {graph} {show} {publish} (the farm's id of the publish) {job} {user} {description}, each shell-quoted:

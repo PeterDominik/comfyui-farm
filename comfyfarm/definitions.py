@@ -724,10 +724,13 @@ class Definition:
             if isinstance(req, dict) else {"bad": req}
         # Published through the studio's pipeline (comfyfarm.publish). Every video and image
         # workflow is; `publish: {step: lay}` names the step offered first, `publish: false`
-        # keeps a workflow out. None: no section (the farm's defaults).
+        # keeps a workflow out. None: no section (the farm's defaults). `template: false`: no Nuke
+        # template publishes it, so it is published only where the farm's own publish graph is
+        # (publish.graph): a workflow whose output is geometry (decision 0312).
         pub = m.get("publish")
         self.publish: dict | None = (
-            {"step": pub.get("step"), "graph": pub.get("graph") or "update_and_render_nuke"} if isinstance(pub, dict)
+            {"step": pub.get("step"), "graph": pub.get("graph") or "update_and_render_nuke",
+             "template": pub.get("template", True)} if isinstance(pub, dict)
             else {"off": True} if pub is False else {"bad": pub} if pub is not None else None)
         # A preview movie of its frames, made by the agent (fileio.preview): every workflow
         # writing frames gets one unless `preview: false`.
@@ -1152,6 +1155,9 @@ class Definition:
         step = (self.publish or {}).get("step")         # publish: false is {"off": True}: no step
         if self.publish is not None and ("bad" in self.publish or (step is not None and not isinstance(step, str))):
             problems.append("publish: needs to be a section like {step: lay}")
+        elif self.publish and not isinstance(self.publish.get("template", True), bool):
+            problems.append("publish.template: true or false (false: no Nuke template publishes it, only the farm's "
+                            "own publish graph does)")
         if not isinstance(self.preview_movie, bool):
             problems.append("preview: needs to be true or false (false: no preview movie of the frames)")
         sg = self.shotgrid

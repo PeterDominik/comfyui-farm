@@ -197,10 +197,27 @@ class Publisher:
             return f"{wf.label}'s publish section is malformed (publish: {{step: lay}})."
         return None
 
+    def graph_only(self, wf) -> bool:
+        """The workflow is published by the farm's own publish graph and by no Nuke template (`publish: {template:
+        false}`, decision 0312): one whose output is geometry."""
+        return bool(wf.publish) and wf.publish.get("template", True) is False
+
+    def graph_takes(self, wf) -> bool:
+        """The farm's publish graph is on for this workflow, in the shows publish.graph names."""
+        gc = self.cfg.graph
+        return bool(self.cfg.enabled and gc.enabled and (not gc.workflows or wf.name in gc.workflows))
+
+    def graph_off(self, wf) -> str:
+        """Why a workflow only the graph publishes isn't published now."""
+        return (f"{wf.label} is published only by the farm's own publish graph, which isn't switched on for it "
+                f"(publish.graph in the manager's config.yaml).")
+
     def publish_info(self, wf) -> dict | None:
         """{step, graph} for a workflow whose jobs can be published (the forms' Publish
         options), else None."""
         if not self.cfg.enabled or self.not_published(wf):
+            return None
+        if self.graph_only(wf) and not self.graph_takes(wf):
             return None
         pub = wf.publish or {}
         return {"step": pub.get("step") or self.cfg.default_step, "graph": pub.get("graph") or "update_and_render_nuke"}
@@ -223,8 +240,12 @@ class Publisher:
         if not self.cfg.enabled:
             out["why"] = "Publishing isn't switched on (publish.enabled in the manager's config.yaml)."
             return out
+        only = self.graph_only(wf)
+        if only and not self.graph_takes(wf):
+            out["why"] = self.graph_off(wf)
+            return out
         inputs = list(wf.ports)
-        for scope in (wf.name, GLOBAL):
+        for scope in (() if only else (wf.name, GLOBAL)):      # no Nuke template publishes it: none is offered
             for name in store.names(scope):
                 key = key_of(scope, name)
                 probs = store.problems(scope, name, inputs)
@@ -234,16 +255,24 @@ class Publisher:
                     out["templates"].append(key)
                     out["labels"][key] = label(key, wf.label)
         out["template"] = self._default_template(out["templates"])
-        # The farm's own publish graph (decision 0311) publishes this workflow's frames as they are in the shows
-        # named here (none named: every show), with no template: `tokens` are the publish's name as it would be.
+        # The farm's own publish graph (decisions 0311, 0312) publishes this workflow's outputs as they are in the
+        # shows named here (none named: every show), with no template. `outputs`: each one's type and name as it
+        # would be published, and `left` the ones it can't publish, with why. `flow` and `tokens` are the frames'.
         gc = self.cfg.graph
-        if gc.enabled and (not gc.workflows or wf.name in gc.workflows):
+        if self.graph_takes(wf):
             try:
-                names = WK.tokens(gc, wf, out["step"])
+                planned = WK.of_definition(wf, gc, out["step"])
             except ParamError:
-                names = None                # publish.graph.flow isn't one the farm knows: check() says so
-            out["graph"] = {"shows": [x.strip() for x in gc.shows if x.strip()], "flow": gc.flow, "tokens": names,
-                            "dry_run": gc.dry_run, "workfile": gc.workfile}
+                planned = {"outputs": [], "left": []}    # publish.graph.flow isn't one the farm knows: check() says so
+            frames = next((o for o in planned["outputs"] if o["kind"] == "frames"), None)
+            out["graph"] = {"shows": [x.strip() for x in gc.shows if x.strip()], "flow": gc.flow,
+                            "tokens": frames["tokens"] if frames else None, "dry_run": gc.dry_run,
+                            "workfile": gc.workfile and bool(frames), "only": only,
+                            "outputs": [{"output": o["output"], "type": o["flow"], "name": o["name"],
+                                         "tokens": o["tokens"]} for o in planned["outputs"]],
+                            "left": planned["left"]}
+        if only:
+            return out
         if not out["templates"]:
             out["no_template"] = (
                 f"No usable template for {wf.label} in {out['folder']} or {out['global_folder']}" +
@@ -273,8 +302,9 @@ class Publisher:
         else ShotGrid is asked at dispatch (0241). ParamError says what's wrong.
 
         A publish the farm's own graph makes (work.by_graph, decision 0311) needs no template, whatever the
-        request names: its `template` is None, and it has `road` "graph" and `tokens`, the parts of the
-        publish's name the request gave (None: publish.graph's)."""
+        request names: its `template` is None, and it has `road` "graph", `tokens`, the parts of the
+        publish's name the request gave (None: publish.graph's), and `outputs`, what it asked of each output
+        (decision 0312: one left out, or its own tokens)."""
         opts = self.options(workflow)
         if opts["why"]:
             raise ParamError(opts["why"])
@@ -286,19 +316,27 @@ class Publisher:
         show_ = str(req.get("show") or show or "").strip()
         shot_ = str(req.get("shot") or shot or "").strip()
         by_graph = WK.by_graph(self.cfg, show_, opts["workflow"])
-        given = None
+        given, asked = None, {}
+        wf = self.farm.registry.get(workflow)
         if by_graph:
             template = None
             given = req.get("tokens") or None
             if given is not None and not isinstance(given, dict):
                 raise ParamError("A publish's tokens are a dict of its name's parts: {variant, name}.")
-            wf = self.farm.registry.get(workflow)
-            WK.tokens(self.cfg.graph, wf, step, given)          # ParamError says which can't be in a name
+            asked = WK.asks(req.get("outputs"))
+            # ParamError says which token can't be in a name, and which output the workflow doesn't have. What a
+            # job really wrote is known when it is published: start_publish asks again with the job.
+            WK.of_definition(wf, self.cfg.graph, step, given, asked)
+        elif self.graph_only(wf):
+            shows = [x.strip() for x in self.cfg.graph.shows if x.strip()]
+            raise ParamError(f"{opts['workflow_label']} is published only by the farm's own publish graph, which "
+                             f"publishes to {', '.join(shows)}: {show_ or 'no show was given'}"
+                             f"{' is not one of them' if show_ else ''}.")
         else:
-            if req.get("tokens"):
-                raise ParamError(f"A publish's name tokens are for one the farm's own publish graph makes. "
-                                 f"{opts['workflow_label']} is published to {show_ or 'this show'} through a Nuke "
-                                 f"template, which names what it publishes: leave them out.")
+            if req.get("tokens") or req.get("outputs"):
+                raise ParamError(f"A publish's name tokens and its outputs are for one the farm's own publish graph "
+                                 f"makes. {opts['workflow_label']} is published to {show_ or 'this show'} through "
+                                 f"a Nuke template, which names what it publishes: leave them out.")
             template = canonical(str(req.get("template") or "").strip()) or opts["template"]
             if not opts["templates"]:
                 raise ParamError(opts["no_template"])
@@ -337,7 +375,9 @@ class Publisher:
             raise ParamError("The description is too long (500 characters at most).")
         out = {"show": show_, "shot": shot_, "kind": kind, "step": step, "template": template, "description": desc}
         if by_graph:
-            out.update(road=GRAPH, tokens={k: str(v).strip() for k, v in given.items()} if given else None)
+            # `outputs` as it was asked (a request kept at submit is checked again when its job is done)
+            out.update(road=GRAPH, tokens={k: str(v).strip() for k, v in given.items()} if given else None,
+                       outputs=req.get("outputs") or None)
         return out
 
     # ================================================================ publishing
@@ -352,11 +392,12 @@ class Publisher:
         if job["status"] != "done":
             raise PublishError(f"Only a finished job can be published (this one is {job['status']}).", 409)
         outputs = job.get("outputs") or {}
-        if not (outputs.get("frame_pattern_posix") or outputs.get("frame_pattern")):
-            raise PublishError("This job has no output frames to publish.")
         info = job.get("info") or {}
         r = self.check(job["workflow"], req, show=info.get("show"), shot=info.get("shot"))
-        given, by_graph = r.pop("tokens", None), r.pop("road", None) == GRAPH
+        given, asked, by_graph = r.pop("tokens", None), WK.asks(r.pop("outputs", None)), r.pop("road", None) == GRAPH
+        # A Nuke template publishes frames; what the graph publishes of this job is worked out below.
+        if not by_graph and not (outputs.get("frame_pattern_posix") or outputs.get("frame_pattern")):
+            raise PublishError("This job has no output frames to publish.")
         dry = bool(dry_run) or self.cfg.dry_run or (by_graph and self.cfg.graph.dry_run)
         row = {"id": str(uuid.uuid4()), "job_id": job_id, "created_at": now(), "user": user, "state": "queued",
                **r, "frames": N.frames_text(list(range(outputs.get("first") or 0, (outputs.get("last") or 0) + 1)))
@@ -367,10 +408,11 @@ class Publisher:
             # graph publishes is what the artist saw when asking, whatever changes meanwhile.
             wf = self.farm.registry.get(job["workflow"])
             where, found = WK.context(row, info, self.farm.shotgrid)
-            row.update(road=GRAPH, work=WK.build(job, wf, row, self.cfg, where, self._inputs(job, wf), dry=dry,
-                                                 farm_url=self._farm_url(), given=given),
+            work, left = WK.build(job, wf, row, self.cfg, where, self._inputs(job, wf), dry=dry,
+                                  farm_url=self._farm_url(), given=given, asked=asked)
+            row.update(road=GRAPH, work=work,
                        notes=(["dry run: the pipeline checks it on a blade, nothing is published"] if dry else [])
-                       + found)
+                       + found + left)
         rec = self.store.insert_publish(row)
         self._changed(job_id)
         if wait:

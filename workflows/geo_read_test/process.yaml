@@ -20,7 +20,7 @@ hidden: true                    # a test of the farm: not in artists' menus (the
 class: interactive
 limits: {max_minutes: 10}
 models: []                      # it loads no model weights (decision 0044)
-publish: false                  # nothing to publish: geometry is published through Houdini, later (0263)
+publish: {template: false}      # by the farm's own publish graph only, where publish.graph is on (decision 0312)
 shotgrid: false                 # not in ShotGrid's right-click menu
 
 # Each is read by the farm into arrays before the run (adapt: {to: arrays}).

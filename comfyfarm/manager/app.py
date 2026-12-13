@@ -175,6 +175,9 @@ class PublishRequest(BaseModel):
     # A publish the farm's own graph makes (decision 0311): parts of the publish's name, {variant, name}, over
     # publish.graph's. Refused where the template publishes.
     tokens: dict | None = None
+    # And what to do with each output (decision 0312): {"cloud": false} leaves one out, {"mesh": {"tokens":
+    # {"lod": "lo"}}} names one. None: every output the graph can publish, under publish.graph's names.
+    outputs: dict | None = None
     # dispatchGraph --dry-run: Daiquiri checks it, nothing goes to Tractor. The farm's own publish graph: it runs
     # on a blade, the pipeline checks every file and name there, and nothing is published.
     dry_run: bool = False
