@@ -428,27 +428,28 @@ class TheGraphsAnswer(Base):
 
 class TheTable(unittest.TestCase):
     def test_an_older_database_gets_the_columns(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "farm.db"
-            db = sqlite3.connect(path)
-            db.execute("CREATE TABLE publishes (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, created_at REAL NOT NULL, "
-                       "user TEXT, state TEXT NOT NULL, show TEXT, shot TEXT, step TEXT, template TEXT, "
-                       "description TEXT, frames TEXT, workfile TEXT, command TEXT, output TEXT, tractor_id TEXT, "
-                       "title TEXT, error TEXT, notes TEXT, finished_at REAL)")
-            db.execute("INSERT INTO publishes (id, job_id, created_at, state) VALUES ('old', 'j', 1, 'dispatched')")
-            db.commit()
-            db.close()
-            store = JobStore(path)
-            self.addCleanup(store.close)
-            old = store.publish("old")
-            self.assertEqual((old["road"], old["work"], old["published"], old["notes"]), (None, None, None, []))
-            new = store.insert_publish({"id": "new", "job_id": "j", "created_at": 2, "state": "dispatched",
-                                        "road": "graph", "work": {"version": 1}})
-            self.assertEqual(new["work"], {"version": 1})
-            self.assertEqual([r["id"] for r in store.publishes_open()], ["new"])
-            self.assertIsNone(store.update_publish("new", only_from=("queued",), state="failed"))
-            self.assertEqual(store.update_publish("new", only_from=("dispatched",), published=[{"a": 1}])["published"],
-                             [{"a": 1}])
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = Path(tmp) / "farm.db"
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE publishes (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, created_at REAL NOT NULL, "
+                   "user TEXT, state TEXT NOT NULL, show TEXT, shot TEXT, step TEXT, template TEXT, "
+                   "description TEXT, frames TEXT, workfile TEXT, command TEXT, output TEXT, tractor_id TEXT, "
+                   "title TEXT, error TEXT, notes TEXT, finished_at REAL)")
+        db.execute("INSERT INTO publishes (id, job_id, created_at, state) VALUES ('old', 'j', 1, 'dispatched')")
+        db.commit()
+        db.close()
+        store = JobStore(path)
+        self.addCleanup(store.close)            # before the folder goes: Windows keeps an open file
+        old = store.publish("old")
+        self.assertEqual((old["road"], old["work"], old["published"], old["notes"]), (None, None, None, []))
+        new = store.insert_publish({"id": "new", "job_id": "j", "created_at": 2, "state": "dispatched",
+                                    "road": "graph", "work": {"version": 1}})
+        self.assertEqual(new["work"], {"version": 1})
+        self.assertEqual([r["id"] for r in store.publishes_open()], ["new"])
+        self.assertIsNone(store.update_publish("new", only_from=("queued",), state="failed"))
+        self.assertEqual(store.update_publish("new", only_from=("dispatched",), published=[{"a": 1}])["published"],
+                         [{"a": 1}])
 
 
 class TheWorkfile(unittest.TestCase):
