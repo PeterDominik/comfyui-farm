@@ -267,7 +267,7 @@ class Publisher:
             frames = next((o for o in planned["outputs"] if o["kind"] == "frames"), None)
             out["graph"] = {"shows": [x.strip() for x in gc.shows if x.strip()], "flow": gc.flow,
                             "tokens": frames["tokens"] if frames else None, "dry_run": gc.dry_run,
-                            "workfile": gc.workfile and bool(frames), "only": only,
+                            "workfile": gc.workfile and bool(frames), "only": only, "link_inputs": gc.link_inputs,
                             "outputs": [{"output": o["output"], "type": o["flow"], "name": o["name"],
                                          "tokens": o["tokens"]} for o in planned["outputs"]],
                             "left": planned["left"]}
@@ -409,7 +409,7 @@ class Publisher:
             wf = self.farm.registry.get(job["workflow"])
             where, found = WK.context(row, info, self.farm.shotgrid)
             work, left = WK.build(job, wf, row, self.cfg, where, self._inputs(job, wf), dry=dry,
-                                  farm_url=self._farm_url(), given=given, asked=asked)
+                                  farm_url=self._farm_url(), given=given, asked=asked, shotgrid=self.farm.shotgrid)
             row.update(road=GRAPH, work=work,
                        notes=(["dry run: the pipeline checks it on a blade, nothing is published"] if dry else [])
                        + found + left)

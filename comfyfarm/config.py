@@ -476,6 +476,10 @@ class PublishGraphConfig(BaseModel):
     part: str = "main"                  # for a flow that has one (render)
     # The Nuke script that recreates the job, published as a workfile and linked to the output (decision 0310).
     workfile: bool = True
+    # Each input of the job that is itself a publish is linked to what the job's outputs are published as, as a
+    # dependency (decision 0313): an input given as a placeholder, by the publish and version the job read, and an
+    # input typed as a path inside .published, when the pipeline knows a publish at that path. False: none is.
+    link_inputs: bool = True
     # A job's meshes, caches, cameras and point clouds: the names they are published under (decision 0312).
     geometry: PublishGeometryConfig = Field(default_factory=PublishGeometryConfig)
 

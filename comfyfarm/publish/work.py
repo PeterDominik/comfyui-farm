@@ -1,4 +1,4 @@
-"""What the farm's own publish graph is asked to publish for a job (decisions 0310, 0311 and 0312).
+"""What the farm's own publish graph is asked to publish for a job (decisions 0310 to 0313).
 
 A publish that takes this road (publish.graph: enabled, and its show and workflow named there or no list) is not a
 Nuke template's precomp: each output of the job is published as it is, a pipeline publish of its own, by
@@ -17,8 +17,12 @@ What is published, each output its own publish:
   saying so. No workfile: the USD flows ask for none, and the job's record goes as the publish's metadata.
 
 The request may leave an output out or give its name's tokens (`outputs: {cloud: false, mesh: {tokens: {lod:
-"lo"}}}`); `tokens` beside it are given to every output whose name has them. The inputs' publishes as dependencies,
-the raw daily and the presentation are later steps of the plan.
+"lo"}}}`); `tokens` beside it are given to every output whose name has them.
+
+Each publish is linked to what the job was made from (decision 0313, `dependencies`): every input that is itself a
+publish, which the graph looks up and gives the pipeline as a dependency. An input given as a placeholder is named
+by the publish and the version the job read; one typed as a path inside `.published` by its first file, for the
+pipeline to say which publish that is. The raw daily and the presentation are later steps of the plan.
 
 Paths in `work` are studio paths, as Tractor's blades see them."""
 
@@ -28,12 +32,14 @@ import json
 import re
 
 from ..definitions import ParamError
+from ..fileio import paths as P
+from . import resolver as R
 from . import workfile as WF
 
 __all__ = ["VERSION", "PICTURES", "GEOMETRY", "by_graph", "context", "tokens", "name_of", "asks", "of_definition",
-           "outputs", "build", "summary", "said"]
+           "outputs", "dependencies", "build", "summary", "said"]
 
-VERSION = 2                     # the format of `work` and of the graph's answer: the graph checks it
+VERSION = 3                     # the format of `work` and of the graph's answer: the graph checks it
 PICTURES = "frames"             # what a job's frames are called among its outputs (the key under `writes:`)
 # A flow's name tokens, in its template's order. `render.ai` came with the pipeline's flow configs 11.8.0, after the
 # list in docs/rodeo-publish-flows.md (11.7.0); the others are there, and tests/test_publish_graph.py holds these
@@ -50,6 +56,8 @@ ROLE = {"mesh": "mesh", "cache": "cache", "points": "point cloud", "camera": "ca
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")      # a token's value: the name's parts are split at dots
 _BAD = re.compile(r"[^A-Za-z0-9_-]+")
 METADATA_MAX = 16000            # characters of the job's record in a publish's metadata (ShotGrid keeps it as text)
+PUBLISHED = "/.published/"      # a path under it may be a publish the pipeline knows
+INPUT_KEY = "input_"            # a dependency's key: this and the input's name (the workfile's is `workfile`)
 # What the farm knows of a geometry file (artifacts/geometry.py's record) that goes with its publish.
 _FACTS = ("role", "meters_per_unit", "up_axis", "fps", "first", "last", "points", "faces", "prims", "note")
 
@@ -283,6 +291,71 @@ def outputs(job: dict, wf, gc, step: str, given: dict | None = None, asked: dict
     return _named(rows, gc, wf, step, given, asked), notes
 
 
+def _read_in(entry: dict, shotgrid) -> dict | None:
+    """Where the publish an input was read from is, as the graph builds the pipeline's context: {project, and
+    sequence + shot, or asset, or sequence}, or None when the job's record doesn't say. The placeholder's own
+    words say it outright (`reference`, kept by the manager's lookup); a client's lookup (the Houdini graph's)
+    leaves `where`, "show sequence shot" or "show asset", where two words are an asset unless ShotGrid knows
+    neither a shot nor an asset of that name (a sequence)."""
+    text = entry.get("reference") or ""
+    if text.startswith(R.PUBLISH):
+        try:
+            ref = R.reference(text)
+            return {k: ref[k] for k in ("project", "sequence", "shot", "asset") if k in ref}
+        except R.PublishError:
+            pass                    # an older job's words: its `where` is tried
+    words = str(entry.get("where") or "").split()
+    if len(words) == 3:
+        return {"project": words[0], "sequence": words[1], "shot": words[2]}
+    if len(words) == 2:
+        return {"project": words[0], "sequence" if shotgrid.entity(*words) == "neither" else "asset": words[1]}
+    return {"project": words[0]} if len(words) == 1 else None
+
+
+def _key(param: str) -> str:
+    """An input's key among a publish's dependencies. The pipeline fills ShotGrid's work file from the first key
+    that ends in `workfile` (docs/rodeo-publish-pipeline.md): an input's never does, whatever it is called."""
+    key = INPUT_KEY + param
+    return key + "_in" if key.lower().endswith("workfile") else key
+
+
+def dependencies(job: dict, wf, shotgrid) -> tuple[list[dict], list[str]]:
+    """What the job was made from that is itself a publish, for the graph to look up and link (decision 0313), and
+    what to tell the artist of an input that can't be: [{key, param, context, type, name, version}] for an input
+    given as a placeholder, as the job read it; [{key, param, path}] for one typed as a path inside `.published`
+    (its first file: the pipeline says whether a publish holds it). An input typed anywhere else is no publish."""
+    info = job.get("info") or {}
+    deps, notes = [], []
+    named = info.get("published_inputs") or {}
+    for param in sorted(named):
+        entry = named[param] or {}
+        where = _read_in(entry, shotgrid)
+        if not (entry.get("type") and entry.get("name")) or entry.get("version") is None or not where:
+            notes.append(f"Input {param} was read from a publish the job's record doesn't place "
+                         f"({entry.get('type')} {entry.get('name')}): it isn't linked to what is published.")
+            continue
+        deps.append({"key": _key(param), "param": param, "context": where, "type": entry["type"],
+                     "name": entry["name"], "version": int(entry["version"])})
+    typed = {}
+    if info.get("input"):               # the main picture input, under its parameter's name
+        typed[getattr(getattr(wf, "port", None), "name", None) or "input"] = (info["input"], info.get("input_posix"))
+    for group in ("inputs", "files"):
+        for param, x in (info.get(group) or {}).items():
+            typed[param] = (x, (info.get(group + "_posix") or {}).get(param))
+    for param, (x, posix) in sorted(typed.items()):
+        if not x or param in named:
+            continue                # left empty, or a placeholder's, linked above by what it named
+        # The Alembic a USD was made of for the job is the publish, not the farm's USD beside it (decision 0309).
+        made = ((info.get("flatten") or {}).get(param) or {}).get("from")
+        path = made or posix or x.get("farm_path") or ""
+        if PUBLISHED not in path:
+            continue
+        if not made and x.get("first") is not None:
+            path = P.frame_file(path, int(x["first"]))
+        deps.append({"key": _key(param), "param": param, "path": path})
+    return deps, notes
+
+
 def _metadata(record: dict) -> dict:
     """The job's record as a publish's metadata (the pipeline keeps it under user/aiFarm, as JSON in a text field
     of ShotGrid's whose limit isn't known): whole while it is short, else without the parameters, which the
@@ -295,18 +368,21 @@ def _metadata(record: dict) -> dict:
 
 
 def build(job: dict, wf, rec: dict, cfg, where: dict, inputs: dict, *, dry: bool, farm_url: str = "",
-          given: dict | None = None, asked: dict | None = None) -> tuple[dict, list[str]]:
+          given: dict | None = None, asked: dict | None = None, shotgrid=None) -> tuple[dict, list[str]]:
     """Everything the graph needs for one publish, and what to tell the artist of what it leaves out. `rec`: the
     publish's row (show, shot, step, description, user); `where`: context()'s; `inputs`: the job's picture inputs
-    for the workfile's Reads; `given`: tokens the artist set; `asked`: asks()' per output."""
+    for the workfile's Reads; `given`: tokens the artist set; `asked`: asks()' per output; `shotgrid`: asked what
+    an input's publish belongs to when the job's record leaves it open."""
     gc = cfg.graph
     outs, notes = outputs(job, wf, gc, rec["step"], given, asked)
+    deps, unplaced = dependencies(job, wf, shotgrid) if gc.link_inputs and shotgrid is not None else ([], [])
+    notes += unplaced
     record = WF.record_of(job, wf, farm_url)
     user = rec.get("user") or job["user"]
     description = rec["description"] + cfg.description_suffix.format(job=job["id"][:8], user=user, workflow=wf.name)
     work = {"version": VERSION, "publish": rec["id"], "job": job["id"], "user": user, "dry_run": bool(dry),
             "context": where, "description": description, "outputs": outs, "metadata": _metadata(record),
-            "workfile": None}
+            "dependencies": deps, "workfile": None}
     frames = next((o for o in outs if o["kind"] == "frames"), None)
     if gc.workfile and frames:      # the pictures' own: the USD flows ask for no workfile (decision 0310)
         work["workfile"] = {
