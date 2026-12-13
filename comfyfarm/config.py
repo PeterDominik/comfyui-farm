@@ -459,6 +459,15 @@ class PublishDailyConfig(BaseModel):
     published_root: str = "/rdo/shows/{show}/.published"
 
 
+class PublishPresentationConfig(BaseModel):
+    """A presentation of what the farm's own publish graph published: one of the workflow's Nuke templates, its
+    output Read pointed at the published frames, dispatched by the manager as a publish through a template is
+    (publish.command, publish.shell) once the graph says they are published. An artist's option on a publish, off
+    unless asked for, and not offered at all until enabled here. Pictures only for now: a Houdini template for
+    geometry is the step after."""
+    enabled: bool = False
+
+
 class PublishGraphConfig(BaseModel):
     """The farm's own publish graph (comfyfarm.publish.work, decisions 0310 and 0311): each output of a job is
     published as it is, a pipeline publish of its own registered in ShotGrid, by graphs/comfyfarm_publish on Tractor,
@@ -504,6 +513,8 @@ class PublishGraphConfig(BaseModel):
     geometry: PublishGeometryConfig = Field(default_factory=PublishGeometryConfig)
     # The raw daily of the published frames, when the artist asks for one.
     daily: PublishDailyConfig = Field(default_factory=PublishDailyConfig)
+    # A presentation of the published frames with a Nuke template, when the artist asks for one.
+    presentation: PublishPresentationConfig = Field(default_factory=PublishPresentationConfig)
 
 
 class PublishConfig(BaseModel):
