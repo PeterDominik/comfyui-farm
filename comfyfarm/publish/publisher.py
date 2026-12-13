@@ -461,6 +461,32 @@ class Publisher:
         return out
 
     # ================================================================ publishing
+    def asked_of_graph(self, workflow: str, req: dict, show: str) -> dict | None:
+        """What a request asks of a publish by the farm's own graph, where there is no entity to check it against
+        yet (an Automate: its entity is whichever Version fires it, decision 0323): {outputs, dispatch_template,
+        problems: [{field, text}]}, each of the two None when not asked, as check() would keep it. None when the
+        show's publishes go through a Nuke template. The step is the request's, else the workflow's. What only
+        an entity can say (whether it has the template, its own range for `start`) is checked when a job asks."""
+        wf = self.farm.registry.get(workflow)
+        if not WK.by_graph(self.cfg, show, wf.name):
+            return None
+        out: dict = {"outputs": None, "dispatch_template": None, "problems": []}
+        step = str(req.get("step") or (wf.publish or {}).get("step") or self.cfg.default_step or "").strip()
+        try:
+            WK.of_definition(wf, self.cfg.graph, step, None, WK.asks(req.get("outputs")))
+            out["outputs"] = req.get("outputs") or None
+        except ParamError as e:
+            out["problems"].append({"field": "outputs", "text": str(e)})
+        if req.get("dispatch_template"):
+            try:
+                why = self._no_dispatch(None)
+                if why:
+                    raise ParamError(why)
+                out["dispatch_template"], _ = self._dispatch_ask(req["dispatch_template"])
+            except ParamError as e:
+                out["problems"].append({"field": "dispatch_template", "text": str(e)})
+        return out
+
     def start_publish(self, job_id: str, req: dict, user: str, dry_run: bool = False, wait: bool = False) -> dict:
         """Check a publish of a finished job and start it: the record, queued (done when
         `wait`). Raises PublishError / ParamError when it can't be done."""

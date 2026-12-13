@@ -258,6 +258,10 @@ class AutomateSpec(BaseModel):
     publish_step: str = Field("", max_length=64)
     template: str = Field("", max_length=200)
     publish_description: str = Field("", max_length=1000)
+    # Of a publish by the farm's own graph (decision 0323), as a job's `publish` object holds them: what is asked
+    # of each output, and the published template dispatched after it.
+    outputs: dict | None = None
+    dispatch_template: dict | None = None
     dry_run: bool = False
     id: int | None = None     # a farm Automate this form changes when published (Edit); none: a new one
     user: str | None = None   # ignored when API keys are configured

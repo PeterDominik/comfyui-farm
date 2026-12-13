@@ -47,7 +47,7 @@ import shlex
 
 from ..publish import resolver as R
 
-__all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "unsafe", "runs_from_a_flip", "runs_from_houdini", "input_param",
+__all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "GRAPH_KEYS", "unsafe", "unsafe_within", "runs_from_a_flip", "runs_from_houdini", "input_param",
            "input_names", "inputs", "form_params", "split_inputs", "sequence_of", "sequences", "context_of", "matches",
            "literal", "graph_options", "dispatch_pairs", "build", "fires", "shell_safe", "options_of", "spec_of"]
 
@@ -68,6 +68,12 @@ NAME_MAX, DESCRIPTION_MAX = 100, 300
 # only when set, so Daiquiri's comfyfarm_trigger, which doesn't know it, never gets it from an Automate.
 PUBLISH_KEYS = ("show", "shot", "kind", "step", "template", "description", "dry_run")
 PUBLISH_KINDS = ("shot", "asset", "sequence")
+# What it takes besides, of a publish the farm's own graph makes (decision 0323): what is asked of each output
+# (decision 0312) and the published template dispatched after it (decision 0317). Each is a dict of plain values,
+# as the farm's `publish` object holds it, written into the same literal.
+GRAPH_KEYS = ("outputs", "dispatch_template")
+GRAPH_SAYS = {"outputs": "The outputs", "dispatch_template": "Dispatch template"}
+DEPTH = 3                      # how deep a dict of them goes: dispatch_template > options > a value
 # The inputs the Version that fired can feed: a daily is one image sequence (or its movie). A geometry or cache input
 # can't be it: one animation daily holds several instances (Peter, 10 December).
 FIRED_TAKES = ("image", "images", "video")
@@ -89,6 +95,21 @@ def unsafe(text: str, what: str) -> str | None:
     if odd:
         return (f"{what} has {odd}, which isn't plain ASCII: the farm's graph runs Python 2.7 on some shows. "
                 f"Use plain letters.")
+    return None
+
+
+def unsafe_within(value, what: str) -> str | None:
+    """Why a dict of plain values (one of GRAPH_KEYS') can't go into what Daiquiri runs, or None: each name must be
+    one, and each text is read as unsafe() reads it, named by where it is (`Dispatch template's description`)."""
+    if not isinstance(value, dict):
+        return unsafe(value, what) if isinstance(value, str) else None
+    for key, inner in value.items():
+        if not isinstance(key, str) or not _NAME.match(key):
+            return (f"{what} has the name {str(key)[:40]!r}, which the farm can't write into Daiquiri's options: "
+                    f"a name is letters, digits and . _ -")
+        why = unsafe_within(inner, f"{what}'s {key}")
+        if why:
+            return why
     return None
 
 
@@ -300,7 +321,11 @@ def matches(context: str, name: str | None, show: str | None) -> bool:
     return hit
 
 
-def _value(v) -> str:
+def _value(v, depth: int = 0) -> str:
+    if isinstance(v, dict):
+        if depth >= DEPTH:
+            raise ValueError("a value is a dict within too many")
+        return literal(v, depth + 1)
     if isinstance(v, bool):
         return "True" if v else "False"
     if isinstance(v, int):
@@ -317,13 +342,14 @@ def _value(v) -> str:
     raise ValueError(f"a value can't be {type(v).__name__}")
 
 
-def literal(d: dict) -> str:
+def literal(d: dict, depth: int = 0) -> str:
     """A dict as the Python literal the graph reads (ast.literal_eval, Python 2.7 and 3), with
-    single quotes only, so it can sit in double quotes in the shell."""
+    single quotes only, so it can sit in double quotes in the shell. A value may be a dict of the same
+    (GRAPH_KEYS'), a few deep."""
     for k in d:
         if not _NAME.match(str(k)):
             raise ValueError(f"{k!r} isn't a name")
-    return "{" + ", ".join(f"'{k}': {_value(v)}" for k, v in d.items()) + "}"
+    return "{" + ", ".join(f"'{k}': {_value(v, depth)}" for k, v in d.items()) + "}"
 
 
 def shell_safe(options: str, words: list[str]) -> bool:
@@ -343,16 +369,20 @@ def graph_options(workflow: str, params: dict | None = None, publish: bool = Fal
     `--workflow <name> [--params "<dict>"] [--publish [--publishParams "<dict>"]] [--dryRun]`,
     and the words a shell splits them into. `params` and `publish_params` are plain values
     (text, numbers, true or false), already checked as a submit checks them; publish_params
-    takes the farm's publish keys (show, shot, kind, step, template, description, dry_run).
+    takes the farm's publish keys (show, shot, kind, step, template, description, dry_run), and of a
+    publish by the farm's own graph `outputs` and `dispatch_template`, each a dict of such values.
 
     ValueError when a name or a value can't go into a shell as it is (unsafe), or the result
     wouldn't read back as these words (shell_safe). This is the one place they are written:
     anything that hands Daiquiri or dispatchGraph options for the farm's graph uses it."""
     if not _NAME.match(str(workflow or "")):
         raise ValueError(f"{workflow!r} isn't a workflow's name")
-    unknown = sorted(set(publish_params or {}) - set(PUBLISH_KEYS))
+    unknown = sorted(set(publish_params or {}) - set(PUBLISH_KEYS) - set(GRAPH_KEYS))
     if unknown:
-        raise ValueError(f"publishParams takes {', '.join(PUBLISH_KEYS)}, not {', '.join(unknown)}")
+        raise ValueError(f"publishParams takes {', '.join(PUBLISH_KEYS + GRAPH_KEYS)}, not {', '.join(unknown)}")
+    for key in PUBLISH_KEYS + GRAPH_KEYS:
+        if key in (publish_params or {}) and isinstance(publish_params[key], dict) != (key in GRAPH_KEYS):
+            raise ValueError(f"publishParams' {key} is {'a dict' if key in GRAPH_KEYS else 'one value'}")
     words, parts = ["--workflow", workflow], ["--workflow", workflow]
     if input_param != "input":
         # Which param the graph's input feeds (decision 0277): Houdini's --input, Daiquiri's Version (decision 0300);
@@ -442,9 +472,9 @@ def _params(wf, given: dict, problems: list, skip: tuple = ()) -> dict:
 
 def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[str] | None,
           steps: list[dict] | None, seqs: list[dict] | None, publish: dict | None, why_not: str | None,
-          shots_total: int | None = None, spends: dict | None = None) -> dict:
+          shots_total: int | None = None, spends: dict | None = None, asked: dict | None = None) -> dict:
     """The Automate the form describes: {name, fields, options, words, command, params,
-    publish_params, problems: [{field, text}], warnings: [{kind, text}], notes, shots}.
+    publish_params, publish_road, problems: [{field, text}], warnings: [{kind, text}], notes, shots}.
 
     - `spec`: the form, as the dashboard sends it (manager.automates.Spec).
     - `statuses`: the Version statuses the site has (None: ShotGrid can't say; any plain code).
@@ -456,6 +486,9 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
     - `spends`: for a workflow at an outside provider, {provider, price, cap, confirm_above}, as
       the manager worked them out (cap: the show's, said as text, or None): the warning that each
       match spends money (decision 0090).
+    - `asked`: in a show the farm's own graph publishes to (decision 0311), what the form asks of that publish
+      as the manager checked it: {outputs, dispatch_template (each None when not asked), problems}. None where
+      a Nuke template publishes; the form's `outputs` and `dispatch_template` are then refused (decision 0323).
     Nothing here asks anything: the manager gives what ShotGrid and the farm said."""
     problems: list[dict] = []
     warnings: list[dict] = []
@@ -543,8 +576,29 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
                                                          f"publishes to ({', '.join(publish.get('steps') or [])})."))
             elif pstep != publish.get("step"):
                 pp["step"] = pstep
-            template = str(spec.get("template") or publish.get("template") or "").strip()
-            if template not in (publish.get("templates") or []):
+            if asked is not None:
+                # The farm's own graph publishes here: no Nuke template, each output as it is, and a published
+                # template after it when one is asked. The manager checked both as a job's submit would.
+                problems += [_problem(x["field"], x["text"]) for x in asked.get("problems") or []]
+                for key in GRAPH_KEYS:
+                    value = asked.get(key)
+                    why = unsafe_within(value, GRAPH_SAYS[key]) if value else None
+                    if why:
+                        problems.append(_problem(key, why))
+                    elif value:
+                        pp[key] = value
+                template = None
+            else:
+                for key in GRAPH_KEYS:
+                    if spec.get(key):
+                        problems.append(_problem(key, f"{GRAPH_SAYS[key]} {'are' if key == 'outputs' else 'is'} "
+                                                      f"for a publish by the farm's own publish graph, which "
+                                                      f"doesn't publish to {show or 'this show'}: a Nuke template "
+                                                      f"does. Leave {'them' if key == 'outputs' else 'it'} out."))
+                template = str(spec.get("template") or publish.get("template") or "").strip()
+            if template is None:
+                pass
+            elif template not in (publish.get("templates") or []):
                 problems.append(_problem("template", f"{template or 'No template'} isn't a usable Nuke template "
                                                      f"for {label}."))
             elif template != publish.get("template"):
@@ -590,9 +644,31 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
                                                 f"they are ({e}). Tell the farm's admins."))
 
     # ------------------------------------------------------------ what to look at
-    if publishes and pstep:
+    by_graph = publishes and asked is not None
+    statuses_said = " or ".join(picked) or "a trigger status"
+    if by_graph:
+        # The graph's publish sends no daily, so no Version of its own can fire this again. A template dispatched
+        # after it may: Nuke's graph sends a Version in the template's step unless it is told not to.
+        dt = pp.get("dispatch_template") or {}
+        tstep = str(dt.get("step") or "")
+        loop = [s for s in chosen if tstep and tstep.lower() in (s["short_name"].lower(), s["code"].lower())]
+        if loop and dt.get("graph") == "nuke" and not dt.get("disable_daily"):
+            problems.append(_problem("dispatch_template",
+                                     f"It dispatches a Nuke template of {tstep}, which is also a trigger step "
+                                     f"({loop[0]['code']}): when the daily that template sends flips to "
+                                     f"{statuses_said}, it could trigger itself again. Pick a template of another "
+                                     f"step, tick No daily behind More…, or take {loop[0]['code']} out of the "
+                                     f"trigger steps."))
+        elif loop:
+            warnings.append({"kind": "loop",
+                             "text": f"It dispatches a template of {tstep}, which is also a trigger step "
+                                     f"({loop[0]['code']}). If what that template renders is sent as a daily and "
+                                     f"flips to {statuses_said}, this Automate runs again."})
+        else:
+            notes.append("The farm's own graph publishes without a daily, so the publish can't trigger it again."
+                         + (f" Its template is of {tstep}, which isn't a trigger step." if tstep else ""))
+    elif publishes and pstep:
         loop = [s for s in chosen if pstep.lower() in (s["short_name"].lower(), s["code"].lower())]
-        statuses_said = " or ".join(picked) or "a trigger status"
         if loop:
             problems.append(_problem("publish_step", f"It publishes its daily in {pstep}, which is also a trigger step "
                                                      f"({loop[0]['code']}): when that daily flips to {statuses_said}, "
@@ -642,6 +718,7 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
     return {"name": name, "fields": fields, "options": options, "words": words, "command": command,
             "params": params, "inputs": given, "input_param": input_to,
             "publish_params": pp if publishes else None, "publish_step": pstep,
+            "publish_road": None if not publishes else "graph" if asked is not None else "template",
             "problems": problems, "warnings": warnings, "notes": notes, "shots": shots, "whole": whole,
             "ok": not problems}
 
@@ -749,4 +826,6 @@ def spec_of(fields: dict, show: str) -> dict | None:
         "tokens": str(fields.get("sg_publishflow_tokens") or ""),
         "workflow": o["workflow"], "params": o["params"], "publish": o["publish"],
         "publish_step": str(pp.get("step") or ""), "template": str(pp.get("template") or ""),
-        "publish_description": str(pp.get("description") or ""), "dry_run": o["dry_run"]}
+        "publish_description": str(pp.get("description") or ""), "dry_run": o["dry_run"],
+        # of a publish by the farm's own graph (decision 0323): what its form's fields start from
+        **{key: pp[key] if isinstance(pp.get(key), dict) else None for key in GRAPH_KEYS}}

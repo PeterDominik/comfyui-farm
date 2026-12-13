@@ -286,7 +286,8 @@ class ReadBack(unittest.TestCase):
                              "steps": [3], "publish_type": "precomp", "scope": "sequences",
                              "sequences": ["301011", "302065"], "shots": [], "context_type": "Shot", "tokens": "",
                              "workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,
-                             "publish_step": "comp", "template": "", "publish_description": "", "dry_run": False})
+                             "publish_step": "comp", "template": "", "publish_description": "", "dry_run": False,
+                             "outputs": None, "dispatch_template": None})
         self.assertEqual(A.spec_of({**f, "sg_trigger_context": "bri3"}, "bri3")["scope"], "show")
         hand = A.spec_of({**f, "sg_trigger_context": "301011_ !-301011_0010"}, "bri3")
         self.assertEqual((hand["scope"], hand["sequences"]), ("sequences", ["301011"]))
