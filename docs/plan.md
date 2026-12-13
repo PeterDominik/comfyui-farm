@@ -362,9 +362,16 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   The dispatch is built (decision 0317, `publish.graph.dispatch_template`, off by default and a dispatchGraph
   `--dry-run` until said): `dispatch_template` in a publish's request, or `POST
   /api/v1/publishes/{id}/dispatch-template` on a published one, and again; only the flags the artist set are sent.
-  Through the API until the forms offer it. Next: the farm asks the pipeline which templates and options an entity
-  has (a lookup in the pipeline's shell, for the forms' menus and to refuse a template that doesn't exist), then
-  the forms. A workstation's read of the two graphs, every dispatch a dry run (13 December,
+  Through the API until the forms offer it.
+  The templates' lookup is built (decision 0318, `publish.graph.dispatch_template.find`, off by default): the farm's
+  finder, `comfyfarm/publish/template_finder.py`, run in the pipeline's shell as a placeholder's lookup is, lists
+  an entity's published templates with the level each comes from, a template's options and the entity's frame
+  range, as Batchquiri reads them. A template the entity doesn't have is refused before a publish is made, options
+  are checked against the template's own where it has published them (Houdini templates do; a Nuke template's are
+  in its script, and go as asked), and `start` and `step-N` are written as numbers. `GET
+  /api/v1/publish/dispatch-templates` is what the forms' menus read. The calls it makes were run on a workstation
+  one by one; the finder itself has not run on Rodeo's network yet.
+  A workstation's read of the two graphs, every dispatch a dry run (13 December,
   `docs/rodeo-publish-pipeline.md`), confirmed the command for a shot and an asset and changed three things: the
   options go as `--exposeParameters` (the Nuke graph has no `--contextOption`), each value between quotes; a tick
   that is off is never named (dispatchGraph switches one on by its name); and a dispatch that names no job, dry or

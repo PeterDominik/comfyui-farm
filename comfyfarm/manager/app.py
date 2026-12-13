@@ -857,6 +857,21 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         user = ident.user if cfg.auth.api_keys else ((body.get("user") or ident.user).strip()[:64] or job["user"])
         return farm.publisher.ask_presentation(publish_id, user, body.get("template"))
 
+    @app.get("/api/v1/publish/dispatch-templates")
+    def dispatch_templates(show: str = Query(max_length=64), shot: str = Query(max_length=64),
+                           kind: str | None = Query(None, max_length=16),
+                           graph: str | None = Query(None, max_length=32),
+                           step: str | None = Query(None, max_length=64),
+                           variant: str | None = Query(None, max_length=64), refresh: bool = False,
+                           ident: Identity = Depends(identity)):
+        """What Dispatch template can offer for a shot, an asset or a sequence (decision 0318): the templates the
+        pipeline has published for it, as Batchquiri lists them (`templates`: graph, step, variant and the `level`
+        each comes from), the entity's frame `range`, and with `graph` and `step` named (and `variant`, else main)
+        that template's own `options`. {"ok": false, "why"} while it is switched off. A plain `def`: it waits on
+        the pipeline's shell. It runs the farm's own finder with names the publisher has checked."""
+        named = {"graph": graph, "step": step, "variant": variant} if (graph or step or variant) else None
+        return farm.publisher.dispatch_templates(show, shot, kind, named, refresh)
+
     @app.post("/api/v1/publishes/{publish_id}/dispatch-template", status_code=201)
     def publish_dispatch_template(publish_id: str, req: DispatchTemplateRequest,
                                   ident: Identity = Depends(identity)):
