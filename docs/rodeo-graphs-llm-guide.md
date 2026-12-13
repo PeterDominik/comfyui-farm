@@ -486,7 +486,7 @@ USD the Alembic's time and makes it again once they differ. A lane with no frame
 
 ### 11.4 `comfyfarm_publish` (the farm's manager -> the pipeline's publish)
 
-`graphs/comfyfarm_publish/` (decisions 0310 to 0313) is the smallest: one parameter, `publish` (the farm's id
+`graphs/comfyfarm_publish/` (decisions 0310 to 0314) is the smallest: one parameter, `publish` (the farm's id
 of a publish, required), wired straight into one `PythonProcess`. One task on purpose: a job's outputs are published
 in an order, and the farm lets one task publish, once. The farm's manager dispatches it when an artist asks for a
 job to be published in a show `publish.graph` names:
@@ -503,7 +503,9 @@ made from (`manager.find` and the publish's `version(number)`, as the placeholde
 `PublishedFile.fromPath` for an input typed as a path) to give them to each output as dependencies, prepares and
 validates the workfile and each output with the pipeline's publish manager, tells the farm it is about to publish
 (`POST {"stage": "publishing"}`, refused for a second task), publishes, and tells the farm what each output became
-(`POST` to the same address). A dry run stops after the validation.
+(`POST` to the same address): its type, name, version and folder, and of published frames their pattern, range and
+any that is missing, which is what the manager gives `create_daily` when the artist asked for a raw daily (the
+graph itself dispatches nothing). A dry run stops after the validation.
 
 Every call to the pipeline is in the script's class `Pipeline`, as `docs/rodeo-publish-pipeline.md` describes that
 API: a change in it is a change there, and `tests/test_publish_graph.py` holds the stand-in the script is tested

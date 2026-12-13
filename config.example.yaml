@@ -354,6 +354,14 @@ publish:
       variant: defVariant
       lod: hi
       layer: ""                # a folder under the publish's version for the file (usd); empty: the version folder
+    # The raw daily (decision 0314): the pipeline's create_daily on the published frames, dispatched by the manager
+    # once the graph says they are published. An artist's option on each publish, off unless asked for, and not
+    # offered until enabled here. Pictures only. No Version type is given.
+    daily:
+      enabled: false
+      published_root: "/rdo/shows/{show}/.published"   # a daily is made only of frames under it; empty: any .published
+      # {graph} (create_daily) {show} {shot} {step} {media} {description} {user} {job} {publish}, each shell-quoted:
+      # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/rodeo/setup/rdo_rez_launcher/current/rdo_rez_launcher.bash -a graph -c dispatchGraph {graph} --input_media {media} --description {description} --step {step} --entities {shot} --owner {user}"
     wait_minutes: 120        # a graph that hasn't said how it went by then: the publish is failed, saying so
     timeout: 300             # seconds dispatchGraph may take
     # {graph} {show} {publish} (the farm's id of the publish) {job} {user} {description}, each shell-quoted:

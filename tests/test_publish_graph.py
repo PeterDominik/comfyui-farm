@@ -162,7 +162,7 @@ class WhichRoad(Base):
         names = {"step": "ai", "variant": "main", "name": "i2i"}
         self.assertEqual(options["graph"], {
             "shows": ["bri3"], "flow": "render.ai", "dry_run": False, "workfile": True, "tokens": names, "only": False,
-            "link_inputs": True,
+            "link_inputs": True, "daily": False,
             "outputs": [{"output": "frames", "type": "render.ai", "name": "ai.main.i2i", "tokens": names}],
             "left": []})
         checked = self.pub.check("wan22_i2i", {"template": "whatever"}, show="bri3", shot="305046_0010")
@@ -740,7 +740,7 @@ class TheWorkNamesThem(GeoBase):
             "body": {"type": "deformedGeometry.usd", "name": "ani.hero.defPart.defVariant.hi", "version": 7}}})
         rec = self.publish(job)
         work = self.pub.work(rec["id"])["work"]
-        self.assertEqual(work["version"], 3)
+        self.assertEqual(work["version"], WK.VERSION)
         self.assertEqual(work["dependencies"], [
             {"key": "input_garment", "param": "garment", "context": {"project": "bri3", "asset": "prpCoat"},
              "type": "geometry.usd", "name": COAT, "version": 3}])
@@ -752,6 +752,219 @@ class TheWorkNamesThem(GeoBase):
         rec = self.publish(self.done_job(published_inputs={"input": {"type": "plate", "name": "main", "version": 3,
                                                                      "where": "bri3 305046 305046_0010"}}))
         self.assertEqual(self.pub.work(rec["id"])["work"]["dependencies"], [])
+
+
+class DailyBase(GeoBase):
+    """A farm whose graph publishes may be asked for a raw daily: the pipeline's create_daily, which is the
+    stand-in dispatchGraph here, run where it is asked for (no thread to wait for)."""
+
+    def setUp(self):
+        super().setUp()
+        daily = self.cfg.publish.graph.daily
+        daily.enabled = True
+        daily.published_root = f"{self.tmp.as_posix()}/shows/{{show}}/.published"
+        self.v3 = f"{self.tmp.as_posix()}/shows/bri3/.published/305046/305046_0010/render.ai/ai.main.alpha/v3"
+        daily.command = (f"CALLS={self.calls} {sys.executable} {self.tmp / 'dispatchGraph.py'} {{graph}} "
+                         f"--input_media {{media}} --description {{description}} --step {{step}} "
+                         f"--entities {{shot}} --owner {{user}}")
+        patch = mock.patch.object(self.pub._pool, "submit", lambda fn, *args: fn(*args))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def said(self, first=1001, last=1005, missing=(), **more) -> list[dict]:
+        """What the graph says it published: the workfile, and the frames with where they are."""
+        return [{"output": "workfile", "type": "workfile", "name": "ai.nuke.alpha", "version": 2, "files": 1,
+                 "path": self.v3.replace("render.ai/ai.main.alpha/v3", "workfile/ai.nuke.alpha/v2")},
+                {"output": "frames", "type": "render.ai", "name": "ai.main.alpha", "version": 3, "path": self.v3,
+                 "files": last - first + 1 - len(missing), "media": f"{self.v3}/ai.main.alpha.v3.%04d.png",
+                 "first": first, "last": last, "missing": list(missing), **more}]
+
+    def published(self, rec, **kw) -> dict:
+        self.pub.report(rec["id"], stage="publishing")
+        self.pub.report(rec["id"], ok=True, published=self.said(**kw))
+        return self.store.publish(rec["id"])
+
+
+@unittest.skipUnless(POSIX, "the manager dispatches from Linux")
+class TheRawDaily(DailyBase):
+    """Decision 0314: the pipeline's create_daily on the published frames, when the artist asked for one."""
+
+    def test_asked_with_the_publish_it_is_dispatched_once_the_frames_are_published(self):
+        rec = self.publish(daily=True, description="first pass")
+        self.assertEqual(rec["daily"], {"state": "asked", "user": "jdoe"})
+        self.assertEqual(len(self.calls_made()), 1)                         # the publish graph, and no daily yet
+        done = self.published(rec)
+        self.assertEqual(done["state"], "published")
+        daily = done["daily"]
+        self.assertEqual((daily["state"], daily["tractor_id"], daily["error"], daily["user"]),
+                         ("dispatched", "6501887", None, "jdoe"))
+        # the published frames, as a pattern and its range, with the artist's words and nothing of a Version type
+        self.assertEqual(self.calls_made()[1], [
+            "create_daily", "--input_media", f"{self.v3}/ai.main.alpha.v3.%04d.png 1001-1005", "--description",
+            done["work"]["description"], "--step", "ai", "--entities", "305046_0010", "--owner", "jdoe"])
+        self.assertTrue(done["work"]["description"].startswith("first pass"))
+        self.assertIn("--input_media", daily["command"])
+        # job lists carry how it went, not the command
+        listed = PB.summary(done)["daily"]
+        self.assertEqual(listed, {"state": "dispatched", "tractor_id": "6501887", "error": None, "user": "jdoe",
+                                  "title": daily["title"]})
+
+    def test_it_is_off_unless_asked_and_refused_until_enabled(self):
+        done = self.published(self.publish())
+        self.assertEqual((done["daily"], len(self.calls_made())), (None, 1))
+        self.assertIsNone(PB.summary(done)["daily"])
+        self.assertTrue(self.pub.options("ltx25_alpha_gen")["graph"]["daily"])
+        self.cfg.publish.graph.daily.enabled = False
+        self.assertFalse(self.pub.options("ltx25_alpha_gen")["graph"]["daily"])
+        with self.assertRaises(ParamError) as e:
+            self.publish(daily=True)
+        self.assertIn("publish.graph.daily.enabled", str(e.exception))
+
+    def test_only_of_pictures_and_only_where_the_graph_publishes(self):
+        with self.assertRaises(ParamError) as e:
+            self.publish(self.geo_job(), daily=True)                        # geometry alone
+        self.assertIn("A raw daily is made of pictures", str(e.exception))
+        self.assertFalse(self.pub.options("geo_adapt_test")["graph"]["daily"])
+        both = self.geo_job("da3_shot_camera", names=("camera", "mesh"), frames=True)
+        with self.assertRaises(ParamError):
+            self.publish(both, daily=True, outputs={"frames": False})       # its pictures left out
+        self.assertEqual(self.publish(both, daily=True)["daily"]["state"], "asked")
+        with self.assertRaises(ParamError) as e:                            # a show the Nuke template publishes to
+            self.publish(self.done_job(show="xyz"), daily=True)
+        self.assertIn("through a Nuke template, whose render is its daily", str(e.exception))
+
+    def test_a_dry_run_dispatches_none(self):
+        rec = self.publish(daily=True, dry_run=True)
+        self.assertIsNone(rec["daily"])
+        self.assertIn("A raw daily was asked for: a dry run dispatches none.", rec["notes"])
+        self.pub.report(rec["id"], ok=True, published=self.said())
+        self.assertEqual((self.store.publish(rec["id"])["state"], len(self.calls_made())), ("dry_run", 1))
+
+    def test_a_hole_in_the_published_frames_and_none_is_dispatched(self):
+        """create_daily fills a missing frame with a link inside the folder it is given: the published one."""
+        done = self.published(self.publish(daily=True), missing=[1003, 1004])
+        self.assertEqual((done["state"], done["daily"]["state"]), ("published", "failed"))
+        self.assertIn("render.ai ai.main.alpha v3 has frames missing or empty where it was published (1003, 1004)",
+                      done["daily"]["error"])
+        self.assertIn("would fill the holes with links inside the published folder", done["daily"]["error"])
+        self.assertEqual(len(self.calls_made()), 1)
+
+    def test_a_graph_that_does_not_say_where_the_frames_are(self):
+        rec = self.publish(daily=True)
+        self.pub.report(rec["id"], ok=True, published=[{k: v for k, v in item.items() if k != "media"}
+                                                       for item in self.said()])
+        daily = self.store.publish(rec["id"])["daily"]
+        self.assertEqual(daily["state"], "failed")
+        self.assertIn("didn't say where the published frames are", daily["error"])
+        self.assertEqual(len(self.calls_made()), 1)
+
+    def test_frames_said_to_be_anywhere_else_get_none(self):
+        """Where the frames are is the graph's word, and create_daily writes into the folder it is given."""
+        for media in ("/rdo/shows/bri3/work/plates/a.%04d.png",                      # no published folder
+                      f"{self.tmp.as_posix()}/shows/xyz/.published/a/b.%04d.png",        # another show's
+                      f"{self.v3}/../../../../../../work/a.%04d.png"):
+            rec = self.publish(daily=True)
+            self.pub.report(rec["id"], ok=True, published=self.said(media=media))
+            daily = self.store.publish(rec["id"])["daily"]
+            self.assertEqual(daily["state"], "failed", media)
+            self.assertIn("no raw daily was dispatched (publish.graph.daily.published_root", daily["error"])
+        self.assertEqual(len(self.calls_made()), 3)                 # the three publish graphs, and no create_daily
+        self.cfg.publish.graph.daily.published_root = ""            # no root named: any published folder
+        rec = self.publish(daily=True)
+        self.pub.report(rec["id"], ok=True, published=self.said(media="/mnt/x/.published/a/b.%04d.png"))
+        self.assertEqual(self.store.publish(rec["id"])["daily"]["state"], "dispatched")
+
+    def test_a_publish_that_fails_gets_none(self):
+        rec = self.publish(daily=True)
+        self.pub.report(rec["id"], ok=False, why="IOError: disk full")
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], done["daily"]["state"], done["daily"]["error"]),
+                         ("failed", "failed", "The publish failed, so no raw daily was made."))
+        self.assertEqual(len(self.calls_made()), 1)
+
+    def test_one_picture_is_given_as_its_file(self):
+        self.published(self.publish(daily=True), first=1001, last=1001)
+        call = self.calls_made()[1]
+        self.assertEqual(call[call.index("--input_media") + 1], f"{self.v3}/ai.main.alpha.v3.1001.png")
+
+    def test_an_asset_and_a_sequence_are_told_as_a_template_publish_tells_them(self):
+        done = self.published(self.publish(daily=True, shot="envSchool", kind="asset"))
+        self.assertEqual((done["daily"]["state"], done["daily"]["tractor_id"]), ("dispatched", "6810001"),
+                         done["daily"])
+        self.assertEqual(self.calls_made()[1][-5:], ["--entities", "envSchool", "--owner", "jdoe", "--batch-assets"])
+        with self.assertRaises(ParamError) as e:                # a sequence, while its flag isn't set
+            self.publish(daily=True, shot="305046", kind="sequence")
+        self.assertIn("publish.sequence_flag", str(e.exception))
+        self.cfg.publish.sequence_flag = "--sequences"
+        done = self.published(self.publish(daily=True, shot="305046", kind="sequence"))
+        self.assertEqual((done["daily"]["state"], done["daily"]["tractor_id"]), ("dispatched", "6900001"))
+        call = self.calls_made()[-1]
+        self.assertEqual((call[call.index("--sequences") + 1], "--entities" in call), ("305046", False))
+
+    def test_a_dispatch_that_fails_is_said_and_the_publish_stays_published(self):
+        command = self.cfg.publish.graph.daily.command
+        for more, why in ((" --note fail-please", "couldn't be dispatched (exit 2): ERROR"),
+                          (" --note nothing-please", "wasn't sent to Tractor"),
+                          (" --nosuch {nosuch}", "publish.graph.daily.command uses {nosuch}")):
+            self.cfg.publish.graph.daily.command = command + more
+            done = self.published(self.publish(daily=True))
+            self.assertEqual((done["state"], done["daily"]["state"]), ("published", "failed"))
+            self.assertIn(why, done["daily"]["error"])
+            self.assertIsNotNone(done["daily"]["finished_at"])
+
+    def test_asked_after_the_publish_was_seen(self):
+        """Published without one, then asked for on the publish: one daily a publish."""
+        rec = self.publish()
+        with self.assertRaises(PB.PublishError) as e:
+            self.pub.ask_daily(rec["id"], "asmith")
+        self.assertEqual((e.exception.status, "this publish is not published yet" in str(e.exception)), (409, True))
+        self.published(rec)
+        self.assertEqual(self.pub.ask_daily(rec["id"], "asmith")["daily"]["state"], "queued")    # the answer
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["daily"]["state"], done["daily"]["user"]), ("dispatched", "asmith"))
+        self.assertEqual(self.calls_made()[1][-1], "asmith")                # the daily is the one's who asked
+        with self.assertRaises(PB.PublishError) as e:
+            self.pub.ask_daily(rec["id"], "asmith")
+        self.assertIn("was dispatched already (Tractor job 6501887)", str(e.exception))
+        self.assertEqual(len(self.calls_made()), 2)
+        with self.assertRaises(PB.PublishError) as e:
+            self.pub.ask_daily("nosuch", "asmith")
+        self.assertEqual(e.exception.status, 404)
+
+    def test_one_that_failed_can_be_asked_again_and_a_hole_still_refuses(self):
+        command = self.cfg.publish.graph.daily.command
+        self.cfg.publish.graph.daily.command = command + " --note fail-please"
+        rec = self.published(self.publish(daily=True))
+        self.assertEqual(rec["daily"]["state"], "failed")
+        self.cfg.publish.graph.daily.command = command
+        self.pub.ask_daily(rec["id"], "jdoe")
+        self.assertEqual(self.store.publish(rec["id"])["daily"]["state"], "dispatched")
+        holed = self.published(self.publish(), missing=[1002])
+        with self.assertRaises(PB.PublishError) as e:
+            self.pub.ask_daily(holed["id"], "jdoe")
+        self.assertIn("frames missing or empty", str(e.exception))
+
+    def test_publish_when_done_keeps_the_ask(self):
+        kept = self.pub.check("ltx25_alpha_gen", {"daily": True}, show="bri3", shot="305046_0010")
+        self.assertIs(kept["daily"], True)
+        self.assertNotIn("daily", self.pub.check("ltx25_alpha_gen", {}, show="bri3", shot="305046_0010"))
+        job = self.done_job(publish_request={**kept, "user": "ann"})
+        self.pub.publish_requested()
+        rec = self.store.publishes(job["id"])[0]
+        self.assertEqual((rec["state"], rec["daily"]), ("dispatched", {"state": "asked", "user": "ann"}),
+                         rec.get("error"))
+
+    def test_a_restart_closes_a_daily_it_interrupted(self):
+        first, second, third = (self.published(self.publish()) for _ in range(3))
+        self.store.update_publish(first["id"], daily={"state": "queued", "user": "jdoe"})
+        self.store.update_publish(second["id"], daily={"state": "dispatching", "user": "jdoe"})
+        self.store.update_publish(third["id"], daily={"state": "dispatched", "tractor_id": "7"})
+        self.pub.close_interrupted()
+        first, second, third = (self.store.publish(r["id"]) for r in (first, second, third))
+        self.assertEqual([r["daily"]["state"] for r in (first, second, third)], ["failed", "failed", "dispatched"])
+        self.assertIn("before it dispatched the raw daily: ask for it again", first["daily"]["error"])
+        self.assertIn("may have reached Tractor", second["daily"]["error"])
+        self.assertEqual([r["state"] for r in (first, second, third)], ["published"] * 3)
 
 
 class TheTable(unittest.TestCase):
@@ -770,10 +983,13 @@ class TheTable(unittest.TestCase):
         store = JobStore(path)
         self.addCleanup(store.close)            # before the folder goes: Windows keeps an open file
         old = store.publish("old")
-        self.assertEqual((old["road"], old["work"], old["published"], old["notes"]), (None, None, None, []))
+        self.assertEqual((old["road"], old["work"], old["published"], old["notes"], old["daily"]),
+                         (None, None, None, [], None))
         new = store.insert_publish({"id": "new", "job_id": "j", "created_at": 2, "state": "dispatched",
-                                    "road": "graph", "work": {"version": 1}})
-        self.assertEqual(new["work"], {"version": 1})
+                                    "road": "graph", "work": {"version": 1}, "daily": {"state": "asked"}})
+        self.assertEqual((new["work"], new["daily"]), ({"version": 1}, {"state": "asked"}))
+        self.assertEqual([r["id"] for r in store.publishes_with_daily(0)], ["new"])
+        self.assertEqual(store.publishes_with_daily(3), [])
         self.assertEqual([r["id"] for r in store.publishes_open()], ["new"])
         self.assertIsNone(store.update_publish("new", only_from=("queued",), state="failed"))
         self.assertEqual(store.update_publish("new", only_from=("dispatched",), published=[{"a": 1}])["published"],
@@ -1014,6 +1230,9 @@ class FakePipeline:
     def __init__(self, root: Path, fail: tuple = ()):
         self.root, self.fail = root, fail
         self.prepared, self.published, self.links, self.existing, self.asked = [], [], [], [], []
+        self.ranged = False             # a sequence listed in the pipeline's own notation, name.1001-1005#.png
+        self.listing_fails = False      # a published file whose files can't be listed
+        self.lose = ()                  # frames that don't reach the published folder
         self.contexts = types.SimpleNamespace(
             Shot=lambda project, sequence, shot: ("Shot", project, sequence, shot),
             Asset=lambda project, asset: ("Asset", project, asset),
@@ -1058,16 +1277,26 @@ class FakePipeline:
         version = 1 + len([p for p in self.published if (p.flow, p.stream) == (flowName, name)])
         root = self.root / ".published" / flowName / name / f"v{version}"
         root.mkdir(parents=True)
-        files = []
+        files, frames = [], []
         for path, template, tokens in item.files:
             if template:
                 target = root / f"{name}.v{version}.{tokens['frame']}.{tokens['ext']}"
+                frames.append(tokens["frame"])
             else:       # one file alone is renamed after the publish, in its layer's folder
                 target = root / tokens.get("layer", "") / f"{name}_v{version}{os.path.splitext(path)[1]}"
                 target.parent.mkdir(exist_ok=True)
-            shutil.copy2(path, target)
+            if not (template and int(tokens["frame"]) in self.lose):
+                shutil.copy2(path, target)
             files.append(str(target))
+        if frames:
+            (root / ".data.json").write_text("{}")          # the pipeline's own file beside them
+            files.append(str(root / ".data.json"))
+            if self.ranged:
+                ext = item.files[0][2]["ext"]
+                files = [f"{root}/{name}.v{version}.{frames[0]}-{frames[-1]}#.{ext}", str(root / ".data.json")]
         done = FakePublished(item, version, str(root), files)
+        if self.listing_fails and frames:
+            done.path = types.SimpleNamespace(rootDirectory=str(root))       # nothing to iterate
         done.stream = name
         self.published.append(done)
         return [done]
@@ -1130,7 +1359,8 @@ class TheScript(Scripted, Base):
         self.assertEqual((made_script.flow, made.flow), ("workfile", "render.ai"))
         self.assertEqual(made.item.context, ("Shot", "bri3", "305046", "305046_0010"))
         # named by the flow's template, its frame as the farm's file has it
-        self.assertEqual(sorted(os.listdir(frames["path"])), [f"ai.main.alpha.v1.{n}.png" for n in range(1001, 1006)])
+        self.assertEqual(sorted(os.listdir(frames["path"])),         # beside the pipeline's own file
+                         [".data.json"] + [f"ai.main.alpha.v1.{n}.png" for n in range(1001, 1006)])
         self.assertEqual([(t, k) for _, t, k in made.item.files][0], ("render", {"frame": "1001", "ext": "png"}))
         self.assertEqual(Path(frames["path"], "ai.main.alpha.v1.1003.png").read_bytes(), b"\x89PNG frame 1003")
         # the published workfile is the dependency, under the key the pipeline fills sg_work_file from
@@ -1236,7 +1466,7 @@ class TheScript(Scripted, Base):
         self.execute(rec)
         made = self.pipeline.published[-1]
         self.assertEqual(made.item.context, ("Asset", "bri3", "prpLantern"))
-        self.assertEqual(os.listdir(made.path.rootDirectory), ["ai.main.alpha.v1.0001.png"])
+        self.assertEqual(sorted(os.listdir(made.path.rootDirectory)), [".data.json", "ai.main.alpha.v1.0001.png"])
 
     def test_without_the_pipeline_the_farm_is_told(self):
         rec = self.publish()
@@ -1467,6 +1697,93 @@ class TheScriptLinksTheInputs(Scripted, GeoBase):
         self.assertEqual((cloth.item.metadata.dependencies, self.pipeline.asked), ({}, []))
 
 
+@unittest.skipUnless(POSIX, "Tractor's blades are Linux: the script links the frames")
+class TheScriptSaysWhereTheFramesAre(Scripted, DailyBase):
+    """Decision 0314: the graph tells the farm where the published frames are and whether each is there, which is
+    what a raw daily of them is given."""
+
+    def test_what_the_listing_says(self):
+        root = "/rdo/shows/bri3/.published/305046/305046_0010/render.ai/ai.main.alpha/v3"
+        every = [f"{root}/ai.main.alpha.v3.{n}.png" for n in (1003, 1001, 1002)] + [f"{root}/.data.json"]
+        self.assertEqual(G.media_of(every, "png"),
+                         {"media": f"{root}/ai.main.alpha.v3.%04d.png", "first": 1001, "last": 1003})
+        self.assertEqual(G.media_of([f"{root}/ai.main.alpha.v3.1001-1240#.exr"], "exr"),
+                         {"media": f"{root}/ai.main.alpha.v3.%04d.exr", "first": 1001, "last": 1240})
+        self.assertEqual(G.media_of([f"{root}/ai.main.alpha.v3.1-12@@@.PNG"], "png")["media"],
+                         f"{root}/ai.main.alpha.v3.%03d.PNG")
+        self.assertIsNone(G.media_of([f"{root}/ai.main.alpha_v3.nk", f"{root}/.data.json"], "png"))
+        self.assertIsNone(G.media_of(every, "exr"))
+        # the frames' own numbers, whatever else is numbered beside them
+        self.assertEqual(G.media_of(every + [f"{root}/thumb.0001.png"], "png")["first"], 1001)
+
+    def test_the_frames_report_carries_them(self):
+        rec = self.publish()
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        frames = done["published"][1]
+        self.assertEqual((frames["media"], frames["first"], frames["last"], frames["missing"], frames["files"]),
+                         (f"{frames['path']}/ai.main.alpha.v1.%04d.png", 1001, 1005, [], 5))
+        self.assertNotIn("media", done["published"][0])                    # the workfile has none
+        self.assertFalse(any("holds" in n or "missing" in n for n in done["notes"]), done["notes"])
+
+    def test_a_sequence_listed_as_a_range_is_counted_by_its_frames(self):
+        self.pipeline.ranged = True
+        rec = self.publish()
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        frames = done["published"][1]
+        self.assertEqual((frames["first"], frames["last"], frames["files"], frames["missing"]), (1001, 1005, 5, []))
+        self.assertFalse(any("holds" in n for n in done["notes"]), done["notes"])
+
+    def test_the_daily_asked_with_the_publish_is_of_the_published_files(self):
+        self.pipeline.root = self.tmp / "shows" / "bri3"
+        rec = self.publish(daily=True)
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], done["daily"]["state"]), ("published", "dispatched"), done["daily"])
+        root = done["published"][1]["path"]
+        call = self.calls_made()[1]
+        self.assertEqual(call[:3], ["create_daily", "--input_media", f"{root}/ai.main.alpha.v1.%04d.png 1001-1005"])
+        self.assertTrue(os.path.isfile(f"{root}/ai.main.alpha.v1.1003.png"))
+
+    def test_a_frame_that_did_not_reach_the_published_folder_is_said_and_no_daily_is_made(self):
+        self.pipeline.lose = (1003,)
+        self.pipeline.root = self.tmp / "shows" / "bri3"
+        rec = self.publish(daily=True)
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], done["published"][1]["missing"], done["published"][1]["files"]),
+                         ("published", [1003], 4))
+        self.assertIn("render.ai ai.main.alpha v1: 1 of its published frames are missing or empty (1003).",
+                      done["notes"])
+        self.assertEqual(done["daily"]["state"], "failed")
+        self.assertIn("frames missing or empty where it was published (1003)", done["daily"]["error"])
+        self.assertEqual(len(self.calls_made()), 1)                         # create_daily was never dispatched
+
+    def test_a_listing_it_cannot_read_never_fails_the_publish(self):
+        self.pipeline.listing_fails = True
+        rec = self.publish(daily=True)
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], "media" in done["published"][1]), ("published", False), done.get("error"))
+        self.assertEqual(done["daily"]["state"], "failed")
+        self.assertIn("didn't say where the published frames are", done["daily"]["error"])
+
+    def test_a_percent_in_a_folders_name(self):
+        root = self.tmp / "100%done"
+        root.mkdir()
+        for n in (7, 8, 10):
+            (root / f"a.v1.{n:03d}.png").write_bytes(b"x")
+        media = G.media_of([f"{root.as_posix()}/a.v1.{n:03d}.png" for n in (7, 8, 9, 10)], "png")
+        self.assertEqual((media["first"], media["last"], G.frames_missing(media)), (7, 10, [9]))
+        self.assertEqual(PB._one_frame(media["media"], 8), f"{root.as_posix()}/a.v1.008.png")
+
+    def test_geometry_has_no_media(self):
+        rec = self.publish(self.geo_job())
+        self.execute(rec)
+        self.assertFalse(any("media" in item for item in self.store.publish(rec["id"])["published"]))
+
+
 @unittest.skipUnless(POSIX, "the manager dispatches from Linux")
 class OverTheApi(Base):
     """GET and POST /api/v1/publishes/{id}/work, as the graph calls them."""
@@ -1501,6 +1818,18 @@ class OverTheApi(Base):
                          ("published", 1, "graph"))
         self.assertEqual(client.get("/api/v1/publishes/nosuch/work").json()["ok"], False)
         self.assertEqual(client.post("/api/v1/publishes/nosuch/work", json={"ok": True}).json()["ok"], False)
+        # a raw daily of it (decision 0314): refused until switched on, and by what the publish can't give
+        daily = f"/api/v1/publishes/{rec['id']}/daily"
+        refused = client.post(daily, json={"user": "jdoe"})
+        self.assertEqual(refused.status_code, 400, refused.text)
+        self.assertIn("publish.graph.daily.enabled", refused.text)
+        self.cfg.publish.graph.daily.enabled = True
+        refused = client.post(daily)
+        self.assertEqual(refused.status_code, 409, refused.text)
+        self.assertIn("didn't say where the published frames are", refused.text)
+        self.assertEqual(client.post("/api/v1/publishes/nosuch/daily").status_code, 404)
+        asked = client.post(f"/api/v1/jobs/{job['id']}/publish", json={"wait": True, "user": "jdoe", "daily": True})
+        self.assertEqual(asked.json()["daily"], {"state": "asked", "user": "jdoe"}, asked.text)
 
 
 if __name__ == "__main__":
