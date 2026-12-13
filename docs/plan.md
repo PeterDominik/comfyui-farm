@@ -342,6 +342,14 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   once the graph says where they are; none for geometry, in a dry run, or over a missing published frame; asked
   afterwards with `POST /api/v1/publishes/{id}/daily`. Through the API until the forms (step 5) offer it. Not yet
   run on Rodeo's network: `dispatchGraph create_daily` with these arguments.
+  Step 5's board is on the canvas for Peter (13 December): three options, each off, in every form and on a finished
+  job, with a tick, a type and a name for each output. No form code before he agrees.
+  Step 6's Nuke half is built (decision 0315): a presentation when a publish asks for one (`presentation: true` or
+  a template's key, `publish.graph.presentation.enabled`), one of the workflow's Nuke templates staged with its
+  output Read on the published frames and dispatched with `publish.command`, as a publish through a template is;
+  asked afterwards, and again, with `POST /api/v1/publishes/{id}/presentation`. Through the API until the forms
+  offer it. Not yet run on Rodeo's network: `update_and_render_nuke` reading a `render.ai` publish. Its Houdini
+  half, a template for geometry, is to be designed with Peter first: the farm has none.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

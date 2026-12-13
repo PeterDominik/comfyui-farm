@@ -362,6 +362,12 @@ publish:
       published_root: "/rdo/shows/{show}/.published"   # a daily is made only of frames under it; empty: any .published
       # {graph} (create_daily) {show} {shot} {step} {media} {description} {user} {job} {publish}, each shell-quoted:
       # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/rodeo/setup/rdo_rez_launcher/current/rdo_rez_launcher.bash -a graph -c dispatchGraph {graph} --input_media {media} --description {description} --step {step} --entities {shot} --owner {user}"
+    # A presentation (decision 0315): one of the workflow's Nuke templates (publish.templates), its output Read on
+    # the published frames, dispatched by the manager with publish.command once the graph says they are published.
+    # An artist's option on each publish, off unless asked for, and not offered until enabled here. Pictures only
+    # for now; frames under daily.published_root only.
+    presentation:
+      enabled: false
     wait_minutes: 120        # a graph that hasn't said how it went by then: the publish is failed, saying so
     timeout: 300             # seconds dispatchGraph may take
     # {graph} {show} {publish} (the farm's id of the publish) {job} {user} {description}, each shell-quoted:
