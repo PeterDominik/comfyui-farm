@@ -45,7 +45,9 @@ the rows go to more than one entity, only templates published on the project or 
 every row can reach; a shot that has a template of that name of its own gets its own, since the nearest of a name
 wins (decision 0318). When every row goes to one entity, as a table of Variations does and as *Publish all of them
 to one* makes them, all of that entity's templates are offered. Where none is on the project or the facility, the
-step and variant are typed, and the manager refuses the rows whose own shot doesn't have that template.
+step and variant are typed. Whether a row's own shot has that template is asked of the pipeline when its job is
+done and about to be published (decision 0318): a job whose shot doesn't have it is not published, and its
+publish says why in the Queue.
 
 **What the fields ask is kept with the table**, in the browser, as the rest of the block is: after a reload the
 outputs left out, the names and the template are as they were, and the tick is still set.
@@ -67,7 +69,8 @@ asks may have changed.
 - A batch in a show of the graph's publishes what the artist ticked, under the names given, and one template
   follows every job, without the API.
 - One set of options for the whole batch: they are the project's or the facility's template's. A shot whose own
-  template of that name has other options is refused by the manager's check, which says so on its row.
+  template of that name has other options is refused when its job is published, not on its row: the publish
+  fails with why, and nothing of that job is published.
 - `start` and `step-N` are written as numbers from each row's own entity by the manager (decision 0318), so one
   setting gives each shot its own frames.
 - A batch of several shots can't pick a template that only one of its shots has, except by typing it.
