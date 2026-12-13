@@ -3113,6 +3113,12 @@ in `config.yaml`.
       is done and the USD is there, the job joins the queue. When the graph fails, can't be dispatched or
       says nothing in time, or says it is done and the USD isn't there, the job fails, saying why: it can't
       run without it. *Run again* holds the new job the same way if the USD still isn't there.
+    - With it on, an `.abc` typed as a path, for an input that reads USD, is made one USD the same way
+      (decision 0309): `ai_preprocess/<name>.usdc` beside it, with the pipeline of the show whose folder it
+      is in (a file in no show's folder is refused). A typed file may be exported again over the same name,
+      so its USD carries the Alembic's time and is made again once the Alembic changes; the form says
+      before submitting whether Tractor makes it or the job reads one made before. An Alembic a frame is
+      still refused.
     - **`convert.prep.hold: false`** (decision 0306): the job is never held. Tractor's own start takes
       minutes (over five on the first real runs), which holding adds to every job. The job is queued as any
       other, and its graph is dispatched only if no machine has taken it `convert.prep.after_seconds` (60)
@@ -4022,7 +4028,8 @@ params:
 - **Checked when the job is planned**, before it is queued: the extension, that the file is there
   as the farm's machines see it, a per-frame cache's frames, and its size against `max_gb` when
   the input has one. Alembic, .bgeo and scene files are refused with what to do: export USD. The
-  farm reads neither (decision 0263).
+  farm reads neither (decision 0263). With `convert.prep.alembic` on, one `.abc` typed for an input that
+  reads USD is made one USD by the prep graph instead (decision 0309, below).
 - **Which input names the outputs.** With an image input, that one does, as always. With none,
   a file input does, and its path says the job's show and shot as an image's would: the one
   marked `primary: true` (it must be `required`), or the only one when it is required. A
