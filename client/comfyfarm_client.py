@@ -396,10 +396,27 @@ def events(job_id: str) -> list:
     return _request("GET", f"/api/v1/jobs/{urllib.parse.quote(job_id)}/events")["events"]
 
 
+def published_text(item: dict) -> str:
+    """One output of a publish the farm's own publish graph made, or was asked to make (decision 0311):
+    'render.ai ai.main.flux v3 (120 files)'."""
+    version = f" v{item['version']}" if item.get("version") is not None else ""
+    count, what = (item["files"], "file") if item.get("files") else (item.get("frames"), "frame")
+    return f"{item.get('type')} {item.get('name')}{version}" + (f" ({count} {what}{'' if count == 1 else 's'})"
+                                                                 if count else "")
+
+
+def published_items(p: dict) -> list[dict]:
+    """What a publish by the farm's graph became, each output; before it is over, what it was asked to make."""
+    return list(p.get("published") or p.get("asked") or []) if p.get("road") == "graph" else []
+
+
 def describe_publish(p: dict) -> str:
-    s = f"publish {p.get('state')}: {p.get('show')} {p.get('shot')} {p.get('step')} with {p.get('template')}.nk"
+    how = "through the farm's publish graph" if p.get("road") == "graph" else f"with {p.get('template')}.nk"
+    s = f"publish {p.get('state')}: {p.get('show')} {p.get('shot')} {p.get('step')} {how}"
     if p.get("tractor_id"):
         s += f", Tractor job {p['tractor_id']}"
+    for item in published_items(p):
+        s += f"\n    {published_text(item)}" + (f"\n        {item['path']}" if item.get("path") else "")
     if p.get("title"):
         s += f"\n    {p['title']}"
     if p.get("error"):

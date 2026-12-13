@@ -124,7 +124,11 @@ CREATE TABLE IF NOT EXISTS publishes (
     command TEXT,
     output TEXT,                -- dispatchGraph's
     tractor_id TEXT, title TEXT, error TEXT, notes TEXT,
-    finished_at REAL
+    finished_at REAL,
+    road TEXT,                  -- "graph": the farm's own publish graph (0311); NULL: the Nuke template
+    work TEXT,                  -- what the graph is asked to publish, as JSON (0311)
+    published TEXT,             -- what each output became, as the graph said it, as JSON (0311)
+    dispatched_at REAL
 );
 CREATE INDEX IF NOT EXISTS publishes_job ON publishes(job_id, created_at);
 CREATE TABLE IF NOT EXISTS preps (            -- a job's inputs converted on Tractor before a GPU takes it (0304)
@@ -298,6 +302,11 @@ class JobStore:
                 self._db.execute("ALTER TABLE preps ADD COLUMN files TEXT")
             if "kind" not in {r[1] for r in self._db.execute("PRAGMA table_info(publishes)")}:   # 0242
                 self._db.execute("ALTER TABLE publishes ADD COLUMN kind TEXT")
+            publishes = {r[1] for r in self._db.execute("PRAGMA table_info(publishes)")}
+            for column, kind in (("road", "TEXT"), ("work", "TEXT"), ("published", "TEXT"),
+                                 ("dispatched_at", "REAL")):                               # 0311
+                if column not in publishes:
+                    self._db.execute(f"ALTER TABLE publishes ADD COLUMN {column} {kind}")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
                 self._db.execute("ALTER TABLE rollouts ADD COLUMN gate TEXT")
             self._db.execute("CREATE INDEX IF NOT EXISTS jobs_output_key ON jobs(output_key)")
@@ -1012,26 +1021,54 @@ class JobStore:
                              (r["id"], r["state"], r.get("started_at"), now(), json.dumps(rest)))
 
     # ---------------------------------------------------------------- publishes
-    @staticmethod
-    def _publish_row(row) -> dict:
+    _PUBLISH_JSON = ("work", "published")        # kept as JSON, None when not said (0311)
+
+    @classmethod
+    def _publish_row(cls, row) -> dict:
         d = dict(row)
         d["notes"] = json.loads(d["notes"]) if d.get("notes") else []
+        for key in cls._PUBLISH_JSON:
+            d[key] = json.loads(d[key]) if d.get(key) else None
         return d
 
+    @classmethod
+    def _publish_fields(cls, fields: dict) -> dict:
+        fields = dict(fields)
+        if "notes" in fields:
+            fields["notes"] = json.dumps(fields["notes"] or [])
+        for key in cls._PUBLISH_JSON:
+            if key in fields:
+                fields[key] = json.dumps(fields[key]) if fields[key] is not None else None
+        return fields
+
     def insert_publish(self, rec: dict) -> dict:
-        rec = dict(rec, notes=json.dumps(rec.get("notes") or []))
+        rec = self._publish_fields(dict(rec, notes=rec.get("notes") or []))
         with self._lock:
             self._db.execute(f"INSERT INTO publishes ({','.join(rec)}) VALUES ({','.join('?' * len(rec))})",
                              tuple(rec.values()))
         return self.publish(rec["id"])
 
-    def update_publish(self, pid: str, **fields) -> dict:
-        if "notes" in fields:
-            fields["notes"] = json.dumps(fields["notes"] or [])
+    def update_publish(self, pid: str, only_from: tuple[str, ...] | None = None, **fields) -> dict | None:
+        """The publish with these fields changed. `only_from`: only while it is in one of these states, else None
+        and nothing changes (the graph's word against a publish that timed out meanwhile, decision 0311)."""
+        fields = self._publish_fields(fields)
+        where, args = "id=?", [*fields.values(), pid]
+        if only_from:
+            where += f" AND state IN ({','.join('?' * len(only_from))})"
+            args += list(only_from)
         with self._lock:
-            self._db.execute(f"UPDATE publishes SET {', '.join(f'{k}=?' for k in fields)} WHERE id=?",
-                             (*fields.values(), pid))
+            done = self._db.execute(f"UPDATE publishes SET {', '.join(f'{k}=?' for k in fields)} WHERE {where}",
+                                    tuple(args))
+            if only_from and not done.rowcount:
+                return None
         return self.publish(pid)
+
+    def publishes_open(self) -> list[dict]:
+        """The publishes of the farm's own publish graph that aren't over (0311): queued, being dispatched, sent
+        and not answered yet, or being published. The oldest first."""
+        return [self._publish_row(r) for r in
+                self._q("SELECT * FROM publishes WHERE road='graph' AND state IN ('queued','dispatching',"
+                        "'dispatched','publishing') ORDER BY created_at")]
 
     def publish(self, pid: str) -> dict | None:
         rows = self._q("SELECT * FROM publishes WHERE id=?", (pid,))

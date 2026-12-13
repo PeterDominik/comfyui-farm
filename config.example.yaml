@@ -329,6 +329,25 @@ publish:
   # A placeholder on an input of a job from the Nuke panel or the dashboard (README: Placeholders at
   # submit; decision 0295): looked up as the job is planned, with the farm's resolver run in the
   # pipeline's rez environment, in the same kind of clean login shell. Off until on.
+  # The farm's own publish graph (README: The farm's own publish graph; decisions 0310, 0311): in the shows and for
+  # the workflows named here, a job's frames are published as they are, a pipeline publish of their own with a Nuke
+  # workfile that recreates the job, by graphs/comfyfarm_publish on Tractor. Elsewhere the Nuke template publishes
+  # as above. Off until on.
+  graph:
+    enabled: false
+    shows: []                # empty: every show. Start with [rnd]
+    workflows: []            # empty: every workflow that publishes
+    dry_run: true            # every publish by the graph is checked on a blade and publishes nothing: start with this
+    path: /rdo/bank/comfy_farm/graphs/comfyfarm_publish/comfyfarm_publish    # the graph's copy in the bank, without .json
+    flow: render.ai          # what an image or a sequence is published as
+    filename_template: render
+    variant: main            # {step}.{variant}.{name}: the step is the publish's own
+    name: "{tag}"            # the workflow's tag
+    workfile: true           # the Nuke script that recreates the job, published and linked to the frames
+    wait_minutes: 120        # a graph that hasn't said how it went by then: the publish is failed, saying so
+    timeout: 300             # seconds dispatchGraph may take
+    # {graph} {show} {publish} (the farm's id of the publish) {job} {user} {description}, each shell-quoted:
+    # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/rodeo/setup/rdo_rez_launcher/current/rdo_rez_launcher.bash -a graph -c dispatchGraph {graph} --publish {publish} --description {description} --owner {user}"
   lookup:
     enabled: false
     # {tool} (comfyfarm/publish/resolver.py) {reference} {kind} {on} {show}, each shell-quoted:

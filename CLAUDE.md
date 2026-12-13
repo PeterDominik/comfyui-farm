@@ -44,9 +44,9 @@ python -m comfyfarm standalone                                   # manager and a
 | `comfyfarm/adapters/` | the farm's own converters between what a job leaves and the files a studio reads, run in the `geo` runner environment: `__init__.py` is the farm's half (is the environment built here, run a script in it), each other file a script of that environment (`geometry_out.py`: arrays to USD, PLY, OBJ and a camera's Nuke script; `geometry_in.py`: USD, OBJ, PLY and GLB to arrays, for a process) |
 | `comfyfarm/comfyenv/` | the farm's ComfyUI environment: spec, compare, sync |
 | `comfyfarm/envs/`, `environments/` | runner environments: uv projects in the repo, locked; published to the bank as releases; built and checked on each machine (`comfyfarm env`) |
-| `comfyfarm/publish/`, `comfyfarm/shotgrid/` | publishing through Daiquiri and Tractor; ShotGrid; `publish/resolver.py`, a placeholder's lookup, which the graphs run a copy of |
+| `comfyfarm/publish/`, `comfyfarm/shotgrid/` | publishing through Daiquiri and Tractor; ShotGrid; `publish/resolver.py`, a placeholder's lookup, which the graphs run a copy of; `publish/work.py` and `workfile.py`, what the farm's own publish graph is asked to publish and the Nuke script that recreates a job (decision 0311) |
 | `client/` | the shared client and the panel; `nuke/` and `houdini/` adapt it to each DCC |
-| `graphs/` | the farm's own rdo_graph_core graphs, copied to the bank folder: `comfyfarm_houdini` (Houdini's dispatch node), `comfyfarm_trigger` (Daiquiri's) and `comfyfarm_prep` (the manager's, decision 0305), each with a `build.py` that writes its json. The repo is the source: the graphs that run are always copies of these folders in the bank folder, never edited there. What graphs are, how to use and build them: `docs/rodeo-graphs-llm-guide.md` |
+| `graphs/` | the farm's own rdo_graph_core graphs, copied to the bank folder: `comfyfarm_houdini` (Houdini's dispatch node), `comfyfarm_trigger` (Daiquiri's), `comfyfarm_prep` (the manager's, decision 0305) and `comfyfarm_publish` (the manager's, decision 0311: a job's outputs published through the pipeline's publish manager), each with a `build.py` that writes its json. The repo is the source: the graphs that run are always copies of these folders in the bank folder, never edited there. What graphs are, how to use and build them: `docs/rodeo-graphs-llm-guide.md` |
 | `workflows/` | one folder per definition: `process.yaml` (or the older `manifest.yaml`) and the ComfyUI graph, or a process's code; `tasks.yaml`, the menus' tasks |
 | `deploy/` | per-machine install, start-up and update scripts |
 
@@ -76,6 +76,10 @@ decision record first.
   which its `build.py` writes (decision 0305), and the resolver from its copy, `resources/comfyfarm_resolver.py`
   (decision 0307). A change to a module of `fileio` that the copy holds, or to the resolver, needs
   `python graphs/comfyfarm_prep/build.py` in the same pull request (and the resolver the other graphs' `build.py`).
+- `graphs/comfyfarm_publish/resources/comfyfarm_publish.py` is standard library only and parses as Python 2.7, with no
+  copy of the farm's code beside it: the manager works out what to publish (`comfyfarm/publish/work.py`) and the script
+  asks for it. Every call to the pipeline is in its class `Pipeline`. Its `VERSION` is `work.py`'s: change both
+  together (decision 0311).
 - `catalog.py` imports neither the manager, the agent, a runner nor the web stack:
   `definitions.py` checks every definition's place in the menus against it.
 - `comfyfarm --help` works without the web stack.

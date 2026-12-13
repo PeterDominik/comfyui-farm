@@ -729,6 +729,37 @@ class PanelLogic(unittest.TestCase):
         self.assertIn("output:\n#ID: 6505856.", log)
         self.assertEqual(PM.publish_log_text([]), "Not published yet.")
 
+    def test_a_publish_by_the_farms_graph_says_what_it_published(self):
+        """Decision 0311: no template, two more states, and each output's type, name and version."""
+        PM = self.panel.PanelModel
+        asked = [{"output": "frames", "type": "render.ai", "name": "ai.main.alpha", "frames": 84}]
+        going = {"state": "publishing", "road": "graph", "tractor_id": "77", "show": "rnd", "shot": "abc_0010",
+                 "step": "ai", "template": None, "asked": asked, "published": None}
+        text, color, tip = PM.publish_cell({"status": "done", "publish": going})
+        self.assertEqual((text, color), ("publishing…", "#ecc98a"))
+        self.assertIn("rnd · abc_0010 · ai through the farm's publish graph", tip)
+        self.assertIn("render.ai ai.main.alpha (84 frames)", tip)
+        self.assertNotIn(" with ", tip)
+        made = [{"output": "workfile", "type": "workfile", "name": "ai.nuke.alpha", "version": 2, "files": 1,
+                 "path": "/p/workfile/v2"},
+                {"output": "frames", "type": "render.ai", "name": "ai.main.alpha", "version": 3, "files": 84,
+                 "path": "/p/render.ai/v3"}]
+        done = dict(going, state="published", published=made)
+        text, color, tip = PM.publish_cell({"status": "done", "publish": done})
+        self.assertEqual((text, color), ("published v3", "#93d6a6"))
+        self.assertIn("workfile ai.nuke.alpha v2 (1 file)\nrender.ai ai.main.alpha v3 (84 files)", tip)
+        log = PM.publish_log_text([dict(done, created_at=0, frames="1001-1084")])
+        self.assertIn("to rnd · abc_0010 · ai through the farm's publish graph, frames 1001-1084", log)
+        self.assertIn("published: render.ai ai.main.alpha v3 (84 files)  /p/render.ai/v3", log)
+        said = self.panel.farm.describe_publish(done)
+        self.assertEqual(said.splitlines()[0],
+                         "publish published: rnd abc_0010 ai through the farm's publish graph, Tractor job 77")
+        self.assertIn("    render.ai ai.main.alpha v3 (84 files)\n        /p/render.ai/v3", said)
+        # the template's road reads as it did
+        self.assertEqual(self.panel.farm.describe_publish({"state": "dispatched", "show": "s", "shot": "t",
+                                                           "step": "lay", "template": "default"}),
+                         "publish dispatched: s t lay with default.nk")
+
     def test_shotgrid_lists(self):
         PM = self.panel.PanelModel
         asked = []

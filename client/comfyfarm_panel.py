@@ -57,7 +57,9 @@ KIND_LABELS = {"asset": "Asset", "sequence": "Sequence", "shot": "Shot"}
 KIND_COLORS = {"asset": "#F2A33A", "sequence": "#B48CF0", "shot": "#6FCF8F"}
 PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("dispatching…", "#ecc98a"),
                   "dispatched": ("sent to Tractor", "#93d6a6"), "dry_run": ("dry run passed", "#93d6a6"),
-                  "failed": ("publish failed", "#f0a59c")}
+                  "failed": ("publish failed", "#f0a59c"),
+                  # the farm's own publish graph (decision 0311): its task is publishing, then what it published
+                  "publishing": ("publishing…", "#ecc98a"), "published": ("published", "#93d6a6")}
 # The workflow picker's pictures (decisions 0226, 0253): the search's list, and the picked workflow's.
 HIT_THUMB, PICKED_THUMB = (64, 40), (160, 100)
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
@@ -491,10 +493,15 @@ class PanelModel:
                     f"Publishes to {where} with {PanelModel.template_label(ask.get('template'))} when it's done")
         label, color = PUBLISH_STATES.get(p.get("state"), (p.get("state") or "", "#a3a9b0"))
         text = f"Tractor {p['tractor_id']}" if p.get("state") == "dispatched" and p.get("tractor_id") else label
+        made = farm.published_items(p)                      # a publish by the farm's graph: each output's name
+        versions = [f"v{x['version']}" for x in made if x.get("output") != "workfile" and x.get("version") is not None]
+        if p.get("state") == "published" and versions:
+            text = f"published {', '.join(versions)}"
         tip = [label + (f": Tractor job {p['tractor_id']}" if p.get("tractor_id") else ""), p.get("title") or "",
                " · ".join(x for x in (p.get("show"), p.get("shot"), p.get("step")) if x)
-               + (f" with {PanelModel.template_label(p['template'])}" if p.get("template") else ""),
-               p.get("error") or "", *(p.get("notes") or [])]
+               + (f" with {PanelModel.template_label(p['template'])}" if p.get("template") else "")
+               + (" through the farm's publish graph" if p.get("road") == "graph" else ""),
+               *(farm.published_text(x) for x in made), p.get("error") or "", *(p.get("notes") or [])]
         return text, color, "\n".join(t for t in tip if t)
 
     @staticmethod
@@ -509,7 +516,12 @@ class PanelModel:
                      f"{label}{'  Tractor job ' + str(p['tractor_id']) if p.get('tractor_id') else ''}"
                      f"{'  by ' + p['user'] if p.get('user') else ''}",
                      f"to {' · '.join(x for x in (p.get('show'), p.get('shot'), p.get('step')) if x)} "
-                     f"with {PanelModel.template_label(p.get('template'))}, frames {p.get('frames') or 'forceInput'}"]
+                     + ("through the farm's publish graph" if p.get("road") == "graph"
+                        else f"with {PanelModel.template_label(p.get('template'))}")
+                     + f", frames {p.get('frames') or 'forceInput'}"]
+            for item in p.get("published") or []:
+                lines.append(f"published: {farm.published_text(item)}"
+                             + (f"  {item['path']}" if item.get("path") else ""))
             for key, title in (("title", "job"), ("description", "description"), ("error", "error"),
                                ("workfile", "script"), ("command", "command")):
                 if p.get(key):

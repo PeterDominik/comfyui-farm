@@ -28,7 +28,8 @@ log = logging.getLogger("comfyfarm")
 __all__ = ["Sweeper", "sweep", "text", "PROVENANCE_VERSION"]
 
 PROVENANCE_VERSION = 1                      # the provenance files the sweeper reads (agent/provenance.py)
-ON_ITS_WAY = ("queued", "dispatching")      # a publish not sent yet: its files are needed
+# A publish not sent yet, or one the farm's publish graph is copying the files of (0311): its files are needed
+ON_ITS_WAY = ("queued", "dispatching", "publishing")
 RESTARTS = ("dispatched",)                  # a publish sent to Tractor restarts the clock
 DAY = 86400.0
 REPORT_NAME = re.compile(r"^\d{4}-\d\d-\d\d(?:T\d\d\d\d\d\d)?\.json$")

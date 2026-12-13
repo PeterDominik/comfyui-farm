@@ -424,6 +424,45 @@ class LookupConfig(BaseModel):
     workers: int = 4                            # lookups at once
 
 
+class PublishGraphConfig(BaseModel):
+    """The farm's own publish graph (comfyfarm.publish.work, decisions 0310 and 0311): each output of a job is
+    published as it is, a pipeline publish of its own registered in ShotGrid, by graphs/comfyfarm_publish on Tractor,
+    in place of the Nuke template's precomp. Off until enabled, and then only for the shows and workflows named
+    here: every other publish goes through the Nuke template as before."""
+    enabled: bool = False
+    shows: list[str] = Field(default_factory=list)          # empty: every show
+    workflows: list[str] = Field(default_factory=list)      # empty: every workflow that publishes
+    # true: every publish by the graph is a dry run. The graph runs on a blade, checks each file, builds the
+    # pipeline's context and prepares and validates every publish under its real name, and publishes nothing. A
+    # publish that fails for real leaves a void entry in ShotGrid and uses up a version number, so a show's first
+    # publishes are dry runs until this is set false.
+    dry_run: bool = True
+    # graphs/comfyfarm_publish, copied to the bank folder as the other graphs: its path, without .json
+    path: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_publish/comfyfarm_publish"
+    # A clean login shell: the pipeline's environment, not the farm's. {home} {user}
+    shell: list[str] = Field(default_factory=lambda: ["env", "-i", "HOME={home}", "USER={user}", "LOGNAME={user}",
+                                                      "/bin/bash", "-lc"])
+    # {graph} {show} {publish} (the farm's id of the publish) {job} {user} {description}, each shell-quoted. The
+    # graph asks the farm what to publish (GET /api/v1/publishes/{publish}/work) and says what it became.
+    # --owner {user}: the Tractor job, and so the publish, is the artist's who asked for it.
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_LAUNCHER}/rdo_rez_launcher.bash -a graph "
+                    f"-c dispatchGraph {{graph}} --publish {{publish}} --description {{description}} --owner {{user}}")
+    job_id_pattern: str = r"#ID:\s*(\d+)"    # the Tractor job in dispatchGraph's output
+    timeout: float = 300.0              # seconds dispatchGraph may take
+    # A publish whose graph hasn't said how it went after this long is failed, saying so: a graph that died, or a
+    # Tractor queue that is full, never leaves a publish "sent to Tractor" for ever.
+    wait_minutes: float = Field(120.0, gt=0)
+    # What an image or a sequence is published as (decision 0310): the flow, its filename template, and the
+    # tokens a workflow or the artist doesn't give ({tag}: the workflow's tag; the step is the publish's own).
+    flow: str = "render.ai"
+    filename_template: str = "render"
+    variant: str = "main"
+    name: str = "{tag}"
+    part: str = "main"                  # for a flow that has one (render)
+    # The Nuke script that recreates the job, published as a workfile and linked to the output (decision 0310).
+    workfile: bool = True
+
+
 class PublishConfig(BaseModel):
     """Publishing jobs through Daiquiri's update_and_render_nuke (comfyfarm.publish). Off
     until enabled; with dry_run, every publish is a dispatchGraph --dry-run (Daiquiri
@@ -467,6 +506,8 @@ class PublishConfig(BaseModel):
     workers: int = 2                    # publishes dispatched at once
     # A placeholder on an input, looked up at submit (README: Placeholders at submit).
     lookup: LookupConfig = Field(default_factory=LookupConfig)
+    # The farm's own publish graph: each output published as it is (README: The farm's publish graph).
+    graph: PublishGraphConfig = Field(default_factory=PublishGraphConfig)
 
 
 class MenuSyncConfig(BaseModel):

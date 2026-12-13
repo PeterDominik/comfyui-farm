@@ -21,7 +21,7 @@ statement decides what you do next, re-check it with the commands in "Commands y
 | Run or dry-run an existing graph | 5, 6, 12 |
 | Have ShotGrid or Houdini start one | 7 |
 | Write a new graph | 8, 9, 10, then 13 (pitfalls) |
-| Change `comfyfarm_trigger`, `comfyfarm_houdini` or `comfyfarm_prep` | 11 |
+| Change `comfyfarm_trigger`, `comfyfarm_houdini`, `comfyfarm_prep` or `comfyfarm_publish` | 11 |
 | Find a node for a job | Appendix A |
 
 ## 1. Rules before you touch anything
@@ -484,7 +484,30 @@ does, and calls its `flatten`, which runs the pipeline's `usdcat --flatten` in a
 `ai_preprocess/` beside the Alembic. An item with `stamped` (an `.abc` typed as a path, decision 0309) gives the
 USD the Alembic's time and makes it again once they differ. A lane with no frames to convert runs no lane process.
 
-### 11.4 The studio's graphs, to learn from
+### 11.4 `comfyfarm_publish` (the farm's manager -> the pipeline's publish)
+
+`graphs/comfyfarm_publish/` (decisions 0310 and 0311) is the smallest: one parameter, `publish` (the farm's id of a
+publish, required), wired straight into one `PythonProcess`. One task on purpose: a job's outputs are published in
+an order, and the farm lets one task publish, once. The farm's manager dispatches it when an artist asks for a job
+to be published in a show `publish.graph` names:
+
+```
+dispatchGraph /rdo/bank/comfy_farm/graphs/comfyfarm_publish/comfyfarm_publish --publish <id> --description .. --owner <artist>
+```
+
+`resources/comfyfarm_publish.py` runs in the job's own process (Python 2.7 or 3, the standard library only, no copy
+of the farm's code). It asks the farm what to publish (`GET /api/v1/publishes/<id>/work`), checks that every frame
+is there, builds the pipeline's context itself (`rdo_context.Shot`, `Asset` or `Sequence`: the graph is given no
+`--entities`), prepares and validates the workfile and each output with the pipeline's publish manager, tells the
+farm it is about to publish (`POST {"stage": "publishing"}`, refused for a second task), publishes, and tells the
+farm what each output became (`POST` to the same address). A dry run stops after the validation.
+
+Every call to the pipeline is in the script's class `Pipeline`, as `docs/rodeo-publish-pipeline.md` describes that
+API: a change in it is a change there, and `tests/test_publish_graph.py` holds the stand-in the script is tested
+against. `VERSION` in the script and in `comfyfarm/publish/work.py` are the same number: change both when the
+shape of `work` changes, and copy the folder to the bank with the manager's update.
+
+### 11.5 The studio's graphs, to learn from
 
 Read the README of `create_daily` and `update_and_render_nuke` under
 `/software/rez/packages/rdo_graphs/<version>/graphs/global/`. `create_daily` has about 50 nodes: eight small
