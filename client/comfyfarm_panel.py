@@ -21,8 +21,16 @@ or RDO_CURRENT_ASSET), the step as the session's RDO_CURRENT_STEP; all can be ch
 to takes an asset, a sequence or a shot (decision 0242): three filter buttons and one field
 whose list is the show's, from ShotGrid through the farm (↻ reloads).
 
+Where the farm's own publish graph publishes (a show publish.graph names), the fields are the
+dashboard's (decisions 0321, 0326): no Nuke template, the job's outputs each with a tick and its
+name, and a second tick, Dispatch template, off and greyed until Publish when done is set: a
+template the pipeline has published for the shot or asset, dispatched on Tractor after the
+publish as a row of Batchquiri is. A job the graph has published gets Dispatch template… in the
+Queue. The rules are comfyfarm_publish.py's, which a test holds to the dashboard's own.
+
 Layout of this file:
   PanelModel      everything the panel does, without Qt or a DCC (unit-tested)
+  OutputsTable, DispatchFields, PublishFields   a publish's fields (their rules: comfyfarm_publish.py)
   load_host       the DCC's adapter: client/nuke/comfyfarm_nuke.py, client/houdini/comfyfarm_houdini.py
   ComfyFarmPanel  the Qt widget (PySide6 in Nuke 16 and Houdini 20.5+, PySide2 before)
 
@@ -40,6 +48,7 @@ import time
 
 import comfyfarm_client as farm   # beside this file in client/
 import comfyfarm_inputs as CI     # an input: A path or A placeholder (decision 0297)
+import comfyfarm_publish as CP    # what follows a job: its outputs' publish and Dispatch template (decision 0326)
 
 STATUS_COLORS = {"preparing": "#ecc98a", "queued": "#cdbdf0", "dispatched": "#b8c6d8", "running": "#9fcdf2",
                  "postprocessing": "#9fcdf2", "done": "#93d6a6", "failed": "#f0a59c", "cancelled": "#a3a9b0"}
@@ -60,6 +69,10 @@ PUBLISH_STATES = {"queued": ("publish queued", "#a3a9b0"), "dispatching": ("disp
                   "failed": ("publish failed", "#f0a59c"),
                   # the farm's own publish graph (decision 0311): its task is publishing, then what it published
                   "publishing": ("publishing…", "#ecc98a"), "published": ("published", "#93d6a6")}
+# Dispatch template (decision 0317): the published template dispatched once the publish is published.
+DISPATCH_STATES = {"asked": "dispatch template once it is published", "queued": "template queued",
+                   "dispatching": "template: dispatching to Tractor…", "dispatched": "template sent to Tractor",
+                   "dry_run": "template: dry run, nothing sent to Tractor", "failed": "no template dispatched"}
 # The workflow picker's pictures (decisions 0226, 0253): the search's list, and the picked workflow's.
 HIT_THUMB, PICKED_THUMB = (64, 40), (160, 100)
 SG_KEEP = 300.0     # seconds the panel keeps ShotGrid lists (the farm caches them too; ↻ reloads)
@@ -131,6 +144,7 @@ class PanelModel:
         self._sg_projects: tuple[float, dict] | None = None
         self._sg_entities: dict[str, tuple[float, dict]] = {}
         self._published: dict[tuple, dict] = {}       # a placeholder's menus, kept for the session (↻ asks again)
+        self._templates: dict[tuple, dict] = {}       # an entity's published templates, the same (decision 0318)
 
     # ------------------------------------------------------------ workflows / form
     def load_workflows(self) -> list[dict]:
@@ -470,13 +484,82 @@ class PanelModel:
         kind = str(values.get("kind") or "").strip().lower()
         out["kind"] = kind if out["shot"] and kind in KINDS else None
         out["dry_run"] = bool(values.get("dry_run"))
+        if values.get("road") == "graph":
+            # The farm's own graph publishes there (decision 0326): no Nuke template, and what the form asks of the
+            # outputs and of the template dispatched after, each only when it says something.
+            out["template"] = None
+            for key in ("outputs", "dispatch_template"):
+                if values.get(key):
+                    out[key] = values[key]
         return out
 
     def publish(self, job_id: str, values: dict) -> dict:
         """Publish a finished job: the publish record, queued (the Queue follows it)."""
         r = self.publish_request(values)
+        more = {k: r[k] for k in ("outputs", "dispatch_template") if r.get(k)}
         return self.client.publish(job_id, step=r["step"], show=r["show"], shot=r["shot"], template=r["template"],
-                                   description=r["description"], dry_run=r["dry_run"], kind=r["kind"])
+                                   description=r["description"], dry_run=r["dry_run"], kind=r["kind"], **more)
+
+    def dispatch_templates(self, show: str, shot: str, kind: str | None = None, named: dict | None = None,
+                           refresh: bool = False) -> dict:
+        """What Dispatch template can offer for an entity (decision 0318), kept for the session: the templates
+        the pipeline has published for it, its frame range, and with `named` ({graph, step, variant}) that
+        template's own options. {"ok": False, "why"} when the farm can't say; an answer that isn't one is not
+        kept, so the next look asks again."""
+        named = {k: (named or {}).get(k) or None for k in ("graph", "step", "variant")}
+        key = (show.strip().lower(), shot.strip(), kind or "", *named.values())
+        if refresh or key not in self._templates:
+            try:
+                data = self.client.dispatch_templates(show.strip(), shot.strip(), kind or None, refresh=refresh,
+                                                      **named)
+            except farm.FarmError as e:
+                return {"ok": False, "why": str(e)}
+            if not data.get("ok"):
+                return data
+            self._templates[key] = data
+        return self._templates[key]
+
+    @staticmethod
+    def dispatch_want(job: dict | None) -> dict:
+        """What a finished job's dialog starts its Dispatch template block on: what the job was asked to dispatch
+        when it was submitted, else the template its publish dispatched before."""
+        job = job or {}
+        asked = ((job.get("info") or {}).get("publish_request") or {}).get("dispatch_template")
+        if asked:
+            return dict(asked)
+        d = (job.get("publish") or {}).get("dispatch_template") or {}
+        return {k: d.get(k) for k in ("graph", "step", "variant")} if d.get("graph") else {}
+
+    def dispatch(self, publish_id: str, ask: dict) -> dict:
+        """Dispatch a published template for a publish that is published already: the publish record."""
+        return self.client.dispatch_template(publish_id, ask)
+
+    def can_dispatch(self, job: dict) -> bool:
+        """A finished job gets Dispatch template… once the farm's own graph has published it, where the farm
+        offers one for its workflow."""
+        p = job.get("publish") or {}
+        return bool(p.get("road") == "graph" and p.get("state") == "published" and p.get("id")
+                    and ((self.workflow(job.get("workflow")) or {}).get("publish") or {}).get("dispatch"))
+
+    @staticmethod
+    def dispatch_name(asked: dict | None) -> str:
+        """A template as a line names it: Nuke comp/main."""
+        a = asked or {}
+        return f"{CP.APPS.get(a['graph'], a['graph'])} {a.get('step') or '?'}/{a.get('variant') or 'main'}" \
+            if a.get("graph") else ""
+
+    @staticmethod
+    def dispatch_line(p: dict) -> str:
+        """What became of a publish's template, in one line, or "": 'template sent to Tractor: Nuke comp/main ·
+        Tractor job 1234'. One that waits on a publish that will never be published isn't said."""
+        d = p.get("dispatch_template")
+        if not d or (d.get("state") == "asked"
+                     and p.get("state") not in ("queued", "dispatching", "dispatched", "publishing")):
+            return ""
+        name = PanelModel.dispatch_name(d.get("asked") or d)     # a job's list carries the three beside the state
+        return (DISPATCH_STATES.get(d.get("state"), d.get("state") or "") + (f": {name}" if name else "")
+                + (f" · Tractor job {d['tractor_id']}" if d.get("tractor_id") else "")
+                + (f" · {d['error']}" if d.get("error") else ""))
 
     def publishes(self, job_id: str) -> list:
         return self.client.publishes(job_id)
@@ -501,7 +584,8 @@ class PanelModel:
                " · ".join(x for x in (p.get("show"), p.get("shot"), p.get("step")) if x)
                + (f" with {PanelModel.template_label(p['template'])}" if p.get("template") else "")
                + (" through the farm's publish graph" if p.get("road") == "graph" else ""),
-               *(farm.published_text(x) for x in made), p.get("error") or "", *(p.get("notes") or [])]
+               *(farm.published_text(x) for x in made), p.get("error") or "", *(p.get("notes") or []),
+               PanelModel.dispatch_line(p)]
         return text, color, "\n".join(t for t in tip if t)
 
     @staticmethod
@@ -529,6 +613,13 @@ class PanelModel:
             lines += [f"note: {n}" for n in p.get("notes") or []]
             if p.get("output"):
                 lines += ["output:", p["output"].rstrip()]
+            sent = p.get("dispatch_template") or {}
+            if PanelModel.dispatch_line(p):
+                lines += ["", PanelModel.dispatch_line(p) + (f"  by {sent['user']}" if sent.get("user") else "")]
+                lines += [f"its job: {sent['title']}"] if sent.get("title") else []
+                lines += [f"note: {n}" for n in sent.get("notes") or []]
+                lines += [f"its command: {sent['command']}"] if sent.get("command") else []
+                lines += ["its output:", sent["output"].rstrip()] if sent.get("output") else []
             blocks.append("\n".join(lines))
         return ("\n\n" + "-" * 60 + "\n\n").join(blocks)
 
@@ -873,16 +964,575 @@ if QtWidgets is not None:
         paint.end()
         return QtGui.QIcon(pix)
 
+    def _line(label, text: str = "", color: str = "#a3a9b0"):
+        """A line of help in a label: said in grey (or `color`), hidden when there is nothing to say."""
+        label.setText(f"<span style='color:{color}'>{html.escape(text)}</span>" if text else "")
+        label.setVisible(bool(text))
+        return label
+
+    def _help(text: str = "", color: str = "#a3a9b0"):
+        w = QtWidgets.QLabel()
+        w.setWordWrap(True)
+        return _line(w, text, color)
+
+    def _vbox(*widgets):
+        """Widgets one under another in a widget of their own, without margins: a field with its line of help."""
+        w = QtWidgets.QWidget()
+        col = QtWidgets.QVBoxLayout(w)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(2)
+        for x in widgets:
+            col.addWidget(x)
+        return w
+
+    def _mono(text: str = ""):
+        w = QtWidgets.QLabel(text)
+        w.setStyleSheet("font-family: monospace;")
+        w.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        return w
+
+    class OutputsTable(QtWidgets.QWidget):
+        """What the farm's own publish graph publishes of a job, each output a publish of its own (decisions 0311,
+        0312): a row an output, with its tick, the type it is published as and its name; Name… opens the name's
+        tokens. An output unticked is left out of the publish. The rules are comfyfarm_publish's, the dashboard's
+        own (decision 0326)."""
+
+        def __init__(self, options: dict, step, wrote: list | None = None, asked: dict | None = None, parent=None):
+            super().__init__(parent)
+            self.step = step                       # says the Step field's value now: part of every name
+            self.on_change = None                  # called when a tick moved: Dispatch template needs an output
+            g = options.get("graph") or {}
+            self.rows = CP.outputs_set(CP.outputs(options, wrote), asked)
+            self.names: dict[str, object] = {}
+            self.ticks: dict[str, object] = {}
+            self.edits: dict[str, dict] = {}
+            lay = QtWidgets.QVBoxLayout(self)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(3)
+            lay.addWidget(QtWidgets.QLabel("Outputs · each its own publish"))
+            grid = QtWidgets.QGridLayout()
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(12)
+            grid.setVerticalSpacing(2)
+            grid.setColumnStretch(2, 1)
+            for col, text in enumerate(("Output", "Publish type", "Publish name")):
+                grid.addWidget(_help(text), 0, col)
+            at = 1
+            for row in self.rows:
+                name = row["output"]
+                if row["why"]:                     # one the graph can't publish: said, with why
+                    grid.addWidget(QtWidgets.QLabel(row["what"]), at, 0)
+                    grid.addWidget(_help("not published"), at, 1)
+                    grid.addWidget(_help(row["why"]), at, 2, 1, 2)
+                    at += 1
+                    continue
+                tick = QtWidgets.QCheckBox(row["what"])
+                tick.setChecked(row["on"])
+                tick.setAccessibleName(f"Publish {row['what'].lower()}")
+                tick.toggled.connect(lambda on, n=name: self._ticked(n, on))
+                label = _mono()
+                self.ticks[name], self.names[name] = tick, label
+                grid.addWidget(tick, at, 0)
+                grid.addWidget(_mono(row["type"]), at, 1)
+                grid.addWidget(label, at, 2)
+                tokens = [k for k in row["tokens"] if k != "step"]
+                if tokens:
+                    btn = QtWidgets.QToolButton()
+                    btn.setText("Name…")
+                    btn.setCheckable(True)
+                    btn.setToolTip(f"The tokens of {row['what'].lower()}'s publish name")
+                    box = QtWidgets.QWidget()
+                    inner = QtWidgets.QVBoxLayout(box)
+                    inner.setContentsMargins(18, 0, 0, 4)
+                    toks = QtWidgets.QHBoxLayout()
+                    fields = {}
+                    for k in tokens:
+                        edit = QtWidgets.QLineEdit(str(row["own"].get(k, row["tokens"][k])))
+                        edit.setMaxLength(64)
+                        edit.setAccessibleName(f"{row['what']}: {k}")
+                        edit.textEdited.connect(lambda text, n=name, k=k: self._named(n, k, text))
+                        toks.addWidget(_mono(k))
+                        toks.addWidget(edit)
+                        fields[k] = edit
+                    toks.addStretch(1)
+                    inner.addLayout(toks)
+                    inner.addWidget(_help(f"{row['type']} is named "
+                                          + ".".join("{%s}" % k for k in row["tokens"])
+                                          + ". The step is the Step field above."))
+                    box.setVisible(False)
+                    btn.toggled.connect(lambda on, b=btn, x=box: (x.setVisible(on),
+                                                                  b.setText("Close" if on else "Name…")))
+                    grid.addWidget(btn, at, 3)
+                    grid.addWidget(box, at + 1, 0, 1, 4)
+                    self.edits[name] = fields
+                at += 2
+            if not self.rows:
+                grid.addWidget(_help("Nothing of this workflow is one the graph publishes."), at, 0, 1, 4)
+            lay.addLayout(grid)
+            frames = next((r for r in self.rows if r["output"] == "frames" and not r["why"]), None)
+            self.workfile_note = _help("With the frames goes a Nuke script that recreates this job (its inputs, prompt "
+                                       "and every setting), published as their workfile."
+                                       if frames and g.get("workfile") else "")
+            lay.addWidget(self.workfile_note)
+            lay.addWidget(_help("Each publish is linked in ShotGrid to the publishes among the job's inputs."
+                                if g.get("link_inputs") else ""))
+            self.why = _help()
+            lay.addWidget(self.why)
+            self.redraw()
+
+        def _row(self, name: str) -> dict:
+            return next(r for r in self.rows if r["output"] == name)
+
+        def _ticked(self, name: str, on: bool):
+            self._row(name)["on"] = on
+            self.names[name].setEnabled(on)
+            if name == "frames" and self.workfile_note.text():
+                self.workfile_note.setVisible(on)
+            self._say()
+            if self.on_change is not None:
+                self.on_change()
+
+        def _named(self, name: str, token: str, text: str):
+            row = self._row(name)
+            row["own"][token] = text
+            self.names[name].setText(CP.name(row["tokens"], self.step(), row["own"]))
+            self._say()
+
+        def redraw(self):
+            """The names as the Step field has them now."""
+            for name, label in self.names.items():
+                row = self._row(name)
+                label.setText(CP.name(row["tokens"], self.step(), row["own"]))
+                label.setEnabled(row["on"])
+            self._say()
+
+        def _say(self):
+            _line(self.why, self.problem(), "#e0a24a")
+
+        def problem(self) -> str:
+            return CP.outputs_problem(self.rows)
+
+    class DispatchFields(QtWidgets.QWidget):
+        """Dispatch template (decisions 0317, 0318): after the publish, a template the pipeline has published for
+        the shot or asset is dispatched on Tractor, as a row of Batchquiri is. Its fields are that row's: the graph,
+        the template's step and variant (menus of what the pipeline has published for the entity; typed where the
+        farm can't ask), the template's own options, a frame range and a description; behind More…, the latest
+        workfile, the Nuke graph's no daily and chunk size, the Houdini graph's render node.
+
+        The tick is off until an artist sets it, and greyed while there is no publish for the template to read.
+        What it holds and says is comfyfarm_publish.Dispatch, the dashboard's own rules (decision 0326)."""
+
+        LAST = "dispatch_last"      # the template this artist dispatched last, as the browser's comfyfarm.dispatch.last
+        TICK = ("after the publish, as Batchquiri does: a template published for Nuke or Houdini, on Tractor, which "
+                "reads what was just published and sends its own daily")
+
+        def __init__(self, panel, options: dict, entity, why=None, want: dict | None = None, only: bool = False,
+                     frames: str = "", parent=None):
+            super().__init__(parent)
+            self.panel, self.model = panel, panel.model
+            self.entity = entity                   # says {show, shot, kind} now: whose templates are offered
+            self.why = why or (lambda: "")         # says why the tick can't be set now, or ""
+            self.frames = frames                   # a finished job's frames, "1001-1084"
+            self.state = CP.Dispatch(options, want, self.last(), only=only)
+            self._open = False                     # the fields are shown: the tick is set and can be
+            self._drawing = False                  # the menus are being filled: not the artist's picks
+            self._seq = 0
+            self._asking: set = set()
+            self.opt_head = None
+            self.opt_labels: dict[str, object] = {}
+            want = want or {}
+            lay = QtWidgets.QVBoxLayout(self)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(3)
+            self.tick = QtWidgets.QCheckBox("Dispatch template")
+            self.tick.setChecked(self.state.on)
+            self.tick.setVisible(not only)
+            self.tick_help = _help()
+            self.tick_help.setVisible(not only)
+            lay.addWidget(self.tick)
+            lay.addWidget(self.tick_help)
+            self.box = QtWidgets.QWidget()
+            self.form = form = QtWidgets.QFormLayout(self.box)
+            form.setContentsMargins(0, 0, 0, 0)
+            self.graph_box = QtWidgets.QComboBox()
+            for k in self.state.graphs():
+                self.graph_box.addItem(CP.APPS.get(k, k), k)
+            self.graph_box.setAccessibleName("Graph")
+            self.step_box, self.variant_box = QtWidgets.QComboBox(), QtWidgets.QComboBox()
+            for box, name in ((self.step_box, "Step of the template"), (self.variant_box, "Variant")):
+                box.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
+                box.setMinimumContentsLength(18)
+                box.setAccessibleName(name)
+            self.reload_btn = QtWidgets.QToolButton()
+            self.reload_btn.setText("↻")
+            self.reload_btn.setToolTip("Ask the pipeline again (a template was just published)")
+            self.reload_btn.setAccessibleName("Ask the pipeline for the templates again")
+            self.var_help, self.note = _help(), _help()
+            self.opts = QtWidgets.QWidget()
+            self.opts_form = QtWidgets.QFormLayout(self.opts)
+            self.opts_form.setContentsMargins(0, 4, 0, 4)
+            self.range_box = QtWidgets.QComboBox()
+            self.range_box.setAccessibleName("Frame range")
+            self.range_help = _help()
+            self.numbers_edit = QtWidgets.QLineEdit(self.state.numbers)
+            self.numbers_edit.setPlaceholderText("1001-1010x3")
+            self.desc_edit = QtWidgets.QLineEdit(str(want.get("description") or ""))
+            self.desc_edit.setMaxLength(CP.DESCRIPTION_MAX)
+            self.desc_edit.setPlaceholderText("the publish's own description")
+            self.more_btn = QtWidgets.QToolButton()
+            self.more_box = QtWidgets.QWidget()
+            self.more_form = more = QtWidgets.QFormLayout(self.more_box)
+            more.setContentsMargins(0, 0, 0, 0)
+            self.latest_check = QtWidgets.QCheckBox("Latest workfile")
+            self.latest_check.setToolTip("Render the entity's latest published workfile of this step in place of the "
+                                         "template")
+            self.latest_check.setChecked(bool(want.get("latest_workfile")))
+            self.daily_check = QtWidgets.QCheckBox("No daily")
+            self.daily_check.setToolTip("Skip the Version the Nuke graph sends on its own")
+            self.daily_check.setChecked(bool(want.get("disable_daily")))
+            self.chunk_edit = QtWidgets.QLineEdit(str(want.get("chunk_size") or ""))
+            self.chunk_edit.setPlaceholderText("3")
+            self.chunk_edit.setToolTip("Frames a Tractor task; the graph's own when left empty")
+            self.node_edit = QtWidgets.QLineEdit(str(want.get("render_node") or ""))
+            self.node_edit.setPlaceholderText("the template's own")
+            self.node_edit.setToolTip("A ROP to render in place of the template's")
+            more.addRow(self.latest_check)
+            more.addRow(self.daily_check)
+            more.addRow("Chunk size", self.chunk_edit)
+            more.addRow("Render node", self.node_edit)
+            self.said = _help()
+            more_help = QtWidgets.QLabel("Batchquiri's other columns, at its defaults unless opened")
+            more_help.setStyleSheet("color: #a3a9b0;")
+            form.addRow("Graph", self.graph_box)
+            form.addRow("Step of the template", self.step_box)
+            variant = QtWidgets.QWidget()
+            row = QtWidgets.QHBoxLayout(variant)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(self.variant_box, 1)
+            row.addWidget(self.reload_btn)
+            form.addRow("Variant", _vbox(variant, self.var_help))
+            form.addRow(self.note)
+            form.addRow(self.opts)
+            form.addRow("Frame range", _vbox(self.range_box, self.range_help))
+            form.addRow("Frames", self.numbers_edit)
+            form.addRow("Description of the dispatch", self.desc_edit)
+            form.addRow(_hbox(self.more_btn, more_help))
+            form.addRow(self.more_box)
+            form.addRow(self.said)
+            self.box.setVisible(False)
+            lay.addWidget(self.box)
+            self.timer = QtCore.QTimer(self)       # the entity is being typed: asked once it stands
+            self.timer.setSingleShot(True)
+            self.timer.timeout.connect(lambda: self._load())
+            self.tick.toggled.connect(self._ticked)
+            self.graph_box.activated.connect(lambda i: self._pick(graph=self.graph_box.itemData(i)))
+            self.step_box.activated.connect(lambda i: self._pick(step=self.step_box.itemText(i)))
+            self.variant_box.activated.connect(lambda i: self._pick(variant=self.variant_box.itemData(i)))
+            self.step_box.editTextChanged.connect(lambda text: self._typed(step=text))
+            self.variant_box.editTextChanged.connect(lambda text: self._typed(variant=text))
+            self.reload_btn.clicked.connect(lambda *_: self._load(True))
+            self.range_box.activated.connect(self._range_picked)
+            self.numbers_edit.textEdited.connect(self._numbers_typed)
+            self.more_btn.clicked.connect(self._more)
+            for edit in (self.desc_edit, self.chunk_edit, self.node_edit):
+                edit.textEdited.connect(lambda *_: self._say())
+            for check in (self.latest_check, self.daily_check):
+                check.toggled.connect(lambda *_: self._say())
+            self._draw_range()
+            self._draw_more()
+            self.can()
+
+        # ---- what this artist dispatched last, kept between sessions
+        @classmethod
+        def last(cls) -> dict:
+            try:
+                kept = json.loads(str(QtCore.QSettings("ComfyFarm", "NukePanel").value(cls.LAST) or "{}"))
+            except Exception:  # noqa: BLE001  settings that can't be read: the first template offered
+                kept = {}
+            return kept if isinstance(kept, dict) else {}
+
+        @classmethod
+        def sent(cls, ask: dict | None):
+            """A dispatch was sent: the next form starts on its template."""
+            if not ask:
+                return
+            try:
+                QtCore.QSettings("ComfyFarm", "NukePanel").setValue(cls.LAST, json.dumps(CP.remember(cls.last(), ask)))
+            except Exception:  # noqa: BLE001  not kept: no harm
+                pass
+
+        # ---- the tick
+        def _ticked(self, on: bool):
+            self.state.on = bool(on)
+            self.can()
+
+        def can(self):
+            """Whether the tick can be set now, said beside it; the fields open with it."""
+            why = "" if self.state.only else self.why()
+            self.tick.setEnabled(not why)
+            if not self.state.only:
+                _line(self.tick_help, why or self.TICK)
+            is_open = not why and (self.state.only or self.tick.isChecked())
+            if is_open != self._open:
+                self._open = is_open
+                self.box.setVisible(is_open)
+                if is_open:
+                    self._load()
+
+        def moved(self):
+            """Another show or entity in the publish fields: its own templates, asked once it stands."""
+            self.state.moved()
+            self.timer.stop()
+            if self._open:
+                self.timer.start(700)
+
+        # ---- the lookup
+        def _load(self, refresh: bool = False):
+            """The templates the entity can reach, asked of the pipeline through the farm (about twelve seconds the
+            first time, kept after)."""
+            if not self._open:
+                return
+            entity, self._seq = self.entity(), self._seq + 1
+            n = self._seq
+            if not self.state.to_ask(entity, refresh):
+                self._draw_templates()
+                return
+            _line(self.note, f"Asking the pipeline for the templates of {entity['shot']}…")
+            self.reload_btn.setEnabled(False)
+
+            def done(found, error):
+                if n != self._seq:
+                    return                         # another entity was asked since
+                self.reload_btn.setEnabled(True)
+                if error:
+                    found = {"ok": False, "find": True, "why": str(error)}
+                self.state.answer(entity, found)
+                self._draw_templates()
+            self.panel._async(lambda: self.model.dispatch_templates(entity["show"], entity["shot"], entity.get("kind"),
+                                                                    refresh=refresh), done)
+
+        def _draw_templates(self):
+            text, warn = self.state.note(self.entity())
+            _line(self.note, text, "#e0a24a" if warn else "#a3a9b0")
+            self.reload_btn.setVisible(self.state.asks_again())
+            self._draw_pick()
+
+        def _draw_pick(self):
+            """The pick as it stands: the graph, its steps, the step's variants, then that template's options."""
+            state, p, templates = self.state, self.state.picked or {}, self.state.templates()
+            typed = state.fields_typed()
+            self._drawing = True
+            try:
+                for i in range(self.graph_box.count()):
+                    k = self.graph_box.itemData(i)
+                    none = not state.typed and not CP.steps(templates, k)
+                    self.graph_box.setItemData(
+                        i, f"No {CP.APPS.get(k, k)} template is published for this entity" if none else "",
+                        QtCore.Qt.ToolTipRole)
+                self.graph_box.setCurrentIndex(max(0, self.graph_box.findData(p.get("graph"))))
+                for box, key, hint in ((self.step_box, "step", "comp"), (self.variant_box, "variant", "main")):
+                    box.clear()
+                    box.setEditable(typed)
+                    if typed:
+                        box.lineEdit().setMaxLength(64)
+                        box.lineEdit().setPlaceholderText(hint)
+                        box.setEditText(p.get(key) or "")
+                if not typed:
+                    its = CP.steps(templates, p.get("graph"))
+                    self.step_box.addItems(its)
+                    self.step_box.setCurrentIndex(its.index(p["step"]) if p.get("step") in its else -1)
+                    for v in CP.variants(templates, p.get("graph"), p.get("step")):
+                        self.variant_box.addItem(f"{v['variant']}  {v['mark']}".rstrip(), v["variant"])
+                        if CP.WHERE.get(v["level"]):
+                            self.variant_box.setItemData(self.variant_box.count() - 1,
+                                                         f"published on {CP.WHERE[v['level']]}", QtCore.Qt.ToolTipRole)
+                    self.variant_box.setCurrentIndex(self.variant_box.findData(p.get("variant")))
+            finally:
+                self._drawing = False
+            _line(self.var_help, "" if typed else CP.variant_said(templates, p))
+            self._draw_range()
+            self._draw_more()
+            self._load_options()
+            self._say()
+
+        def _pick(self, **change):
+            if self._drawing or ({"step", "variant"} & set(change) and self.state.fields_typed()):
+                return                             # typed fields are read as they are typed
+            self.state.pick(**change)
+            self._draw_pick()
+
+        def _typed(self, **change):
+            if self._drawing or not self.state.fields_typed():
+                return
+            self.state.type(**change)
+            self._say()
+
+        # ---- the frame range, More…
+        def _draw_range(self):
+            rows = self.state.ranges(self.frames)
+            self._drawing = True
+            try:
+                self.range_box.clear()
+                for i, r in enumerate(rows):
+                    self.range_box.addItem(r["label"], r["value"])
+                    self.range_box.setItemData(i, r.get("off") or r.get("help") or "", QtCore.Qt.ToolTipRole)
+                    item = self.range_box.model().item(i) if hasattr(self.range_box.model(), "item") else None
+                    if item is not None and r.get("off"):
+                        item.setEnabled(False)
+                self.range_box.setCurrentIndex(max(0, self.range_box.findData(self.state.range)))
+            finally:
+                self._drawing = False
+            _line(self.range_help, next((r.get("help") or "" for r in rows if r["value"] == self.state.range), ""))
+            _row_visible(self.form, self.numbers_edit, self.state.range == "numbers")
+            if self.state.range == "numbers" and self.numbers_edit.text() != self.state.numbers:
+                self.numbers_edit.setText(self.state.numbers)
+
+        def _range_picked(self, index: int):
+            if self._drawing:
+                return
+            self.state.range = self.range_box.itemData(index) or ""
+            self._draw_range()
+            self._say()
+
+        def _numbers_typed(self, text: str):
+            self.state.numbers = text
+            self._say()
+
+        def _more(self, *_):
+            self.state.more = not self.state.more
+            self._draw_more()
+
+        def _draw_more(self):
+            graph = (self.state.picked or {}).get("graph")
+            self.more_btn.setText("Less" if self.state.more else "More…")
+            self.more_box.setVisible(self.state.more)
+            _row_visible(self.more_form, self.daily_check, graph == "nuke")
+            _row_visible(self.more_form, self.chunk_edit, graph == "nuke")
+            _row_visible(self.more_form, self.node_edit, graph == "houdini")
+
+        # ---- the picked template's own options
+        def _options_line(self, text: str):
+            """The options' place before there are any: a heading and why, or nothing."""
+            while self.opts_form.rowCount():
+                self.opts_form.removeRow(0)
+            self.opt_head, self.opt_labels = None, {}
+            self.opts.setVisible(bool(text))
+            if text:
+                self.opts_form.addRow(QtWidgets.QLabel("Options of this template"))
+                self.opts_form.addRow(_help(text))
+
+        def _load_options(self):
+            """Asked of the pipeline once per template and kept while the form is open."""
+            state = self.state
+            what, key = state.options_state(), state.key
+            if what == "none":
+                self._options_line("")
+            elif what == "later":
+                self._options_line("Listed once the pipeline says which templates are published.")
+            elif what == "have":
+                self._draw_options()
+            else:
+                self._options_line("Asking the pipeline for this template's options…")
+                if key in self._asking:
+                    return
+                self._asking.add(key)
+                entity, named = self.entity(), dict(state.picked)
+
+                def done(found, error):
+                    self._asking.discard(key)
+                    state.options_answer(key, {"ok": False, "why": str(error)} if error else found)
+                    if state.key != key:
+                        return                     # another template was picked meanwhile
+                    self._draw_options()
+                    self._say()
+                self.panel._async(lambda: self.model.dispatch_templates(entity["show"], entity["shot"],
+                                                                        entity.get("kind"), named=named), done)
+
+        def _draw_options(self):
+            now = self.state.options_now()
+            self._options_line("")
+            self.opts.setVisible(True)
+            self.opt_head = QtWidgets.QLabel(now["head"])
+            self.opts_form.addRow(self.opt_head)
+            for r in now["rows"]:
+                name, v = r["name"], now["values"].get(r["name"])
+                if r["kind"] == "heading":
+                    self.opts_form.addRow(_help(r["label"]))
+                    continue
+                if r["kind"] == "check":
+                    w = QtWidgets.QCheckBox()
+                    w.setChecked(r["value"] if v is None else bool(v))
+                    w.toggled.connect(lambda on, n=name: self._option_set(n, bool(on)))
+                elif r["kind"] == "menu":
+                    w = QtWidgets.QComboBox()
+                    for label, value in r["items"]:
+                        w.addItem(label, value)
+                    w.setCurrentIndex(CP.menu_index(r, v))
+                    w.activated.connect(lambda i, n=name, w=w: self._option_set(n, w.itemData(i)))
+                else:
+                    w = QtWidgets.QLineEdit(str(r["value"] if v is None else v))
+                    w.setMaxLength(200)
+                    w.textEdited.connect(lambda text, n=name: self._option_set(n, text))
+                w.setAccessibleName(r["label"])
+                label = _mono(name)
+                label.setTextInteractionFlags(QtCore.Qt.NoTextInteraction)
+                if r["label"] != name:
+                    label.setToolTip(r["label"])
+                    w.setToolTip(r["label"])
+                self.opt_labels[name] = label
+                self.opts_form.addRow(label, w)
+                self._option_mark(r, v)
+            self.opts_form.addRow(_help(now["help"]))
+
+        def _option_mark(self, row: dict, value):
+            """An option set to another value than it was published with is the one that is sent: its name says so."""
+            ch = CP.changed(row, value)
+            self.opt_labels[row["name"]].setStyleSheet("font-family: monospace;" + (" color: #ecc98a;" if ch else ""))
+
+        def _option_set(self, name: str, value):
+            self.state.set_option(name, value)
+            now = self.state.options_now()
+            if self.opt_head is not None:
+                self.opt_head.setText(now["head"])
+            self._option_mark(next(r for r in now["rows"] if r["name"] == name), value)
+            self._say()
+
+        # ---- what is asked
+        def ask(self) -> dict | None:
+            """{"ask": the request's dispatch_template} or {"why"}; None while the tick is off or can't be set."""
+            return self.state.ask(self.entity(), "" if self.state.only else self.why(), {
+                "description": self.desc_edit.text(), "latest_workfile": self.latest_check.isChecked(),
+                "disable_daily": self.daily_check.isChecked(), "chunk_size": self.chunk_edit.text(),
+                "render_node": self.node_edit.text()})
+
+        def _say(self):
+            _line(self.said, self.state.said(self.ask()))
+
     class PublishFields(QtWidgets.QWidget):
         """Where a publish goes and how: show; Publish to, an asset, a sequence or a shot (three filter
         buttons and one field, as Rodeo's own context field; ↻ reloads the lists; decision 0242); step,
         template, description, dry run. Show and Publish to suggest from ShotGrid, through the farm;
-        without it they're plain text, and the farm asks ShotGrid what the name is."""
+        without it they're plain text, and the farm asks ShotGrid what the name is.
 
-        def __init__(self, panel, options: dict, values: dict, parent=None, came_from: str = "the input path"):
+        Two roads, by the show (decision 0326, as the dashboard's form, 0321). Where the farm's own publish graph
+        publishes there is no Nuke template: the outputs, each with its tick and its name (OutputsTable), then
+        Dispatch template (DispatchFields). Elsewhere the form is the one it always was. A line above the fields
+        says which.
+
+        `job`: a finished job (the Queue's Publish…): only the outputs it wrote, its frames. `publishing`: says
+        whether Publish when done is ticked (Submit); Dispatch template is greyed until it is. `want`: a dispatch
+        asked before, which Dispatch template starts on, unticked. `after`: a layout of the form's own for
+        Dispatch template and Dry run, which Submit keeps in sight while the publish fields are folded."""
+
+        def __init__(self, panel, options: dict, values: dict, parent=None, came_from: str = "the input path",
+                     job: dict | None = None, publishing=None, want: dict | None = None, after=None):
             super().__init__(parent)
             self.came_from = came_from         # where the name it starts with came from, said under the field
             self.panel, self.model, self.options = panel, panel.model, options
+            self.publishing = publishing or (lambda: True)
+            self.graph = False                 # the road as the show has it now
+            self.on_road = None                # called with it when it changes
+            self._road_key: tuple | None = None
             self.touched: set[str] = set()     # typed in: no longer follows the input path
             self._items: list[dict] = []       # the show's assets, sequences and shots
             self._n = 0
@@ -941,40 +1591,92 @@ if QtWidgets is not None:
             self.tpl_refresh.setText("↻")
             self.tpl_refresh.setToolTip("Reload the templates (one was just published)")
             self._fill_templates(options, values.get("template"))
-            tpl_row = QtWidgets.QHBoxLayout()
-            tpl_row.setContentsMargins(0, 0, 0, 0)
-            tpl_row.addWidget(self.template_box)
-            tpl_row.addWidget(self.tpl_refresh)
-            tpl_row.addStretch(1)
+            self.tpl_host = _hbox(self.template_box, self.tpl_refresh)   # a widget: hidden on the graph's road
             self.desc_edit = QtWidgets.QLineEdit(values.get("description") or "")
             self.desc_edit.setPlaceholderText(options.get("description") or "Auto Publish")
             self.desc_edit.setMaxLength(500)
-            forced = bool(options.get("dry_run"))
-            self.dry_check = QtWidgets.QCheckBox("Dry run: Daiquiri checks it, nothing goes to Tractor")
-            self.dry_check.setChecked(forced or bool(values.get("dry_run")))
-            self.dry_check.setEnabled(not forced)
-            if forced:
-                self.dry_check.setToolTip("publish.dry_run is on in the farm's config")
+            self.dry_check = QtWidgets.QCheckBox("Dry run")
+            self.dry_check.setChecked(bool(values.get("dry_run")))
+            self.dry_help = _help()            # what a dry run is on this road, or why it is forced
+            self.dry_box = _vbox(self.dry_check, self.dry_help)
+            self.road_note = _help()
+            self.outs = OutputsTable(options, self.step_box.currentText, CP.wrote(job) if job else None)
+            self.dispatch = DispatchFields(panel, options, self.entity, self._dispatch_why, want=want,
+                                           frames=CP.job_frames(job))
+            self.outs.on_change = self.dispatch.can
+            self.form = form
+            form.addRow(self.road_note)
             form.addRow("Show", self.show_box)
             form.addRow("Publish to", to_row)
             form.addRow("", self.kind_label)
             form.addRow("", self.note)
             form.addRow("Step", self.step_box)
-            form.addRow("Nuke template", tpl_row)
+            form.addRow("Nuke template", self.tpl_host)
             form.addRow("Description", self.desc_edit)
-            form.addRow("", self.dry_check)
+            form.addRow(self.outs)
+            if after is None:                  # one Dry run tick after both blocks, as on the dashboard
+                form.addRow(self.dispatch)
+                form.addRow(self.dry_box)
+            else:
+                after.addWidget(self.dispatch)
+                after.addWidget(self.dry_box)
             self._set_up(False)                # shown once the farm says ShotGrid is there
             self.show_timer = QtCore.QTimer(self)
             self.show_timer.setSingleShot(True)
             self.show_timer.timeout.connect(lambda: self.load_shots(False))
             self.show_box.lineEdit().textEdited.connect(self._show_typed)
-            self.show_box.activated.connect(lambda *_: (self.touched.add("show"), self.load_shots(False)))
+            self.show_box.activated.connect(lambda *_: (self.touched.add("show"), self.load_shots(False), self._road()))
+            self.step_box.currentIndexChanged.connect(lambda *_: self.outs.redraw())
             self.shot_box.lineEdit().textEdited.connect(self._typed)
             self.shot_box.activated.connect(self._picked)
             self.refresh_btn.clicked.connect(lambda *_: self.reload(True))
             self.tpl_refresh.clicked.connect(lambda *_: self.reload_templates())
+            self._road(first=True)
             self._say_kind()
             self.reload(False)
+
+        # ---- the road: the farm's own graph, or a Nuke template
+        def entity(self) -> dict:
+            """The show and the shot, asset or sequence the fields publish to now: {show, shot, kind}."""
+            return CP.where({"show": self.show_box.currentText(), "shot": self.shot_box.currentText(),
+                             "kind": self.kind})
+
+        def _dispatch_why(self) -> str:
+            return CP.dispatch_why(self.options, self.graph, bool(self.publishing()), self.outs.rows)
+
+        def published(self, on: bool):
+            """Submit's Publish when done was ticked or unticked: Dry run goes with it, and Dispatch template can
+            be set only while it is."""
+            self.dry_box.setVisible(bool(on))
+            self.dispatch.can()
+
+        def _road(self, first: bool = False):
+            """Which road the form shows: the graph's (the outputs, Dispatch template) or the Nuke template's."""
+            e = self.entity()
+            graph = CP.by_graph(self.options, e["show"])
+            key = (graph, e["show"], e["shot"], e["kind"])
+            if not first and key == self._road_key:
+                return
+            moved = self._road_key is not None and key[1:] != self._road_key[1:]
+            self._road_key, self.graph = key, graph
+            _row_visible(self.form, self.tpl_host, not graph)
+            self.outs.setVisible(graph)
+            _line(self.road_note, CP.road_note(self.options, graph, e["show"]))
+            forced, says = CP.dry_run(self.options, graph)
+            if forced:
+                self.dry_check.setChecked(True)
+            elif not self.dry_check.isEnabled():
+                self.dry_check.setChecked(False)       # it was forced on the other road, not the artist's tick
+            self.dry_check.setEnabled(not forced)
+            _line(self.dry_help, says[:1].upper() + says[1:] + ".")
+            if graph:
+                self.outs.redraw()
+            self.dispatch.setVisible(self.dispatch.state.shown(graph))
+            if moved:
+                self.dispatch.moved()
+            self.dispatch.can()
+            if self.on_road is not None:
+                self.on_road(graph)
 
         def _fill_templates(self, options: dict, pick: str | None = None):
             """The usable templates (the workflow's own, then the global ones), keeping the
@@ -1062,16 +1764,23 @@ if QtWidgets is not None:
                 text = ""
             self.kind_label.setText(text)
             self.kind_label.setVisible(bool(text))
+            self._road()                       # another show or entity: its road, its templates
 
         def _show_typed(self, *_):
             self.touched.add("show")
             self.show_timer.start(500)
+            self._road()
 
         def values(self) -> dict:
-            return {"show": self.show_box.currentText(), "shot": self.shot_box.currentText(), "kind": self.kind,
-                    "step": self.step_box.currentText(),
-                    "template": self.template_box.currentData() or self.template_box.currentText(),
-                    "description": self.desc_edit.text(), "dry_run": self.dry_check.isChecked()}
+            """The fields as they stand. On the graph's road: `road`, what is asked of the outputs and of the
+            template dispatched after, or `why` the form can't be sent as it stands, for the artist to read."""
+            out = {"show": self.show_box.currentText(), "shot": self.shot_box.currentText(), "kind": self.kind,
+                   "step": self.step_box.currentText(),
+                   "template": self.template_box.currentData() or self.template_box.currentText(),
+                   "description": self.desc_edit.text(), "dry_run": self.dry_check.isChecked()}
+            if self.graph:
+                out.update(CP.form_ask(self.outs.rows, self.dispatch.ask()), road="graph")
+            return out
 
         def prefill(self, plan: dict):
             """The input path's show and shot (and so the sequence), into the fields not
@@ -2082,18 +2791,20 @@ if QtWidgets is not None:
             """"Publish when done": the publish fields, once the farm has said what the
             workflow can be published with."""
             check = QtWidgets.QCheckBox("Publish when done")
-            check.setToolTip("A Nuke template rendered with the frames on Tractor (Daiquiri), with a daily "
-                             "in Artist Review")
-            host = QtWidgets.QWidget()
-            QtWidgets.QVBoxLayout(host).setContentsMargins(0, 0, 0, 0)
+            check.setToolTip(CP.ROAD["template"].capitalize())
+            host, after = QtWidgets.QWidget(), QtWidgets.QWidget()
+            for w in (host, after):
+                QtWidgets.QVBoxLayout(w).setContentsMargins(0, 0, 0, 0)
             host.setVisible(False)
             check.setEnabled(False)
             check.toggled.connect(host.setVisible)
             # Its own section, as on a Houdini node (decision 0302), from the panel's left edge like the fields'
-            # names (decision 0253), not indented under the fields.
+            # names (decision 0253), not indented under the fields. After the fields, in sight while they are
+            # folded: Dispatch template, greyed until Publish when done is ticked (decision 0326).
             self.form.addRow(_heading("Publish"))
             self.form.addRow(check)
             self.form.addRow(host)
+            self.form.addRow(after)
             self.pub_check, self.pub_host = check, host
 
             def done(options, error):
@@ -2109,8 +2820,14 @@ if QtWidgets is not None:
                 came = "the input path" if values.get("shot") and values["shot"] in (target.get("shot"),
                                                                                     target.get("asset")) \
                     else "this session"
-                self.pub_fields = PublishFields(self, options, values, came_from=came)
-                host.layout().addWidget(self.pub_fields)
+                fields = PublishFields(self, options, values, came_from=came, publishing=check.isChecked,
+                                       after=after.layout())
+                fields.on_road = lambda graph: check.setToolTip(CP.ROAD["graph" if graph else "template"].capitalize())
+                fields.on_road(fields.graph)
+                fields.published(check.isChecked())
+                check.toggled.connect(fields.published)
+                self.pub_fields = fields
+                host.layout().addWidget(fields)
                 check.setEnabled(True)
             self._async(lambda: self.model.publish_options(wf["name"], refresh=True), done)
 
@@ -2320,7 +3037,11 @@ if QtWidgets is not None:
                 raw.get(seq, "").strip() == self._selected_node[1] else None
             publish = None
             if self.pub_check is not None and self.pub_check.isChecked() and self.pub_fields is not None:
-                publish = PanelModel.publish_request(self.pub_fields.values())   # checked with the job
+                chosen = self.pub_fields.values()
+                if chosen.get("why"):          # no output ticked, a template still being asked for, …
+                    self._message(chosen["why"], True)
+                    return
+                publish = PanelModel.publish_request(chosen)   # checked with the job
             self.submit_btn.setEnabled(False)
             self.msg_label.setText("Submitting…")
 
@@ -2343,8 +3064,11 @@ if QtWidgets is not None:
                     return
                 info = job.get("info") or {}
                 pub = info.get("publish_request")
+                then = PanelModel.dispatch_name((pub or {}).get("dispatch_template"))
+                DispatchFields.sent((publish or {}).get("dispatch_template"))
                 self._message(f"Queued {job['short_id']} → {info.get('output_dir_posix') or info.get('output_dir')}"
                               + (f" · publishes to {pub.get('shot')} {pub.get('step')} when done"
+                                 + (f", then dispatches the {then} template" if then else "")
                                  + (" (dry run)" if pub.get("dry_run") else "") if pub else ""))
                 self._schedule_plan()   # that version is taken now
                 self._poll(force=True)
@@ -2524,6 +3248,12 @@ if QtWidgets is not None:
                 pub.setEnabled(job["status"] == "done" and job.get("kind") != "set"
                                and self.model.publishes_jobs(job.get("workflow")))
                 pub.triggered.connect(lambda *_: self._publish_dialog(job))
+                if self.model.can_dispatch(job):       # published by the farm's graph: the template after it
+                    again = (job.get("publish") or {}).get("dispatch_template")
+                    tpl = menu.addAction("Dispatch another template…" if again else "Dispatch template…")
+                    tpl.setToolTip("A Nuke or Houdini template the pipeline has published, dispatched on Tractor as "
+                                   "Batchquiri does: it reads what this job published")
+                    tpl.triggered.connect(lambda *_: self._dispatch_dialog(job))
                 log = menu.addAction("Publish log")
                 log.setEnabled(bool(job.get("publish")))
                 log.triggered.connect(lambda *_: self._publish_log(job))
@@ -2548,9 +3278,19 @@ if QtWidgets is not None:
             run(self.table.viewport().mapToGlobal(pos))
 
         # -------------------------------------------------------- publishing a finished job
+        @staticmethod
+        def _scrolled(widget):
+            """A dialog's fields in a scroll area: a template's options can be taller than the screen."""
+            area = QtWidgets.QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QtWidgets.QFrame.NoFrame)
+            area.setWidget(widget)
+            return area
+
         def _publish_dialog(self, job):
-            """Publish… : the fields, started from the job (its earlier publish, its shot,
-            the Nuke session's step), then dispatch."""
+            """Publish… : the fields, started from the job (its earlier publish, its shot, the Nuke session's
+            step), then dispatch. Where the farm's own graph publishes: the outputs the job wrote, each with its
+            tick and its name, and Dispatch template, started on what the job was asked to dispatch (unticked)."""
             def opened(options, error):
                 why = str(error) if error else options.get("why")
                 if why:
@@ -2562,7 +3302,7 @@ if QtWidgets is not None:
                                                     PanelModel.rdo_context(), options, last)
                 dlg = QtWidgets.QDialog(self)
                 dlg.setWindowTitle(f"Publish {job.get('short_id') or job['id'][:8]} · {job.get('name') or ''}")
-                dlg.setMinimumWidth(520)
+                dlg.setMinimumWidth(560)
                 lay = QtWidgets.QVBoxLayout(dlg)
                 out = job.get("outputs") or {}
                 frames = f" ({out['first']}-{out['last']})" if out.get("first") is not None else ""
@@ -2571,8 +3311,12 @@ if QtWidgets is not None:
                     f"then Daiquiri renders its Writes on Tractor and makes a daily in Artist Review.")
                 about.setWordWrap(True)
                 lay.addWidget(about)
-                fields = PublishFields(self, options, values, dlg)
-                lay.addWidget(fields)
+                fields = PublishFields(self, options, values, dlg, job=job, want=PanelModel.dispatch_want(job))
+                fields.on_road = lambda graph: about.setVisible(not graph)    # the Nuke template's road only
+                fields.on_road(fields.graph)
+                lay.addWidget(self._scrolled(fields), 1)
+                if options.get("graph"):
+                    dlg.resize(640, 620)
                 msg = QtWidgets.QLabel("")
                 msg.setWordWrap(True)
                 lay.addWidget(msg)
@@ -2584,20 +3328,88 @@ if QtWidgets is not None:
 
                 def publish(*_):
                     chosen = fields.values()
+                    if chosen.get("why"):
+                        msg.setText(f"<span style='color:#e0675b'>{html.escape(chosen['why'])}</span>")
+                        return
                     go.setEnabled(False)
-                    msg.setText("Staging the template…")
+                    msg.setText("Asking the farm's publish graph…" if chosen.get("road") == "graph"
+                                else "Staging the template…")
 
                     def done(rec, err):
                         if err:
                             go.setEnabled(True)
                             msg.setText(f"<span style='color:#e0675b'>{html.escape(str(err))}</span>")
                             return
+                        DispatchFields.sent(chosen.get("dispatch_template"))
                         dlg.accept()
                         self._message(f"{job.get('short_id') or ''} publish {rec.get('state')}: {rec.get('show')} "
                                       f"{rec.get('shot')} {rec.get('step')}" + (" (dry run)" if chosen["dry_run"] else ""))
                         self._poll(force=True)
                     self._async(lambda: self.model.publish(job["id"], chosen), done)
                 go.clicked.connect(publish)
+                dlg.open()
+            self._async(lambda: self.model.publish_options(job["workflow"], refresh=True), opened)
+
+        def _dispatch_dialog(self, job):
+            """Dispatch template… on a job the farm's graph has published (decision 0317): the artist looked at the
+            publish first. The same block as Publish…'s, for the publish's own shot or asset; it may be sent
+            again, with another template or other options, each a Tractor job of its own in the Publish log."""
+            p = job.get("publish") or {}
+
+            def opened(options, error):
+                why = str(error) if error else options.get("why")
+                if not why and not (options.get("graph") or {}).get("dispatch_template"):
+                    why = ("Dispatch template isn't switched on in the farm (publish.graph.dispatch_template.enabled "
+                           "in the manager's config.yaml).")
+                if why:
+                    QtWidgets.QMessageBox.warning(self, "AI Farm", why)
+                    return
+                short = job.get("short_id") or job["id"][:8]
+                dlg = QtWidgets.QDialog(self)
+                dlg.setWindowTitle(f"Dispatch template · {short} · {job.get('name') or ''}")
+                dlg.resize(640, 560)
+                lay = QtWidgets.QVBoxLayout(dlg)
+                items = [farm.published_text(x) for x in p.get("published") or [] if x.get("output") != "workfile"]
+                about = QtWidgets.QLabel(
+                    f"A template the pipeline has published for {p.get('shot')} of {p.get('show')}, for Nuke or "
+                    f"Houdini, dispatched on Tractor as a row of Batchquiri is. Its placeholders find the latest "
+                    f"publishes there" + (f", this job's among them: {', '.join(items)}" if items else "") + ".")
+                about.setWordWrap(True)
+                lay.addWidget(about)
+                entity = {"show": p.get("show") or "", "shot": p.get("shot") or "", "kind": p.get("kind") or None}
+                fields = DispatchFields(self, options, lambda: entity, want=PanelModel.dispatch_want({"publish": p}),
+                                        only=True, frames=CP.job_frames(job) or str(p.get("frames") or ""),
+                                        parent=dlg)
+                lay.addWidget(self._scrolled(fields), 1)
+                msg = QtWidgets.QLabel("")
+                msg.setWordWrap(True)
+                lay.addWidget(msg)
+                buttons = QtWidgets.QDialogButtonBox()
+                go = buttons.addButton("Dispatch", QtWidgets.QDialogButtonBox.AcceptRole)
+                buttons.addButton(QtWidgets.QDialogButtonBox.Cancel)
+                buttons.rejected.connect(dlg.reject)
+                lay.addWidget(buttons)
+
+                def dispatch(*_):
+                    got = fields.ask() or {}
+                    if not got.get("ask"):
+                        msg.setText(f"<span style='color:#e0675b'>{html.escape(got.get('why') or '')}</span>")
+                        return
+                    go.setEnabled(False)
+                    msg.setText("Checking the template…")
+
+                    def done(rec, err):
+                        if err:
+                            go.setEnabled(True)
+                            msg.setText(f"<span style='color:#e0675b'>{html.escape(str(err))}</span>")
+                            return
+                        DispatchFields.sent(got["ask"])
+                        dlg.accept()
+                        self._message(f"{short}: " + (PanelModel.dispatch_line(rec or {})
+                                                      or f"template asked for: {PanelModel.dispatch_name(got['ask'])}"))
+                        self._poll(force=True)     # the job's row follows as it is dispatched
+                    self._async(lambda: self.model.dispatch(p["id"], got["ask"]), done)
+                go.clicked.connect(dispatch)
                 dlg.open()
             self._async(lambda: self.model.publish_options(job["workflow"], refresh=True), opened)
 

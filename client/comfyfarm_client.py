@@ -298,17 +298,46 @@ def dispatch_options(workflow: str, params: dict | None = None, publish: bool = 
 
 def publish(job_id: str, step: str | None = None, show: str | None = None, shot: str | None = None,
             template: str | None = None, description: str | None = None, dry_run: bool = False,
-            wait: bool = False, kind: str | None = None) -> dict:
+            wait: bool = False, kind: str | None = None, outputs: dict | None = None,
+            dispatch_template: dict | None = None) -> dict:
     """Publish a finished job through Daiquiri: the template staged with its frames and
     update_and_render_nuke dispatched to Tractor. Left out: the workflow's step, the first
     template, the show and shot of the input path, "Auto Publish". dry_run: dispatchGraph
     --dry-run (Daiquiri checks it, sends nothing). wait: return once it's dispatched (or
     failed) rather than queued. kind: what `shot` names, "shot", "asset" or "sequence" (None: the
-    farm asks ShotGrid). Returns the publish record (state, tractor_id, error)."""
+    farm asks ShotGrid). Returns the publish record (state, tractor_id, error).
+
+    Where the farm's own publish graph publishes (decision 0311) there is no template, and two more may be
+    said: outputs, {"cloud": False, "mesh": {"tokens": {"lod": "lo"}}} (an output left out, or its own name), and
+    dispatch_template, {"graph": "nuke", "step": "comp", "variant": "main", ...}, the published template dispatched
+    after the publish (decision 0317). Each is sent only when it says something."""
     body = {"step": step, "show": show, "shot": shot, "kind": kind, "template": template, "description": description,
             "dry_run": dry_run, "wait": wait, "user": getpass.getuser()}
+    if outputs:
+        body["outputs"] = outputs
+    if dispatch_template:
+        body["dispatch_template"] = dispatch_template
     return _request("POST", f"/api/v1/jobs/{urllib.parse.quote(job_id)}/publish", body,
                     timeout=900 if wait else 60)
+
+
+def dispatch_templates(show: str, shot: str, kind: str | None = None, graph: str | None = None,
+                       step: str | None = None, variant: str | None = None, refresh: bool = False) -> dict:
+    """What Dispatch template can offer for a shot, an asset or a sequence (decision 0318): `templates`, each
+    {graph, step, variant, level, name}, the entity's frame `range`, and with a graph and a step named that
+    template's own `options`. {"ok": False, "why"} while it is switched off or the pipeline can't be asked. The
+    first answer takes about twelve seconds: the manager asks the pipeline in its own shell."""
+    asked = {"show": show, "shot": shot, "kind": kind, "graph": graph, "step": step, "variant": variant}
+    query = urllib.parse.urlencode({k: v for k, v in asked.items() if v})
+    return _request("GET", f"/api/v1/publish/dispatch-templates?{query}" + ("&refresh=true" if refresh else ""),
+                    timeout=180)
+
+
+def dispatch_template(publish_id: str, ask: dict) -> dict:
+    """Dispatch a published template for a publish that is published already (decision 0317): `ask` as publish()'s
+    dispatch_template. It may be asked again; each is a Tractor job of its own. Returns the publish record."""
+    return _request("POST", f"/api/v1/publishes/{urllib.parse.quote(publish_id)}/dispatch-template",
+                    {**ask, "user": getpass.getuser()})
 
 
 def shotgrid_projects(refresh: bool = False) -> dict:
