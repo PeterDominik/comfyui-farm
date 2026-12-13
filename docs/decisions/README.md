@@ -193,3 +193,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0313](0313-a-publish-depends-on-the-publishes-the-job-was-made-from.md) | A publish depends on the publishes the job was made from | accepted |
 | [0314](0314-the-raw-daily-is-create-daily-on-the-published-frames-when-asked.md) | The raw daily is create_daily on the published frames, when asked | accepted |
 | [0315](0315-a-presentation-is-a-nuke-template-on-the-published-frames-when-asked.md) | A presentation is a Nuke template on the published frames, when asked | accepted |
+| [0316](0316-opening-a-published-workfile-builds-the-jobs-ai-farm-node.md) | Opening a published workfile builds the job's AI Farm node | accepted |

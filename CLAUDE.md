@@ -80,6 +80,10 @@ decision record first.
   copy of the farm's code beside it: the manager works out what to publish (`comfyfarm/publish/work.py`) and the script
   asks for it. Every call to the pipeline is in its class `Pipeline`. Its `VERSION` is `work.py`'s: change both
   together (decision 0311).
+- The Nuke client reads the record `comfyfarm/publish/workfile.py` writes into a published workfile and builds the
+  job's AI Farm node from it (decision 0316). The client never imports the farm's package, so the record's names
+  and its `FORMAT` are repeated in `client/nuke/comfyfarm_node.py` (`RECORD_*`): change both together
+  (`tests/test_nuke_node.py` checks they agree).
 - `catalog.py` imports neither the manager, the agent, a runner nor the web stack:
   `definitions.py` checks every definition's place in the menus against it.
 - `comfyfarm --help` works without the web stack.
