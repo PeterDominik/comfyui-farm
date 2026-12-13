@@ -397,7 +397,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   The panel in Nuke and Houdini has them too (decision 0326): the same fields under *Publish when done* and in the
   Queue's *Publish…*, and *Dispatch template…* on a job that is published, by the dashboard's rules written again
   in Python (`client/comfyfarm_publish.py`), which a test holds to `publish.js`. Not yet tried inside Nuke or
-  Houdini. Still to do, each its own pull request: the AI Farm node in Nuke (its Publish knobs), the Houdini node.
+  Houdini.
+  The AI Farm node in Nuke has them too (decision 0327): the two ticks are knobs, and *Outputs and template…*
+  opens the panel's own fields for what they hold, kept on the node; a version the graph has published gets
+  *Dispatch template…*. Not yet tried inside Nuke. Still to do, its own pull request: the Houdini node.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

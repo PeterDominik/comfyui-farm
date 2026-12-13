@@ -29,6 +29,12 @@ publishes with a job's pictures carries the job's record on a plain node, AIFarm
 Opening that script builds the AI Farm node again, with the workflow, every setting and the
 inputs the job had (AI Farm > Build the node of a published job does the same by hand).
 
+Where the farm's own publish graph publishes the node's show (decision 0327), the Publish knobs have
+no Nuke template: the outputs in a line, Dispatch template as a tick of its own, and "Outputs and
+template…", which opens the panel's own fields for both (comfyfarm_panel.publish_more_dialog) and keeps
+what they ask on the node. A version the graph has published gets "Dispatch template…". The rules are
+comfyfarm_publish's, the panel's own.
+
 Layout of this file:
   the core     everything that doesn't need Nuke: knob specs from a workflow, knob values
                to request params, version records (unit-tested)

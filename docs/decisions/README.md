@@ -202,3 +202,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0322](0322-a-batch-asks-the-same-outputs-and-one-dispatch-template-of-every-job.md) | A batch asks the same outputs and one Dispatch template of every job | accepted |
 | [0323](0323-an-automate-asks-the-outputs-and-a-dispatch-template-of-each-jobs-publish.md) | An Automate asks the outputs and a Dispatch template of each job's publish | accepted |
 | [0326](0326-the-panels-publish-fields-are-the-dashboards-the-outputs-and-dispatch-template.md) | The panel's publish fields are the dashboard's: the outputs and Dispatch template | accepted |
+| [0327](0327-the-ai-farm-nodes-two-ticks-are-knobs-and-the-panels-fields-hold-the-rest.md) | The AI Farm node's two ticks are knobs, and the panel's fields hold the rest | accepted |
