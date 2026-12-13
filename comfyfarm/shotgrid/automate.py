@@ -47,9 +47,10 @@ import shlex
 
 from ..publish import resolver as R
 
-__all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "GRAPH_KEYS", "unsafe", "unsafe_within", "runs_from_a_flip", "runs_from_houdini", "input_param",
-           "input_names", "inputs", "form_params", "split_inputs", "sequence_of", "sequences", "context_of", "matches",
-           "literal", "graph_options", "dispatch_pairs", "build", "fires", "shell_safe", "options_of", "spec_of"]
+__all__ = ["FORBIDDEN", "STATUS", "PUBLISH_KEYS", "GRAPH_KEYS", "unsafe", "unsafe_within", "runs_from_a_flip",
+           "runs_from_houdini", "input_param", "input_names", "inputs", "form_params", "split_inputs", "sequence_of",
+           "sequences", "context_of", "matches", "literal", "graph_options", "dispatch_pairs", "build", "fires",
+           "shell_safe", "options_of", "spec_of"]
 
 # What a shell reads in a double-quoted string or around it. Some are safe inside the quotes,
 # but none is needed in a prompt, a name or a description, and refusing them all keeps the
@@ -72,8 +73,8 @@ PUBLISH_KINDS = ("shot", "asset", "sequence")
 # (decision 0312) and the published template dispatched after it (decision 0317). Each is a dict of plain values,
 # as the farm's `publish` object holds it, written into the same literal.
 GRAPH_KEYS = ("outputs", "dispatch_template")
-GRAPH_SAYS = {"outputs": "The outputs", "dispatch_template": "Dispatch template"}
-DEPTH = 3                      # how deep a dict of them goes: dispatch_template > options > a value
+GRAPH_SAYS = {"outputs": "An output", "dispatch_template": "Dispatch template"}
+DEPTH = 3                      # how deep a dict of them goes: outputs > an output > its tokens > a value
 # The inputs the Version that fired can feed: a daily is one image sequence (or its movie). A geometry or cache input
 # can't be it: one animation daily holds several instances (Peter, 10 December).
 FIRED_TAKES = ("image", "images", "video")
@@ -98,16 +99,25 @@ def unsafe(text: str, what: str) -> str | None:
     return None
 
 
-def unsafe_within(value, what: str) -> str | None:
+def _where(what: str, path: tuple) -> str:
+    """A value's place in one of GRAPH_KEYS' dicts, as an artist reads it: `Dispatch template's option hdri`,
+    `The frames output's name` (outputs > frames > tokens > name)."""
+    if what == GRAPH_SAYS["outputs"] and path:
+        return f"The {path[0]} output's {' '.join(path[2:] or path[1:]) or 'value'}"
+    words = [{"options": "option", "tokens": "token"}.get(p, p) for p in path[:-1]] + list(path[-1:])
+    return f"{what}'s {' '.join(words)}" if words else what
+
+
+def unsafe_within(value, what: str, path: tuple = ()) -> str | None:
     """Why a dict of plain values (one of GRAPH_KEYS') can't go into what Daiquiri runs, or None: each name must be
-    one, and each text is read as unsafe() reads it, named by where it is (`Dispatch template's description`)."""
+    one, and each text is read as unsafe() reads it, named by where it is (_where)."""
     if not isinstance(value, dict):
-        return unsafe(value, what) if isinstance(value, str) else None
+        return unsafe(value, _where(what, path)) if isinstance(value, str) else None
     for key, inner in value.items():
         if not isinstance(key, str) or not _NAME.match(key):
             return (f"{what} has the name {str(key)[:40]!r}, which the farm can't write into Daiquiri's options: "
                     f"a name is letters, digits and . _ -")
-        why = unsafe_within(inner, f"{what}'s {key}")
+        why = unsafe_within(inner, what, path + (key,))
         if why:
             return why
     return None
@@ -591,10 +601,10 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
             else:
                 for key in GRAPH_KEYS:
                     if spec.get(key):
-                        problems.append(_problem(key, f"{GRAPH_SAYS[key]} {'are' if key == 'outputs' else 'is'} "
-                                                      f"for a publish by the farm's own publish graph, which "
+                        are, them = ("Its outputs are", "them") if key == "outputs" else ("Dispatch template is", "it")
+                        problems.append(_problem(key, f"{are} for a publish by the farm's own publish graph, which "
                                                       f"doesn't publish to {show or 'this show'}: a Nuke template "
-                                                      f"does. Leave {'them' if key == 'outputs' else 'it'} out."))
+                                                      f"does. Leave {them} out."))
                 template = str(spec.get("template") or publish.get("template") or "").strip()
             if template is None:
                 pass
@@ -604,13 +614,14 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
             elif template != publish.get("template"):
                 pp["template"] = template
             pdesc = str(spec.get("publish_description") or "").strip()
-            why = unsafe(pdesc, "The daily's description") if pdesc else None
+            said = "The publish's description" if asked is not None else "The daily's description"
+            why = unsafe(pdesc, said) if pdesc else None
             if why:
                 problems.append(_problem("publish_description", why))
             elif pdesc:
                 if len(pdesc) > 500:
-                    problems.append(_problem("publish_description", "The daily's description is over 500 "
-                                                                    "characters, the farm's limit."))
+                    problems.append(_problem("publish_description", f"{said} is over 500 characters, the farm's "
+                                                                    f"limit."))
                 else:
                     pp["description"] = pdesc
     dry = bool(spec.get("dry_run"))
@@ -659,14 +670,15 @@ def build(spec: dict, wf, *, show: str, graph: str, user: str, statuses: list[st
                                      f"{statuses_said}, it could trigger itself again. Pick a template of another "
                                      f"step, tick No daily behind More…, or take {loop[0]['code']} out of the "
                                      f"trigger steps."))
-        elif loop:
+        elif loop and dt.get("graph") != "nuke":
             warnings.append({"kind": "loop",
                              "text": f"It dispatches a template of {tstep}, which is also a trigger step "
                                      f"({loop[0]['code']}). If what that template renders is sent as a daily and "
                                      f"flips to {statuses_said}, this Automate runs again."})
         else:
             notes.append("The farm's own graph publishes without a daily, so the publish can't trigger it again."
-                         + (f" Its template is of {tstep}, which isn't a trigger step." if tstep else ""))
+                         + (" Its template sends no daily either." if loop else
+                            f" Its template is of {tstep}, which isn't a trigger step." if tstep else ""))
     elif publishes and pstep:
         loop = [s for s in chosen if pstep.lower() in (s["short_name"].lower(), s["code"].lower())]
         if loop:

@@ -47,6 +47,21 @@ class WhatMayBeAsked(unittest.TestCase):
         self.assertEqual((full["frame_range"], full["description"]), ("1001-1010x3", "first pass"))
         self.assertEqual(DT.ask(full), full)
 
+    def test_in_as_few_words_as_give_it_back(self):
+        """What an Automate's options hold of it (decision 0323): people read them in ShotGrid, and they hold no
+        value that isn't one."""
+        self.assertEqual(DT.brief(DT.ask(COMP)), {"graph": "nuke", "step": "comp", "variant": "main"})
+        full = DT.ask({"graph": "nuke", "step": "comp", "variant": "aiReview", "frame_range": "1001-1010X3",
+                       "options": {"burnin": True, "look": " warm night "}, "description": "  first   pass ",
+                       "disable_daily": True, "chunk_size": 5})
+        self.assertEqual(DT.brief(full), {"graph": "nuke", "step": "comp", "variant": "aiReview",
+                                          "options": {"burnin": "1.0", "look": "warm night"},
+                                          "frame_range": "1001-1010x3", "description": "first pass",
+                                          "disable_daily": True, "chunk_size": 5})
+        for asked in (full, DT.ask(COMP), DT.ask(dict(CFX, render_node="/out/mantra1", latest_workfile=True))):
+            self.assertEqual(DT.ask(DT.brief(asked)), asked)
+            self.assertNotIn(None, DT.brief(asked).values())
+
     def test_what_is_wrong_is_said(self):
         for bad, why in (
                 ("nuke", "takes the graph, the template's step and its variant"),
@@ -375,6 +390,37 @@ class TheDispatch(DispatchBase):
         with self.assertRaises(ParamError) as e:                # a show the Nuke template publishes to
             self.publish(self.done_job(show="xyz"), dispatch_template=COMP)
         self.assertIn("through a Nuke template, which is what is dispatched", str(e.exception))
+
+    def test_what_an_automate_asks_is_checked_before_there_is_a_job(self):
+        """Decision 0323: its entity is whichever Version fires it, so what only an entity can say waits for the job."""
+        ask = {"step": "comp", "outputs": {"frames": {"tokens": {"name": "alpha"}}},
+               "dispatch_template": dict(COMP, options={"burnin": True}, chunk_size=4)}
+        self.assertEqual(self.pub.asked_of_graph("ltx25_alpha_gen", ask, "bri3"), {
+            "outputs": {"frames": {"tokens": {"name": "alpha"}}}, "problems": [],
+            "dispatch_template": {"graph": "nuke", "step": "comp", "variant": "main", "options": {"burnin": "1.0"},
+                                  "chunk_size": 4}})
+        self.assertEqual(self.pub.asked_of_graph("ltx25_alpha_gen", {"outputs": {"frames": True}}, "bri3"),
+                         {"outputs": None, "dispatch_template": None, "problems": []})
+        got = self.pub.asked_of_graph("ltx25_alpha_gen", {"outputs": {"nope": False},
+                                                          "dispatch_template": {"graph": "nuke"}}, "bri3")
+        self.assertEqual((got["outputs"], got["dispatch_template"]), (None, None))
+        self.assertEqual(got["problems"], [
+            {"field": "outputs", "text": "There is no output 'nope' to publish (frames)."},
+            {"field": "dispatch_template", "text": "Dispatch template: pick the step of the template."}])
+        [nothing] = self.pub.asked_of_graph("ltx25_alpha_gen", {"outputs": {"frames": False}}, "bri3")["problems"]
+        self.assertEqual(nothing, {"field": "outputs", "text": "Its jobs would have nothing to publish: frames left "
+                                                               "out, as asked. Keep an output, or don't publish."})
+        self.dc.enabled = False
+        [off] = self.pub.asked_of_graph("ltx25_alpha_gen", {"dispatch_template": COMP}, "bri3")["problems"]
+        self.assertEqual(off["field"], "dispatch_template")
+        self.assertIn("publish.graph.dispatch_template.enabled", off["text"])
+        # A show a Nuke template publishes to: nothing of the graph's to check. What only the graph publishes
+        # (geometry) has no other road there, and says so.
+        self.assertIsNone(self.pub.asked_of_graph("ltx25_alpha_gen", {"dispatch_template": COMP}, "xyz"))
+        [only] = self.pub.asked_of_graph("nedo_cloth", {}, "xyz")["problems"]
+        self.assertEqual(only["field"], "publish")
+        self.assertIn("published only by the farm's own publish graph, which publishes to bri3: xyz is not one of "
+                      "them.", only["text"])
 
     def test_publish_when_done_keeps_the_ask(self):
         ask = dict(COMP, options={"burnin": True}, chunk_size=4)

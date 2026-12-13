@@ -26,11 +26,13 @@ const AUTO_BLANK = {
   show: "", statuses: null, steps: [], publish_type: "", scope: "sequences", sequences: [], shots: [], context_type: "",
   tokens: "", workflow: "", params: {}, inputs: {},
   publish: false, publish_step: "", template: "", publish_description: "",
+  outputs: null, dispatch_template: null,           // of a publish by the farm's own graph (decision 0323)
   dry_run: false, name: "", description: "", id: null };
 const auto = { opts: null, spec: null, built: null, tried: null, picker: null, timer: 0, asked: 0, stepFind: "",
                wired: false, page: "new", list: null, listShow: "", publishing: false, drawn: false,
                picking: new Set(), shotFind: {},     // the sequences whose shots are picked, and their searches
-               slots: {}, slotsFor: "", opened: 0, sampleKey: "" };   // the inputs' rows (decision 0300)
+               slots: {}, slotsFor: "", opened: 0, sampleKey: "",     // the inputs' rows (decision 0300)
+               pg: null, pgKey: undefined, pgWhy: "", pgOn: undefined };   // publish.js's fields (decision 0323)
 const AUTO_IN_KEY = (wf, name) => `comfyfarm.automate.input.${wf}.${name}`;   // an input's rows, kept here
 
 // ------------------------------------------------------------- what the page says
@@ -75,12 +77,29 @@ function automateChain(spec, built, wf) {
     { who: "AI Farm", what: spec.dry_run
         ? `Checks ${run} on the Version's frames, as a dry run: nothing is queued.`
         : `${run} on the Version's frames. The job shows in Queue as daiquiri <version> ${wf?.name || ""}.`.trim() },
-    spec.publish
-      ? { who: "Artist Review", what: `A daily in ${built?.publish_step || "the workflow's step"}, rendered from the ` +
-          `${spec.template || "default"} Nuke template.` }
-      : { who: "Show storage",
-          what: "The result is written next to the shot's other farm outputs. Nothing is published." },
+    ...automateAfter(spec, built),
   ];
+}
+
+// What becomes of the result, by the road its show's publishes take (decision 0323): [{who, what}]. A Nuke
+// template's daily, or each output a publish of its own by the farm's graph and, when one is asked, a published
+// template dispatched after it.
+const autoApp = graph => (graph === "houdini" ? "Houdini" : "Nuke");
+function automateAfter(spec, built) {
+  if (!spec.publish)
+    return [{ who: "Show storage",
+              what: "The result is written next to the shot's other farm outputs. Nothing is published." }];
+  const step = built?.publish_step || "the workflow's step";
+  if (built?.publish_road !== "graph")
+    return [{ who: "Artist Review", what: `A daily in ${step}, rendered from the ` +
+                                          `${spec.template || "default"} Nuke template.` }];
+  const pp = built.publish_params || {}, t = pp.dispatch_template;
+  const left = Object.values(pp.outputs || {}).filter(v => v === false).length;
+  const rows = [{ who: "ShotGrid", what: `Each output a publish of its own in ${step}, by the farm's publish graph` +
+                                         `${left ? `; ${left} left out` : ""}. No daily.` }];
+  if (t) rows.push({ who: "Tractor", what: `Then the ${autoApp(t.graph)} template ${t.step}/${t.variant} is ` +
+                                           "dispatched on the Version's shot, as Batchquiri does." });
+  return rows;
 }
 
 // What each of the first two steps comes to so far, beside its title: [step 1's, step 2's].
@@ -93,8 +112,14 @@ function automateSums(spec, built, wf) {
     : n != null ? `${n} shot${n === 1 ? "" : "s"}` : spec.sequences.join(", ");
   return [[statuses || "no status", steps || "no step", f.sg_publish_type || spec.publish_type || "no publish type",
            where].join(" · "),
-          [wf?.label || "no workflow picked", spec.publish ? `a daily in ${built?.publish_step || "its step"}`
-            : "no publish", ...(spec.dry_run ? ["dry run"] : [])].join(" · ")];
+          [wf?.label || "no workflow picked", automatePublishSum(spec, built),
+           ...(spec.dry_run ? ["dry run"] : [])].join(" · ")];
+}
+function automatePublishSum(spec, built) {
+  if (!spec.publish) return "no publish";
+  const step = built?.publish_step || "its step", t = built?.publish_params?.dispatch_template;
+  if (built?.publish_road !== "graph") return `a daily in ${step}`;
+  return `published in ${step}` + (t ? `, then ${autoApp(t.graph)} ${t.step}/${t.variant}` : "");
 }
 
 // The Automate's fields as ShotGrid will hold them: [{k, v, cls}].
@@ -394,6 +419,9 @@ function automateWorkflow(name) {
   auto.spec.inputs = {};
   auto.spec.publish_step = "";
   auto.spec.template = "";
+  auto.spec.outputs = null;                 // another workflow's outputs, and its own template
+  auto.spec.dispatch_template = null;
+  auto.pgOn = undefined;
   automateDraw();
   automateChanged();
 }
@@ -499,18 +527,80 @@ function automateDrawParams() {
   const pub = wf?.publish;
   const can = !!pub && !pub.why;
   if (!can) s.publish = false;
+  // The show's road (decision 0323): the farm's own graph publishes each output as it is, with no daily and no
+  // Nuke template; elsewhere a Nuke template's render is the daily, as before.
+  const graph = can && pgByGraph(pub, s.show);
   $("#aPublish").checked = !!s.publish;
   $("#aPublish").disabled = !can;
-  $("#aPubWhy").textContent = wf && !can ? (pub?.why || "Publishing isn't on for this workflow.") : "";
-  for (const box of ["#aPStepBox", "#aTplBox", "#aPDescBox"]) $(box).hidden = !s.publish;
+  $("#aPubLbl").textContent = graph ? "Publish the result" : "Publish the result as a daily";
+  $("#aPubWhy").textContent = wf && !can ? (pub?.why || "Publishing isn't on for this workflow.")
+    : graph ? PG_ROAD.graph : "";
+  $("#aPDescLbl").textContent = graph ? "The publish's description" : "The daily's description";
+  for (const box of ["#aPStepBox", "#aPDescBox"]) $(box).hidden = !s.publish;
+  $("#aTplBox").hidden = !s.publish || graph;
   if (can) {
-    $("#aPStep").innerHTML = (pub.steps || []).map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
-    $("#aPStep").value = s.publish_step || pub.step || "";
+    $("#au_step").innerHTML = (pub.steps || []).map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+    $("#au_step").value = s.publish_step || pub.step || "";
     $("#aTpl").innerHTML = (pub.templates || []).map(x =>
       `<option value="${esc(x)}">${esc((pub.labels || {})[x] || x)}</option>`).join("");
     $("#aTpl").value = s.template || pub.template || "";
     $("#aPDesc").value = s.publish_description || "";
   }
+  automateDrawGraph(can ? pub : null);
+}
+
+// ------------------------------------------------------------- the graph's publish (decision 0323)
+// The outputs and Dispatch template are publish.js's own fields, as Submit and Batch Submit have them, in their
+// places in the page. They are wired once for a workflow's options and an Automate opened: the rest of the form
+// redraws on every click, and the fields keep what was set. The templates are asked for a shot it fires on
+// (automateSample), and only the project's and the facility's are offered, which every shot it fires on can reach.
+const AUTO_LEVELS = ["project", "facility"];
+function automateEntity() {
+  const x = automateSample(auto.spec, auto.opts);
+  return { show: auto.spec.show || "", shot: x?.entity || "", kind: "shot" };
+}
+function automateDrawGraph(pub) {
+  const s = auto.spec;
+  $("#aPgBox").hidden = !s.publish || !pub?.graph;
+  if (!pub?.graph) {
+    // No show's publish of it is the graph's: what a copied Automate asked of one has no field here to take it out.
+    if (pub) { s.outputs = null; s.dispatch_template = null; }
+    auto.pg = null; auto.pgWhy = ""; delete pgForms.au_;
+    return;
+  }
+  if (auto.pg === pub) { pgRoad("au_"); pgDispatchCan("au_"); return; }
+  auto.pg = pub;
+  auto.pgKey = undefined;
+  $("#au_outs").innerHTML = "";               // another workflow's fields: drawn afresh
+  $("#au_dsp").innerHTML = "";
+  pgWire("au_", pub, {
+    entity: automateEntity, levels: () => AUTO_LEVELS, enabled: () => !!auto.spec.publish, compact: true,
+    outputs: s.outputs || null, want: s.dispatch_template || {}, on: auto.pgOn ?? !!s.dispatch_template,
+    changed: automatePgChanged,
+    tick: "after the publish of each job it queues, as Batchquiri does: a template published on the project or the "
+        + "facility, which every shot it fires on can reach",
+    unreached: "No template is published on the project or the facility, which every shot it fires on can reach. "
+             + "Type the step and the variant of one that each of those shots has." });
+}
+
+// What the fields ask may have changed. The form takes it when it can be sent as it stands; a field that can't
+// (a frame range that ends before it starts, the templates still being asked for) keeps Publish greyed, with why.
+function automatePgChanged() {
+  const f = pgForms.au_, s = auto.spec;
+  if (!f) return;
+  auto.pgOn = !!f.dsp.on;
+  const more = s.publish ? pgValues("au_") : {};
+  const key = JSON.stringify([!!s.publish, more]);
+  if (key === auto.pgKey) return;
+  const first = auto.pgKey === undefined;
+  auto.pgKey = key;
+  auto.pgWhy = more.why || "";
+  if (s.publish && !more.why) {
+    s.outputs = more.outputs || null;
+    s.dispatch_template = more.dispatch_template || null;
+  }
+  if (first) { automateKeep(); return; }      // while the form is drawn: its own build follows
+  automateChanged();
 }
 
 // ------------------------------------------------------------- the inputs (decision 0300)
@@ -556,6 +646,7 @@ function automateSampleCheck() {
   if (sample === auto.sampleKey) return;
   auto.sampleKey = sample;
   for (const slot of Object.values(auto.slots)) slot.sampleChanged();
+  if (pgForms.au_) pgRoad("au_");              // another shot to ask the pipeline's templates for
 }
 
 // What an input's rows say is wrong before the farm can check it (a placeholder half picked), or "".
@@ -599,7 +690,7 @@ function automateDrawPublish() {
   const s = auto.spec, canPublish = !!auto.opts?.can_publish;
   $("#aPubNote").textContent = automatePubNote(auto.opts, s);
   $("#aPublishGo").textContent = s.id ? "Save changes" : "Publish";
-  const inputs = automateInputError();
+  const inputs = automateInputError() || (s.publish ? auto.pgWhy : "");
   $("#aPublishGo").disabled = !canPublish || !auto.built?.ok || !!inputs || auto.publishing;
   $("#aPublishGo").title = !canPublish ? "Publishing to ShotGrid is off on this farm"
     : !auto.built?.ok ? "Fix what the form says first" : inputs;
@@ -631,7 +722,7 @@ async function automateBuild() {
 }
 
 async function automatePublish() {
-  if (auto.publishing || !auto.built?.ok || automateInputError()) return;
+  if (auto.publishing || !auto.built?.ok || automateInputError() || (auto.spec.publish && auto.pgWhy)) return;
   auto.publishing = true;
   automateDrawPublish();
   $("#aMsg").className = "msg";
@@ -706,6 +797,8 @@ function automateListDraw() {
 function automateOpen(spec) {
   auto.spec = spec;
   auto.opened++;                                          // its own inputs' rows
+  auto.pg = null;                                         // and its own outputs and template
+  auto.pgOn = undefined;
   auto.built = null;
   auto.tried = null;
   $("#aTried").innerHTML = "";
@@ -842,8 +935,10 @@ function automateWire() {
   });
   $("#aParams").addEventListener("input", param);
   $("#aParams").addEventListener("change", param);
-  $("#aPublish").onchange = () => { s().publish = $("#aPublish").checked; automateDrawParams(); automateChanged(); };
-  $("#aPStep").onchange = () => { s().publish_step = $("#aPStep").value; automateChanged(); };
+  $("#aPublish").onchange = () => {
+    s().publish = $("#aPublish").checked; automateDrawParams(); automatePgChanged(); automateChanged();
+  };
+  $("#au_step").onchange = () => { s().publish_step = $("#au_step").value; automateChanged(); };
   $("#aTpl").onchange = () => { s().template = $("#aTpl").value; automateChanged(); };
   $("#aPDesc").oninput = () => { s().publish_description = $("#aPDesc").value; automateChanged(); };
   $("#aDry").onchange = () => { s().dry_run = $("#aDry").checked; automateChanged(); };

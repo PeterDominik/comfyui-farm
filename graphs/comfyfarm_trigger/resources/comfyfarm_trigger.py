@@ -212,15 +212,16 @@ def _short(note):
 
 def _publish_request(data):
     """The farm's `publish` object (publish when the job is done), or None. --publish asks for it, with Daiquiri's
-    own description for the daily; publishParams changes it (its description wins)."""
+    own description for the daily; publishParams changes it (its description wins). Of a publish by the farm's own
+    graph it may hold `outputs` and `dispatch_template`, each a dict the farm reads and checks as it is."""
     changes = _dict(data.get("publishParams"), "publishParams")
     unknown = sorted(set(changes) - set(PUBLISH_KEYS) - set(GRAPH_KEYS))
     if unknown:
         raise ValueError("publishParams has %s: the farm's publish takes %s." % (
             ", ".join(unknown), ", ".join(PUBLISH_KEYS + GRAPH_KEYS)))
     for key in GRAPH_KEYS:
-        if key in changes:
-            changes[key] = _dict(changes[key], "publishParams' %s" % key)
+        if key in changes and not isinstance(changes[key], dict):
+            raise ValueError("publishParams' %s must be a dict, got %r." % (key, changes[key]))
     if not data.get("publish"):
         if changes:
             _say("WARNING: publishParams without --publish: nothing will be published.")

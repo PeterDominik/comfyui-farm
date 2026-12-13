@@ -58,7 +58,8 @@ def spec(**kw) -> dict:
     return {"show": "bri3", "statuses": ["apr", "psh"], "steps": [1], "publish_type": "plate", "scope": "sequences",
             "sequences": ["301011"], "shots": [], "context_type": "", "tokens": "", "workflow": "sam3_mask",
             "params": {"prompt": "people"}, "publish": False, "publish_step": "", "template": "",
-            "publish_description": "", "dry_run": False, "name": "", "description": "", "inputs": {}, **kw}
+            "publish_description": "", "dry_run": False, "name": "", "description": "", "inputs": {},
+            "outputs": None, "dispatch_template": None, **kw}
 
 
 def build(**kw) -> dict:
@@ -66,7 +67,16 @@ def build(**kw) -> dict:
     wf = registry().workflows.get(s["workflow"])
     return A.build(s, wf, show="bri3", graph=kw.get("graph", GRAPH), user="pdominik",
                    statuses=["apr", "psh", "rev"], steps=STEPS, seqs=SEQS, publish=kw.get("publish_info", PUBLISH),
-                   why_not=kw.get("why_not"), shots_total=21)
+                   why_not=kw.get("why_not"), shots_total=21, asked=kw.get("asked"))
+
+
+def asked(**kw) -> dict:
+    """What the manager checked of a publish by the farm's own graph (Publisher.asked_of_graph)."""
+    return {"outputs": None, "dispatch_template": None, "problems": [], **kw}
+
+
+NUKE = {"graph": "nuke", "step": "comp", "variant": "Main"}
+HOUDINI = {"graph": "houdini", "step": "cfx", "variant": "clothSim", "options": {"hdri": "studio, soft", "sss": "1.0"}}
 
 
 def fields_with_problems(b: dict) -> list[str]:
@@ -105,6 +115,44 @@ class Options(unittest.TestCase):
         self.assertIn("show, shot, kind, step, template, description, dry_run", str(e.exception))
         with self.assertRaises(ValueError):
             A.graph_options("w", publish=False, publish_params={"step": "comp"})
+
+    def test_a_publish_by_the_farms_graph_says_more(self):
+        """Its outputs and its Dispatch template (decision 0323): dicts of plain values in the same literal."""
+        pp = {"step": "roto", "outputs": {"frames": {"tokens": {"name": "mask"}}, "depth": False},
+              "dispatch_template": {**HOUDINI, "frame_range": "1001-1010", "chunk_size": 5, "latest_workfile": True}}
+        opts, words = A.graph_options("sam3_mask", {"prompt": "people"}, publish=True, publish_params=pp)
+        self.assertEqual(opts, "--workflow sam3_mask --params \"{'prompt': 'people'}\" --publish --publishParams "
+                               "\"{'step': 'roto', 'outputs': {'frames': {'tokens': {'name': 'mask'}}, 'depth': "
+                               "False}, 'dispatch_template': {'graph': 'houdini', 'step': 'cfx', 'variant': "
+                               "'clothSim', "
+                               "'options': {'hdri': 'studio, soft', 'sss': '1.0'}, 'frame_range': '1001-1010', "
+                               "'chunk_size': 5, 'latest_workfile': True}}\"")
+        self.assertEqual(shlex.split(opts), words)
+        self.assertEqual(ast.literal_eval(words[6]), pp)                    # as the graph reads it, 2.7 and 3
+        self.assertEqual(A.options_of(opts)["publish_params"], pp)
+        for bad, why in (({"step": {"a": 1}}, "publishParams' step is one value"),
+                         ({"outputs": "frames"}, "publishParams' outputs is a dict"),
+                         ({"dispatch_template": ["nuke"]}, "publishParams' dispatch_template is a dict"),
+                         ({"outputs": {"a": {"b": {"c": {"d": 1}}}}}, "a dict within too many"),
+                         ({"outputs": {"fra mes": False}}, "isn't a name"),
+                         ({"dispatch_template": {**NUKE, "description": "it's"}}, "Daiquiri's shell would read"),
+                         ({"dispatch_template": {**NUKE, "options": {"a": None}}}, "a value can't be NoneType"),
+                         ({"dispatch_template": {**NUKE, "options": {"a": "$(id)"}}}, "Daiquiri's shell would read")):
+            with self.subTest(publish_params=bad), self.assertRaises(ValueError) as e:
+                A.graph_options("sam3_mask", publish=True, publish_params=bad)
+            self.assertIn(why, str(e.exception))
+
+    def test_where_a_value_of_them_is_wrong_is_said(self):
+        self.assertIsNone(A.unsafe_within({**HOUDINI, "chunk_size": 3, "disable_daily": True}, "Dispatch template"))
+        self.assertIsNone(A.unsafe_within({"frames": {"tokens": {"name": "mask"}}, "depth": False}, "An output"))
+        for value, what, says in (
+                ({**NUKE, "description": "it's done"}, "Dispatch template", "Dispatch template's description has '"),
+                ({**NUKE, "options": {"hdri": "a;b"}}, "Dispatch template", "Dispatch template's option hdri has ;"),
+                ({"frames": {"tokens": {"name": "ma`sk"}}}, "An output", "The frames output's name has `"),
+                ({"frames": {"tokens": {"na me": "mask"}}}, "An output", "An output has the name 'na me'"),
+                ({**NUKE, "variant": "café"}, "Dispatch template", "Dispatch template's variant has é")):
+            with self.subTest(value=value):
+                self.assertIn(says, A.unsafe_within(value, what))
 
     def test_text_people_write_is_allowed(self):
         for ok in ("people", "red car, person (left) + dog: 50%!", "a/b_c-d.e [x] = y? #1 @ *"):
@@ -374,6 +422,92 @@ class Built(unittest.TestCase):
         self.assertEqual(fields_with_problems(b), ["publish_step"])
         self.assertIn("It publishes its daily in comp, which is also a trigger step (Compositing): when that daily "
                       "flips to apr or psh, it could trigger itself again.", b["problems"][0]["text"])
+
+    def test_a_publish_by_the_farms_own_graph(self):
+        """Where the farm's graph publishes (decision 0323): no Nuke template, and what the manager checked of the
+        form's outputs and Dispatch template goes into the options as it is."""
+        outs = {"frames": {"tokens": {"name": "mask"}}}
+        b = build(publish=True, publish_step="roto", template="alpha", publish_description="Masks for comp",
+                  asked=asked(outputs=outs, dispatch_template=NUKE))
+        self.assertEqual((b["problems"], b["publish_road"]), ([], "graph"))
+        self.assertEqual(b["publish_params"], {"step": "roto", "outputs": outs, "dispatch_template": NUKE,
+                                               "description": "Masks for comp"})       # and no template
+        self.assertEqual(b["fields"]["sg_options"],
+                         "--workflow sam3_mask --params \"{'prompt': 'people'}\" --publish --publishParams \"{'step': "
+                         "'roto', 'outputs': {'frames': {'tokens': {'name': 'mask'}}}, 'dispatch_template': {'graph': "
+                         "'nuke', 'step': 'comp', 'variant': 'Main'}, 'description': 'Masks for comp'}\"")
+        self.assertEqual(ast.literal_eval(b["words"][-1]), b["publish_params"])
+        self.assertEqual(b["notes"], ["The farm's own graph publishes without a daily, so the publish can't trigger "
+                                      "it again. Its template is of comp, which isn't a trigger step."])
+        b = build(publish=True, asked=asked())                              # nothing said of either
+        self.assertTrue(b["options"].endswith("--publish"))
+        self.assertEqual(b["notes"], ["The farm's own graph publishes without a daily, so the publish can't trigger "
+                                      "it again."])
+        # A step that is also a trigger step can't loop: no daily comes of the publish (unlike a Nuke template's).
+        b = build(publish=True, publish_step="comp", steps=[1, 2], asked=asked())
+        self.assertEqual((b["problems"], b["publish_step"]), ([], "comp"))
+        self.assertEqual(build(publish=True)["publish_road"], "template")
+        self.assertIsNone(build()["publish_road"])
+
+    def test_what_the_manager_refused_of_it_is_said_on_its_field(self):
+        b = build(publish=True, asked=asked(problems=[{"field": "outputs", "text": "sam3_mask has no output depth."},
+                                                      {"field": "dispatch_template", "text": "It's off."}]))
+        self.assertEqual([(p["field"], p["text"]) for p in b["problems"]],
+                         [("outputs", "sam3_mask has no output depth."), ("dispatch_template", "It's off.")])
+        b = build(publish=True, publish_description="it's", asked=asked(
+            outputs={"frames": {"tokens": {"name": "ma;sk"}}},
+            dispatch_template={**NUKE, "description": "the artist's"}))
+        self.assertEqual(fields_with_problems(b), ["outputs", "dispatch_template", "publish_description"])
+        self.assertIn("The frames output's name has ;", b["problems"][0]["text"])
+        self.assertIn("Dispatch template's description has '", b["problems"][1]["text"])
+        self.assertIn("The publish's description has '", b["problems"][2]["text"])
+        self.assertEqual(b["publish_params"], {})                           # none of them is written
+        self.assertNotIn(";", b["options"])
+
+    def test_where_a_nuke_template_publishes_they_are_refused(self):
+        b = build(publish=True, outputs={"frames": False}, dispatch_template=NUKE)
+        self.assertEqual(fields_with_problems(b), ["outputs", "dispatch_template"])
+        self.assertEqual(b["problems"][0]["text"],
+                         "Its outputs are for a publish by the farm's own publish graph, which doesn't publish to "
+                         "bri3: a Nuke template does. Leave them out.")
+        self.assertIn("Dispatch template is for a publish by the farm's own publish graph", b["problems"][1]["text"])
+        self.assertEqual(b["publish_params"], {})
+        # Not published at all: what the form still holds of them is not looked at.
+        self.assertEqual(build(outputs={"frames": False}, dispatch_template=NUKE)["problems"], [])
+
+    def test_a_template_that_would_trigger_it_again(self):
+        """Nuke's graph sends a daily in the template's step unless it's told not to; the publish itself sends none."""
+        b = build(publish=True, steps=[1, 2], asked=asked(dispatch_template=NUKE))
+        self.assertEqual(fields_with_problems(b), ["dispatch_template"])
+        self.assertEqual(b["problems"][0]["text"],
+                         "It dispatches a Nuke template of comp, which is also a trigger step (Compositing): when the "
+                         "daily that template sends flips to apr or psh, it could trigger itself again. Pick a "
+                         "template of another step, tick No daily behind More…, or take Compositing out of the "
+                         "trigger steps.")
+        b = build(publish=True, steps=[1, 2], asked=asked(dispatch_template={**NUKE, "disable_daily": True}))
+        self.assertEqual((b["problems"], b["warnings"]), ([], []))
+        self.assertEqual(b["notes"], ["The farm's own graph publishes without a daily, so the publish can't trigger "
+                                      "it again. Its template sends no daily either."])
+        b = build(publish=True, steps=[1, 2], asked=asked(dispatch_template={**HOUDINI, "step": "Compositing"}))
+        self.assertEqual(b["problems"], [])
+        self.assertEqual(b["warnings"], [{"kind": "loop", "text":
+                                          "It dispatches a template of Compositing, which is also a trigger step "
+                                          "(Compositing). If what that template renders is sent as a daily and flips "
+                                          "to apr or psh, this Automate runs again."}])
+        b = build(publish=True, steps=[1, 2], asked=asked(dispatch_template=HOUDINI))     # of cfx: no trigger step
+        self.assertEqual((b["problems"], b["warnings"]), ([], []))
+        self.assertIn("Its template is of cfx, which isn't a trigger step.", b["notes"][0])
+
+    def test_the_form_read_back_has_its_graph_publish(self):
+        outs = {"frames": {"tokens": {"name": "mask"}}}
+        b = build(publish=True, publish_step="roto", asked=asked(outputs=outs, dispatch_template=HOUDINI))
+        back = A.spec_of({**b["fields"], "project": {"type": "Project", "id": 1}}, "bri3")
+        self.assertEqual((back["publish"], back["publish_step"], back["template"]), (True, "roto", ""))
+        self.assertEqual((back["outputs"], back["dispatch_template"]), (outs, HOUDINI))
+        again = build(**{**back, "asked": asked(outputs=back["outputs"], dispatch_template=back["dispatch_template"])})
+        self.assertEqual(again["fields"]["sg_options"], b["fields"]["sg_options"])
+        plain = A.spec_of({**build(publish=True)["fields"], "project": {"type": "Project", "id": 1}}, "bri3")
+        self.assertEqual((plain["outputs"], plain["dispatch_template"]), (None, None))
 
     def test_a_workflow_that_spends_says_what_a_match_costs(self):
         spends = {"provider": "Griptape Cloud", "price": "about $0.2 a second",
@@ -774,6 +908,86 @@ class Manager(ManagerSetup):
             AUT.dispatch_node(self.make(False), {"workflow": "sam3_mask"})
 
 
+class GraphPublish(ManagerSetup):
+    """A show the farm's own publish graph publishes to (decision 0323): the form's outputs and Dispatch template
+    are checked as a job's would be, and go into the Automate's options."""
+
+    OUTS = {"frames": {"tokens": {"name": "mask"}}}
+
+    def make(self, on: bool) -> Farm:
+        farm = super().make(on)
+        gc = farm.cfg.publish.graph
+        gc.enabled, gc.shows = True, ["bri3"]
+        gc.dispatch_template.enabled = True
+        return farm
+
+    def spec(self, **kw) -> dict:
+        return spec(**{"publish": True, "publish_step": "roto", "outputs": self.OUTS, "dispatch_template": dict(NUKE),
+                       **kw})
+
+    def test_the_form_is_offered_what_the_graph_publishes(self):
+        ws = {w["name"]: w for w in AUT.options(self.farm, "bri3")["workflows"]}
+        g = ws["sam3_mask"]["publish"]["graph"]
+        self.assertEqual((g["shows"], g["dispatch_template"]), (["bri3"], ["nuke", "houdini"]))
+        self.assertEqual([(o["output"], o["type"], o["name"]) for o in g["outputs"]],
+                         [("frames", "render", "comp.main.sam3mask.main")])
+        self.assertIn("no_template", ws["sam3_mask"]["publish"])
+
+    def test_built_with_its_outputs_and_its_template(self):
+        b = AUT.build(self.farm, self.spec(), "pdominik")
+        self.assertEqual((b["problems"], b["publish_road"]), ([], "graph"))
+        self.assertEqual(b["publish_params"], {"step": "roto", "outputs": self.OUTS, "dispatch_template": NUKE})
+        self.assertTrue(b["options"].endswith(
+            "--publish --publishParams \"{'step': 'roto', 'outputs': {'frames': {'tokens': {'name': 'mask'}}}, "
+            "'dispatch_template': {'graph': 'nuke', 'step': 'comp', 'variant': 'Main'}}\""))
+        # Only what was said of the template is written: the options are read by people in ShotGrid too.
+        b = AUT.build(self.farm, self.spec(dispatch_template={**HOUDINI, "frame_range": "fml", "chunk_size": None,
+                                                              "latest_workfile": False, "description": ""}), "u")
+        self.assertEqual(b["publish_params"]["dispatch_template"], {**HOUDINI, "frame_range": "fml"})
+        b = AUT.build(self.farm, spec(publish=True), "u")                   # the publish alone
+        self.assertEqual((b["problems"], b["publish_road"], b["publish_params"]), ([], "graph", {}))
+
+    def test_checked_as_a_jobs_would_be(self):
+        b = AUT.build(self.farm, self.spec(outputs={"depth": False},
+                                           dispatch_template={"graph": "maya", "step": "comp"}), "u")
+        self.assertEqual([(p["field"], p["text"]) for p in b["problems"]],
+                         [("outputs", "There is no output 'depth' to publish (frames)."),
+                          ("dispatch_template", "Dispatch template: pick the graph, nuke or houdini ('maya' isn't "
+                                                "one).")])
+        self.assertNotIn("depth", b["options"])
+        b = AUT.build(self.farm, self.spec(dispatch_template={**NUKE, "options": {"hdri": "it's"}}), "u")
+        self.assertEqual(fields_with_problems(b), ["dispatch_template"])
+        self.farm.cfg.publish.graph.dispatch_template.enabled = False
+        b = AUT.build(self.farm, self.spec(), "u")
+        self.assertEqual(fields_with_problems(b), ["dispatch_template"])
+        self.assertIn("publish.graph.dispatch_template.enabled", b["problems"][0]["text"])
+        self.assertEqual(AUT.build(self.farm, self.spec(dispatch_template=None), "u")["problems"], [])
+
+    def test_a_show_a_nuke_template_publishes_to(self):
+        self.farm.cfg.publish.graph.shows = ["abc"]
+        b = AUT.build(self.farm, self.spec(), "u")
+        self.assertEqual((fields_with_problems(b), b["publish_road"]), (["outputs", "dispatch_template"], "template"))
+        b = AUT.build(self.farm, spec(publish=True, publish_step="roto"), "u")
+        self.assertEqual((b["problems"], b["publish_params"]), ([], {"step": "roto"}))
+        # What only the graph publishes (geometry) has no other road there.
+        body = "publish: type=deformedGeometry.usd name=animation.char01.body.A.hi version=latest"
+        b = AUT.build(self.farm, spec(workflow="nedo_cloth", params={"fabric": "medium"}, publish=True,
+                                      inputs={"garment": "/r/cloth.usd", "body": body}), "u")
+        self.assertEqual([(p["field"], p["text"]) for p in b["problems"]],
+                         [("publish", "NeDO cloth simulation is published only by the farm's own publish graph, "
+                                      "which publishes to abc: bri3 is not one of them.")])
+
+    def test_tried_on_a_version(self):
+        t = AUT.try_on(self.farm, self.spec(), f"{SITE}/detail/Version/4865327", "pdominik")
+        dry = t["checks"][-1]
+        self.assertEqual((dry["what"], dry["ok"]), ("Dry run", True))
+        self.assertTrue(dry["says"].endswith("and publish it to roto when done, then dispatch the Nuke template "
+                                             "comp/Main"), dry["says"])
+        req = t["plan"]["publish"]["request"]
+        self.assertEqual((req["road"], req["template"], req["outputs"]), ("graph", None, self.OUTS))
+        self.assertEqual({k: req["dispatch_template"][k] for k in NUKE}, NUKE)
+
+
 class Paid(ManagerSetup):
     """The farm with Griptape Cloud and fal.ai switched on, the policy allowing them on bri3 with a cap
     (decision 0090): the Automate tab offers their workflows and says what a match spends."""
@@ -885,6 +1099,20 @@ class Endpoints(unittest.TestCase):
         self.assertFalse(t["checks"][-1]["ok"])                               # its frames aren't on disk here
         d = c.post("/api/v1/automates/dispatch", json={"workflow": "sam3_mask", "params": {"prompt": "people"}}).json()
         self.assertEqual((d["ok"], d["pairs"][0]), (True, ["workflow", "sam3_mask"]))
+
+    def test_the_graphs_publish_reaches_the_builder(self):
+        """The request's model names both (decision 0323): a field it doesn't name is dropped before the builder."""
+        c = self.make(True)
+        farm = c.app.state.farm
+        farm.cfg.publish.enabled = True
+        gc = farm.cfg.publish.graph
+        gc.enabled, gc.shows, gc.dispatch_template.enabled = True, ["bri3"], True
+        outs = {"frames": {"tokens": {"name": "mask"}}}
+        b = c.post("/api/v1/automates/build", json=spec(publish=True, outputs=outs, dispatch_template=NUKE)).json()
+        self.assertEqual((b["problems"], b["publish_road"]), ([], "graph"))
+        self.assertEqual(b["publish_params"], {"outputs": outs, "dispatch_template": NUKE})
+        refused = c.post("/api/v1/automates/build", json=spec(publish=True, outputs=["frames"]))
+        self.assertEqual(refused.status_code, 422)                          # a list is not what an output is asked
 
 
 if __name__ == "__main__":

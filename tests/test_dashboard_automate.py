@@ -72,6 +72,38 @@ class Says(unittest.TestCase):
         self.assertIn("(no step picked)", empty[0]["what"])
         self.assertIn("(no workflow picked)", empty[3]["what"])
 
+    def test_a_publish_by_the_farms_own_graph_is_said_as_one(self):   # decision 0323
+        wf = {"name": "nedo_cloth", "label": "NeDO cloth"}
+        cloth = {"graph": "houdini", "step": "cfx", "variant": "clothSim"}
+        both = built(publish_road="graph", publish_step="roto", publish_params={
+            "outputs": {"frames": {"tokens": {"name": "mask"}}, "depth": False}, "dispatch_template": cloth})
+        alone = built(publish_road="graph", publish_params={})
+        after, plain, template, none, chain, said, sums, old = self.run_js(
+            ["automateAfter", [spec(publish=True), both]],
+            ["automateAfter", [spec(publish=True), alone]],
+            ["automateAfter", [spec(publish=True, template="alpha"), built(publish_road="template")]],
+            ["automateAfter", [spec(), built()]],
+            ["automateChain", [spec(publish=True), both, wf]],
+            ["automatePublishSum", [spec(publish=True), alone]],
+            ["automateSums", [spec(publish=True, dry_run=True), both, wf]],
+            ["automatePublishSum", [spec(publish=True), built()]])           # a manager that names no road
+        self.assertEqual(after, [
+            {"who": "ShotGrid", "what": "Each output a publish of its own in roto, by the farm's publish graph; 1 left "
+                                        "out. No daily."},
+            {"who": "Tractor", "what": "Then the Houdini template cfx/clothSim is dispatched on the Version's shot, as "
+                                       "Batchquiri does."}])
+        self.assertEqual(plain, [{"who": "ShotGrid", "what": "Each output a publish of its own in comp, by the farm's "
+                                                             "publish graph. No daily."}])
+        self.assertEqual(template, [{"who": "Artist Review",
+                                     "what": "A daily in comp, rendered from the alpha Nuke template."}])
+        self.assertEqual([r["who"] for r in none], ["Show storage"])
+        self.assertEqual([r["who"] for r in chain],
+                         ["ShotGrid", "Daiquiri", "Tractor", "AI Farm", "ShotGrid", "Tractor"])
+        self.assertEqual(chain[4:], after)
+        self.assertEqual(said, "published in comp")
+        self.assertEqual(sums[1], "NeDO cloth · published in roto, then Houdini cfx/clothSim · dry run")
+        self.assertEqual(old, "a daily in comp")
+
     def test_the_fields_as_shotgrid_will_hold_them(self):
         rows, unwritten, none = self.run_js(
             ["automateFieldRows", [built()]],
@@ -172,6 +204,13 @@ class Says(unittest.TestCase):
         picked = {**s, "shots": ["301011_0070"]}
         other, same = self.run_js(["automateCopy", [picked, "raa"]], ["automateCopy", [picked, "bri3"]])
         self.assertEqual((other["shots"], same["shots"]), ([], ["301011_0070"]))   # another show: other shots
+        # What it asks of a publish by the farm's graph comes with it (decision 0323); one that asks nothing has none.
+        asks = {"outputs": {"frames": False}, "dispatch_template": {"graph": "nuke", "step": "comp", "variant": "main"}}
+        copy, edit, blank = self.run_js(["automateCopy", [{**s, **asks}, "raa"]],
+                                        ["automateEdit", [{"id": 901, "spec": {**s, **asks}}]],
+                                        ["automateEdit", [{"id": 901, "spec": s}]])
+        self.assertEqual(({k: copy[k] for k in asks}, {k: edit[k] for k in asks}), (asks, asks))
+        self.assertEqual((blank["outputs"], blank["dispatch_template"]), (None, None))
 
 
 @unittest.skipUnless(NODE, "node isn't installed")
@@ -360,6 +399,25 @@ class AutomateTab(unittest.TestCase):
                         self.html.index('<script src="/automate.js"></script>'))      # it uses inputs.js's rows
         self.assertIn("auto.spec.inputs[p.name] = v;", self.script)
         self.assertIn("const reads = (t.inputs || []).map(", self.script)              # Try: what each reads
+
+    def test_the_graphs_publish_has_publish_jss_own_fields(self):       # decision 0323
+        """The outputs and Dispatch template are the fields Submit and Batch Submit have, wired with the prefix au_."""
+        self.assertLess(self.html.index('<script src="/publish.js"></script>'),
+                        self.html.index('<script src="/automate.js"></script>'))
+        box = self.html[self.html.index('id="aPgBox"'):self.html.index('id="aDry"')]
+        for el in ("au_road", "au_outs", "au_dsp"):
+            self.assertIn(f'id="{el}"', box)
+        self.assertLess(box.index('data-field="outputs"'), box.index('data-field="dispatch_template"'))
+        for el in sorted(set(re.findall(r'\$\("#(\w*_\w*)"\)', self.script))):      # the ids with the prefix
+            with self.subTest(id=el):
+                self.assertIn(f'id="{el}"', self.html)
+        self.assertIn('<select id="au_step">', self.html)                  # publish.js reads the step by its prefix
+        self.assertIn('pgWire("au_", pub, {', self.script)
+        self.assertIn("levels: () => AUTO_LEVELS", self.script)            # project and facility templates only
+        self.assertIn('const AUTO_LEVELS = ["project", "facility"];', self.script)
+        self.assertIn('pgValues("au_")', self.script)
+        self.assertIn("outputs: null, dispatch_template: null,", self.script)     # the form's blank
+        self.assertIn('$("#aTplBox").hidden = !s.publish || graph;', self.script)  # no Nuke template on that road
 
     def test_new_and_published(self):
         pages = re.search(r'<div class="seg" id="autoPages".*?</div>', self.html, re.S).group(0)

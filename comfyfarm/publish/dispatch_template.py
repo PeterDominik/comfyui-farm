@@ -28,8 +28,8 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["GRAPHS", "JOB", "NONE", "START", "WORDS", "ask", "against", "needs_range", "span", "frame_range",
-           "flags", "said"]
+__all__ = ["GRAPHS", "JOB", "NONE", "START", "WORDS", "ask", "brief", "against", "needs_range", "span",
+           "frame_range", "flags", "said"]
 
 GRAPHS = {"nuke": "Nuke", "houdini": "Houdini"}     # the graph an artist picks, and its --jobApp
 JOB, NONE = "job", "none"       # the job's own frames; the flag left out (the graph's own default)
@@ -158,6 +158,15 @@ def ask(value) -> dict:
         if out[key] and graph != only:
             raise ValueError(f"Dispatch template: {key} is the {GRAPHS[only]} graph's, and this is a "
                              f"{GRAPHS[graph]} template. Leave it out.")
+    return out
+
+
+def brief(asked: dict) -> dict:
+    """What ask() gave, in as few words as give it back: the template's graph, step and variant, and only what was
+    said besides (ask() completes the rest the same). What an Automate's options hold (decision 0323): they are
+    read by people in ShotGrid, and hold no value that isn't one (None)."""
+    out = {k: asked[k] for k in ("graph", "step", "variant")}
+    out.update({k: v for k, v in asked.items() if k not in out and v not in (None, False, "") and v != {}})
     return out
 
 

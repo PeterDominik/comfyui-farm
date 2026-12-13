@@ -468,13 +468,30 @@ class Publisher:
         show's publishes go through a Nuke template. The step is the request's, else the workflow's. What only
         an entity can say (whether it has the template, its own range for `start`) is checked when a job asks."""
         wf = self.farm.registry.get(workflow)
-        if not WK.by_graph(self.cfg, show, wf.name):
-            return None
         out: dict = {"outputs": None, "dispatch_template": None, "problems": []}
+        if not WK.by_graph(self.cfg, show, wf.name):
+            if not self.graph_only(wf):
+                return None
+            # No Nuke template publishes it (geometry): there is no other road in a show the graph doesn't serve.
+            shows = [x.strip() for x in self.cfg.graph.shows if x.strip()]
+            out["problems"].append({"field": "publish", "text":
+                                    f"{wf.label or wf.name} is published only by the farm's own publish graph, "
+                                    f"which publishes to {', '.join(shows)}: {show or 'no show was given'}"
+                                    f"{' is not one of them' if show else ''}."})
+            return out
         step = str(req.get("step") or (wf.publish or {}).get("step") or self.cfg.default_step or "").strip()
         try:
-            WK.of_definition(wf, self.cfg.graph, step, None, WK.asks(req.get("outputs")))
-            out["outputs"] = req.get("outputs") or None
+            asked = WK.asks(req.get("outputs"))
+            if not WK.of_definition(wf, self.cfg.graph, step, None, asked)["outputs"]:
+                # A job says so when it is published; here every job would, each time a Version fires it.
+                off = [name for name, said in asked.items() if said is False]
+                raise ParamError("Its jobs would have nothing to publish: "
+                                 + (f"{', '.join(off)} left out, as asked. Keep an output, or don't publish."
+                                    if off else f"{wf.label or wf.name} has no output the farm's publish graph "
+                                                f"publishes."))
+            # only what differs from the farm's own, as the forms send it: an output left out, or its own tokens
+            out["outputs"] = {name: False if said is False else {"tokens": said}
+                              for name, said in asked.items() if said is False or said} or None
         except ParamError as e:
             out["problems"].append({"field": "outputs", "text": str(e)})
         if req.get("dispatch_template"):
@@ -482,7 +499,7 @@ class Publisher:
                 why = self._no_dispatch(None)
                 if why:
                     raise ParamError(why)
-                out["dispatch_template"], _ = self._dispatch_ask(req["dispatch_template"])
+                out["dispatch_template"] = DT.brief(self._dispatch_ask(req["dispatch_template"])[0])
             except ParamError as e:
                 out["problems"].append({"field": "dispatch_template", "text": str(e)})
         return out
