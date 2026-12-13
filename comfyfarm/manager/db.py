@@ -130,7 +130,6 @@ CREATE TABLE IF NOT EXISTS publishes (
     published TEXT,             -- what each output became, as the graph said it, as JSON (0311)
     dispatched_at REAL,
     daily TEXT,                 -- the raw daily asked of it and how its dispatch went, as JSON (0314)
-    presentation TEXT,          -- the presentation asked of it, its template and its dispatch, as JSON (0315)
     dispatch_template TEXT      -- the published template dispatched after it, as asked, and its dispatch (0317)
 );
 CREATE INDEX IF NOT EXISTS publishes_job ON publishes(job_id, created_at);
@@ -312,8 +311,6 @@ class JobStore:
                     self._db.execute(f"ALTER TABLE publishes ADD COLUMN {column} {kind}")
             if "daily" not in publishes:                                                    # 0314
                 self._db.execute("ALTER TABLE publishes ADD COLUMN daily TEXT")
-            if "presentation" not in publishes:                                             # 0315
-                self._db.execute("ALTER TABLE publishes ADD COLUMN presentation TEXT")
             if "dispatch_template" not in publishes:                                        # 0317
                 self._db.execute("ALTER TABLE publishes ADD COLUMN dispatch_template TEXT")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
@@ -1031,11 +1028,15 @@ class JobStore:
 
     # ---------------------------------------------------------------- publishes
     # kept as JSON, None when not said (0311 to 0317)
-    _PUBLISH_JSON = ("work", "published", "daily", "presentation", "dispatch_template")
+    _PUBLISH_JSON = ("work", "published", "daily", "dispatch_template")
+    # Columns a manager of an earlier version added to its database and nothing reads now: `presentation`, the
+    # farm's own presentation of a publish (decision 0315), which Dispatch template replaced. A database that has
+    # one keeps it, and its rows are given without it.
+    _PUBLISH_GONE = ("presentation",)
 
     @classmethod
     def _publish_row(cls, row) -> dict:
-        d = dict(row)
+        d = {k: v for k, v in dict(row).items() if k not in cls._PUBLISH_GONE}
         d["notes"] = json.loads(d["notes"]) if d.get("notes") else []
         for key in cls._PUBLISH_JSON:
             d[key] = json.loads(d[key]) if d.get(key) else None
@@ -1085,11 +1086,6 @@ class JobStore:
         ones its stop left in the middle of their dispatch."""
         return [self._publish_row(r) for r in
                 self._q("SELECT * FROM publishes WHERE daily IS NOT NULL AND created_at >= ?", (since,))]
-
-    def publishes_with_presentation(self, since: float) -> list[dict]:
-        """The publishes made since then that a presentation was asked of (0315), for the same."""
-        return [self._publish_row(r) for r in
-                self._q("SELECT * FROM publishes WHERE presentation IS NOT NULL AND created_at >= ?", (since,))]
 
     def publishes_with_dispatch_template(self, since: float) -> list[dict]:
         """The publishes made since then that a template's dispatch was asked of (0317), for the same."""

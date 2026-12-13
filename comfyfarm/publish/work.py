@@ -22,8 +22,8 @@ The request may leave an output out or give its name's tokens (`outputs: {cloud:
 Each publish is linked to what the job was made from (decision 0313, `dependencies`): every input that is itself a
 publish, which the graph looks up and gives the pipeline as a dependency. An input given as a placeholder is named
 by the publish and the version the job read; one typed as a path inside `.published` by its first file, for the
-pipeline to say which publish that is. The raw daily of the published frames is the publisher's (decision 0314); the
-presentation is a later step of the plan.
+pipeline to say which publish that is. The raw daily of the published frames is the publisher's (decision 0314), and
+so is the template the pipeline has published that is dispatched after the publish (decision 0317).
 
 Paths in `work` are studio paths, as Tractor's blades see them."""
 

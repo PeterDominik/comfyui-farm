@@ -504,10 +504,8 @@ made from (`manager.find` and the publish's `version(number)`, as the placeholde
 validates the workfile and each output with the pipeline's publish manager, tells the farm it is about to publish
 (`POST {"stage": "publishing"}`, refused for a second task), publishes, and tells the farm what each output became
 (`POST` to the same address): its type, name, version and folder, and of published frames their pattern, range and
-any that is missing, which is what the manager gives `create_daily` when the artist asked for a raw daily, and
-points a Nuke template's output Read at when the artist asked for a presentation, before it dispatches
-`update_and_render_nuke` with the staged script (the graph itself dispatches nothing). A dry run stops after the
-validation.
+any that is missing, which is what the manager gives `create_daily` when the artist asked for a raw daily (the
+graph itself dispatches nothing). A dry run stops after the validation.
 
 After the graph's word the manager may also dispatch a template the pipeline has published, as Batchquiri
 dispatches a row (Dispatch template, decision 0317): `update_and_render_nuke` or `update_and_render_houdini` with
