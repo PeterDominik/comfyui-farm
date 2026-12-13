@@ -178,10 +178,19 @@ class PublishRequest(BaseModel):
     # And what to do with each output (decision 0312): {"cloud": false} leaves one out, {"mesh": {"tokens":
     # {"lod": "lo"}}} names one. None: every output the graph can publish, under publish.graph's names.
     outputs: dict | None = None
+    # A raw daily of the published frames, once the farm's own graph has published them (decision 0314): the
+    # pipeline's create_daily. Off unless asked for; refused until publish.graph.daily.enabled, where a Nuke
+    # template publishes, and for a publish with no pictures.
+    daily: bool = False
     # dispatchGraph --dry-run: Daiquiri checks it, nothing goes to Tractor. The farm's own publish graph: it runs
     # on a blade, the pipeline checks every file and name there, and nothing is published.
     dry_run: bool = False
     wait: bool = False        # answer once it's dispatched (or failed), not as soon as it's queued
+    user: str | None = None   # ignored when API keys are configured
+
+
+class DailyRequest(BaseModel):
+    """A raw daily of a publish that is published already (decision 0314)."""
     user: str | None = None   # ignored when API keys are configured
 
 
@@ -784,6 +793,20 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
             raise HTTPException(422, "Say a stage, or how it went (ok).")
         return farm.publisher.report(publish_id, stage=req.stage, ok=req.ok, published=req.published, why=req.why,
                                      notes=req.notes)
+
+    @app.post("/api/v1/publishes/{publish_id}/daily", status_code=201)
+    def publish_daily(publish_id: str, req: DailyRequest | None = None, ident: Identity = Depends(identity)):
+        """A raw daily of what a publish by the farm's graph published (decision 0314): the pipeline's create_daily
+        on the published frames, asked for after the artist has seen the publish. One a publish. It runs the
+        command the manager's config names, with the publish's own values."""
+        rec = store.publish(publish_id)
+        if not rec:
+            raise HTTPException(404, "The farm has no such publish.")
+        job = _job_or_404(rec["job_id"])
+        _may_touch(ident, job)
+        asked = (req.user if req else None) or ident.user
+        user = ident.user if cfg.auth.api_keys else (asked.strip()[:64] or job["user"])
+        return farm.publisher.ask_daily(publish_id, user)
 
     # ---------------------------------------------------------------- publish templates
     # scope: a workflow's name, or _global (every workflow). Anyone may save; every

@@ -1,4 +1,4 @@
-"""The farm's publish graph (decisions 0310 to 0313): a finished AI Farm job's outputs published as they are, each a
+"""The farm's publish graph (decisions 0310 to 0314): a finished AI Farm job's outputs published as they are, each a
 pipeline publish of its own registered in ShotGrid: its frames, with the Nuke script that recreates the job as their
 workfile, and each USD file of its geometry (a mesh, a cache, a camera, a point cloud), each linked to the publishes
 the job was made from.
@@ -29,7 +29,9 @@ The graph is one PythonProcess that runs this script, which
    once: a task Tractor runs a second time is told no, and publishes nothing twice. Then publishes the workfile and
    each output;
 7. tells the farm how it went: POST /api/v1/publishes/<publish>/work {ok, published: [{output, type, name, version,
-   path, files}], why, notes}. A failure fails the task too, so Tractor shows it; the farm was told first.
+   path, files}], why, notes}. A failure fails the task too, so Tractor shows it; the farm was told first. Of
+   published frames it also says where they are (`media`, their pattern, `first`, `last`) and which are `missing`,
+   having looked at each: the farm dispatches the raw daily of them when the artist asked for one (decision 0314).
 
 The pipeline copies what it publishes and leaves the sources alone (docs/rodeo-publish-pipeline.md). The links are
 there because the pipeline's own ingest graph publishes from links, with a note that a failed graph's input may be
@@ -70,11 +72,13 @@ except NameError:
     STRING_TYPES = (str,)
     TEXT = None
 
-VERSION = 3                                                        # of `work` and of the answer: the farm's is checked
+VERSION = 4                                                        # of `work` and of the answer: the farm's is checked
 SHARE = os.environ.get("COMFYFARM_SHARE", "/rdo/bank/comfy_farm")   # holds manager.json
 PLACEHOLDER = "REQUIRED"                                           # the graph's default for what must be given
 TIMEOUT = 30                                                       # seconds, per request
 NUMBER = re.compile(r"%0?(\d*)d")                                  # a frame's number in the farm's patterns
+NUMBERED = re.compile(r"^(.*[._])(\d+)(\.[A-Za-z0-9]+)$")           # a published frame: name.v3.1001.png
+RV_RANGE = re.compile(r"^(.*?)(\d+)-(\d+)(#|@+)(\.[A-Za-z0-9]+)$")  # or the pipeline's notation: name.1001-1007#.png
 SHOWN = 5                                                          # missing files named in an error
 COPY_AGAIN = "Copy the whole graphs/comfyfarm_publish folder from the farm's repo to the bank again."
 PIPELINE_HELP = ("The graph must run in the show's pipeline environment, as dispatchGraph starts it; tell the "
@@ -252,6 +256,15 @@ class Pipeline(object):
             _say("WARNING: the publish's path can't be read: %s" % (error,))
         return out
 
+    def listing(self, published):
+        """The published file's files as the pipeline lists them, as text: every file, or a sequence in its own
+        notation (name.1001-1007#.png). [] when it can't be read."""
+        try:
+            return [("%s" % (path,)).replace("\\", "/") for path in tuple(published.path)]
+        except Exception as error:  # noqa: BLE001
+            _say("WARNING: the publish's files can't be listed: %s" % (error,))
+            return []
+
 
 # ================================================================ what is published
 def frame_files(output):
@@ -295,6 +308,64 @@ def check_files(work):
                             "the farm's retention removed them, run the job again."
                             % (len(bad), total, socket.gethostname(), ", ".join(bad[:SHOWN]), more))
     return files
+
+
+def media_of(paths, ext):
+    """The published frames among a publish's files, as whatever reads them next is given them (a daily, a
+    presentation): {"media": the pattern (name.v3.%04d.png), "first", "last"}, or None when the listing holds no
+    numbered file of this extension. The pipeline lists every file, or the sequence in its own notation."""
+    end, found = ".%s" % _text(ext).lower(), {}
+    for path in paths:
+        if not path.lower().endswith(end):
+            continue                    # the pipeline's own files beside them
+        ranged = RV_RANGE.match(path)
+        if ranged:
+            width = 4 if ranged.group(4) == "#" else len(ranged.group(4))
+            return {"media": "%s%%0%dd%s" % (ranged.group(1), width, ranged.group(5)),
+                    "first": int(ranged.group(2)), "last": int(ranged.group(3))}
+        numbered = NUMBERED.match(path)
+        if numbered:
+            found.setdefault((numbered.group(1), len(numbered.group(2)), numbered.group(3)), []).append(
+                int(numbered.group(2)))
+    if not found:
+        return None
+    (head, width, tail), numbers = max(found.items(), key=lambda item: len(item[1]))
+    return {"media": "%s%%0%dd%s" % (head, width, tail), "first": min(numbers), "last": max(numbers)}
+
+
+def frames_missing(media):
+    """The frames of a published sequence that aren't on disk or are empty, read where they were published. A hole
+    matters to whatever reads them next: the pipeline's create_daily fills one with a link inside the folder it is
+    given, which here is the published one."""
+    head, _, rest = media["media"].rpartition("%")       # the number media_of put in: the last one, 0<width>d
+    width, tail = int(rest[1:rest.index("d")]), rest[rest.index("d") + 1:]
+    missing = []
+    for number in range(media["first"], media["last"] + 1):
+        try:
+            if os.path.getsize("%s%0*d%s" % (head, width, number, tail)) <= 0:
+                missing.append(number)
+        except OSError:
+            missing.append(number)
+    return missing
+
+
+def published_frames(listing, output, version, notes):
+    """What to tell the farm of the frames just published: {media, first, last, missing, files}, or {} when the
+    publish's listing can't be read as one. The publish is made by now: nothing here fails it."""
+    try:
+        media = media_of(listing, output["ext"])
+        if not media:
+            _say("WARNING: the publish lists no numbered .%s file: %r" % (output["ext"], listing[:3]))
+            return {}
+        missing = frames_missing(media)
+    except Exception as error:  # noqa: BLE001
+        _say("WARNING: the published frames can't be looked at (%s: %s)" % (type(error).__name__, error))
+        return {}
+    if missing:
+        notes.append("%s %s v%s: %d of its published frames are missing or empty (%s%s)."
+                     % (output["flow"], output["name"], version, len(missing),
+                        ", ".join("%d" % n for n in missing[:SHOWN]), ", ..." if len(missing) > SHOWN else ""))
+    return dict(media, missing=missing[:SHOWN * 4], files=media["last"] - media["first"] + 1 - len(missing))
 
 
 def script_name(script):
@@ -431,10 +502,13 @@ def run(work, pipeline, claim):
                                   dict(linked, workfile=done) if done is not None and wants else linked)
                 made = pipeline.publish(item, context, output["flow"], output["tokens"])
                 facts = pipeline.facts(made)
+                wanted = len(files[output["output"]])
+                if output.get("kind", "frames") == "frames":
+                    # Where the published frames are and whether each is there: what a daily of them is given.
+                    facts.update(published_frames(pipeline.listing(made), output, facts["version"], notes))
                 published.append(dict(facts, output=output["output"], type=output["flow"], name=output["name"]))
                 _say("published %s %s: v%s, %s files, %s" % (output["flow"], output["name"], facts["version"],
                                                            facts["files"], facts["path"]))
-                wanted = len(files[output["output"]])
                 if facts["files"] is not None and facts["files"] != wanted:
                     notes.append("%s %s v%s holds %d files, and the job has %d: look at it before using it."
                                  % (output["flow"], output["name"], facts["version"], facts["files"], wanted))

@@ -453,6 +453,10 @@ class PublishDailyConfig(BaseModel):
                     f"-c dispatchGraph {{graph}} --input_media {{media}} --description {{description}} "
                     f"--step {{step}} --entities {{shot}} --owner {{user}}")
     timeout: float = 300.0              # seconds dispatchGraph may take
+    # A daily is made only of frames under this folder ({show}): the graph says where it published them, and
+    # create_daily writes links over missing frames in the folder it is given, so the manager sends it nowhere
+    # else. Empty: any path that holds /.published/.
+    published_root: str = "/rdo/shows/{show}/.published"
 
 
 class PublishGraphConfig(BaseModel):

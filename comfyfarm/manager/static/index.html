@@ -2127,6 +2127,19 @@ const PUB_STATE = { queued: ["publish queued", "muted"], dispatching: ["dispatch
 const byGraph = p => p?.road === "graph";
 const pubItem = x => `${x.type} ${x.name}${x.version != null ? ` v${x.version}` : ""}${x.files ? ` (${x.files} file${x.files === 1 ? "" : "s"})` : x.frames ? ` (${x.frames} frame${x.frames === 1 ? "" : "s"})` : ""}`;
 const pubItems = p => (p.published?.length ? p.published : p.asked || []);
+// The raw daily of a publish by the graph (decision 0314): the pipeline's create_daily on the published frames,
+// asked for with the publish or once it was seen. A publish that failed has none to wait for.
+const DAILY_STATE = { asked: ["raw daily once it is published", "muted"], queued: ["raw daily queued", "muted"],
+                      dispatching: ["raw daily: dispatching to Tractor…", "warn"],
+                      dispatched: ["raw daily sent to Tractor", "ok"], failed: ["no raw daily", "err"] };
+function dailyLine(p) {
+  const d = p.daily;
+  if (!d || (d.state === "asked" && !["queued", "dispatching", "dispatched", "publishing"].includes(p.state))) return "";
+  const [label, cls] = DAILY_STATE[d.state] || [d.state, "muted"];
+  return `<span class="${cls}">${esc(label)}</span>${d.tractor_id ? ` · Tractor job <code>${esc(d.tractor_id)}</code>` : ""}`
+    + (d.title ? `<br><span class="mono">${esc(d.title)}</span>` : "")
+    + (d.error ? `<br><span class="err">${esc(d.error)}</span>` : "");
+}
 // The forms' line on it: where the graph publishes, and each output's type and name there (decision 0312: the
 // frames, and each USD of the job's geometry; what it can't publish is said with why).
 function graphNote(o) {
@@ -2408,6 +2421,7 @@ function publishRows(j) {
     + (p.state === "dry_run" ? (graph ? ": the pipeline checked it on a blade, nothing was published" : ": Daiquiri checked it, nothing was sent") : "")
     + (graph ? pubItems(p).map(x => `<br><span class="mono">${esc(pubItem(x))}</span>${x.path ? ` <span class="muted mono">${esc(x.path)}</span>` : ""}`).join("") : "")
     + (p.title ? `<br><span class="mono">${esc(p.title)}</span>` : "")
+    + (dailyLine(p) ? `<br>${dailyLine(p)}` : "")
     + `<br><span class="muted">${to(p)}${p.user ? ` · ${esc(p.user)}` : ""} · ${ago(p.finished_at || p.created_at)}</span>`
     + (p.error ? `<br><span class="err">${esc(p.error)}</span>` : "")
     + notes.map(n => `<br><span class="warn">${esc(n)}</span>`).join("") + `</div>`
@@ -2478,6 +2492,9 @@ async function openPublishLog(id) {
       ${pathRow("Script", p.workfile)}
       ${p.command ? `<div>Command</div><div><pre>${esc(p.command)}</pre></div>` : ""}
       ${p.output ? `<div>Output</div><div><pre>${esc(p.output)}</pre></div>` : ""}
+      ${dailyLine(p) ? `<div>Raw daily</div><div>${dailyLine(p)}${p.daily.user ? `<br><span class="muted">asked by ${esc(p.daily.user)}</span>` : ""}${p.daily.media ? `<br><span class="mono">${esc(p.daily.media)}</span>` : ""}</div>` : ""}
+      ${p.daily?.command ? `<div>Its command</div><div><pre>${esc(p.daily.command)}</pre></div>` : ""}
+      ${p.daily?.output ? `<div>Its output</div><div><pre>${esc(p.daily.output)}</pre></div>` : ""}
     </div>`; }).join("<hr>") || '<div class="empty">Not published yet.</div>'}</div>`;
   dlg.showModal();
 }

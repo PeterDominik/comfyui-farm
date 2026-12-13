@@ -1,4 +1,4 @@
-"""What the farm's own publish graph is asked to publish for a job (decisions 0310 to 0313).
+"""What the farm's own publish graph is asked to publish for a job (decisions 0310 to 0314).
 
 A publish that takes this road (publish.graph: enabled, and its show and workflow named there or no list) is not a
 Nuke template's precomp: each output of the job is published as it is, a pipeline publish of its own, by
@@ -22,7 +22,8 @@ The request may leave an output out or give its name's tokens (`outputs: {cloud:
 Each publish is linked to what the job was made from (decision 0313, `dependencies`): every input that is itself a
 publish, which the graph looks up and gives the pipeline as a dependency. An input given as a placeholder is named
 by the publish and the version the job read; one typed as a path inside `.published` by its first file, for the
-pipeline to say which publish that is. The raw daily and the presentation are later steps of the plan.
+pipeline to say which publish that is. The raw daily of the published frames is the publisher's (decision 0314); the
+presentation is a later step of the plan.
 
 Paths in `work` are studio paths, as Tractor's blades see them."""
 
@@ -39,7 +40,7 @@ from . import workfile as WF
 __all__ = ["VERSION", "PICTURES", "GEOMETRY", "by_graph", "context", "tokens", "name_of", "asks", "of_definition",
            "outputs", "dependencies", "build", "summary", "said"]
 
-VERSION = 3                     # the format of `work` and of the graph's answer: the graph checks it
+VERSION = 4                     # the format of `work` and of the graph's answer: the graph checks it
 PICTURES = "frames"             # what a job's frames are called among its outputs (the key under `writes:`)
 # A flow's name tokens, in its template's order. `render.ai` came with the pipeline's flow configs 11.8.0, after the
 # list in docs/rodeo-publish-flows.md (11.7.0); the others are there, and tests/test_publish_graph.py holds these

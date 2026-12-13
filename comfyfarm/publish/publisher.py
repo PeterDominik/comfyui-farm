@@ -16,7 +16,11 @@ row goes queued, dispatching, dispatched, publishing (the graph's claim, before 
 publish, so a task Tractor runs a second time publishes nothing twice), then published (each
 output's type, name, version and path), dry_run (the pipeline checked it on a blade and nothing
 was published) or failed. A graph that says nothing in publish.graph.wait_minutes is failed,
-saying so."""
+saying so.
+
+A publish by the graph may ask for a raw daily (decision 0314, `daily` on its row): once the graph
+says where the published frames are, the pipeline's create_daily is dispatched on them, and how
+that went is the daily's own record. The publish stays published whatever becomes of it."""
 
 from __future__ import annotations
 
@@ -47,6 +51,15 @@ OUTPUT_KEPT = 20000                     # characters of dispatchGraph's output k
 PUBLISHED_MAX = 50                      # publishes a graph may name for one job
 NOT_TWICE = ("Look at its Tractor job{job} and at what {shot} has published before publishing the job again: part of "
              "it may be published.")
+# The raw daily of a publish by the graph (decision 0314), in the row's `daily`: asked (it waits for the publish),
+# queued and dispatching (the manager is sending create_daily), dispatched (its Tractor job) or failed (why).
+DAILY_OPEN = ("queued", "dispatching")
+# "... and this publish is <this>": why a publish that isn't published gets no daily.
+PUBLISH_SAID = {"queued": "still queued", "dispatching": "being dispatched", "dispatched": "not published yet",
+                "publishing": "being published", "dry_run": "a dry run, which published nothing",
+                "failed": "one that failed"}
+DAILY_KEPT = 7 * 86400                  # seconds back that a start looks for a daily its stop interrupted
+DAILY_OFF = "The raw daily isn't switched on in the farm (publish.graph.daily.enabled in the manager's config.yaml)."
 
 # Show and shot codes as Daiquiri takes them.
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -90,13 +103,23 @@ def summary(rec: dict | None) -> dict | None:
         return None
     keys = ("id", "state", "show", "shot", "step", "template", "description", "frames", "tractor_id", "title",
             "error", "created_at", "finished_at", "workfile", "user", "notes", "road", "published")
-    # `asked`: what the farm's graph was asked to publish, each output's type and name (decision 0311)
-    return dict({k: rec.get(k) for k in keys}, asked=WK.summary(rec.get("work")))
+    # `asked`: what the farm's graph was asked to publish, each output's type and name (decision 0311). `daily`:
+    # the raw daily asked of it, without the command and its output (decision 0314).
+    daily = rec.get("daily") or None
+    return dict({k: rec.get(k) for k in keys}, asked=WK.summary(rec.get("work")),
+                daily={k: daily.get(k) for k in ("state", "tractor_id", "title", "error", "user")} if daily else None)
 
 
 def _line(value, limit: int) -> str:
     """One line of text from what a graph said, cut to `limit`."""
     return " ".join(str(value if value is not None else "").split())[:limit]
+
+
+def _one_frame(pattern: str, frame: int) -> str:
+    """One frame's file of a published sequence's pattern: its last %0Nd filled in."""
+    head, _, rest = pattern.rpartition("%")
+    found = re.match(r"0?(\d*)d(.*)$", rest, re.S)
+    return f"{head}{frame:0{int(found.group(1) or 1)}d}{found.group(2)}" if found else pattern
 
 
 def _number(value) -> int | None:
@@ -108,7 +131,8 @@ def _number(value) -> int | None:
 
 def said_published(items) -> list[dict]:
     """What a graph says it published, kept as text and numbers only: [{output, type, name, version, path,
-    files}]. Anything else it sent is left out."""
+    files}], and of published frames where they are (decision 0314): `media` (their pattern), `first`, `last`
+    and the `missing` ones. Anything else it sent is left out."""
     out = []
     for item in (items if isinstance(items, list) else [])[:PUBLISHED_MAX]:
         if not isinstance(item, dict):
@@ -116,6 +140,11 @@ def said_published(items) -> list[dict]:
         one = {"output": _line(item.get("output"), 64), "type": _line(item.get("type"), 64),
                "name": _line(item.get("name"), 200), "version": _number(item.get("version")),
                "path": _line(item.get("path"), 1000) or None, "files": _number(item.get("files"))}
+        media, first, last = _line(item.get("media"), 1000), _number(item.get("first")), _number(item.get("last"))
+        if media and first is not None and last is not None:
+            missing = item.get("missing") if isinstance(item.get("missing"), list) else []
+            one.update(media=media, first=first, last=last,
+                       missing=[n for n in (_number(x) for x in missing[:20]) if n is not None])
         if one["type"] and one["name"]:
             out.append(one)
     return out
@@ -268,6 +297,8 @@ class Publisher:
             out["graph"] = {"shows": [x.strip() for x in gc.shows if x.strip()], "flow": gc.flow,
                             "tokens": frames["tokens"] if frames else None, "dry_run": gc.dry_run,
                             "workfile": gc.workfile and bool(frames), "only": only, "link_inputs": gc.link_inputs,
+                            # a raw daily of the published frames can be asked for (decision 0314)
+                            "daily": bool(gc.daily.enabled and frames),
                             "outputs": [{"output": o["output"], "type": o["flow"], "name": o["name"],
                                          "tokens": o["tokens"]} for o in planned["outputs"]],
                             "left": planned["left"]}
@@ -326,7 +357,7 @@ class Publisher:
             asked = WK.asks(req.get("outputs"))
             # ParamError says which token can't be in a name, and which output the workflow doesn't have. What a
             # job really wrote is known when it is published: start_publish asks again with the job.
-            WK.of_definition(wf, self.cfg.graph, step, given, asked)
+            planned = WK.of_definition(wf, self.cfg.graph, step, given, asked)
         elif self.graph_only(wf):
             shows = [x.strip() for x in self.cfg.graph.shows if x.strip()]
             raise ParamError(f"{opts['workflow_label']} is published only by the farm's own publish graph, which "
@@ -337,6 +368,10 @@ class Publisher:
                 raise ParamError(f"A publish's name tokens and its outputs are for one the farm's own publish graph "
                                  f"makes. {opts['workflow_label']} is published to {show_ or 'this show'} through "
                                  f"a Nuke template, which names what it publishes: leave them out.")
+            if req.get("daily"):
+                raise ParamError(f"A raw daily is made of what the farm's own publish graph publishes. "
+                                 f"{opts['workflow_label']} is published to {show_ or 'this show'} through a Nuke "
+                                 f"template, whose render is its daily: leave it out.")
             template = canonical(str(req.get("template") or "").strip()) or opts["template"]
             if not opts["templates"]:
                 raise ParamError(opts["no_template"])
@@ -349,6 +384,10 @@ class Publisher:
         kind = (str(req.get("kind") or "").strip().lower() or None) if req.get("shot") else None
         if kind not in KINDS:
             raise ParamError(f"Publish to: {kind!r} isn't a shot, an asset or a sequence.")
+        if by_graph and req.get("daily"):
+            why = self._no_daily(planned["outputs"], kind)
+            if why:
+                raise ParamError(why)
         # The farm's own graph builds a sequence's context itself: it needs no flag of dispatchGraph's.
         if kind == "sequence" and not by_graph and not self.cfg.sequence_flag:
             raise ParamError("Publishing to a sequence isn't switched on in the farm (publish.sequence_flag in the "
@@ -378,6 +417,8 @@ class Publisher:
             # `outputs` as it was asked (a request kept at submit is checked again when its job is done)
             out.update(road=GRAPH, tokens={k: str(v).strip() for k, v in given.items()} if given else None,
                        outputs=req.get("outputs") or None)
+            if req.get("daily"):
+                out["daily"] = True     # the raw daily of the published frames, once they are (decision 0314)
         return out
 
     # ================================================================ publishing
@@ -395,6 +436,7 @@ class Publisher:
         info = job.get("info") or {}
         r = self.check(job["workflow"], req, show=info.get("show"), shot=info.get("shot"))
         given, asked, by_graph = r.pop("tokens", None), WK.asks(r.pop("outputs", None)), r.pop("road", None) == GRAPH
+        daily = bool(r.pop("daily", False))
         # A Nuke template publishes frames; what the graph publishes of this job is worked out below.
         if not by_graph and not (outputs.get("frame_pattern_posix") or outputs.get("frame_pattern")):
             raise PublishError("This job has no output frames to publish.")
@@ -413,6 +455,15 @@ class Publisher:
             row.update(road=GRAPH, work=work,
                        notes=(["dry run: the pipeline checks it on a blade, nothing is published"] if dry else [])
                        + found + left)
+            if daily:
+                # Asked again with what the job really wrote and where it really goes.
+                why = self._no_daily(work["outputs"], where.get("kind"))
+                if why:
+                    raise ParamError(why)
+                if dry:
+                    row["notes"].append("A raw daily was asked for: a dry run dispatches none.")
+                else:
+                    row["daily"] = {"state": "asked", "user": user}
         rec = self.store.insert_publish(row)
         self._changed(job_id)
         if wait:
@@ -590,12 +641,166 @@ class Publisher:
                   "error": None if ok else (str(why or "").strip() or "The graph didn't say why.")[:2000]}
         if self.store.update_publish(pid, only_from=OPEN, **fields) is None:
             return {"ok": True, "recorded": False, "why": f"This publish is {rec['state']} already."}
+        if (rec.get("daily") or {}).get("state") == "asked":
+            # The raw daily the artist asked for with the publish (decision 0314): of what was published, or not
+            # at all. The answer to the graph doesn't wait for its dispatch.
+            if ok:
+                self._queue_daily(self.store.publish(pid), rec["daily"].get("user"))
+            else:
+                self._daily_is(pid, state="failed", error="The publish failed, so no raw daily was made.",
+                               finished_at=now())
         self._changed(rec["job_id"])
         if ok:
             log.info("job %s: %s (Tractor job %s)", rec["job_id"][:8], WK.said(items, dry), rec.get("tractor_id"))
         else:
             log.warning("job %s: its publish graph failed: %s", rec["job_id"][:8], fields["error"])
         return {"ok": True, "recorded": True, "state": fields["state"]}
+
+    # ================================================================ the raw daily (0314)
+    def _no_daily(self, outs: list[dict], kind: str | None) -> str | None:
+        """Why a raw daily can't be asked with a publish of these outputs to this kind of entity, or None."""
+        if not self.cfg.graph.daily.enabled:
+            return DAILY_OFF
+        if not any(o.get("kind") == "frames" for o in outs or []):
+            return ("A raw daily is made of pictures, and this publish has none: geometry has nothing to show. "
+                    "Leave the daily out.")
+        if kind == "sequence" and not (self.cfg.sequence_flag and ENTITIES in self.cfg.graph.daily.command):
+            return ("A raw daily of a publish to a sequence isn't switched on in the farm (publish.sequence_flag in "
+                    f"the manager's config.yaml, in place of {ENTITIES} in publish.graph.daily.command). Leave the "
+                    "daily out, or publish to a shot.")
+        return None
+
+    def _daily_frames(self, rec: dict) -> tuple[dict | None, str | None]:
+        """(the published frames a daily of this publish is made of, None), or (None, why none can be)."""
+        frames = next((p for p in rec.get("published") or []
+                       if p.get("output") == WK.PICTURES and p.get("media")), None)
+        if frames is None:
+            return None, ("The publish graph didn't say where the published frames are, so no raw daily was "
+                          "dispatched. Is the graph's copy in the bank folder the farm's latest?")
+        # Where they are is the graph's word, and create_daily writes into the folder it is given: the manager
+        # sends it to the show's published folder and nowhere else.
+        try:
+            root = self.cfg.graph.daily.published_root.format(show=rec["show"]).rstrip("/")
+        except (KeyError, IndexError, ValueError):
+            root = ""
+        media = frames["media"].replace("\\", "/")
+        if WK.PUBLISHED not in media or "/../" in media or (root and not media.startswith(root + "/")):
+            return None, (f"The publish graph said the published frames are at {frames['media']}, which isn't "
+                          f"inside {root or 'a published folder'}: no raw daily was dispatched "
+                          "(publish.graph.daily.published_root in the manager's config.yaml).")
+        missing = frames.get("missing") or []
+        if missing:
+            # create_daily replaces a missing frame by a link to its neighbour INSIDE the folder it is given
+            # (docs/rodeo-publish-pipeline.md), which here is the published one: the farm writes nothing there.
+            return None, (f"{frames['type']} {frames['name']} v{frames['version']} has frames missing or empty "
+                          f"where it was published ({', '.join(str(n) for n in missing[:5])}"
+                          f"{', ...' if len(missing) > 5 else ''}), so no raw daily was dispatched: the pipeline's "
+                          "create_daily would fill the holes with links inside the published folder. Look at the "
+                          "publish, then publish the job again.")
+        return frames, None
+
+    def _daily_is(self, pid: str, **fields) -> dict:
+        """The publish with its raw daily's record changed."""
+        rec = self.store.publish(pid)
+        return self.store.update_publish(pid, daily={**(rec.get("daily") or {}), **fields})
+
+    def _queue_daily(self, rec: dict, user: str | None) -> dict:
+        """Start the dispatch of a published publish's raw daily (in a worker thread), or record why there is none."""
+        _, why = self._daily_frames(rec)
+        if why:
+            log.warning("job %s: no raw daily: %s", rec["job_id"][:8], why)
+            return self._daily_is(rec["id"], state="failed", error=why, user=user, finished_at=now())
+        done = self._daily_is(rec["id"], state="queued", user=user, asked_at=now(), error=None, finished_at=None)
+        self._pool.submit(self._daily, rec["id"])
+        return done
+
+    def ask_daily(self, pid: str, user: str) -> dict:
+        """A raw daily of a publish that is published already (POST /api/v1/publishes/{id}/daily): the artist
+        looked at the publish first, then asked. One daily a publish: a dispatched one isn't dispatched again."""
+        rec = self.store.publish(pid)
+        if not rec or rec.get("road") != GRAPH:
+            raise PublishError("The farm has no such publish by its publish graph.", 404)
+        if rec["state"] != "published":
+            raise PublishError("A raw daily is made of what is published, and this publish is "
+                               f"{PUBLISH_SAID.get(rec['state'], rec['state'])}.", 409)
+        why = self._no_daily((rec.get("work") or {}).get("outputs"), ((rec.get("work") or {}).get("context") or {})
+                             .get("kind"))
+        if why:
+            raise ParamError(why)
+        daily = rec.get("daily") or {}
+        if daily.get("state") in DAILY_OPEN:
+            raise PublishError("The raw daily of this publish is being dispatched already.", 409)
+        if daily.get("state") == "dispatched":
+            raise PublishError(f"A raw daily of this publish was dispatched already (Tractor job "
+                               f"{daily.get('tractor_id')}). Publish the job again for another.", 409)
+        _, why = self._daily_frames(rec)
+        if why:
+            raise PublishError(why, 409)
+        done = self._queue_daily(rec, user)
+        self._changed(rec["job_id"])
+        return done
+
+    def _daily(self, pid: str) -> dict:
+        """Dispatch the pipeline's create_daily on a publish's published frames (in a worker thread). The daily is
+        `dispatched` with its Tractor job or `failed` with why; the publish itself stays published either way."""
+        rec = self.store.publish(pid)
+        try:
+            return self._dispatch_daily(rec)
+        except Exception as e:  # noqa: BLE001  never a daily left queued by a bug here
+            log.exception("job %s: dispatching its raw daily failed", rec["job_id"][:8])
+            done = self._daily_is(pid, state="failed", error=f"The farm couldn't dispatch the raw daily ({e})",
+                                  finished_at=now())
+            self._changed(rec["job_id"])
+            return done
+
+    def _dispatch_daily(self, rec: dict) -> dict:
+        gc, dc, pid, work = self.cfg.graph, self.cfg.graph.daily, rec["id"], rec.get("work") or {}
+        daily = rec.get("daily") or {}
+
+        def over(**fields) -> dict:
+            done = self._daily_is(pid, finished_at=now(), **fields)
+            self._changed(rec["job_id"])
+            if fields.get("error"):
+                log.warning("job %s: its raw daily failed: %s", rec["job_id"][:8], fields["error"])
+            return done
+        frames, why = self._daily_frames(rec)
+        if why:
+            return over(state="failed", error=why)
+        # One picture is given as its file; a sequence as its pattern and its range, the form the pipeline's Media
+        # reads without looking at the folder.
+        media = _one_frame(frames["media"], frames["first"]) if frames["first"] == frames["last"] \
+            else f"{frames['media']} {frames['first']}-{frames['last']}"
+        values = {"graph": dc.graph, "show": rec["show"], "shot": rec["shot"], "step": rec["step"], "media": media,
+                  "description": work.get("description") or rec["description"], "job": rec["job_id"],
+                  "publish": pid, "user": daily.get("user") or rec["user"]}
+        # dispatchGraph finds --entities among shots: an asset and a sequence are told as a publish through a Nuke
+        # template tells them (decisions 0241, 0242). What it is, the publish's own context says.
+        what, command = (work.get("context") or {}).get("kind") or "shot", dc.command
+        if what == "sequence":
+            command = command.replace(ENTITIES, self.cfg.sequence_flag, 1)
+        flags = f" {self.cfg.asset_flag}" if what == "asset" and self.cfg.asset_flag else ""
+        try:
+            argv = D.command(gc.shell, command + flags, values, "publish.graph.daily.command")
+        except ValueError as e:
+            return over(state="failed", error=str(e))
+        self._daily_is(pid, state="dispatching", media=media, command=argv[-1])
+        self._changed(rec["job_id"])
+        log.info("job %s: raw daily of %s %s v%s for %s %s", rec["job_id"][:8], frames["type"], frames["name"],
+                 frames["version"], rec["show"], rec["shot"])
+        code, out = D.run(argv, dc.timeout)
+        found = D.parse(out, gc.job_id_pattern)
+        if code != 0:
+            last = next((line for line in reversed(out.strip().splitlines()) if line.strip()), "")
+            return over(state="failed", output=out[-OUTPUT_KEPT:],
+                        error=f"The raw daily couldn't be dispatched (exit {code}): {last[:300]}")
+        if not found.get("tractor_id"):
+            return over(state="failed", output=out[-OUTPUT_KEPT:],
+                        error=f"The raw daily wasn't sent to Tractor: dispatchGraph ended without an error, but its "
+                              f"output names no Tractor job. It does that when it finds nothing called "
+                              f"{rec['shot']} in {rec['show']}. Its output is in the Publish log.")
+        log.info("job %s: its raw daily is Tractor job %s", rec["job_id"][:8], found["tractor_id"])
+        return over(state="dispatched", output=out[-OUTPUT_KEPT:], tractor_id=found["tractor_id"],
+                    title=found.get("title"), error=None)
 
     def give_up_overdue(self) -> None:
         """A graph's publish that hasn't said how it went in publish.graph.wait_minutes is failed, saying so: a
@@ -631,6 +836,16 @@ class Publisher:
                 continue
             if self.store.update_publish(rec["id"], only_from=(rec["state"],), state="failed", error=why,
                                          finished_at=now()) is not None:
+                log.warning("job %s: %s", rec["job_id"][:8], why)
+        # A raw daily the stop caught before or in the middle of its dispatch (decision 0314): never left so.
+        for rec in self.store.publishes_with_daily(now() - DAILY_KEPT):
+            state = (rec.get("daily") or {}).get("state")
+            if state in DAILY_OPEN:
+                why = ("The farm's manager restarted before it dispatched the raw daily: ask for it again."
+                       if state == "queued" else
+                       "The farm's manager restarted while it dispatched the raw daily, which may have reached "
+                       f"Tractor. Look at {rec['shot']}'s dailies before asking for it again.")
+                self._daily_is(rec["id"], state="failed", error=why, finished_at=now())
                 log.warning("job %s: %s", rec["job_id"][:8], why)
 
     # ================================================================ the templates

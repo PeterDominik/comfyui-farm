@@ -337,6 +337,11 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   placeholder's by what the job read and a typed path's inside `.published` by the path, looked up by the graph;
   one it can't find is a note, `publish.graph.link_inputs: false` links none. Not yet run on Rodeo's network: a
   dependency in another entity, and `fromPath` on a frame of a sequence.
+  Step 4 is built (decision 0314): a raw daily when a publish asks for one (`daily: true`,
+  `publish.graph.daily.enabled`), the pipeline's `create_daily` on the published frames, dispatched by the manager
+  once the graph says where they are; none for geometry, in a dry run, or over a missing published frame; asked
+  afterwards with `POST /api/v1/publishes/{id}/daily`. Through the API until the forms (step 5) offer it. Not yet
+  run on Rodeo's network: `dispatchGraph create_daily` with these arguments.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
