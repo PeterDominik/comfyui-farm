@@ -486,21 +486,22 @@ USD the Alembic's time and makes it again once they differ. A lane with no frame
 
 ### 11.4 `comfyfarm_publish` (the farm's manager -> the pipeline's publish)
 
-`graphs/comfyfarm_publish/` (decisions 0310 and 0311) is the smallest: one parameter, `publish` (the farm's id of a
-publish, required), wired straight into one `PythonProcess`. One task on purpose: a job's outputs are published in
-an order, and the farm lets one task publish, once. The farm's manager dispatches it when an artist asks for a job
-to be published in a show `publish.graph` names:
+`graphs/comfyfarm_publish/` (decisions 0310, 0311 and 0312) is the smallest: one parameter, `publish` (the farm's id
+of a publish, required), wired straight into one `PythonProcess`. One task on purpose: a job's outputs are published
+in an order, and the farm lets one task publish, once. The farm's manager dispatches it when an artist asks for a
+job to be published in a show `publish.graph` names:
 
 ```
 dispatchGraph /rdo/bank/comfy_farm/graphs/comfyfarm_publish/comfyfarm_publish --publish <id> --description .. --owner <artist>
 ```
 
 `resources/comfyfarm_publish.py` runs in the job's own process (Python 2.7 or 3, the standard library only, no copy
-of the farm's code). It asks the farm what to publish (`GET /api/v1/publishes/<id>/work`), checks that every frame
-is there, builds the pipeline's context itself (`rdo_context.Shot`, `Asset` or `Sequence`: the graph is given no
-`--entities`), prepares and validates the workfile and each output with the pipeline's publish manager, tells the
-farm it is about to publish (`POST {"stage": "publishing"}`, refused for a second task), publishes, and tells the
-farm what each output became (`POST` to the same address). A dry run stops after the validation.
+of the farm's code). It asks the farm what to publish (`GET /api/v1/publishes/<id>/work`): a job's frames, and each
+USD file of its geometry, one publish each. It checks that every file is there, builds the pipeline's context itself
+(`rdo_context.Shot`, `Asset` or `Sequence`: the graph is given no `--entities`), prepares and validates the workfile
+and each output with the pipeline's publish manager, tells the farm it is about to publish (`POST {"stage":
+"publishing"}`, refused for a second task), publishes, and tells the farm what each output became (`POST` to the
+same address). A dry run stops after the validation.
 
 Every call to the pipeline is in the script's class `Pipeline`, as `docs/rodeo-publish-pipeline.md` describes that
 API: a change in it is a change there, and `tests/test_publish_graph.py` holds the stand-in the script is tested

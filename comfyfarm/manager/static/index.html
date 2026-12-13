@@ -2127,13 +2127,15 @@ const PUB_STATE = { queued: ["publish queued", "muted"], dispatching: ["dispatch
 const byGraph = p => p?.road === "graph";
 const pubItem = x => `${x.type} ${x.name}${x.version != null ? ` v${x.version}` : ""}${x.files ? ` (${x.files} file${x.files === 1 ? "" : "s"})` : x.frames ? ` (${x.frames} frame${x.frames === 1 ? "" : "s"})` : ""}`;
 const pubItems = p => (p.published?.length ? p.published : p.asked || []);
-// The forms' line on it: where the graph publishes, and what as.
+// The forms' line on it: where the graph publishes, and each output's type and name there (decision 0312: the
+// frames, and each USD of the job's geometry; what it can't publish is said with why).
 function graphNote(o) {
   const g = o.graph;
   if (!g) return "";
   const where = g.shows.length ? `In ${g.shows.join(", ")}` : "In every show";
-  const name = g.tokens ? ` (${Object.values(g.tokens).join(".")})` : "";
-  return `<div class="help" style="grid-column:1/-1">${esc(where)} the farm's own publish graph publishes the frames as they are, as <code>${esc(g.flow)}</code>${esc(name)}${g.workfile ? ", with a Nuke script that recreates the job as their workfile" : ""}: the Nuke template isn't used there.${g.dry_run ? " For now every such publish is a dry run: the pipeline checks it on a blade and nothing is published (publish.graph.dry_run)." : ""}</div>`;
+  const outs = (g.outputs || []).map(x => `${esc(x.output === "frames" ? "the frames" : `the ${x.output}`)} as <code>${esc(x.type)}</code> ${esc(x.name)}${x.output === "frames" && g.workfile ? ", with a Nuke script that recreates the job as their workfile" : ""}`);
+  const left = (g.left || []).map(x => esc(x.why)).join(" ");
+  return `<div class="help" style="grid-column:1/-1">${esc(where)} the farm's own publish graph publishes ${outs.length ? `each output as it is: ${outs.join("; ")}` : "nothing of this workflow"}. ${g.only ? "No Nuke template publishes this workflow." : "The Nuke template isn't used there."}${left ? ` ${left}` : ""}${g.dry_run ? " For now every such publish is a dry run: the pipeline checks it on a blade and nothing is published (publish.graph.dry_run)." : ""}</div>`;
 }
 
 // ShotGrid, through the manager (it alone has the script): the active shows, and what each show's
@@ -2469,7 +2471,7 @@ async function openPublishLog(id) {
       <div>State</div><div><span class="${cls}">${esc(label)}</span>${p.tractor_id ? ` · Tractor job <code>${esc(p.tractor_id)}</code>` : ""}${p.title ? `<br><span class="mono">${esc(p.title)}</span>` : ""}</div>
       <div>To</div><div>${esc([p.show, p.shot, p.step].filter(Boolean).join(" · "))}${p.template ? ` with ${esc(tplLabel(p.template, j.workflow))}` : ""}${byGraph(p) ? " through the farm's publish graph" : ""} · frames ${esc(p.frames || "forceInput")}</div>
       ${byGraph(p) ? (p.published || []).map(x => `<div>Published</div><div class="mono">${esc(pubItem(x))}${x.path ? `<br>${esc(x.path)}` : ""}</div>`).join("") : ""}
-      ${byGraph(p) && !(p.published || []).length ? (p.work?.outputs || []).map(x => `<div>Asked</div><div class="mono">${esc(pubItem({ type: x.flow, name: x.name, frames: x.count }))}</div>`).join("") : ""}
+      ${byGraph(p) && !(p.published || []).length ? (p.work?.outputs || []).map(x => `<div>Asked</div><div class="mono">${esc(pubItem(x.kind === "file" ? { type: x.flow, name: x.name, files: 1 } : { type: x.flow, name: x.name, frames: x.count }))}</div>`).join("") : ""}
       ${p.description ? `<div>Description</div><div>${esc(p.description)}</div>` : ""}
       ${p.error ? `<div>Error</div><div class="err">${esc(p.error)}</div>` : ""}
       ${(p.notes || []).map(n => `<div>Note</div><div class="warn">${esc(n)}</div>`).join("")}

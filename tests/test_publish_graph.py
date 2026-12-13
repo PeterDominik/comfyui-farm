@@ -1,7 +1,7 @@
-"""The farm's own publish graph (decisions 0310 and 0311): which publishes take that road, what the manager asks the
-graph to publish (comfyfarm/publish/work.py, workfile.py), the graph's answer and a graph that never answers
-(publisher.py), and the graph itself (graphs/comfyfarm_publish) against a stand-in for Rodeo's publish pipeline that
-behaves as docs/rodeo-publish-pipeline.md says the real one does.
+"""The farm's own publish graph (decisions 0310, 0311 and 0312): which publishes take that road, what the manager
+asks the graph to publish (comfyfarm/publish/work.py, workfile.py), a job's pictures and its geometry, the graph's
+answer and a graph that never answers (publisher.py), and the graph itself (graphs/comfyfarm_publish) against a
+stand-in for Rodeo's publish pipeline that behaves as docs/rodeo-publish-pipeline.md says the real one does.
 
 The farm here is the manager's own publisher, called as the API would; dispatchGraph is test_publish's stand-in.
 
@@ -28,7 +28,7 @@ from pathlib import Path
 from unittest import mock
 
 from comfyfarm.config import Config
-from comfyfarm.definitions import ParamError
+from comfyfarm.definitions import DefinitionRegistry, ParamError
 from comfyfarm.manager import sweeper
 from comfyfarm.manager.db import JobStore
 from comfyfarm.manager.events import EventBus
@@ -37,6 +37,7 @@ from comfyfarm.publish import publisher as PB
 from comfyfarm.publish import work as WK
 from comfyfarm.publish import workfile as WF
 from comfyfarm.runners.comfyui_workflow import WorkflowRegistry
+from comfyfarm.shotgrid import flows as FL
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_publish import FAKE_DISPATCH, PLATE, TEMPLATE, SaysWhich  # noqa: E402
@@ -53,6 +54,16 @@ def load(name, path):
     return module
 
 
+_READ: dict = {}
+
+
+def definitions(kind):
+    """The repo's definitions, read once for every test: nothing here changes one."""
+    if kind not in _READ:
+        _READ[kind] = kind(REPO / "workflows")
+    return _READ[kind]
+
+
 BUILD = load("comfyfarm_publish_build", HERE / "build.py")
 G = load("comfyfarm_publish_script", HERE / "resources" / "comfyfarm_publish.py")
 
@@ -62,6 +73,7 @@ class Base(unittest.TestCase):
     job whose five frames are on disk."""
 
     graph: dict = {}
+    registry = WorkflowRegistry         # the manager's own, DefinitionRegistry, where a process's definition is asked
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -87,7 +99,7 @@ class Base(unittest.TestCase):
             (self.tmp / "shows" / show).mkdir(parents=True)
         self.store = JobStore(self.tmp / "farm.db")
         self.addCleanup(self.store.close)
-        self.farm = Farm(self.cfg, self.store, WorkflowRegistry(REPO / "workflows"), EventBus())
+        self.farm = Farm(self.cfg, self.store, definitions(self.registry), EventBus())
         self.pub = self.farm.publisher
         self.addCleanup(self.pub._pool.shutdown, True)
         self.out = self.tmp / "renders" / "305046_0010"
@@ -147,8 +159,11 @@ class WhichRoad(Base):
         """Wan has no template: it is published in bri3, and refused elsewhere as before."""
         options = self.pub.options("wan22_i2i")
         self.assertIsNone(options["why"])
-        self.assertEqual(options["graph"], {"shows": ["bri3"], "flow": "render.ai", "dry_run": False, "workfile": True,
-                                            "tokens": {"step": "ai", "variant": "main", "name": "i2i"}})
+        names = {"step": "ai", "variant": "main", "name": "i2i"}
+        self.assertEqual(options["graph"], {
+            "shows": ["bri3"], "flow": "render.ai", "dry_run": False, "workfile": True, "tokens": names, "only": False,
+            "outputs": [{"output": "frames", "type": "render.ai", "name": "ai.main.i2i", "tokens": names}],
+            "left": []})
         checked = self.pub.check("wan22_i2i", {"template": "whatever"}, show="bri3", shot="305046_0010")
         self.assertEqual((checked["template"], checked["road"], checked["tokens"]), (None, "graph", None))
         with self.assertRaises(ParamError) as e:
@@ -226,7 +241,8 @@ class WhatTheGraphIsAsked(Base):
         self.assertEqual(work["context"], {"project": "bri3", "kind": "shot", "sequence": "305046",
                                            "shot": "305046_0010"})
         self.assertEqual(work["outputs"], [{
-            "output": "frames", "flow": "render.ai", "tokens": {"step": "ai", "variant": "main", "name": "alpha"},
+            "output": "frames", "kind": "frames", "flow": "render.ai", "workfile": True,
+            "tokens": {"step": "ai", "variant": "main", "name": "alpha"},
             "name": "ai.main.alpha", "template": "render", "ext": "png", "pattern": self.pattern, "first": 1001,
             "last": 1005, "count": 5}])
         self.assertIn(job["id"][:8], work["description"])
@@ -426,6 +442,204 @@ class TheGraphsAnswer(Base):
         self.assertIsNone(sent)
 
 
+class GeoBase(Base):
+    """A finished job that left geometry beside its frames, or alone: a mesh, a camera with its Nuke script and a
+    cache as USD files, and a point cloud as a PLY."""
+
+    registry = DefinitionRegistry
+
+    def geo_records(self, *names, ext=None, **more) -> list[dict]:
+        roles = {"mesh": ("mesh", "usd"), "camera": ("camera", "usd"), "cache": ("cache", "usd"),
+                 "cloud": ("points", "ply"), "cloth": ("cache", "usd")}
+        out = []
+        for name in names:
+            role, kind = roles.get(name, ("camera", "usd"))
+            kind = (ext or {}).get(name, kind)
+            path = f"{self.out.as_posix()}/305046_0010.plate.geo_v002.{name}.{kind}"
+            Path(path).write_bytes(b"ply\n" if kind == "ply" else b"#usda 1.0\n")
+            out.append({"name": name, "role": role, "ext": kind, "file": path, "file_posix": path, "count": 1,
+                        "bytes": 10, "meters_per_unit": 0.1, "up_axis": "Y", **(more.get(name) or {})})
+        return out
+
+    def geo_job(self, workflow="geo_adapt_test", names=("mesh", "cloud", "camera", "cache"), frames=False,
+                **kw) -> dict:
+        job = self.done_job(workflow)
+        records = self.geo_records(*names, **kw)
+        outputs = {"geometry": {"files": [r["file"] for r in records], "files_posix": [r["file"] for r in records],
+                                "outputs": records},
+                   "provenance_posix": f"{self.out.as_posix()}/305046_0010.plate.geo_v002.provenance.json"}
+        if frames:
+            outputs.update(frame_pattern_posix=self.pattern, first=1001, last=1005, frames=5)
+        self.store.update(job["id"], outputs=outputs)
+        return self.store.get(job["id"])
+
+
+@unittest.skipUnless(POSIX, "the manager dispatches from Linux")
+class Geometry(GeoBase):
+    """Decision 0312: a job's geometry, each USD its own publish of the type its role names."""
+
+    def test_the_flows_tokens_are_the_pipelines(self):
+        """The farm's table against the pipeline team's list, where the list has the flow (render.ai came after)."""
+        listed = FL.load(REPO / "docs" / "rodeo-publish-flows.md")
+        for flow in sorted(set(WK.GEOMETRY.values()) | {"render"}):
+            with self.subTest(flow=flow):
+                self.assertEqual(WK.TOKENS[flow], listed[flow].tokens)
+                self.assertEqual((listed[flow].type, listed[flow].name), (flow, flow))
+        self.assertEqual(set(WK.GEOMETRY), {"mesh", "cache", "points", "camera"})
+
+    def test_a_geometry_workflow_is_published_by_the_graph_and_by_no_template(self):
+        wf = self.farm.registry.get("geo_adapt_test")
+        self.assertTrue(self.pub.graph_only(wf))
+        options = self.pub.options("geo_adapt_test")
+        self.assertEqual((options["why"], options["templates"], options["template"]), (None, [], None))
+        graph = options["graph"]
+        self.assertEqual((graph["only"], graph["workfile"], graph["tokens"]), (True, False, None))
+        self.assertEqual([(o["output"], o["type"], o["name"]) for o in graph["outputs"]], [
+            ("mesh", "geometry.usd", "ai.geoadapt.mesh.defVariant.hi"),
+            ("camera", "camera.usd", "ai.geoadapt.camera.defVariant"),
+            ("cache", "deformedGeometry.usd", "ai.geoadapt.cache.defVariant.hi")])
+        self.assertEqual([left["output"] for left in graph["left"]], ["cloud"])
+        self.assertIn("is a .ply file and the pipeline's particles.usd takes a USD", graph["left"][0]["why"])
+        self.assertEqual(self.pub.publish_info(wf)["step"], "ai")
+        # another show: no template publishes it, and the graph doesn't publish there
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("geo_adapt_test", {}, show="xyz", shot="abc_0010")
+        self.assertIn("published only by the farm's own publish graph, which publishes to bri3: xyz is not one of "
+                      "them", str(e.exception))
+        # the graph off: it isn't published, and the forms don't offer it
+        self.cfg.publish.graph.enabled = False
+        self.assertIn("isn't switched on for it (publish.graph", self.pub.options("geo_adapt_test")["why"])
+        self.assertIsNone(self.pub.publish_info(wf))
+        # a picture workflow is as it was
+        self.assertFalse(self.pub.graph_only(self.farm.registry.get("ltx25_alpha_gen")))
+        self.assertIsNotNone(self.pub.publish_info(self.farm.registry.get("ltx25_alpha_gen")))
+
+    def test_the_work_names_each_usd_and_says_what_it_leaves(self):
+        job = self.geo_job(camera={"also": ["/x/camera.nk"]}, cache={"first": 1001, "last": 1002, "fps": 24.0})
+        rec = self.publish(job)
+        self.assertEqual((rec["state"], rec["road"], rec["frames"]), ("dispatched", "graph", None), rec.get("error"))
+        work = rec["work"]
+        self.assertIsNone(work["workfile"])                 # the USD flows ask for none (decision 0310)
+        mesh, camera, cache = work["outputs"]
+        self.assertEqual(mesh, {
+            "output": "mesh", "kind": "file", "role": "mesh", "flow": "geometry.usd", "ext": "usd",
+            "file": job["outputs"]["geometry"]["outputs"][0]["file"], "layer": "", "count": 1, "workfile": False,
+            "tokens": {"step": "ai", "instanceName": "geoadapt", "part": "mesh", "variant": "defVariant", "lod": "hi"},
+            "name": "ai.geoadapt.mesh.defVariant.hi",
+            "metadata": {"aiFarmOutput": {"output": "mesh", "role": "mesh", "meters_per_unit": 0.1, "up_axis": "Y"}}})
+        self.assertEqual((camera["flow"], camera["name"], camera["tokens"]), (
+            "camera.usd", "ai.geoadapt.camera.defVariant",
+            {"step": "ai", "instanceName": "geoadapt", "part": "camera", "variant": "defVariant"}))
+        self.assertEqual((cache["flow"], cache["name"]), ("deformedGeometry.usd", "ai.geoadapt.cache.defVariant.hi"))
+        self.assertEqual(cache["metadata"]["aiFarmOutput"], {"output": "cache", "role": "cache", "first": 1001,
+                                                             "last": 1002, "fps": 24.0, "meters_per_unit": 0.1,
+                                                             "up_axis": "Y"})
+        self.assertEqual(work["metadata"]["aiFarm"]["job"], job["id"])
+        self.assertIn("The cloud (point cloud) is a .ply file and the pipeline's particles.usd takes a USD: it isn't "
+                      "published.", rec["notes"])
+        said = PB.summary(self.store.publish(rec["id"]))["asked"]
+        self.assertEqual(said[0], {"output": "mesh", "type": "geometry.usd", "name": "ai.geoadapt.mesh.defVariant.hi",
+                                   "frames": None})
+
+    def test_frames_and_geometry_in_one_publish(self):
+        """DA3: its depth as render.ai with the workfile, its camera and its mesh as USD publishes without."""
+        job = self.geo_job("da3_shot_camera", names=("camera", "cloud", "mesh"), frames=True)
+        rec = self.publish(job)
+        work = rec["work"]
+        self.assertEqual([(o["output"], o["flow"], o["name"], o["workfile"]) for o in work["outputs"]], [
+            ("frames", "render.ai", "ai.main.da3cam", True),
+            ("camera", "camera.usd", "ai.da3cam.camera.defVariant", False),
+            ("mesh", "geometry.usd", "ai.da3cam.mesh.defVariant.hi", False)])
+        self.assertEqual(work["workfile"]["tokens"], {"step": "ai", "applicationName": "nuke", "name": "da3cam"})
+        self.assertEqual(rec["frames"], "1001-1005")
+
+    def test_an_output_left_out_and_another_named(self):
+        job = self.geo_job()
+        rec = self.publish(job, step="lay", tokens={"variant": "alt"},
+                           outputs={"cache": False, "camera": {"tokens": {"instanceName": "shotCam", "part": "main"}},
+                                    "mesh": True})
+        self.assertEqual([(o["output"], o["name"]) for o in rec["work"]["outputs"]],
+                         [("mesh", "lay.geoadapt.mesh.alt.hi"), ("camera", "lay.shotCam.main.alt")])
+        # the token every output has went to each; one only the mesh has is the mesh's
+        rec = self.publish(job, tokens={"lod": "lo"}, outputs={"cache": False})
+        self.assertEqual([o["name"] for o in rec["work"]["outputs"]],
+                         ["ai.geoadapt.mesh.defVariant.lo", "ai.geoadapt.camera.defVariant"])
+
+    def test_what_a_request_may_ask(self):
+        job = self.geo_job()
+        for req, said in (
+                ({"outputs": {"wings": False}}, "There is no output 'wings' to publish (mesh, cloud, camera, cache)"),
+                ({"outputs": ["mesh"]}, "A publish's outputs are named with what to do with each"),
+                ({"outputs": {"mesh": {"lod": "lo"}}}, "Output mesh: false to leave it out, or its name's tokens"),
+                ({"outputs": {"camera": {"tokens": {"lod": "lo"}}}}, "A camera.usd publish has no 'lod' in its name"),
+                ({"tokens": {"name": "hero"}}, "None of what is published has 'name' in its name"),
+                ({"outputs": {"mesh": {"tokens": {"part": "a.b"}}}}, "The publish's part is 'a.b'"),
+                ({"outputs": {"mesh": False, "camera": False, "cache": False}},
+                 "This job has nothing to publish: The cloud (point cloud) is a .ply file")):
+            with self.subTest(req=req), self.assertRaises(ParamError) as e:
+                self.publish(job, **req)
+            self.assertIn(said, str(e.exception))
+        self.assertEqual(self.calls_made(), [])
+        # where a template publishes, what the graph's publish is asked is refused
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("ltx25_alpha_gen", {"outputs": {"frames": True}}, show="xyz", shot="abc_0010")
+        self.assertIn("are for one the farm's own publish graph makes", str(e.exception))
+
+    def test_two_outputs_are_never_one_publish(self):
+        """Two cameras under one name would be v1 and v2 of one publish: refused, saying which."""
+        job = self.geo_job("da3_multi_plate", names=("camera_a", "camera_b", "mesh"))
+        rec = self.publish(job)
+        self.assertEqual([o["name"] for o in rec["work"]["outputs"]], [
+            "ai.da3plates.camera_a.defVariant", "ai.da3plates.camera_b.defVariant", "ai.da3plates.mesh.defVariant.hi"])
+        self.cfg.publish.graph.geometry.part = "main"
+        with self.assertRaises(ParamError) as e:
+            self.publish(job)
+        self.assertIn("camera_a and camera_b would both be published as camera.usd ai.da3plates.main.defVariant",
+                      str(e.exception))
+        rec = self.publish(job, outputs={"camera_b": {"tokens": {"part": "witness"}}})
+        self.assertEqual(rec["work"]["outputs"][1]["name"], "ai.da3plates.witness.defVariant")
+
+    def test_what_is_not_one_usd_is_left_with_why(self):
+        job = self.geo_job("geo_test", names=("cloud", "mesh", "cache"), ext={"cache": "obj", "mesh": "glb"},
+                           cache={"frames": "1001-1002", "first": 1001, "last": 1002})
+        with self.assertRaises(ParamError) as e:
+            self.publish(job)
+        for said in ("This job has nothing to publish", "The mesh (mesh) is a .glb file and the pipeline's "
+                     "geometry.usd takes a USD", "The cache (cache) is a .obj file"):
+            self.assertIn(said, str(e.exception))
+        job = self.geo_job("geo_test", names=("mesh", "cache"), cache={"frames": "1001-1002"})
+        rec = self.publish(job)
+        self.assertEqual([o["output"] for o in rec["work"]["outputs"]], ["mesh"])
+        self.assertIn("The cache (cache) is one file a frame and the pipeline's deformedGeometry.usd takes one USD "
+                      "holding its frames: it isn't published.", rec["notes"])
+        # an optional output the job didn't write, asked for by name: said, and the rest is published
+        rec = self.publish(job, outputs={"cloud": True})
+        self.assertIn("This job wrote no cloud: there is none to publish.", rec["notes"])
+
+    def test_asked_at_submit_it_is_published_as_asked_when_done(self):
+        """Publish when done keeps what the form asked of each output, and asks again with the job."""
+        asked = {"outputs": {"cache": False, "mesh": {"tokens": {"lod": "lo"}}}, "tokens": {"variant": "alt"}}
+        kept = self.pub.check("geo_adapt_test", asked, show="bri3", shot="305046_0010")
+        self.assertEqual((kept["road"], kept["outputs"], kept["tokens"]), ("graph", asked["outputs"],
+                                                                          {"variant": "alt"}))
+        with self.assertRaises(ParamError):         # an output the workflow doesn't have is refused at submit
+            self.pub.check("geo_adapt_test", {"outputs": {"wings": True}}, show="bri3", shot="305046_0010")
+        job = self.geo_job()
+        info = dict(job["info"], publish_request={**kept, "user": "jdoe"})
+        self.store.update(job["id"], info=info)
+        self.pub.publish_requested()
+        rec = self.store.publishes(job["id"])[0]
+        self.assertEqual((rec["state"], rec["road"]), ("dispatched", "graph"), rec.get("error"))
+        self.assertEqual([o["name"] for o in rec["work"]["outputs"]],
+                         ["ai.geoadapt.mesh.alt.lo", "ai.geoadapt.camera.alt"])
+
+    def test_a_job_without_frames_is_still_refused_where_a_template_publishes(self):
+        job = self.geo_job("ltx25_alpha_gen", names=("mesh",))
+        with self.assertRaises(PB.PublishError) as e:
+            self.publish(job, show="xyz", shot="abc_0010")
+        self.assertIn("no output frames to publish", str(e.exception))
+
+
 class TheTable(unittest.TestCase):
     def test_an_older_database_gets_the_columns(self):
         tmp = tempfile.mkdtemp()
@@ -609,7 +823,11 @@ class FakeItem:
 
     def __init__(self, pipeline, files, context, flow, tokens):
         self.pipeline, self.context, self.flow, self.tokens = pipeline, context, flow, dict(tokens)
-        self.files = [(files, None, {})] if isinstance(files, str) else []
+        # a path, {layer: path} (the layer a folder under the version), or [] with files added one by one
+        self.files = [(files, None, {})] if isinstance(files, str) else \
+            [(path, None, {"layer": layer}) for layer, path in files.items()] if isinstance(files, dict) else []
+        # what it was handed when prepared: [(the path, whether it is a link, what it points at)]
+        self.given = [(path, os.path.islink(path), os.path.realpath(path)) for path, _, _ in self.files]
         self.metadata, self.description, self.validated = FakeMetadata(), "", False
 
     def addFile(self, path, template, tokens=None):
@@ -682,26 +900,26 @@ class FakePipeline:
         if flowName in self.fail:
             raise IOError(f"No space left on device ({flowName})")
         name = ".".join(str(v) for v in flowTokens.values())
-        version = 1 + len([p for p in self.published if p.flow == flowName])
+        version = 1 + len([p for p in self.published if (p.flow, p.stream) == (flowName, name)])
         root = self.root / ".published" / flowName / name / f"v{version}"
         root.mkdir(parents=True)
         files = []
         for path, template, tokens in item.files:
             if template:
                 target = root / f"{name}.v{version}.{tokens['frame']}.{tokens['ext']}"
-            else:
-                target = root / f"{name}{os.path.splitext(path)[1]}"
+            else:       # one file alone is renamed after the publish, in its layer's folder
+                target = root / tokens.get("layer", "") / f"{name}_v{version}{os.path.splitext(path)[1]}"
+                target.parent.mkdir(exist_ok=True)
             shutil.copy2(path, target)
             files.append(str(target))
         done = FakePublished(item, version, str(root), files)
+        done.stream = name
         self.published.append(done)
         return [done]
 
 
-@unittest.skipUnless(POSIX, "Tractor's blades are Linux: the script links the frames")
-class TheScript(Base):
-    """graphs/comfyfarm_publish/resources/comfyfarm_publish.py, against the manager's own publisher and the stand-in
-    pipeline."""
+class Scripted:
+    """The graph's script run against the manager's own publisher and the stand-in pipeline: `execute(rec)`."""
 
     def setUp(self):
         super().setUp()
@@ -735,6 +953,11 @@ class TheScript(Base):
             finally:
                 self.log = out.getvalue()
 
+@unittest.skipUnless(POSIX, "Tractor's blades are Linux: the script links the frames")
+class TheScript(Scripted, Base):
+    """graphs/comfyfarm_publish/resources/comfyfarm_publish.py, against the manager's own publisher and the stand-in
+    pipeline."""
+
     def test_it_publishes_the_workfile_then_the_frames_that_link_it(self):
         job = self.done_job()
         rec = self.publish(job)
@@ -760,7 +983,7 @@ class TheScript(Base):
         self.assertEqual(made.item.metadata["aiFarm"]["job"], job["id"])
         self.assertIn(job["id"][:8], made.item.description)
         self.assertTrue(made.item.validated and made_script.item.validated)
-        published_script = Path(script["path"], "ai.nuke.alpha.nk").read_text()
+        published_script = Path(script["path"], "ai.nuke.alpha_v1.nk").read_text()
         self.assertEqual(WF.read_record(published_script)["job"], job["id"])
         # it published from links in a folder of its own, which is gone; the farm's frames are as they were
         self.assertTrue(all(is_link and real == self.pattern % (1001 + i)
@@ -890,6 +1113,97 @@ class TheScript(Base):
         self.assertEqual(G.frame_files({"pattern": "/a/b.%d.png", "first": 7, "last": 7}), [("7", "/a/b.7.png")])
         self.assertEqual(G.frame_files({"pattern": "/a/still.png", "first": 1, "last": 1}),
                          [("0001", "/a/still.png")])
+
+
+@unittest.skipUnless(POSIX, "Tractor's blades are Linux: the script links the files")
+class TheScriptOnGeometry(Scripted, GeoBase):
+    """Decision 0312: each USD a publish of its own, one file, no workfile."""
+
+    def test_each_usd_is_its_own_publish_without_a_workfile(self):
+        job = self.geo_job(cache={"first": 1001, "last": 1002})
+        rec = self.publish(job)
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual(done["state"], "published", done.get("error"))
+        self.assertEqual([(p["output"], p["type"], p["name"], p["version"], p["files"]) for p in done["published"]], [
+            ("mesh", "geometry.usd", "ai.geoadapt.mesh.defVariant.hi", 1, 1),
+            ("camera", "camera.usd", "ai.geoadapt.camera.defVariant", 1, 1),
+            ("cache", "deformedGeometry.usd", "ai.geoadapt.cache.defVariant.hi", 1, 1)])
+        self.assertEqual([p.flow for p in self.pipeline.published], ["geometry.usd", "camera.usd",
+                                                                    "deformedGeometry.usd"])
+        mesh, _, cache = self.pipeline.published
+        # one file, handed over as a link in the task's own folder, named by the pipeline after the publish
+        (given, is_link, real), = mesh.item.given
+        self.assertTrue(is_link)
+        self.assertEqual(real, job["outputs"]["geometry"]["outputs"][0]["file"])
+        self.assertEqual(os.listdir(mesh.path.rootDirectory), ["ai.geoadapt.mesh.defVariant.hi_v1.usd"])
+        self.assertEqual(Path(tuple(mesh.path)[0]).read_bytes(), b"#usda 1.0\n")
+        # no workfile, no dependency; the job's record and what the farm knows of the file go with it
+        self.assertEqual(mesh.item.metadata.dependencies, {})
+        self.assertEqual(mesh.item.metadata["aiFarm"]["job"], job["id"])
+        self.assertEqual(cache.item.metadata["aiFarmOutput"], {"output": "cache", "role": "cache", "first": 1001,
+                                                               "last": 1002, "meters_per_unit": 0.1, "up_axis": "Y"})
+        self.assertTrue(all(p.item.validated for p in self.pipeline.published))
+        self.assertIn(job["id"][:8], mesh.item.description)
+        self.assertEqual(mesh.item.context, ("Shot", "bri3", "305046", "305046_0010"))
+        # the farm's own files are as they were, and the task's folder is gone
+        self.assertEqual([os.path.exists(t) for t in self.temps], [False])
+        self.assertTrue(all(os.path.isfile(r["file"]) for r in job["outputs"]["geometry"]["outputs"]))
+        self.assertEqual([b.get("stage") or b.get("ok") for b in self.told], ["publishing", True])
+
+    def test_frames_link_the_workfile_and_geometry_does_not(self):
+        rec = self.publish(self.geo_job("da3_shot_camera", names=("camera", "cloud", "mesh"), frames=True))
+        self.execute(rec)
+        script, frames, camera, mesh = self.pipeline.published
+        self.assertEqual([p.flow for p in self.pipeline.published], ["workfile", "render.ai", "camera.usd",
+                                                                    "geometry.usd"])
+        self.assertEqual(frames.item.metadata.dependencies, {"workfile": script})
+        self.assertEqual((camera.item.metadata.dependencies, mesh.item.metadata.dependencies), ({}, {}))
+        self.assertNotIn("aiFarmOutput", frames.item.metadata)
+        done = self.store.publish(rec["id"])
+        self.assertEqual([p["type"] for p in done["published"]], ["workfile", "render.ai", "camera.usd",
+                                                                  "geometry.usd"])
+        self.assertIn("The cloud (point cloud) is a .ply file", " ".join(done["notes"]))
+
+    def test_a_dry_run_names_each_and_registers_nothing(self):
+        rec = self.publish(self.geo_job(), dry_run=True)
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual(done["state"], "dry_run", done.get("error"))
+        self.assertEqual([(p["type"], p["version"], p["files"]) for p in done["published"]],
+                         [("geometry.usd", None, 1), ("camera.usd", None, 1), ("deformedGeometry.usd", None, 1)])
+        self.assertEqual(self.pipeline.published, [])
+        self.assertTrue(all(item.validated for item in self.pipeline.prepared))
+
+    def test_a_layer_is_a_folder_under_the_version(self):
+        self.cfg.publish.graph.geometry.layer = "usd"
+        rec = self.publish(self.geo_job(names=("mesh",)))
+        self.assertEqual(rec["work"]["outputs"][0]["layer"], "usd")
+        self.execute(rec)
+        mesh, = self.pipeline.published
+        self.assertEqual(tuple(mesh.path), (os.path.join(mesh.path.rootDirectory, "usd",
+                                                         "ai.geoadapt.mesh.defVariant.hi_v1.usd"),))
+
+    def test_a_missing_file_stops_it_before_the_pipeline_is_asked(self):
+        job = self.geo_job()
+        rec = self.publish(job)
+        os.remove(job["outputs"]["geometry"]["outputs"][2]["file"])           # the camera's
+        with self.assertRaises(G.PublishFailed) as e:
+            self.execute(rec)
+        self.assertIn("1 of the job's 3 files can't be published", str(e.exception))
+        self.assertIn("camera.usd (missing)", str(e.exception))
+        self.assertEqual((self.pipeline.prepared, self.pipeline.published), ([], []))
+        self.assertEqual(self.store.publish(rec["id"])["state"], "failed")
+
+    def test_a_cache_that_fails_keeps_what_was_published_before_it(self):
+        self.pipeline.fail = ("deformedGeometry.usd",)
+        rec = self.publish(self.geo_job())
+        with self.assertRaises(G.PublishFailed):
+            self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], [p["type"] for p in done["published"]]),
+                         ("failed", ["geometry.usd", "camera.usd"]))
+        self.assertIn("No space left on device (deformedGeometry.usd)", done["error"])
 
 
 @unittest.skipUnless(POSIX, "the manager dispatches from Linux")

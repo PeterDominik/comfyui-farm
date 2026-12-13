@@ -2691,9 +2691,9 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 Decisions 0310 and 0311. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
-Everywhere else a publish goes through its Nuke template as above. This is the first step of the plan's B4: an
-image or a sequence. Geometry, the inputs' publishes as dependencies, the raw daily and the presentation are
-later steps.
+Everywhere else a publish goes through its Nuke template as above. These are the first two steps of the plan's
+B4: an image or a sequence, and geometry. The inputs' publishes as dependencies, the raw daily and the
+presentation are later steps.
 
 - **What is published.** One publish of type `render.ai` (`publish.graph.flow`) named `{step}.{variant}.{name}`: the
   publish's step, `publish.graph.variant` (`main`) and the workflow's tag (`publish.graph.name`, `{tag}`), for
@@ -2704,6 +2704,17 @@ later steps.
   input, the provenance file). It is published as a `workfile` (`{step}.nuke.{name}`) and linked to the frames, so
   ShotGrid's *Work File* names it. `render.ai` needs no workfile: if it can't be published, the frames are
   published without it and the publish says so. `publish.graph.workfile: false` publishes none.
+- **Geometry** (decision 0312). Each USD file a job's definition names under `writes.geometry` is a publish of its
+  own, of the type its role names: a mesh `geometry.usd`, a cache `deformedGeometry.usd`, a point cloud
+  `particles.usd`, a camera `camera.usd`. Its name is `{step}.{instanceName}.{part}.{variant}.{lod}` (a camera's
+  has no lod): the publish's step, then `publish.graph.geometry`'s, the workflow's tag, the output's name,
+  `defVariant` and `hi`, so NeDO's cache is `ai.nedo.cloth.defVariant.hi`. It has no workfile. An output that is not
+  one USD file (a PLY cloud, an OBJ, one file a frame) is not published, and the publish says which and why. A
+  workflow whose output is geometry says `publish: {template: false}`: no Nuke template publishes it, so it is
+  published only where the graph is on, and the forms offer its publishing only there.
+- **What a request may ask of each output**: `outputs: {"cloud": false, "mesh": {"tokens": {"lod": "lo"}}}`
+  leaves one out and names another; `tokens` beside it go to every output whose name has them. The forms don't
+  offer this yet: from them every publishable output is published under the default names.
 - **The record goes with the publish** as its metadata (`user/aiFarm`): the job, the workflow, the parameters and
   the inputs' publishes. Past 16,000 characters the parameters are left to the provenance file it names.
 - **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
@@ -2740,6 +2751,11 @@ To turn it on, on Rodeo's network:
    and name what it would publish; its Tractor job's log has each step.
 4. Set `dry_run: false`, restart, and publish one for real. Look at the publish in ShotGrid: its type, its files'
    names, its *Work File*, and the record in its metadata.
+5. Geometry: run *Geometry adapter test* (`geo_adapt_test`, no GPU model) on an OBJ in a shot of that show, and
+   publish the finished job. A dry run names a `geometry.usd`, a `camera.usd` and, with Frames above 0, a
+   `deformedGeometry.usd`, and says the PLY cloud isn't published. Published for real, compare one with a
+   department's publish of the same type: the folder its USD is in (`publish.graph.geometry.layer`) and whether
+   Houdini's loaders list it.
 
 ### ShotGrid lookups
 
@@ -4498,7 +4514,9 @@ params:                        # becomes the form in the dashboard, in this orde
                                # least GPU memory (GB, as the card is sold: a 5090 is 32) and
                                # labels from their agent.yaml `tags` (linux / windows always set)
 # publish: {step: comp}        # optional: the step publishing offers first, else publish.default_step (ai);
-                               # publish: false keeps a video/image workflow from being published
+                               # publish: false keeps a video/image workflow from being published;
+                               # publish: {template: false}: no Nuke template publishes it, only the farm's own
+                               # publish graph does, where publish.graph is on (a workflow that writes geometry)
 # preview: false               # optional: no preview movie of the frames (see Preview movies)
 # shotgrid: {submit: false}    # optional: ShotGrid's right-click menu (see ShotGrid right-click): false keeps
                                # it out of the menu and the Automate tab, menu: false out of the menu alone,

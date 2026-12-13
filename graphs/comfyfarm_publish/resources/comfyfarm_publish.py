@@ -1,5 +1,6 @@
-"""The farm's publish graph (decisions 0310 and 0311): a finished AI Farm job's outputs published as they are, each a
-pipeline publish of its own registered in ShotGrid, with the Nuke script that recreates the job as their workfile.
+"""The farm's publish graph (decisions 0310, 0311 and 0312): a finished AI Farm job's outputs published as they are,
+each a pipeline publish of its own registered in ShotGrid: its frames, with the Nuke script that recreates the job
+as their workfile, and each USD file of its geometry (a mesh, a cache, a camera, a point cloud).
 
 The farm's manager dispatches this graph when an artist asks for a job to be published, in a show and for a workflow
 that publish.graph names:
@@ -10,14 +11,15 @@ The graph is one PythonProcess that runs this script, which
 
 1. asks the farm what to publish: GET /api/v1/publishes/<publish>/work. The answer (`work`) holds where it goes
    (project, and shot with its sequence, asset or sequence), the description, each output (its flow, the tokens of
-   its name, its filename template, its frames at studio paths), the job's record as metadata, and the workfile's
-   text;
-2. checks every file before the pipeline is asked anything: each frame is there and not empty. A publish that fails
+   its name, and its frames with their filename template, or its one file, at studio paths), the job's record as
+   metadata, and the workfile's text;
+2. checks every file before the pipeline is asked anything: each is there and not empty. A publish that fails
    part of the way leaves a void entry in ShotGrid and uses up a version number, so what can be known first is;
 3. builds the pipeline's context, writes the workfile into a temporary folder and prepares its publish (flow
-   `workfile`), then prepares each output's: its frames through symbolic links in the temporary folder, each added
-   with the flow's filename template so the published names follow it, the metadata, the workfile as its
-   dependency, the description. Then validates every one of them;
+   `workfile`), then prepares each output's through symbolic links in the temporary folder: frames each added
+   with the flow's filename template so the published names follow it, a geometry file alone (the pipeline names
+   a publish's one file after the publish); the metadata, the workfile as the frames' dependency, the
+   description. Then validates every one of them;
 4. a dry run (`dry_run` in the answer) stops there: everything was checked under its real name, nothing registered;
 5. else tells the farm it is about to publish (POST {"stage": "publishing"}), which the farm lets one task do,
    once: a task Tractor runs a second time is told no, and publishes nothing twice. Then publishes the workfile and
@@ -64,7 +66,7 @@ except NameError:
     STRING_TYPES = (str,)
     TEXT = None
 
-VERSION = 1                                                        # of `work` and of the answer: the farm's is checked
+VERSION = 2                                                        # of `work` and of the answer: the farm's is checked
 SHARE = os.environ.get("COMFYFARM_SHARE", "/rdo/bank/comfy_farm")   # holds manager.json
 PLACEHOLDER = "REQUIRED"                                           # the graph's default for what must be given
 TIMEOUT = 30                                                       # seconds, per request
@@ -179,7 +181,8 @@ class Pipeline(object):
         return self.contexts.Sequence(where["project"], where["sequence"])
 
     def prepare(self, files, context, flow, tokens):
-        """A publish about to be made (a FileToPublish) of these files: a path, or [] to add each with add()."""
+        """A publish about to be made (a FileToPublish) of these files: a path, {layer: path} for a file in a
+        folder under the version, or [] to add each with add()."""
         return self.manager.prepare(files, context, flow, **tokens)
 
     def add(self, item, path, template, frame, ext):
@@ -239,11 +242,19 @@ def frame_files(output):
             for n in range(first, last + 1)]
 
 
+def output_files(output):
+    """[(number, file)] of an output: a sequence's frames, or the one file of a geometry output (no number)."""
+    if output.get("kind", "frames") == "frames":
+        return frame_files(output)
+    path = _text(output.get("file"))
+    return [(None, path)] if path else []
+
+
 def check_files(work):
-    """{output: its frames} once every file is there and not empty; PublishFailed names the first that aren't."""
+    """{output: its files} once every file is there and not empty; PublishFailed names the first that aren't."""
     files, bad, total = {}, [], 0
     for output in work.get("outputs") or []:
-        frames = frame_files(output)
+        frames = output_files(output)
         files[output["output"]] = frames
         total += len(frames)
         for _, path in frames:
@@ -269,7 +280,7 @@ def script_name(script):
 
 
 def link_frames(folder, frames):
-    """Each frame as a symbolic link in `folder`, under its own name: [(number, link)]. The pipeline copies what
+    """Each file as a symbolic link in `folder`, under its own name: [(number, link)]. The pipeline copies what
     the links point at; whatever cleans up after a failed publish finds the links."""
     os.makedirs(folder)
     out = []
@@ -306,15 +317,25 @@ def run(work, pipeline, claim):
             items = []
             for output in work.get("outputs") or []:
                 links = link_frames(os.path.join(temp, output["output"]), files[output["output"]])
-                item = pipeline.prepare([], context, output["flow"], output["tokens"])
-                for number, link in links:
-                    pipeline.add(item, link, output["template"], number, output["ext"])
-                pipeline.describe(item, description, metadata, {"workfile": script_item} if script_item else {})
-                items.append((output, item))
-                _say("prepared %s %s: %d files, named by the template %s" % (output["flow"], output["name"],
-                                                                           len(links), output["template"]))
+                said = dict(metadata, **(output.get("metadata") or {}))
+                # Only what asks for the workfile is linked to it: the pictures. Before step 2 every output did.
+                wants = output.get("workfile", True)
+                if output.get("kind", "frames") == "frames":
+                    item = pipeline.prepare([], context, output["flow"], output["tokens"])
+                    for number, link in links:
+                        pipeline.add(item, link, output["template"], number, output["ext"])
+                    _say("prepared %s %s: %d files, named by the template %s"
+                         % (output["flow"], output["name"], len(links), output["template"]))
+                else:
+                    layer = _text(output.get("layer"))
+                    one = links[0][1]
+                    item = pipeline.prepare({layer: one} if layer else one, context, output["flow"], output["tokens"])
+                    _say("prepared %s %s: %s%s" % (output["flow"], output["name"], os.path.basename(one),
+                                                 " in %s/" % layer if layer else ""))
+                pipeline.describe(item, description, said, {"workfile": script_item} if script_item and wants else {})
+                items.append((output, item, said, wants))
             checked = [pipeline.validate(item) for item in ([script_item] if script_item else [])
-                       + [item for _, item in items]]
+                       + [item for _, item, _, _ in items]]
             if not all(checked):
                 notes.append("This pipeline's publish has no validate() to ask: its own checks weren't run "
                              "before publishing.")
@@ -322,7 +343,7 @@ def run(work, pipeline, claim):
                 if script:
                     published.append({"output": "workfile", "type": script["flow"], "files": 1, "version": None,
                                       "name": script_name(script)})
-                for output, _ in items:
+                for output, _, _, _ in items:
                     published.append({"output": output["output"], "type": output["flow"], "name": output["name"],
                                       "version": None, "files": len(files[output["output"]])})
                 return {"published": published, "notes": notes}
@@ -343,9 +364,9 @@ def run(work, pipeline, claim):
                     facts = pipeline.facts(done)
                     published.append(dict(facts, output="workfile", type=script["flow"], name=script_name(script)))
                     _say("published the workfile: v%s, %s" % (facts["version"], facts["path"]))
-            for output, item in items:
+            for output, item, said, wants in items:
                 # The published workfile in place of the one about to be: it isn't published a second time.
-                pipeline.describe(item, description, metadata, {"workfile": done} if done is not None else {})
+                pipeline.describe(item, description, said, {"workfile": done} if done is not None and wants else {})
                 made = pipeline.publish(item, context, output["flow"], output["tokens"])
                 facts = pipeline.facts(made)
                 published.append(dict(facts, output=output["output"], type=output["flow"], name=output["name"]))
@@ -409,8 +430,8 @@ def execute(processInput, processArguments=None):
             raise PublishFailed("The farm speaks version %r of the publish graph's work, and this graph version %d. "
                                 "%s" % (work.get("version"), VERSION, COPY_AGAIN))
         _say("%s%s to %s" % ("DRY RUN, nothing is published: " if work.get("dry_run") else "", "; ".join(
-            "%s %s (%s files)" % (o.get("flow"), o.get("name"), o.get("count")) for o in work.get("outputs") or []),
-            json.dumps(work.get("context"), sort_keys=True)))
+            "%s %s (%s file%s)" % (o.get("flow"), o.get("name"), o.get("count"), "" if o.get("count") == 1 else "s")
+            for o in work.get("outputs") or []), json.dumps(work.get("context"), sort_keys=True)))
         result = run(work, Pipeline(), lambda: bool(tell({"stage": "publishing"}).get("ok")))
     except PublishFailed as error:
         tell({"ok": False, "why": ("%s" % (error,))[:4000], "published": getattr(error, "published", []),
