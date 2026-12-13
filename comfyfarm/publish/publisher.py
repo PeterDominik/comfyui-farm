@@ -20,7 +20,11 @@ saying so.
 
 A publish by the graph may ask for a raw daily (decision 0314, `daily` on its row): once the graph
 says where the published frames are, the pipeline's create_daily is dispatched on them, and how
-that went is the daily's own record. The publish stays published whatever becomes of it."""
+that went is the daily's own record. The publish stays published whatever becomes of it.
+
+And for a presentation (decision 0315, `presentation` on its row): one of the workflow's Nuke templates, staged
+with its output Read on the published frames and dispatched as a publish through a template is. Its record is its
+own too, and it may be asked for again with another template."""
 
 from __future__ import annotations
 
@@ -60,6 +64,14 @@ PUBLISH_SAID = {"queued": "still queued", "dispatching": "being dispatched", "di
                 "failed": "one that failed"}
 DAILY_KEPT = 7 * 86400                  # seconds back that a start looks for a daily its stop interrupted
 DAILY_OFF = "The raw daily isn't switched on in the farm (publish.graph.daily.enabled in the manager's config.yaml)."
+# A presentation of a publish by the graph (decision 0315), in the row's `presentation`: the same states, with the
+# template it is made with; `sent`, the ones dispatched before it.
+PRESENTATION_OFF = ("A presentation isn't switched on in the farm (publish.graph.presentation.enabled in the "
+                    "manager's config.yaml).")
+SENT_KEPT = 10                          # earlier presentations of a publish kept on its record
+# Why each can't be made over a hole in the published frames.
+DAILY_HOLE = "the pipeline's create_daily would fill the holes with links inside the published folder"
+PRESENTATION_HOLE = "the template's render would stop at the holes"
 
 # Show and shot codes as Daiquiri takes them.
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -104,10 +116,13 @@ def summary(rec: dict | None) -> dict | None:
     keys = ("id", "state", "show", "shot", "step", "template", "description", "frames", "tractor_id", "title",
             "error", "created_at", "finished_at", "workfile", "user", "notes", "road", "published")
     # `asked`: what the farm's graph was asked to publish, each output's type and name (decision 0311). `daily`:
-    # the raw daily asked of it, without the command and its output (decision 0314).
-    daily = rec.get("daily") or None
+    # the raw daily asked of it, without the command and its output (decision 0314). `presentation`: the same of
+    # its presentation, with the template (decision 0315).
+    daily, pres = rec.get("daily") or None, rec.get("presentation") or None
+    said = ("state", "tractor_id", "title", "error", "user")
     return dict({k: rec.get(k) for k in keys}, asked=WK.summary(rec.get("work")),
-                daily={k: daily.get(k) for k in ("state", "tractor_id", "title", "error", "user")} if daily else None)
+                daily={k: daily.get(k) for k in said} if daily else None,
+                presentation={k: pres.get(k) for k in said + ("template",)} if pres else None)
 
 
 def _line(value, limit: int) -> str:
@@ -299,6 +314,8 @@ class Publisher:
                             "workfile": gc.workfile and bool(frames), "only": only, "link_inputs": gc.link_inputs,
                             # a raw daily of the published frames can be asked for (decision 0314)
                             "daily": bool(gc.daily.enabled and frames),
+                            # and a presentation of them with one of `templates` (decision 0315)
+                            "presentation": bool(gc.presentation.enabled and frames and out["templates"]),
                             "outputs": [{"output": o["output"], "type": o["flow"], "name": o["name"],
                                          "tokens": o["tokens"]} for o in planned["outputs"]],
                             "left": planned["left"]}
@@ -372,6 +389,10 @@ class Publisher:
                 raise ParamError(f"A raw daily is made of what the farm's own publish graph publishes. "
                                  f"{opts['workflow_label']} is published to {show_ or 'this show'} through a Nuke "
                                  f"template, whose render is its daily: leave it out.")
+            if req.get("presentation"):
+                raise ParamError(f"A presentation is made of what the farm's own publish graph publishes. "
+                                 f"{opts['workflow_label']} is published to {show_ or 'this show'} through a Nuke "
+                                 f"template, which is its presentation: leave it out and pick the template.")
             template = canonical(str(req.get("template") or "").strip()) or opts["template"]
             if not opts["templates"]:
                 raise ParamError(opts["no_template"])
@@ -388,6 +409,12 @@ class Publisher:
             why = self._no_daily(planned["outputs"], kind)
             if why:
                 raise ParamError(why)
+        presentation = None
+        if by_graph and req.get("presentation"):
+            why = self._no_presentation(planned["outputs"], kind)
+            if why:
+                raise ParamError(why)
+            presentation = self._presentation_template(opts, req["presentation"])
         # The farm's own graph builds a sequence's context itself: it needs no flag of dispatchGraph's.
         if kind == "sequence" and not by_graph and not self.cfg.sequence_flag:
             raise ParamError("Publishing to a sequence isn't switched on in the farm (publish.sequence_flag in the "
@@ -419,6 +446,8 @@ class Publisher:
                        outputs=req.get("outputs") or None)
             if req.get("daily"):
                 out["daily"] = True     # the raw daily of the published frames, once they are (decision 0314)
+            if presentation:
+                out["presentation"] = presentation      # and a presentation of them with this template (0315)
         return out
 
     # ================================================================ publishing
@@ -436,7 +465,7 @@ class Publisher:
         info = job.get("info") or {}
         r = self.check(job["workflow"], req, show=info.get("show"), shot=info.get("shot"))
         given, asked, by_graph = r.pop("tokens", None), WK.asks(r.pop("outputs", None)), r.pop("road", None) == GRAPH
-        daily = bool(r.pop("daily", False))
+        daily, presentation = bool(r.pop("daily", False)), r.pop("presentation", None)
         # A Nuke template publishes frames; what the graph publishes of this job is worked out below.
         if not by_graph and not (outputs.get("frame_pattern_posix") or outputs.get("frame_pattern")):
             raise PublishError("This job has no output frames to publish.")
@@ -464,6 +493,14 @@ class Publisher:
                     row["notes"].append("A raw daily was asked for: a dry run dispatches none.")
                 else:
                     row["daily"] = {"state": "asked", "user": user}
+            if presentation:
+                why = self._no_presentation(work["outputs"], where.get("kind"))
+                if why:
+                    raise ParamError(why)
+                if dry:
+                    row["notes"].append("A presentation was asked for: a dry run dispatches none.")
+                else:
+                    row["presentation"] = {"state": "asked", "template": presentation, "user": user}
         rec = self.store.insert_publish(row)
         self._changed(job_id)
         if wait:
@@ -649,6 +686,14 @@ class Publisher:
             else:
                 self._daily_is(pid, state="failed", error="The publish failed, so no raw daily was made.",
                                finished_at=now())
+        asked = rec.get("presentation") or {}
+        if asked.get("state") == "asked":
+            # And the presentation asked for with it (decision 0315), the same way.
+            if ok:
+                self._queue_presentation(self.store.publish(pid), asked.get("template"), asked.get("user"))
+            else:
+                self._presentation_is(pid, state="failed", finished_at=now(),
+                                      error="The publish failed, so no presentation was made.")
         self._changed(rec["job_id"])
         if ok:
             log.info("job %s: %s (Tractor job %s)", rec["job_id"][:8], WK.said(items, dry), rec.get("tractor_id"))
@@ -670,15 +715,16 @@ class Publisher:
                     "daily out, or publish to a shot.")
         return None
 
-    def _daily_frames(self, rec: dict) -> tuple[dict | None, str | None]:
-        """(the published frames a daily of this publish is made of, None), or (None, why none can be)."""
+    def _published_frames(self, rec: dict, what: str, hole: str) -> tuple[dict | None, str | None]:
+        """(the published frames a raw daily or a presentation of this publish is made of, None), or (None, why
+        none can be). `what` names which, and `hole` why it can't be made over a missing frame."""
         frames = next((p for p in rec.get("published") or []
                        if p.get("output") == WK.PICTURES and p.get("media")), None)
         if frames is None:
-            return None, ("The publish graph didn't say where the published frames are, so no raw daily was "
+            return None, (f"The publish graph didn't say where the published frames are, so no {what} was "
                           "dispatched. Is the graph's copy in the bank folder the farm's latest?")
         # Where they are is the graph's word, and create_daily writes into the folder it is given: the manager
-        # sends it to the show's published folder and nowhere else.
+        # sends it, and a template's Read, to the show's published folder and nowhere else.
         try:
             root = self.cfg.graph.daily.published_root.format(show=rec["show"]).rstrip("/")
         except (KeyError, IndexError, ValueError):
@@ -686,7 +732,7 @@ class Publisher:
         media = frames["media"].replace("\\", "/")
         if WK.PUBLISHED not in media or "/../" in media or (root and not media.startswith(root + "/")):
             return None, (f"The publish graph said the published frames are at {frames['media']}, which isn't "
-                          f"inside {root or 'a published folder'}: no raw daily was dispatched "
+                          f"inside {root or 'a published folder'}: no {what} was dispatched "
                           "(publish.graph.daily.published_root in the manager's config.yaml).")
         missing = frames.get("missing") or []
         if missing:
@@ -694,10 +740,12 @@ class Publisher:
             # (docs/rodeo-publish-pipeline.md), which here is the published one: the farm writes nothing there.
             return None, (f"{frames['type']} {frames['name']} v{frames['version']} has frames missing or empty "
                           f"where it was published ({', '.join(str(n) for n in missing[:5])}"
-                          f"{', ...' if len(missing) > 5 else ''}), so no raw daily was dispatched: the pipeline's "
-                          "create_daily would fill the holes with links inside the published folder. Look at the "
-                          "publish, then publish the job again.")
+                          f"{', ...' if len(missing) > 5 else ''}), so no {what} was dispatched: {hole}. Look at "
+                          "the publish, then publish the job again.")
         return frames, None
+
+    def _daily_frames(self, rec: dict) -> tuple[dict | None, str | None]:
+        return self._published_frames(rec, "raw daily", DAILY_HOLE)
 
     def _daily_is(self, pid: str, **fields) -> dict:
         """The publish with its raw daily's record changed."""
@@ -802,6 +850,173 @@ class Publisher:
         return over(state="dispatched", output=out[-OUTPUT_KEPT:], tractor_id=found["tractor_id"],
                     title=found.get("title"), error=None)
 
+    # ================================================================ the presentation (0315)
+    def _no_presentation(self, outs: list[dict], kind: str | None) -> str | None:
+        """Why a presentation can't be asked with a publish of these outputs to this kind of entity, or None."""
+        if not self.cfg.graph.presentation.enabled:
+            return PRESENTATION_OFF
+        if not any(o.get("kind") == "frames" for o in outs or []):
+            return ("A presentation is a Nuke template over the published pictures, and this publish has none. The "
+                    "farm has no Houdini template for geometry yet: leave the presentation out.")
+        if kind == "sequence" and not (self.cfg.sequence_flag and ENTITIES in self.cfg.command):
+            return ("A presentation of a publish to a sequence isn't switched on in the farm (publish.sequence_flag "
+                    f"in the manager's config.yaml, in place of {ENTITIES} in publish.command). Leave the "
+                    "presentation out, or publish to a shot.")
+        return None
+
+    @staticmethod
+    def _presentation_template(opts: dict, asked) -> str:
+        """The template a presentation is made with: the one asked for by its key, or the workflow's default
+        (`true`). ParamError names the ones there are."""
+        own = opts["workflow_label"]
+        if not opts["templates"]:
+            raise ParamError(f"{own} has no Nuke template to present its publish with" +
+                             (f" ({'; '.join(f'{label(k, own)}: {w}' for k, w in opts['unusable'].items())})"
+                              if opts["unusable"] else "") +
+                             f": save one in {opts['folder']} (README, Publishing), or leave the presentation out.")
+        if asked is True:
+            return opts["template"]
+        template = canonical(str(asked or "").strip())
+        if template not in opts["templates"]:
+            why = opts["unusable"].get(template)
+            raise ParamError(f"Template {label(template, own)} can't be used: {why}." if why else
+                             f"There's no template {label(template, own)} to present the publish with "
+                             f"({', '.join(label(k, own) for k in opts['templates'])}).")
+        return template
+
+    def _presentation_frames(self, rec: dict) -> tuple[dict | None, str | None]:
+        return self._published_frames(rec, "presentation", PRESENTATION_HOLE)
+
+    def _presentation_is(self, pid: str, **fields) -> dict:
+        """The publish with its presentation's record changed."""
+        rec = self.store.publish(pid)
+        return self.store.update_publish(pid, presentation={**(rec.get("presentation") or {}), **fields})
+
+    def _queue_presentation(self, rec: dict, template: str | None, user: str | None) -> dict:
+        """Start the dispatch of a published publish's presentation (in a worker thread), or record why there is
+        none. One that was dispatched before is kept in `sent`."""
+        before = rec.get("presentation") or {}
+        sent = list(before.get("sent") or [])
+        if before.get("state") == "dispatched":
+            sent = ([{k: before.get(k) for k in ("template", "tractor_id", "title", "user", "finished_at")}]
+                    + sent)[:SENT_KEPT]
+        fresh = {"template": template, "user": user, "asked_at": now(), "sent": sent}
+        _, why = self._presentation_frames(rec)
+        if why:
+            log.warning("job %s: no presentation: %s", rec["job_id"][:8], why)
+            return self.store.update_publish(rec["id"], presentation={**fresh, "state": "failed", "error": why,
+                                                                      "finished_at": now()})
+        done = self.store.update_publish(rec["id"], presentation={**fresh, "state": "queued"})
+        self._pool.submit(self._presentation, rec["id"])
+        return done
+
+    def ask_presentation(self, pid: str, user: str, template=None) -> dict:
+        """A presentation of a publish that is published already (POST /api/v1/publishes/{id}/presentation): the
+        artist looked at the publish first, then asked. It may be asked again, with another template or the same:
+        each is a render of its own."""
+        rec = self.store.publish(pid)
+        if not rec or rec.get("road") != GRAPH:
+            raise PublishError("The farm has no such publish by its publish graph.", 404)
+        if rec["state"] != "published":
+            raise PublishError("A presentation is made of what is published, and this publish is "
+                               f"{PUBLISH_SAID.get(rec['state'], rec['state'])}.", 409)
+        job = self.store.get(rec["job_id"])
+        if not job:
+            raise PublishError("The job of this publish is no longer in the farm, so its inputs aren't known: "
+                               "no presentation can be made of it.", 404)
+        work = rec.get("work") or {}
+        why = self._no_presentation(work.get("outputs"), (work.get("context") or {}).get("kind"))
+        if why:
+            raise ParamError(why)
+        key = self._presentation_template(self.options(job["workflow"]), template or True)
+        if self.cfg.dry_run:
+            raise PublishError("Every dispatch through a Nuke template is a dry run now (publish.dry_run in the "
+                               "manager's config.yaml), so no presentation is sent.", 409)
+        if (rec.get("presentation") or {}).get("state") in DAILY_OPEN:
+            raise PublishError("A presentation of this publish is being dispatched already.", 409)
+        _, why = self._presentation_frames(rec)
+        if why:
+            raise PublishError(why, 409)
+        done = self._queue_presentation(rec, key, user)
+        self._changed(rec["job_id"])
+        return done
+
+    def _presentation(self, pid: str) -> dict:
+        """Stage the template on a publish's published frames and dispatch it (in a worker thread). The
+        presentation is `dispatched` with its Tractor job or `failed` with why; the publish stays published."""
+        rec = self.store.publish(pid)
+        try:
+            return self._dispatch_presentation(rec)
+        except Exception as e:  # noqa: BLE001  never a presentation left queued by a bug here
+            log.exception("job %s: dispatching its presentation failed", rec["job_id"][:8])
+            done = self._presentation_is(pid, state="failed", finished_at=now(),
+                                         error=f"The farm couldn't dispatch the presentation ({e})")
+            self._changed(rec["job_id"])
+            return done
+
+    def _dispatch_presentation(self, rec: dict) -> dict:
+        pid, work, asked = rec["id"], rec.get("work") or {}, rec.get("presentation") or {}
+
+        def over(**fields) -> dict:
+            done = self._presentation_is(pid, finished_at=now(), **fields)
+            self._changed(rec["job_id"])
+            if fields.get("error"):
+                log.warning("job %s: its presentation failed: %s", rec["job_id"][:8], fields["error"])
+            return done
+        frames, why = self._presentation_frames(rec)
+        if why:
+            return over(state="failed", error=why)
+        job = self.store.get(rec["job_id"])
+        if not job:
+            return over(state="failed", error="The job of this publish is no longer in the farm.")
+        wf = self.farm.registry.get(job["workflow"])
+        template = asked.get("template") or ""
+        dest = Path(self.cfg.staging) / job["id"] / f"presentation-{pid[:8]}-{template.replace('/', '-')}.nk"
+        # The template as a publish through it stages it, with one difference: its output Read is on the published
+        # frames, which stay where they are, and not on the job's folder, which the farm's retention empties.
+        try:
+            staged = N.stage(self.templates.path(*split_key(template, wf.name)), dest, job=job["id"],
+                             workflow=wf.name,
+                             output={"path": frames["media"], "first": frames["first"], "last": frames["last"]},
+                             inputs=self._inputs(job, wf), colorspaces=self.cfg.read_colorspace)
+        except (OSError, ValueError) as e:
+            return over(state="failed", error=f"Couldn't stage the template: {e}")
+        user = asked.get("user") or rec["user"] or job["user"]
+        values = {"graph": (self.publish_info(wf) or {}).get("graph") or "update_and_render_nuke",
+                  "show": rec["show"], "shot": rec["shot"], "step": rec["step"],
+                  "description": work.get("description") or rec["description"], "workfile": str(dest),
+                  "frames": N.frames_text(list(range(frames["first"], frames["last"] + 1))) or "forceInput",
+                  "first": frames["first"], "last": frames["last"], "job": job["id"], "user": user}
+        # An asset and a sequence are told to dispatchGraph as a publish through a template tells them (decisions
+        # 0241, 0242). What it is, the publish's own context says.
+        what, command = (work.get("context") or {}).get("kind") or "shot", self.cfg.command
+        if what == "sequence":
+            command = command.replace(ENTITIES, self.cfg.sequence_flag, 1)
+        flags = f" {self.cfg.asset_flag}" if what == "asset" and self.cfg.asset_flag else ""
+        try:
+            argv = D.command(self.cfg.shell, command + flags, values)
+        except ValueError as e:
+            return over(state="failed", error=str(e), workfile=str(dest))
+        self._presentation_is(pid, state="dispatching", workfile=str(dest), command=argv[-1], notes=staged["notes"],
+                              media=frames["media"])
+        self._changed(rec["job_id"])
+        log.info("job %s: presentation of %s %s v%s with %s for %s %s", rec["job_id"][:8], frames["type"],
+                 frames["name"], frames["version"], template, rec["show"], rec["shot"])
+        code, out = D.run(argv, self.cfg.timeout)
+        found = D.parse(out, self.cfg.job_id_pattern)
+        if code != 0:
+            last = next((line for line in reversed(out.strip().splitlines()) if line.strip()), "")
+            return over(state="failed", output=out[-OUTPUT_KEPT:],
+                        error=f"The presentation couldn't be dispatched (exit {code}): {last[:300]}")
+        if not found.get("tractor_id"):
+            return over(state="failed", output=out[-OUTPUT_KEPT:],
+                        error=f"The presentation wasn't sent to Tractor: dispatchGraph ended without an error, but "
+                              f"its output names no Tractor job. It does that when it finds nothing called "
+                              f"{rec['shot']} in {rec['show']}. Its output is in the Publish log.")
+        log.info("job %s: its presentation is Tractor job %s", rec["job_id"][:8], found["tractor_id"])
+        return over(state="dispatched", output=out[-OUTPUT_KEPT:], tractor_id=found["tractor_id"],
+                    title=found.get("title"), error=None)
+
     def give_up_overdue(self) -> None:
         """A graph's publish that hasn't said how it went in publish.graph.wait_minutes is failed, saying so: a
         graph that died, or a Tractor queue that is full, never leaves a publish "sent to Tractor" for ever."""
@@ -846,6 +1061,16 @@ class Publisher:
                        "The farm's manager restarted while it dispatched the raw daily, which may have reached "
                        f"Tractor. Look at {rec['shot']}'s dailies before asking for it again.")
                 self._daily_is(rec["id"], state="failed", error=why, finished_at=now())
+                log.warning("job %s: %s", rec["job_id"][:8], why)
+        # And a presentation (decision 0315).
+        for rec in self.store.publishes_with_presentation(now() - DAILY_KEPT):
+            state = (rec.get("presentation") or {}).get("state")
+            if state in DAILY_OPEN:
+                why = ("The farm's manager restarted before it dispatched the presentation: ask for it again."
+                       if state == "queued" else
+                       "The farm's manager restarted while it dispatched the presentation, which may have reached "
+                       f"Tractor. Look at {rec['shot']}'s Tractor jobs before asking for it again.")
+                self._presentation_is(rec["id"], state="failed", error=why, finished_at=now())
                 log.warning("job %s: %s", rec["job_id"][:8], why)
 
     # ================================================================ the templates

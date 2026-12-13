@@ -2140,6 +2140,20 @@ function dailyLine(p) {
     + (d.title ? `<br><span class="mono">${esc(d.title)}</span>` : "")
     + (d.error ? `<br><span class="err">${esc(d.error)}</span>` : "");
 }
+// A presentation of a publish by the graph (decision 0315): one of the workflow's Nuke templates on the published
+// frames, asked for with the publish or once it was seen, and again with another template.
+const PRES_STATE = { asked: ["presentation once it is published", "muted"], queued: ["presentation queued", "muted"],
+                     dispatching: ["presentation: dispatching to Tractor…", "warn"],
+                     dispatched: ["presentation sent to Tractor", "ok"], failed: ["no presentation", "err"] };
+function presLine(p, wf) {
+  const d = p.presentation;
+  if (!d || (d.state === "asked" && !["queued", "dispatching", "dispatched", "publishing"].includes(p.state))) return "";
+  const [label, cls] = PRES_STATE[d.state] || [d.state, "muted"];
+  return `<span class="${cls}">${esc(label)}</span>${d.template ? ` with ${esc(tplLabel(d.template, wf))}` : ""}`
+    + (d.tractor_id ? ` · Tractor job <code>${esc(d.tractor_id)}</code>` : "")
+    + (d.title ? `<br><span class="mono">${esc(d.title)}</span>` : "")
+    + (d.error ? `<br><span class="err">${esc(d.error)}</span>` : "");
+}
 // The forms' line on it: where the graph publishes, and each output's type and name there (decision 0312: the
 // frames, and each USD of the job's geometry; what it can't publish is said with why).
 function graphNote(o) {
@@ -2422,6 +2436,7 @@ function publishRows(j) {
     + (graph ? pubItems(p).map(x => `<br><span class="mono">${esc(pubItem(x))}</span>${x.path ? ` <span class="muted mono">${esc(x.path)}</span>` : ""}`).join("") : "")
     + (p.title ? `<br><span class="mono">${esc(p.title)}</span>` : "")
     + (dailyLine(p) ? `<br>${dailyLine(p)}` : "")
+    + (presLine(p, j.workflow) ? `<br>${presLine(p, j.workflow)}` : "")
     + `<br><span class="muted">${to(p)}${p.user ? ` · ${esc(p.user)}` : ""} · ${ago(p.finished_at || p.created_at)}</span>`
     + (p.error ? `<br><span class="err">${esc(p.error)}</span>` : "")
     + notes.map(n => `<br><span class="warn">${esc(n)}</span>`).join("") + `</div>`
@@ -2495,6 +2510,10 @@ async function openPublishLog(id) {
       ${dailyLine(p) ? `<div>Raw daily</div><div>${dailyLine(p)}${p.daily.user ? `<br><span class="muted">asked by ${esc(p.daily.user)}</span>` : ""}${p.daily.media ? `<br><span class="mono">${esc(p.daily.media)}</span>` : ""}</div>` : ""}
       ${p.daily?.command ? `<div>Its command</div><div><pre>${esc(p.daily.command)}</pre></div>` : ""}
       ${p.daily?.output ? `<div>Its output</div><div><pre>${esc(p.daily.output)}</pre></div>` : ""}
+      ${presLine(p, j.workflow) ? `<div>Presentation</div><div>${presLine(p, j.workflow)}${p.presentation.user ? `<br><span class="muted">asked by ${esc(p.presentation.user)}</span>` : ""}${p.presentation.media ? `<br><span class="mono">${esc(p.presentation.media)}</span>` : ""}${(p.presentation.notes || []).map(n => `<br><span class="warn">${esc(n)}</span>`).join("")}${(p.presentation.sent || []).map(x => `<br><span class="muted">before it: ${esc(tplLabel(x.template || "", j.workflow))}, Tractor job ${esc(x.tractor_id || "?")}</span>`).join("")}</div>` : ""}
+      ${pathRow("Its script", p.presentation?.workfile)}
+      ${p.presentation?.command ? `<div>Its command</div><div><pre>${esc(p.presentation.command)}</pre></div>` : ""}
+      ${p.presentation?.output ? `<div>Its output</div><div><pre>${esc(p.presentation.output)}</pre></div>` : ""}
     </div>`; }).join("<hr>") || '<div class="empty">Not published yet.</div>'}</div>`;
   dlg.showModal();
 }

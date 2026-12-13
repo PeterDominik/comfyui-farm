@@ -2577,10 +2577,11 @@ retention:
 | GET | `/api/v1/workers` | Online state, GPU, free VRAM, slots, preflight problems |
 | GET | `/api/v1/workers/{name}/gpu-history?hours=` | A machine's GPU use and memory over the last hours (GPU history) |
 | GET | `/api/v1/workflows/{name}/publish` | What it can be published with: `templates` (and `unusable` ones, with why), `steps`, the default `step` and `description`; `why` when it can't be; `graph` where the farm's own publish graph publishes it (`shows`, `flow`, the name's `tokens`, `dry_run`), and then no template is needed there |
-| POST | `/api/v1/jobs/{id}/publish` | Publish a finished job `{step?, show?, shot?, template?, description?, tokens?, dry_run?, wait?}` → the publish (`state`: `queued`, `dispatching`, `dispatched` with `tractor_id`, `dry_run`, `failed` with `error`; by the farm's publish graph, `road` `graph`, also `publishing` and `published`, with `published` `[{output, type, name, version, path, files}]`). `tokens`: parts of the name of a publish by the graph, `{variant, name}`; `daily: true`: a raw daily of the published frames (decision 0314), the publish's `daily` then `{state, tractor_id, error}` |
+| POST | `/api/v1/jobs/{id}/publish` | Publish a finished job `{step?, show?, shot?, template?, description?, tokens?, dry_run?, wait?}` → the publish (`state`: `queued`, `dispatching`, `dispatched` with `tractor_id`, `dry_run`, `failed` with `error`; by the farm's publish graph, `road` `graph`, also `publishing` and `published`, with `published` `[{output, type, name, version, path, files}]`). `tokens`: parts of the name of a publish by the graph, `{variant, name}`; `daily: true`: a raw daily of the published frames (decision 0314), the publish's `daily` then `{state, tractor_id, error}`; `presentation: true` or a template's key: a Nuke template on the published frames (decision 0315), the publish's `presentation` then `{state, template, tractor_id, error}` |
 | GET | `/api/v1/jobs/{id}/publishes` | Its publishes, the latest first, with the command run and dispatchGraph's output |
 | GET | `/api/v1/publishes/{id}/work` | What the farm's publish graph publishes for a publish (decision 0311): `{ok, state, open, work}`, `work` the context, the description, each output's flow, name tokens and frames, the metadata, the inputs' publishes to link (`dependencies`) and the workfile's text; `open`: the publish still waits for the graph |
 | POST | `/api/v1/publishes/{id}/daily` | A raw daily of a publish by the farm's graph that is published (decision 0314): `{user?}` → the publish, its `daily` `queued`. One a publish; refused, with why, until `publish.graph.daily.enabled`, for a publish with no pictures, and when a published frame is missing |
+| POST | `/api/v1/publishes/{id}/presentation` | A presentation of a publish by the farm's graph that is published (decision 0315): `{template?, user?}` → the publish, its `presentation` `queued`. `template`: the key of one of the workflow's Nuke templates, left out for its default. May be asked again; refused, with why, until `publish.graph.presentation.enabled`, for a publish with no pictures, for a template the workflow doesn't have, and when a published frame is missing |
 | POST | `/api/v1/publishes/{id}/work` | The publish graph's word: `{stage: "publishing"}` before it registers anything (`ok` once, then refused), or `{ok, published?, why?, notes?}`. The farm records it and runs nothing |
 | GET | `/api/v1/publish/templates` | Every scope's templates (`_global`, then each published workflow): usable or `why`, `saved_by`, `saved_at`, `versions` |
 | GET | `/api/v1/publish/templates/{scope}/{name}/history` | Every version kept: `version`, `time`, `user`, `action` (save, restore, found), `current` |
@@ -2689,12 +2690,13 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0314. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0315. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
-Everywhere else a publish goes through its Nuke template as above. These are the first four steps of the plan's
-B4: an image or a sequence, geometry, each publish linked to the publishes the job was made from, and the raw daily.
-The forms' own controls for them and the presentation are later steps.
+Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
+sequence, geometry, each publish linked to the publishes the job was made from, the raw daily, and the
+presentation with a Nuke template. The forms' own controls for them, and a presentation of geometry, are later
+steps.
 
 - **What is published.** One publish of type `render.ai` (`publish.graph.flow`) named `{step}.{variant}.{name}`: the
   publish's step, `publish.graph.variant` (`main`) and the workflow's tag (`publish.graph.name`, `{tag}`), for
@@ -2734,6 +2736,16 @@ The forms' own controls for them and the presentation are later steps.
   `create_daily` would fill the hole with a link inside the published folder. It is dispatched only for frames
   under `publish.graph.daily.published_root` (`/rdo/shows/{show}/.published`). A publish made without one can get
   it afterwards, once: `POST /api/v1/publishes/{id}/daily`.
+- **A presentation** (decision 0315), only when asked for and only once `publish.graph.presentation.enabled`: one
+  of the workflow's Nuke templates (*Publish templates* above, the same store), staged with its output Read on the
+  published frames and dispatched as a publish through a template is (`publish.command`,
+  `update_and_render_nuke`), so the precomp and its daily are made from what was published. A request says
+  `presentation: true` for the workflow's default template, or names one by its key (`presentation:
+  "over_plate"`); the forms don't offer it yet. The publish shows *presentation sent to Tractor* with the template
+  and its Tractor job, or *no presentation* with why, and stays *published* either way. There is none for a publish
+  with no pictures (the farm has no Houdini template yet), for a workflow with no Nuke template, in a dry run, or
+  when a published frame is missing. A publish that is published can get one afterwards, and again with another
+  template: `POST /api/v1/publishes/{id}/presentation`.
 - **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
   each publish is prepared and validated under its real name, and nothing is registered. It is what every publish
   by the graph is while `publish.graph.dry_run` is true (the default), and what the forms' *Dry run* asks for. It
@@ -2789,6 +2801,22 @@ To turn it on, on Rodeo's network:
 
    The job's details show *raw daily sent to Tractor* and the Tractor job; *Publish log* has the command and
    `dispatchGraph`'s output. Look at the Version it makes: a PNG's picture as it is, an EXR's read as `rdo`.
+8. The presentation: set `publish.graph.presentation.enabled: true` and restart. The workflow needs a Nuke
+   template saved (*Publish templates*). Until the forms offer it, ask through the API, with the publish or of one
+   that is published already (`template` left out: the workflow's default one):
+
+   ```bash
+   curl -X POST http://<manager>:9090/api/v1/jobs/<job id>/publish -H 'Content-Type: application/json' \
+        -d '{"shot": "<shot>", "description": "presentation test", "presentation": true, "user": "<you>"}'
+   curl -X POST http://<manager>:9090/api/v1/publishes/<publish id>/presentation \
+        -H 'Content-Type: application/json' -d '{"template": "default", "user": "<you>"}'
+   ```
+
+   The job's details show *presentation sent to Tractor* with the template and the Tractor job; *Publish log* has
+   the staged script, the command and `dispatchGraph`'s output. Open the staged script: its
+   `Placeholder_Output_Comfyui` Read is on the published frames. Then look at what Daiquiri's graph made of it:
+   the precomp, its daily, and whether the precomp's publish names the `render.ai` publish among its upstream
+   files.
 
 ### ShotGrid lookups
 
