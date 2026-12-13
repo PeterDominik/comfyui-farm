@@ -8,9 +8,9 @@ says what each output became (POST, the same path).
 
 What is published, each output its own publish:
 
-- a job's **pictures**, its frames, an image or a sequence, as the flow publish.graph.flow names (`render.ai`: step,
-  variant, name), PNG or EXR as the farm wrote them, with the Nuke script that recreates the job (workfile.py)
-  published first and linked to them;
+- a job's **pictures**, its frames, an image or a sequence, as the flow publish.graph.flow names (`render`: step,
+  variant, name, part; or the pipeline's newer `render.ai`: step, variant, name), PNG or EXR as the farm wrote
+  them, with the Nuke script that recreates the job (workfile.py) published first and linked to them;
 - its **geometry** (decision 0312), each output its definition names under `writes.geometry`, as the flow of its
   role: a mesh `geometry.usd`, a cache `deformedGeometry.usd`, a point cloud `particles.usd`, a camera `camera.usd`.
   Those take one USD file, so an output written as PLY, OBJ or GLB, or as one file a frame, is left out with a note
@@ -44,7 +44,7 @@ VERSION = 4                     # the format of `work` and of the graph's answer
 PICTURES = "frames"             # what a job's frames are called among its outputs (the key under `writes:`)
 # A flow's name tokens, in its template's order. `render.ai` came with the pipeline's flow configs 11.8.0, after the
 # list in docs/rodeo-publish-flows.md (11.7.0); the others are there, and tests/test_publish_graph.py holds these
-# to it.
+# to it. `render` is the farm's default for pictures: a Nuke placeholder lists it, and none lists render.ai yet.
 _GEO = ("step", "instanceName", "part", "variant", "lod")
 TOKENS = {"render.ai": ("step", "variant", "name"), "render": ("step", "variant", "name", "part"),
           "geometry.usd": _GEO, "deformedGeometry.usd": _GEO, "particles.usd": _GEO,

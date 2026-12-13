@@ -339,7 +339,9 @@ publish:
     workflows: []            # empty: every workflow that publishes
     dry_run: true            # every publish by the graph is checked on a blade and publishes nothing: start with this
     path: /rdo/bank/comfy_farm/graphs/comfyfarm_publish/comfyfarm_publish    # the graph's copy in the bank, without .json
-    flow: render.ai          # what an image or a sequence is published as
+    flow: render             # what an image or a sequence is published as: ai.main.<name>.main, which a Nuke
+    #                          placeholder loads (type render, step ai). render.ai (ai.main.<name>) is the
+    #                          pipeline's own flow for AI output, from flow configs 11.8.0: no loader lists it yet
     filename_template: render
     variant: main            # {step}.{variant}.{name}: the step is the publish's own
     name: "{tag}"            # the workflow's tag
