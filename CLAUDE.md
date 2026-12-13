@@ -88,6 +88,10 @@ decision record first.
   job's AI Farm node from it (decision 0316). The client never imports the farm's package, so the record's names
   and its `FORMAT` are repeated in `client/nuke/comfyfarm_node.py` (`RECORD_*`): change both together
   (`tests/test_nuke_node.py` checks they agree).
+- The panel's fields for a publish by the farm's own graph follow the dashboard's rules, which are JavaScript
+  (`comfyfarm/manager/static/publish.js`, its first part). `client/comfyfarm_publish.py` repeats them in Python,
+  function for function (decision 0326): change both together (`tests/test_panel_publish.py` runs the two on the
+  same cases, where node is installed, and fails on a function of the page's that has no twin).
 - `catalog.py` imports neither the manager, the agent, a runner nor the web stack:
   `definitions.py` checks every definition's place in the menus against it.
 - `comfyfarm --help` works without the web stack.

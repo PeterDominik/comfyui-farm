@@ -85,6 +85,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
+| `client/comfyfarm_publish.py` | The panel's rules for a publish by the farm's own graph, the dashboard's own in Python: the outputs and Dispatch template (decision 0326) |
 | `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
 | `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install; `comfyfarm_export.py`: a SOP, a camera or a LOP written as the USD a job reads |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -1451,6 +1452,12 @@ menu, *Publish to* Asset / Sequence / Shot, with the name beside it picked from 
 type (typed when ShotGrid's lists can't be had; decision 0251). *Publish log* (right-click)
 shows every publish of the job with the command and Daiquiri's output.
 
+In a show the farm's own publish graph publishes to (see *The farm's own publish graph*), the panel's
+fields are that road's (decision 0326): no Nuke template, the job's **outputs**, each with a tick, its type
+and its name (*Name…* opens the name's tokens), and under them a second tick, **Dispatch template**, off and
+greyed until *Publish when done* is ticked. A line above the fields says which road the show takes. A job
+the graph has published has *Dispatch template…* in the same right-click menu. The same in Houdini's panel.
+
 Movies: a Read of a `movhistory` `.mov` sends the whole movie. The farm numbers its frames
 from the timecode and drops the slate, as it does from the dashboard.
 
@@ -2701,14 +2708,15 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0323. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0326. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
 sequence, geometry, each publish linked to the publishes the job was made from, the raw daily, and Dispatch
 template, a template the pipeline has published dispatched after the publish as Batchquiri does. The dashboard's
 Submit form, its Queue, Batch Submit and the Automate tab offer all of it but the raw daily (*In the dashboard*
-below); the Nuke panel and the Houdini node follow.
+below), and so does the panel in Nuke and Houdini (*In the panel*); the AI Farm node in Nuke and the Houdini node
+follow.
 
 - **What is published.** One publish of type `render` (`publish.graph.flow`, decision 0319) named
   `{step}.{variant}.{name}.{part}`: the publish's step, `publish.graph.variant` (`main`), the workflow's tag
@@ -2777,8 +2785,8 @@ below); the Nuke panel and the Houdini node follow.
   of that name, so the farm reads what it named: a dry run that names no job, like a dispatch that names no
   Tractor job, is *no template dispatched*, saying so. None is dispatched in a dry run of the publish, or where a
   Nuke template publishes. A publish that is published can get one afterwards, and again:
-  `POST /api/v1/publishes/{id}/dispatch-template`. In the dashboard it is the second tick under *Publish when
-  done*, and *Dispatch template…* on a job that is published.
+  `POST /api/v1/publishes/{id}/dispatch-template`. In the dashboard and in the panel it is the second tick under
+  *Publish when done*, and *Dispatch template…* on a job that is published.
 - **Which templates there are** (decision 0318), once `publish.graph.dispatch_template.find.enabled`: the farm asks
   the pipeline, as Batchquiri does, for the templates published on the shot or asset and on its sequence, project
   and facility (the nearest of a name wins), a template's own options, and the entity's frame range. It runs its
@@ -2812,6 +2820,17 @@ below); the Nuke panel and the Houdini node follow.
   **Batch Submit** has the same under *When each job is done* (decision 0322), set once for every job of the
   batch: see *Batch Submit*, Publishing. The **Automate** tab has it under *Publish the result* (decision 0323),
   for every job the Automate queues: see *Automates*.
+- **In the panel**, in Nuke and in Houdini (decision 0326): the same fields under *Publish when done* on the
+  Submit tab and in *Publish…* on a finished job (right-click it in the Queue), by the same rules, which a test
+  holds to the dashboard's. *Dispatch template* stays in sight under the folded publish fields, greyed, with why
+  it can't be set yet; ticked, it asks the farm for the shot's or asset's templates in the background (about
+  twelve seconds the first time, then kept for the session; ↻ asks again). Graph is a menu; an option changed
+  from its published value has its name in another colour, and the heading counts them. A job the graph has
+  published has **Dispatch template…** in the right-click menu, and *Dispatch another template…* once one was
+  sent; the *Publish* column's tip and *Publish log* say what became of it. The panel starts on the template
+  dispatched last from that panel (its own settings, not the browser's). From the client:
+  `publish(job_id, outputs={"mesh": False}, dispatch_template={"graph": "nuke", "step": "comp"})`,
+  `dispatch_templates(show, shot)` and `dispatch_template(publish_id, {...})`.
 - **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
   each publish is prepared and validated under its real name, and nothing is registered. It is what every publish
   by the graph is while `publish.graph.dry_run` is true (the default), and what the forms' *Dry run* asks for. It
@@ -2916,6 +2935,12 @@ To turn it on, on Rodeo's network:
     Then Batch Submit, with a playlist of a few shots: *When each job is done* lists the outputs on one line and,
     under *Dispatch template*, only the templates on the project or the facility; each row's State says where
     it publishes, and a sent row's log line names the template that follows.
+11. The panel (decision 0326), in Nuke and in Houdini, on that show: the same as step 10's first half. On the
+    Submit tab *Dispatch template* is greyed under *Publish when done* until that is ticked; ticked, Step and
+    Variant fill after the lookup's twelve seconds, as Batchquiri lists them for the shot. Send one as a dry run
+    with an output left out and a name changed, and read *Publish log* once the job is done. Then right-click a
+    finished job, *Publish…*, and one that is published, *Dispatch template…*. With an input path of a show the
+    graph doesn't publish to, the fields are the Nuke template's, as before.
 
 ### ShotGrid lookups
 
