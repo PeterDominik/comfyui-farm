@@ -468,6 +468,23 @@ class PublishPresentationConfig(BaseModel):
     enabled: bool = False
 
 
+class PublishTemplateFindConfig(BaseModel):
+    """The published templates of a shot or an asset, asked of the pipeline (comfyfarm.publish.template_lookup,
+    decision 0318): Dispatch template's menus, and the check that a template exists before a publish is made for
+    it. The farm's finder runs in the pipeline's rez environment, in a clean login shell, as a placeholder's lookup
+    does. Off until enabled: Dispatch template then takes a step and a variant as they are typed."""
+    enabled: bool = False
+    shell: list[str] = Field(default_factory=lambda: ["env", "-i", "HOME={home}", "USER={user}", "LOGNAME={user}",
+                                                      "/bin/bash", "-lc"])
+    # {tool} (comfyfarm/publish/template_finder.py) {ask} (the entity, and a template, as JSON) {show} (for the
+    # pipeline's context), each shell-quoted.
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_REZ} env rdo_publish_pipeline -- "
+                    f"python {{tool}} --ask {{ask}}")
+    timeout: float = 120.0
+    cache_seconds: float = 300.0                # what a lookup found is used again for this long
+    workers: int = 2                            # lookups at once
+
+
 class PublishDispatchTemplateConfig(BaseModel):
     """Dispatch template (decision 0317): after a publish by the farm's own graph, a template the pipeline has
     published for the entity (a `workfileTemplate` publish, found by its step, application and variant) is
@@ -494,6 +511,8 @@ class PublishDispatchTemplateConfig(BaseModel):
     # graphs; the Houdini graph calls it an older name of --exposeParameters.
     options_flag: str = "--contextOption"
     timeout: float = 300.0              # seconds dispatchGraph may take
+    # Which templates an entity has, asked of the pipeline: the forms' menus and the check before a publish.
+    find: PublishTemplateFindConfig = Field(default_factory=PublishTemplateFindConfig)
 
 
 class PublishGraphConfig(BaseModel):

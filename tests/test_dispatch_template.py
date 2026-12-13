@@ -62,7 +62,7 @@ class WhatMayBeAsked(unittest.TestCase):
                 (dict(COMP, options={"n": float("nan")}), "isn't a number"),
                 (dict(COMP, options={"0look": 1}), "isn't an option's name"),
                 (dict(COMP, options={f"o{i}": 1 for i in range(65)}), "is more than a template has"),
-                (dict(COMP, frame_range="step-3"), "isn't a frame range"),
+                (dict(COMP, frame_range="every-3"), "isn't a frame range"),
                 (dict(COMP, frame_range="1010-1001"), "ends before it starts"),
                 (dict(COMP, frame_range="1001-1010x0"), "steps by nothing"),
                 (dict(COMP, description="x" * 501), "description is too long"),

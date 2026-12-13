@@ -20,11 +20,14 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["GRAPHS", "JOB", "NONE", "WORDS", "ask", "frame_range", "flags", "said"]
+__all__ = ["GRAPHS", "JOB", "NONE", "START", "WORDS", "ask", "against", "needs_range", "frame_range", "flags",
+           "said"]
 
 GRAPHS = {"nuke": "Nuke", "houdini": "Houdini"}     # the graph an artist picks, and its --jobApp
 JOB, NONE = "job", "none"       # the job's own frames; the flag left out (the graph's own default)
 WORDS = ("full", "fml")         # ranges the graphs work out themselves, from the entity's
+START = "start"                 # the entity's first frame; and step-3: its range, every third frame. Batchquiri
+#                                 writes both as numbers from the entity's range, and so does the farm (0318)
 OPTIONS_MAX, VALUE_MAX, DESCRIPTION_MAX = 64, 200, 500
 
 # A step, a variant: a name as a publish's tokens hold them.
@@ -33,6 +36,7 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _OPTION = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
 # 1001, 1001-1010, 1001-1010x3
 _RANGE = re.compile(r"(\d{1,7})(?:-(\d{1,7})(?:x(\d{1,4}))?)?")
+_STEP = re.compile(r"step-(\d{1,3})")
 # A Houdini render node: a node's name or its path.
 _NODE = re.compile(r"/?[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}")
 _KEYS = ("graph", "step", "variant", "options", "frame_range", "description", "latest_workfile", "disable_daily",
@@ -104,12 +108,16 @@ def ask(value, pictures: bool = True) -> dict:
         options[name] = _option(name, given[name])
     asked = value.get("frame_range")
     rng = (" ".join(str(asked).split()).lower() or None) if asked is not None else None
-    if rng is not None and rng not in (JOB, NONE) + WORDS:
+    if rng is not None and _STEP.fullmatch(rng):
+        if int(_STEP.fullmatch(rng).group(1)) < 1:
+            raise ValueError(f"Dispatch template: the frame range {rng} steps by nothing.")
+        rng = f"step-{int(_STEP.fullmatch(rng).group(1))}"
+    elif rng is not None and rng not in (JOB, NONE, START) + WORDS:
         m = _RANGE.fullmatch(rng)
         if not m:
             raise ValueError(f"Dispatch template: {rng!r:.60} isn't a frame range. It is {JOB} (the job's own "
-                             f"frames), {NONE} (the template's own), {', '.join(WORDS)}, or numbers: 1001, "
-                             f"1001-1010, 1001-1010x3.")
+                             f"frames), {NONE} (the template's own), {', '.join(WORDS)}, {START} or step-3 (of "
+                             f"the entity's own range), or numbers: 1001, 1001-1010, 1001-1010x3.")
         first, last, by = int(m.group(1)), m.group(2), m.group(3)
         if last is not None and int(last) < first:
             raise ValueError(f"Dispatch template: the frame range {rng} ends before it starts.")
@@ -145,11 +153,92 @@ def ask(value, pictures: bool = True) -> dict:
     return out
 
 
+def needs_range(rng: str | None) -> bool:
+    """Whether a frame range is one the farm writes as numbers from the entity's own range: start, step-3."""
+    return rng == START or bool(_STEP.fullmatch(rng or ""))
+
+
+def _same(value) -> str:
+    """A template's own value of an option as text, to tell whether the artist changed it."""
+    if isinstance(value, bool):
+        return "True" if value else "False"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    return str(value if value is not None else "").strip()
+
+
+_YES, _NO = ("true", "1", "on", "yes"), ("false", "0", "off", "no")
+
+
+def against(asked: dict, found: dict, entity: str = "the entity") -> tuple[dict, list[str]]:
+    """An ask checked against what the pipeline has published for the entity (template_lookup's answer, an ok one):
+    (the ask as it is dispatched, what to tell the artist). A range of start or step-3 is written as numbers from
+    the entity's own range, an option is given its value as the template's file holds values, and one that is the
+    template's own value is left out, as Batchquiri sends only what was changed. ValueError when the entity has no
+    such template, an option isn't one of the template's, or a menu's value isn't one of its items."""
+    app, graph, step, variant = GRAPHS[asked["graph"]], asked["graph"], asked["step"], asked["variant"]
+    mine = [t for t in found.get("templates") or [] if t.get("graph") == graph]
+    if not any(t.get("step") == step and t.get("variant") == variant for t in mine):
+        if not mine:
+            raise ValueError(f"{entity} has no published {app} template to dispatch.")
+        have = ", ".join(f"{t.get('step')}/{t.get('variant')}" for t in mine[:20]) + (", ..." if len(mine) > 20 else "")
+        raise ValueError(f"There's no published {app} template {step}/{variant} for {entity}: it has {have}.")
+    out, notes = dict(asked, options=dict(asked.get("options") or {})), list(found.get("notes") or [])
+    listed = found.get("options")
+    if out["options"] and listed is None and not found.get("unread"):
+        raise ValueError(f"The {app} template {step}/{variant} has no options of its own: leave them out.")
+    known = {o.get("name"): o for o in listed or [] if isinstance(o, dict)}
+    same = []
+    for name, value in list(out["options"].items()) if listed is not None else []:
+        option = known.get(name)
+        if option is None:
+            names = ", ".join(n for n, o in known.items() if not o.get("hidden")) or "none"
+            raise ValueError(f"The {app} template {step}/{variant} has no option {name}: its options are {names}.")
+        items = [i for i in option.get("menu_items") or [] if isinstance(i, (list, tuple)) and len(i) >= 2]
+        if items:
+            # by its value, or by the label the menu shows for it
+            match = next((i for i in items if _same(i[1]) == value), None) \
+                or next((i for i in items if str(i[0]).strip() == value), None)
+            if match is None:
+                raise ValueError(f"Option {name} of the {app} template {step}/{variant} is one of "
+                                 f"{', '.join(str(i[0]) for i in items[:20])}, not {value!r:.60}.")
+            value = _same(match[1])
+        elif option.get("type") == "checkbox" or isinstance(option.get("value"), bool):
+            if value.lower() not in _YES + _NO:
+                raise ValueError(f"Option {name} of the {app} template {step}/{variant} is a tick: true or false, "
+                                 f"not {value!r:.60}.")
+            on = value.lower() in _YES
+            # as the template's file writes a tick: True and False, or 1 and 0
+            own = option.get("value")
+            value = ("1" if on else "0") if isinstance(own, int) and not isinstance(own, bool) else \
+                ("True" if on else "False")
+        if value == _same(option.get("value")):
+            same.append(name)
+            del out["options"][name]
+        else:
+            out["options"][name] = value
+    if same:
+        notes.append(f"Left out, as the template's own value{'s' if len(same) > 1 else ''}: {', '.join(same)}.")
+    rng = out.get("frame_range")
+    if needs_range(rng):
+        span = found.get("range") or {}
+        try:
+            first, last = int(span["start"]), int(span["end"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"A frame range of {rng} is worked out from {entity}'s own range, which the pipeline "
+                             f"didn't give. Give the numbers: 1001-1010x3.") from None
+        out["frame_range"] = str(first) if rng == START else f"{first}-{last}x{int(_STEP.fullmatch(rng).group(1))}"
+    return out, notes
+
+
 def frame_range(asked: dict, frames: tuple[int, int] | None) -> str | None:
     """The --frameRange a dispatch sends, or None when the flag is left out and the graph takes its own. `frames`:
     the first and the last frame of the publish's pictures, or None when it has none. Not said: the job's own
     frames for pictures, and the flag left out for geometry alone."""
     rng = asked.get("frame_range")
+    if needs_range(rng):
+        raise ValueError(f"A frame range of {rng} is worked out from the entity's own range, which the farm hasn't "
+                         f"asked the pipeline for. Give the numbers: 1001-1010x3.")
     if rng == NONE or (rng is None and not frames):
         return None
     if rng in (None, JOB):

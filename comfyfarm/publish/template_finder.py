@@ -18,8 +18,9 @@ What it finds, as Batchquiri does:
 - The entity's frame range (ShotGrid's, through the pipeline), which `start` and `step-3` are worked out from.
 
 Its last line is MARK and JSON: {"ok": true, "templates": [{graph, step, variant, level, name}], "range": {start,
-end} or null, "options": [...] or null, "notes": [...]}, `options` only when a template was named and has some; or
-{"ok": false, "why": <what the artist reads>}. Exit 0 either way; another code is a lookup that broke.
+end} or null, "options": [...] or null, "unread": bool, "notes": [...]}, `options` only when a template was named
+and has some, `unread` when it has some and their file couldn't be read; or {"ok": false, "why": <what the artist
+reads>}. Exit 0 either way; another code is a lookup that broke.
 
 Standard library only, and it parses as Python 2.7: an older show's pipeline runs it. Every call to the pipeline is
 in the class Pipeline: a change in its API is a change there."""
@@ -219,13 +220,14 @@ def find(ask, pipeline, read=None):
     named."""
     ask = _ask(ask)
     context = pipeline.context(ask)
-    result = {"templates": templates(pipeline, context), "options": None, "notes": []}
+    result = {"templates": templates(pipeline, context), "options": None, "unread": False, "notes": []}
     result["range"], note = frame_range(pipeline, context)
     if note:
         result["notes"].append(note)
     if ask.get("template"):
         result["options"], note = options(pipeline, context, ask["template"], read)
         if note:
+            result["unread"] = True
             result["notes"].append(note)
     return result
 

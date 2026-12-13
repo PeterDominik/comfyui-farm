@@ -48,6 +48,7 @@ from ..definitions import ParamError
 from . import dispatch as D
 from . import dispatch_template as DT
 from . import nuke as N
+from . import template_lookup as TL
 from . import work as WK
 from .templates import GLOBAL, TemplateStore, canonical, key_of, label, scope_of, split_key, valid_name
 
@@ -444,7 +445,7 @@ class Publisher:
             why = self._no_dispatch(kind)
             if why:
                 raise ParamError(why)
-            dispatch = self._dispatch_ask(req["dispatch_template"], planned["outputs"])
+            dispatch, _ = self._dispatch_ask(req["dispatch_template"], planned["outputs"])
         # The farm's own graph builds a sequence's context itself: it needs no flag of dispatchGraph's.
         if kind == "sequence" and not by_graph and not self.cfg.sequence_flag:
             raise ParamError("Publishing to a sequence isn't switched on in the farm (publish.sequence_flag in the "
@@ -538,11 +539,13 @@ class Publisher:
                 why = self._no_dispatch(where.get("kind"))
                 if why:
                     raise ParamError(why)
-                dispatch = self._dispatch_ask(dispatch, work["outputs"])
+                # With where it really goes: the pipeline is asked for the entity's templates (decision 0318).
+                dispatch, said = self._dispatch_ask(dispatch, work["outputs"], where)
                 if dry:
                     row["notes"].append("Dispatch template was asked for: a dry run of the publish dispatches none.")
                 else:
-                    row["dispatch_template"] = {"state": "asked", "asked": dispatch, "user": user}
+                    row["dispatch_template"] = {"state": "asked", "asked": dispatch, "user": user,
+                                                **({"notes": said} if said else {})}
         rec = self.store.insert_publish(row)
         self._changed(job_id)
         if wait:
@@ -740,7 +743,8 @@ class Publisher:
         if asked.get("state") == "asked":
             # And the published template to dispatch after it (decision 0317): only for what was published.
             if ok:
-                self._queue_dispatch(self.store.publish(pid), asked.get("asked") or {}, asked.get("user"))
+                self._queue_dispatch(self.store.publish(pid), asked.get("asked") or {}, asked.get("user"),
+                                     asked.get("notes"))
             else:
                 self._dispatch_is(pid, state="failed", finished_at=now(),
                                   error="The publish failed, so no template was dispatched.")
@@ -1079,33 +1083,92 @@ class Publisher:
                     "publish.graph.dispatch_template.command). Leave it out, or publish to a shot.")
         return None
 
-    def _dispatch_ask(self, value, outs: list[dict] | None) -> dict:
-        """What was asked to dispatch, checked and completed against a publish of these outputs. ParamError says
-        what is wrong with it."""
+    def _dispatch_ask(self, value, outs: list[dict] | None, where: dict | None = None) -> tuple[dict, list[str]]:
+        """(what was asked to dispatch, checked and completed against a publish of these outputs; what to tell the
+        artist of it). ParamError says what is wrong with it. `where`: the publish's context, once it is known (a
+        request kept at submit has none yet): the pipeline is then asked whether the entity has the template
+        (decision 0318), its options are checked against the template's own, and a range of start or step-3 is
+        written as numbers from the entity's own range."""
+        dc = self.cfg.graph.dispatch_template
         try:
             asked = DT.ask(value, pictures=any(o.get("kind") == "frames" for o in outs or []))
         except ValueError as e:
             raise ParamError(str(e)) from None
-        if not self.cfg.graph.dispatch_template.graphs.get(asked["graph"]):
+        if not dc.graphs.get(asked["graph"]):
             raise ParamError(f"Dispatch template: the farm has no {DT.GRAPHS[asked['graph']]} graph to dispatch "
                              f"(publish.graph.dispatch_template.graphs in the manager's config.yaml).")
-        return asked
+        rng = asked["frame_range"]
+        if DT.needs_range(rng) and not dc.find.enabled:
+            raise ParamError(f"Dispatch template: a frame range of {rng} is worked out from the entity's own range, "
+                             f"which the farm doesn't ask the pipeline for yet "
+                             f"(publish.graph.dispatch_template.find.enabled in the manager's config.yaml). Give "
+                             f"the numbers: 1001-1010x3.")
+        if where is None or not dc.find.enabled:
+            return asked, []
+        found = self.farm.dispatch_templates.find(where, asked)
+        entity = where.get("shot") or where.get("asset") or where.get("sequence") or "the entity"
+        if found["ok"]:
+            try:
+                return DT.against(asked, found, entity)
+            except ValueError as e:
+                raise ParamError(f"Dispatch template: {e}") from None
+        if not found.get("broken"):
+            raise ParamError(f"Dispatch template: {found['why']}")
+        # A lookup that broke is no word on the template: it is dispatched as it was asked, and the record says so.
+        if DT.needs_range(rng):
+            raise ParamError(f"Dispatch template: a frame range of {rng} is worked out from {entity}'s own range, "
+                             f"and {found['why']} Give the numbers: 1001-1010x3.")
+        return asked, [f"The farm couldn't check this template with the pipeline: {found['why']}"]
+
+    def dispatch_templates(self, show: str, shot: str, kind: str | None = None, named: dict | None = None,
+                           refresh: bool = False) -> dict:
+        """What Dispatch template can offer for a shot, an asset or a sequence (GET
+        /api/v1/publish/dispatch-templates, decision 0318): the templates the pipeline has published for it, each
+        {graph, step, variant, level}, the entity's frame range, and with a template `named` ({graph, step,
+        variant}) that template's own options. {"ok": false, "why"} when it is switched off or the pipeline
+        can't be asked. ParamError for a name that isn't one."""
+        dc = self.cfg.graph.dispatch_template
+        out = {"enabled": bool(dc.enabled), "find": bool(dc.enabled and dc.find.enabled), "dry_run": bool(dc.dry_run),
+               "graphs": [g for g in DT.GRAPHS if dc.graphs.get(g)] if dc.enabled else []}
+        if not dc.enabled:
+            return {**out, "ok": False, "why": DISPATCH_OFF}
+        if not dc.find.enabled:
+            return {**out, "ok": False, "why": TL.OFF}
+        show, shot = str(show or "").strip(), str(shot or "").strip()
+        kind = str(kind or "").strip().lower() or None
+        if kind not in KINDS:
+            raise ParamError(f"{kind!r:.40} isn't a shot, an asset or a sequence.")
+        if not _CODE.fullmatch(show):
+            raise ParamError(f"Show {show!r:.80} isn't a show code.")
+        if not _CODE.fullmatch(shot):
+            raise ParamError(f"{shot!r:.80} isn't the code of a shot, an asset or a sequence.")
+        if named is not None:
+            try:
+                picked = DT.ask(named)
+            except ValueError as e:
+                raise ParamError(str(e)) from None
+            named = {k: picked[k] for k in ("graph", "step", "variant")}
+        where, notes = WK.context({"show": show, "shot": shot, "kind": kind}, {}, self.farm.shotgrid)
+        found = self.farm.dispatch_templates.find(where, named, refresh=refresh)
+        return {**out, **{k: v for k, v in found.items() if k != "output"}, "entity": where,
+                "notes": notes + list(found.get("notes") or [])}
 
     def _dispatch_is(self, pid: str, **fields) -> dict:
         """The publish with the record of its template's dispatch changed."""
         rec = self.store.publish(pid)
         return self.store.update_publish(pid, dispatch_template={**(rec.get("dispatch_template") or {}), **fields})
 
-    def _queue_dispatch(self, rec: dict, asked: dict, user: str | None) -> dict:
+    def _queue_dispatch(self, rec: dict, asked: dict, user: str | None, notes: list[str] | None = None) -> dict:
         """Start the dispatch of a template for a published publish (in a worker thread). One that was dispatched
-        before is kept in `sent`."""
+        before is kept in `sent`. `notes`: what the check against the pipeline's templates left to say."""
         before = rec.get("dispatch_template") or {}
         sent = list(before.get("sent") or [])
         if before.get("state") == "dispatched":
             sent = ([{k: before.get(k) for k in ("asked", "tractor_id", "title", "user", "finished_at")}]
                     + sent)[:SENT_KEPT]
         done = self.store.update_publish(rec["id"], dispatch_template={
-            "state": "queued", "asked": asked, "user": user, "asked_at": now(), "sent": sent})
+            "state": "queued", "asked": asked, "user": user, "asked_at": now(), "sent": sent,
+            **({"notes": list(notes)} if notes else {})})
         self._pool.submit(self._dispatch, rec["id"])
         return done
 
@@ -1125,10 +1188,10 @@ class Publisher:
         why = self._no_dispatch((work.get("context") or {}).get("kind"))
         if why:
             raise ParamError(why)
-        asked = self._dispatch_ask(value, work.get("outputs"))
         if (rec.get("dispatch_template") or {}).get("state") in DAILY_OPEN:
             raise PublishError("A template is being dispatched for this publish already.", 409)
-        done = self._queue_dispatch(rec, asked, user)
+        asked, said = self._dispatch_ask(value, work.get("outputs"), work.get("context") or None)
+        done = self._queue_dispatch(rec, asked, user, said)
         self._changed(rec["job_id"])
         return done
 
