@@ -1883,6 +1883,77 @@ if QtWidgets is not None:
             row.addStretch(1)
         return w
 
+    def _scrolled(widget):
+        """A dialog's fields in a scroll area: a template's options can be taller than the screen."""
+        area = QtWidgets.QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QtWidgets.QFrame.NoFrame)
+        area.setWidget(widget)
+        return area
+
+    def dispatch_dialog(host, job: dict, options: dict, parent=None, sent=None):
+        """Dispatch template… for a job the farm's graph has published (decision 0317): the artist looked at the
+        publish first. The same block as Publish…'s, for the publish's own shot or asset; it may be sent again,
+        with another template or other options, each a Tractor job of its own in the Publish log.
+
+        `host` asks the farm in the background: its `model` and `_async` (the panel). `options`: the workflow's
+        publish options, or {"why"}. `sent(record, ask)` is called once the farm has taken it. Returns the
+        dialog, open; None, with why said, where no template can be dispatched."""
+        p = job.get("publish") or {}
+        why = options.get("why")
+        if not why and not (options.get("graph") or {}).get("dispatch_template"):
+            why = ("Dispatch template isn't switched on in the farm (publish.graph.dispatch_template.enabled in the "
+                   "manager's config.yaml).")
+        if why:
+            QtWidgets.QMessageBox.warning(parent, "AI Farm", why)
+            return None
+        short = job.get("short_id") or job["id"][:8]
+        dlg = QtWidgets.QDialog(parent)
+        dlg.setWindowTitle(f"Dispatch template · {short} · {job.get('name') or ''}")
+        dlg.resize(640, 560)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        items = [farm.published_text(x) for x in p.get("published") or [] if x.get("output") != "workfile"]
+        about = QtWidgets.QLabel(
+            f"A template the pipeline has published for {p.get('shot')} of {p.get('show')}, for Nuke or Houdini, "
+            f"dispatched on Tractor as a row of Batchquiri is. Its placeholders find the latest publishes there"
+            + (f", this job's among them: {', '.join(items)}" if items else "") + ".")
+        about.setWordWrap(True)
+        lay.addWidget(about)
+        entity = {"show": p.get("show") or "", "shot": p.get("shot") or "", "kind": p.get("kind") or None}
+        fields = DispatchFields(host, options, lambda: entity, want=PanelModel.dispatch_want({"publish": p}),
+                                only=True, frames=CP.job_frames(job) or str(p.get("frames") or ""), parent=dlg)
+        lay.addWidget(_scrolled(fields), 1)
+        msg = QtWidgets.QLabel("")
+        msg.setWordWrap(True)
+        lay.addWidget(msg)
+        buttons = QtWidgets.QDialogButtonBox()
+        go = buttons.addButton("Dispatch", QtWidgets.QDialogButtonBox.AcceptRole)
+        buttons.addButton(QtWidgets.QDialogButtonBox.Cancel)
+        buttons.rejected.connect(dlg.reject)
+        lay.addWidget(buttons)
+
+        def dispatch(*_):
+            got = fields.ask() or {}
+            if not got.get("ask"):
+                msg.setText(f"<span style='color:#e0675b'>{html.escape(got.get('why') or '')}</span>")
+                return
+            go.setEnabled(False)
+            msg.setText("Checking the template…")
+
+            def done(rec, err):
+                if err:
+                    go.setEnabled(True)
+                    msg.setText(f"<span style='color:#e0675b'>{html.escape(str(err))}</span>")
+                    return
+                DispatchFields.sent(got["ask"])
+                dlg.accept()
+                if sent is not None:
+                    sent(rec, got["ask"])
+            host._async(lambda: host.model.dispatch(p["id"], got["ask"]), done)
+        go.clicked.connect(dispatch)
+        dlg.open()
+        return dlg
+
     class InputRows:
         """One input on the form (decision 0297): a menu, A path or A placeholder, before the path's own fields.
         A path of a sequence or a movie on an input of one image has a Frame row under it. A placeholder has its
@@ -3278,15 +3349,6 @@ if QtWidgets is not None:
             run(self.table.viewport().mapToGlobal(pos))
 
         # -------------------------------------------------------- publishing a finished job
-        @staticmethod
-        def _scrolled(widget):
-            """A dialog's fields in a scroll area: a template's options can be taller than the screen."""
-            area = QtWidgets.QScrollArea()
-            area.setWidgetResizable(True)
-            area.setFrameShape(QtWidgets.QFrame.NoFrame)
-            area.setWidget(widget)
-            return area
-
         def _publish_dialog(self, job):
             """Publish… : the fields, started from the job (its earlier publish, its shot, the Nuke session's
             step), then dispatch. Where the farm's own graph publishes: the outputs the job wrote, each with its
@@ -3314,7 +3376,7 @@ if QtWidgets is not None:
                 fields = PublishFields(self, options, values, dlg, job=job, want=PanelModel.dispatch_want(job))
                 fields.on_road = lambda graph: about.setVisible(not graph)    # the Nuke template's road only
                 fields.on_road(fields.graph)
-                lay.addWidget(self._scrolled(fields), 1)
+                lay.addWidget(_scrolled(fields), 1)
                 if options.get("graph"):
                     dlg.resize(640, 620)
                 msg = QtWidgets.QLabel("")
@@ -3351,66 +3413,17 @@ if QtWidgets is not None:
             self._async(lambda: self.model.publish_options(job["workflow"], refresh=True), opened)
 
         def _dispatch_dialog(self, job):
-            """Dispatch template… on a job the farm's graph has published (decision 0317): the artist looked at the
-            publish first. The same block as Publish…'s, for the publish's own shot or asset; it may be sent
-            again, with another template or other options, each a Tractor job of its own in the Publish log."""
-            p = job.get("publish") or {}
+            """Dispatch template… on a job the farm's graph has published (decision 0317): dispatch_dialog, for
+            the Queue's job; the message line says what the farm took and the job's row follows it."""
+            short = job.get("short_id") or job["id"][:8]
+
+            def sent(rec, ask):
+                self._message(f"{short}: " + (PanelModel.dispatch_line(rec or {})
+                                              or f"template asked for: {PanelModel.dispatch_name(ask)}"))
+                self._poll(force=True)
 
             def opened(options, error):
-                why = str(error) if error else options.get("why")
-                if not why and not (options.get("graph") or {}).get("dispatch_template"):
-                    why = ("Dispatch template isn't switched on in the farm (publish.graph.dispatch_template.enabled "
-                           "in the manager's config.yaml).")
-                if why:
-                    QtWidgets.QMessageBox.warning(self, "AI Farm", why)
-                    return
-                short = job.get("short_id") or job["id"][:8]
-                dlg = QtWidgets.QDialog(self)
-                dlg.setWindowTitle(f"Dispatch template · {short} · {job.get('name') or ''}")
-                dlg.resize(640, 560)
-                lay = QtWidgets.QVBoxLayout(dlg)
-                items = [farm.published_text(x) for x in p.get("published") or [] if x.get("output") != "workfile"]
-                about = QtWidgets.QLabel(
-                    f"A template the pipeline has published for {p.get('shot')} of {p.get('show')}, for Nuke or "
-                    f"Houdini, dispatched on Tractor as a row of Batchquiri is. Its placeholders find the latest "
-                    f"publishes there" + (f", this job's among them: {', '.join(items)}" if items else "") + ".")
-                about.setWordWrap(True)
-                lay.addWidget(about)
-                entity = {"show": p.get("show") or "", "shot": p.get("shot") or "", "kind": p.get("kind") or None}
-                fields = DispatchFields(self, options, lambda: entity, want=PanelModel.dispatch_want({"publish": p}),
-                                        only=True, frames=CP.job_frames(job) or str(p.get("frames") or ""),
-                                        parent=dlg)
-                lay.addWidget(self._scrolled(fields), 1)
-                msg = QtWidgets.QLabel("")
-                msg.setWordWrap(True)
-                lay.addWidget(msg)
-                buttons = QtWidgets.QDialogButtonBox()
-                go = buttons.addButton("Dispatch", QtWidgets.QDialogButtonBox.AcceptRole)
-                buttons.addButton(QtWidgets.QDialogButtonBox.Cancel)
-                buttons.rejected.connect(dlg.reject)
-                lay.addWidget(buttons)
-
-                def dispatch(*_):
-                    got = fields.ask() or {}
-                    if not got.get("ask"):
-                        msg.setText(f"<span style='color:#e0675b'>{html.escape(got.get('why') or '')}</span>")
-                        return
-                    go.setEnabled(False)
-                    msg.setText("Checking the template…")
-
-                    def done(rec, err):
-                        if err:
-                            go.setEnabled(True)
-                            msg.setText(f"<span style='color:#e0675b'>{html.escape(str(err))}</span>")
-                            return
-                        DispatchFields.sent(got["ask"])
-                        dlg.accept()
-                        self._message(f"{short}: " + (PanelModel.dispatch_line(rec or {})
-                                                      or f"template asked for: {PanelModel.dispatch_name(got['ask'])}"))
-                        self._poll(force=True)     # the job's row follows as it is dispatched
-                    self._async(lambda: self.model.dispatch(p["id"], got["ask"]), done)
-                go.clicked.connect(dispatch)
-                dlg.open()
+                dispatch_dialog(self, job, {"why": str(error)} if error else options, self, sent)
             self._async(lambda: self.model.publish_options(job["workflow"], refresh=True), opened)
 
         def _publish_log(self, job):
