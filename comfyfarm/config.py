@@ -424,6 +424,21 @@ class LookupConfig(BaseModel):
     workers: int = 4                            # lookups at once
 
 
+class PublishGeometryConfig(BaseModel):
+    """The tokens of a geometry publish's name that a request doesn't give (decision 0312). A mesh is published as
+    `geometry.usd`, a cache as `deformedGeometry.usd`, a point cloud as `particles.usd`, each named
+    `{step}.{instanceName}.{part}.{variant}.{lod}`, and a camera as `camera.usd`, the same without the lod. The step
+    is the publish's own. {tag}: the workflow's tag; {output}: the output's name in the definition's `writes:`."""
+    instance_name: str = "{tag}"
+    # The output's name by default, so two outputs of one type (two cameras) are two publishes and never two
+    # versions of one.
+    part: str = "{output}"
+    variant: str = "defVariant"         # what the pipeline's own tools put in a variant left empty
+    lod: str = "hi"
+    # The folder under the publish's version that the file goes into ("usd"); empty: the version folder itself.
+    layer: str = ""
+
+
 class PublishGraphConfig(BaseModel):
     """The farm's own publish graph (comfyfarm.publish.work, decisions 0310 and 0311): each output of a job is
     published as it is, a pipeline publish of its own registered in ShotGrid, by graphs/comfyfarm_publish on Tractor,
@@ -461,6 +476,8 @@ class PublishGraphConfig(BaseModel):
     part: str = "main"                  # for a flow that has one (render)
     # The Nuke script that recreates the job, published as a workfile and linked to the output (decision 0310).
     workfile: bool = True
+    # A job's meshes, caches, cameras and point clouds: the names they are published under (decision 0312).
+    geometry: PublishGeometryConfig = Field(default_factory=PublishGeometryConfig)
 
 
 class PublishConfig(BaseModel):
