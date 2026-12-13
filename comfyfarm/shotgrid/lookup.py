@@ -374,6 +374,17 @@ class ShotGrid:
             return "unknown"
         return "neither"
 
+    def sequence_of(self, show: str, shot: str) -> str | None:
+        """The sequence a shot is in, as ShotGrid says it (the shot's name before its number when its row names
+        none), or None when ShotGrid can't be asked or the show has no such shot. The farm's publish graph builds
+        a shot's pipeline context from it (decision 0311)."""
+        if self.why():
+            return None
+        try:
+            return self._entity_ref(show, "shot", shot).get("sequence")
+        except (Unavailable, NotFound):
+            return None
+
     # ---------------------------------------------------------------- published files (placeholders' menus)
     def published(self, show: str, kind: str, name: str, refresh: bool = False) -> dict:
         """What a shot, asset or sequence has published, for a placeholder's menus (decision 0293):

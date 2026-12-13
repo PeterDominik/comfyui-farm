@@ -432,6 +432,11 @@ class PublishGraphConfig(BaseModel):
     enabled: bool = False
     shows: list[str] = Field(default_factory=list)          # empty: every show
     workflows: list[str] = Field(default_factory=list)      # empty: every workflow that publishes
+    # true: every publish by the graph is a dry run. The graph runs on a blade, checks each file, builds the
+    # pipeline's context and prepares and validates every publish under its real name, and publishes nothing. A
+    # publish that fails for real leaves a void entry in ShotGrid and uses up a version number, so a show's first
+    # publishes are dry runs until this is set false.
+    dry_run: bool = True
     # graphs/comfyfarm_publish, copied to the bank folder as the other graphs: its path, without .json
     path: str = "/rdo/bank/comfy_farm/graphs/comfyfarm_publish/comfyfarm_publish"
     # A clean login shell: the pipeline's environment, not the farm's. {home} {user}
