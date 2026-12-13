@@ -325,7 +325,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   4 the raw daily; 5 the forms, boards on the canvas first; 6 the presentation after the publish (the Nuke
   templates pointed at the published files, then a Houdini template); 7 the Nuke staging removed as a way to
   publish. Should the pipeline team rather the farm not call their publish manager from a script: a graph per
-  publish type, as the record lays out.
+  publish type, as the record lays out. Step 1 is built (decision 0311, `publish.graph`, off by default and a dry
+  run until said): `comfyfarm/publish/work.py` and `workfile.py`, the publisher's graph road, the two
+  `/api/v1/publishes/{id}/work` endpoints and `graphs/comfyfarm_publish`, tested against a stand-in for the
+  pipeline's publish manager. Not yet run on Rodeo's network: the dry run, then a real `render.ai` publish.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

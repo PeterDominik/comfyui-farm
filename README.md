@@ -75,6 +75,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/catalog.py`, `providers/` | The menus, Provider > Task > Workflow: one file per provider in `providers/`, the tasks in `workflows/tasks.yaml`, and each definition's place checked against them (see *Menus: providers and tasks*) |
 | `comfyfarm/protocol.py` | Job states, and the messages between agents and the manager |
 | `comfyfarm/shotgrid/` | The manager's read-only ShotGrid lookups: active shows, their sequences and shots, cached, for the publish fields; the publish check; Versions and Playlists as inputs and Batch Submit rows; Batch Submit's ShotGrid query; where ShotGrid's right-click goes |
+| `graphs/comfyfarm_publish/` | The farm's own publish graph (decisions 0310, 0311): its one script publishes a job's frames as they are through the pipeline's publish manager and tells the farm what each became (see *The farm's own publish graph*) |
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
@@ -2575,9 +2576,11 @@ retention:
 | GET | `/api/v1/jobs/{id}/preview` | The job's preview movie (MP4); `?key=` instead of the header, for players |
 | GET | `/api/v1/workers` | Online state, GPU, free VRAM, slots, preflight problems |
 | GET | `/api/v1/workers/{name}/gpu-history?hours=` | A machine's GPU use and memory over the last hours (GPU history) |
-| GET | `/api/v1/workflows/{name}/publish` | What it can be published with: `templates` (and `unusable` ones, with why), `steps`, the default `step` and `description`; `why` when it can't be |
-| POST | `/api/v1/jobs/{id}/publish` | Publish a finished job `{step?, show?, shot?, template?, description?, dry_run?, wait?}` → the publish (`state`: `queued`, `dispatching`, `dispatched` with `tractor_id`, `dry_run`, `failed` with `error`) |
+| GET | `/api/v1/workflows/{name}/publish` | What it can be published with: `templates` (and `unusable` ones, with why), `steps`, the default `step` and `description`; `why` when it can't be; `graph` where the farm's own publish graph publishes it (`shows`, `flow`, the name's `tokens`, `dry_run`), and then no template is needed there |
+| POST | `/api/v1/jobs/{id}/publish` | Publish a finished job `{step?, show?, shot?, template?, description?, tokens?, dry_run?, wait?}` → the publish (`state`: `queued`, `dispatching`, `dispatched` with `tractor_id`, `dry_run`, `failed` with `error`; by the farm's publish graph, `road` `graph`, also `publishing` and `published`, with `published` `[{output, type, name, version, path, files}]`). `tokens`: parts of the name of a publish by the graph, `{variant, name}` |
 | GET | `/api/v1/jobs/{id}/publishes` | Its publishes, the latest first, with the command run and dispatchGraph's output |
+| GET | `/api/v1/publishes/{id}/work` | What the farm's publish graph publishes for a publish (decision 0311): `{ok, state, open, work}`, `work` the context, the description, each output's flow, name tokens and frames, the metadata and the workfile's text; `open`: the publish still waits for the graph |
+| POST | `/api/v1/publishes/{id}/work` | The publish graph's word: `{stage: "publishing"}` before it registers anything (`ok` once, then refused), or `{ok, published?, why?, notes?}`. The farm records it and runs nothing |
 | GET | `/api/v1/publish/templates` | Every scope's templates (`_global`, then each published workflow): usable or `why`, `saved_by`, `saved_at`, `versions` |
 | GET | `/api/v1/publish/templates/{scope}/{name}/history` | Every version kept: `version`, `time`, `user`, `action` (save, restore, found), `current` |
 | GET | `/api/v1/publish/templates/{scope}/{name}/file?version=` | The `.nk` (the one in place, or a version) |
@@ -2682,6 +2685,61 @@ submit looks for that kind alone. A client that sends no kind is asked about as 
 gets one Version, linked to the Sequence in ShotGrid, not one per shot: `--entities` in the command
 is replaced by `publish.sequence_flag` (for example `--sequences`). It is empty by default, and a
 sequence is refused with why until it is set; it has not been seen working on Rodeo's network yet.
+
+### The farm's own publish graph
+
+Decisions 0310 and 0311. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
+pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
+Everywhere else a publish goes through its Nuke template as above. This is the first step of the plan's B4: an
+image or a sequence. Geometry, the inputs' publishes as dependencies, the raw daily and the presentation are
+later steps.
+
+- **What is published.** One publish of type `render.ai` (`publish.graph.flow`) named `{step}.{variant}.{name}`: the
+  publish's step, `publish.graph.variant` (`main`) and the workflow's tag (`publish.graph.name`, `{tag}`), for
+  example `ai.main.alpha`. Its files follow the flow's filename template, `ai.main.alpha.v3.1001.png`. A request
+  may give `tokens` (`{"variant": "alt", "name": "hero"}`) over the defaults; the forms don't offer them yet.
+- **Its workfile.** A small Nuke script the manager writes as text: a Read for each picture the job read, a Read of
+  the result, and one node, `AIFarm_job_<id>`, that carries the job's record (the workflow, every parameter, each
+  input, the provenance file). It is published as a `workfile` (`{step}.nuke.{name}`) and linked to the frames, so
+  ShotGrid's *Work File* names it. `render.ai` needs no workfile: if it can't be published, the frames are
+  published without it and the publish says so. `publish.graph.workfile: false` publishes none.
+- **The record goes with the publish** as its metadata (`user/aiFarm`): the job, the workflow, the parameters and
+  the inputs' publishes. Past 16,000 characters the parameters are left to the provenance file it names.
+- **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
+  each publish is prepared and validated under its real name, and nothing is registered. It is what every publish
+  by the graph is while `publish.graph.dry_run` is true (the default), and what the forms' *Dry run* asks for. It
+  is not `dispatchGraph --dry-run`.
+- **What the farm shows.** The publish goes *publish queued*, *dispatching*, *sent to Tractor* (the Tractor job),
+  *publishing*, then *published* with each output's type, name, version and folder
+  (`render.ai ai.main.alpha v3 (84 files)`), *dry run passed*, or *failed* with why. *Publish log* has the same,
+  with the command and dispatchGraph's output.
+- **Never twice.** The graph's task checks everything, then asks the farm before it registers anything, and the
+  farm says yes once. A task Tractor runs a second time publishes nothing.
+- **A graph that never answers.** After `publish.graph.wait_minutes` (120) the publish is failed, saying whether it
+  had started publishing: if it had, look at its Tractor job and at what the shot has published before publishing
+  again.
+- **The farm's own frames** are not touched: the pipeline copies what it publishes. They expire with the farm's
+  retention as before.
+
+To turn it on, on Rodeo's network:
+
+1. Copy the whole `graphs/comfyfarm_publish` folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_publish/`
+   (`docs/rodeo-graphs-llm-guide.md`, 10.2), readable by everyone.
+2. In the manager's `config.yaml`, then restart the manager:
+
+   ```yaml
+   publish:
+     graph:
+       enabled: true
+       shows: [rnd]       # empty: every show
+       dry_run: true      # first: checked on a blade, nothing published
+   ```
+
+3. Publish a finished job of an image or a video workflow to a shot of that show. It should end *dry run passed*
+   and name what it would publish; its Tractor job's log has each step.
+4. Set `dry_run: false`, restart, and publish one for real. Look at the publish in ShotGrid: its type, its files'
+   names, its *Work File*, and the record in its metadata.
 
 ### ShotGrid lookups
 
