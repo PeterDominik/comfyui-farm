@@ -468,6 +468,34 @@ class PublishPresentationConfig(BaseModel):
     enabled: bool = False
 
 
+class PublishDispatchTemplateConfig(BaseModel):
+    """Dispatch template (decision 0317): after a publish by the farm's own graph, a template the pipeline has
+    published for the entity (a `workfileTemplate` publish, found by its step, application and variant) is
+    dispatched with the pipeline's update_and_render graph, the way Batchquiri dispatches a row. No workfile is
+    named: the graph builds the scene from the template on Tractor, where the template's placeholders find the
+    entity's latest publishes. An artist's option on a publish, off unless asked for, and not offered at all until
+    enabled here."""
+    enabled: bool = False
+    # true: every dispatch is a dispatchGraph --dry-run. Daiquiri reads the command and sends nothing to Tractor,
+    # and the record shows the command and what dispatchGraph said of it. A show's first ones, until this is false.
+    dry_run: bool = True
+    # The pipeline's graph for each kind of template an artist may pick, by name.
+    graphs: dict[str, str] = Field(default_factory=lambda: {"nuke": "update_and_render_nuke",
+                                                            "houdini": "update_and_render_houdini"})
+    # {graph} {app} (Nuke or Houdini, the graph's --jobApp) {show} {shot} {step} and {variant} (the template's)
+    # {description} {user} {job} {publish}, each shell-quoted. Run in publish.graph.shell. An asset gets
+    # publish.asset_flag added, and a sequence publish.sequence_flag in place of --entities, as a publish through a
+    # Nuke template does. After it come the flags of what the artist set, and only those: --frameRange, the
+    # template's options, --latest_workfile, --disable_daily, --chunkSize, --renderNode.
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_LAUNCHER}/rdo_rez_launcher.bash -a graph "
+                    f"-c dispatchGraph {{graph}} --step {{step}} --variant {{variant}} --description {{description}} "
+                    f"--jobApp {{app}} --entities {{shot}} --owner {{user}}")
+    # The flag the template's options go with, as name:value,name:value. Batchquiri sends --contextOption to both
+    # graphs; the Houdini graph calls it an older name of --exposeParameters.
+    options_flag: str = "--contextOption"
+    timeout: float = 300.0              # seconds dispatchGraph may take
+
+
 class PublishGraphConfig(BaseModel):
     """The farm's own publish graph (comfyfarm.publish.work, decisions 0310 and 0311): each output of a job is
     published as it is, a pipeline publish of its own registered in ShotGrid, by graphs/comfyfarm_publish on Tractor,
@@ -515,6 +543,8 @@ class PublishGraphConfig(BaseModel):
     daily: PublishDailyConfig = Field(default_factory=PublishDailyConfig)
     # A presentation of the published frames with a Nuke template, when the artist asks for one.
     presentation: PublishPresentationConfig = Field(default_factory=PublishPresentationConfig)
+    # A template the pipeline has published, dispatched for the entity after the publish, when the artist asks.
+    dispatch_template: PublishDispatchTemplateConfig = Field(default_factory=PublishDispatchTemplateConfig)
 
 
 class PublishConfig(BaseModel):

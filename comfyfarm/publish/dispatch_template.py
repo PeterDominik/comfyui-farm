@@ -170,8 +170,8 @@ def flags(asked: dict, frames: tuple[int, int] | None, options_flag: str = "--co
         text, values["frame_range"] = text + " --frameRange {frame_range}", rng
     if asked.get("options"):
         # One argument: name:value,name:value. Batchquiri writes name:"value" and its shell takes the quotes off.
-        text += f" {options_flag} {{options}}"
-        values["options"] = ",".join(f"{k}:{v}" for k, v in asked["options"].items())
+        text += " {options_flag} {options}"
+        values.update(options_flag=options_flag, options=",".join(f"{k}:{v}" for k, v in asked["options"].items()))
     if asked.get("latest_workfile"):
         text += " --latest_workfile True"
     if asked.get("disable_daily"):

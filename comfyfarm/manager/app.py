@@ -187,6 +187,12 @@ class PublishRequest(BaseModel):
     # asked for; refused until publish.graph.presentation.enabled, where a Nuke template publishes (it is the
     # presentation there), and for a publish with no pictures.
     presentation: bool | str | None = None
+    # Dispatch template (decision 0317): a template the pipeline has published, dispatched for the entity once
+    # the farm's own graph has published, as Batchquiri dispatches a row: {graph: nuke | houdini, step, variant?,
+    # options?: {name: value}, frame_range?, description?, latest_workfile?, disable_daily?, chunk_size?,
+    # render_node?}. Off unless asked for; refused until publish.graph.dispatch_template.enabled and where a Nuke
+    # template publishes.
+    dispatch_template: dict | None = None
     # dispatchGraph --dry-run: Daiquiri checks it, nothing goes to Tractor. The farm's own publish graph: it runs
     # on a blade, the pipeline checks every file and name there, and nothing is published.
     dry_run: bool = False
@@ -202,6 +208,22 @@ class DailyRequest(BaseModel):
 class PresentationRequest(BaseModel):
     """A presentation of a publish that is published already (decision 0315)."""
     template: str | None = Field(None, max_length=200)      # a template's key; None: the workflow's default
+    user: str | None = None   # ignored when API keys are configured
+
+
+class DispatchTemplateRequest(BaseModel):
+    """A published template dispatched for a publish that is published already (decision 0317): what one row of
+    Batchquiri holds. The publisher checks each value (comfyfarm.publish.dispatch_template)."""
+    graph: str = Field(max_length=32)                       # nuke | houdini
+    step: str = Field(max_length=64)                        # the template's step
+    variant: str | None = Field(None, max_length=64)        # None: main
+    options: dict | None = None                             # the template's own options that were changed
+    frame_range: str | None = Field(None, max_length=64)    # job | none | full | fml | 1001-1010x3
+    description: str | None = Field(None, max_length=500)   # None: the publish's
+    latest_workfile: bool = False
+    disable_daily: bool = False                             # Nuke
+    chunk_size: int | None = None                           # Nuke
+    render_node: str | None = Field(None, max_length=200)   # Houdini
     user: str | None = None   # ignored when API keys are configured
 
 
@@ -834,6 +856,23 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         body = req.model_dump() if req else {}
         user = ident.user if cfg.auth.api_keys else ((body.get("user") or ident.user).strip()[:64] or job["user"])
         return farm.publisher.ask_presentation(publish_id, user, body.get("template"))
+
+    @app.post("/api/v1/publishes/{publish_id}/dispatch-template", status_code=201)
+    def publish_dispatch_template(publish_id: str, req: DispatchTemplateRequest,
+                                  ident: Identity = Depends(identity)):
+        """Dispatch template (decision 0317): a template the pipeline has published for the publish's shot or
+        asset, dispatched with the pipeline's update_and_render graph as Batchquiri dispatches a row, asked for
+        after the artist has seen the publish. It may be asked again. It runs the command the manager's config
+        names, with names, numbers and a line of text that the publisher has checked, each quoted."""
+        rec = store.publish(publish_id)
+        if not rec:
+            raise HTTPException(404, "The farm has no such publish.")
+        job = _job_or_404(rec["job_id"])
+        _may_touch(ident, job)
+        body = req.model_dump()
+        asked = body.pop("user", None) or ident.user
+        user = ident.user if cfg.auth.api_keys else (asked.strip()[:64] or job["user"])
+        return farm.publisher.ask_dispatch(publish_id, user, body)
 
     # ---------------------------------------------------------------- publish templates
     # scope: a workflow's name, or _global (every workflow). Anyone may save; every
