@@ -393,8 +393,11 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   The Automate tab has them too (decision 0323), for every job an Automate queues: the form's *Publish the
   result* holds the outputs and Dispatch template where the graph publishes to the show, the manager checks both
   as a job's, and they go into the Automate's options as two dicts of `--publishParams`, which Daiquiri's graph
-  `comfyfarm_trigger` passes to the farm as they are (copy the graph's folder to the bank). Still to do, each its
-  own pull request: the Nuke panel, the Houdini node.
+  `comfyfarm_trigger` passes to the farm as they are (copy the graph's folder to the bank).
+  The panel in Nuke and Houdini has them too (decision 0326): the same fields under *Publish when done* and in the
+  Queue's *Publish…*, and *Dispatch template…* on a job that is published, by the dashboard's rules written again
+  in Python (`client/comfyfarm_publish.py`), which a test holds to `publish.js`. Not yet tried inside Nuke or
+  Houdini. Still to do, each its own pull request: the AI Farm node in Nuke (its Publish knobs), the Houdini node.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
