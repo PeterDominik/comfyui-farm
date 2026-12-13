@@ -890,6 +890,62 @@ class TheFields(unittest.TestCase):
         self.assertEqual(self.fake.sent[-1], ("dispatch", "pub1", {"graph": "nuke", "step": "comp", "variant": "Main"}))
         self.assertIn("template queued: Nuke comp/Main", self.said(p.msg_label))
 
+    def test_an_ai_farm_nodes_outputs_and_template(self):
+        """Outputs and template… of an AI Farm node (decision 0327): the same table and block with no panel behind
+        them, for the node's shot; OK hands the node what the request will say."""
+        m = self.panel_mod
+        host, got = m.Host(m.PanelModel()), []
+        options = self.fake.publish_options("da3")
+
+        def ok(dlg):
+            dlg.findChild(self.QtWidgets.QDialogButtonBox).button(self.QtWidgets.QDialogButtonBox.Ok).click()
+            self.spin(0.2)
+
+        dlg = m.publish_more_dialog(host, options, dict(SHOT), "comp", asked={"mesh": False}, want=dict(EARLIER),
+                                    on=True, publishing=True, done=got.append)
+        self.addCleanup(dlg.close)
+        self.spin(1.0)
+        table, d = dlg.findChild(m.OutputsTable), dlg.findChild(m.DispatchFields)
+        self.assertEqual({k: t.isChecked() for k, t in table.ticks.items()},
+                         {"frames": True, "camera": True, "mesh": False})          # as the node had them
+        self.assertIn("comp.main.da3cam.main", table.names["frames"].text())        # the node's step
+        self.assertTrue(d.tick.isChecked() and d.tick.isEnabled())
+        self.assertEqual(self.fake.asked[0], ("rnd", "306025_0410", "shot", None, None, None))
+        self.assertEqual(d.state.picked, {"graph": "houdini", "step": "lig", "variant": "turntable"})
+        table.ticks["camera"].setChecked(False)
+        ok(dlg)
+        self.assertFalse(dlg.isVisible())
+        self.assertEqual(got[-1]["outputs"], {"camera": False, "mesh": False})
+        self.assertTrue(got[-1]["dispatch_on"])
+        sent = got[-1]["dispatch_template"]
+        self.assertEqual({k: sent[k] for k in ("graph", "step", "variant", "frame_range", "render_node")},
+                         {k: EARLIER[k] for k in ("graph", "step", "variant", "frame_range", "render_node")})
+        self.assertEqual(sent["options"], {"samples": 256})
+        self.assertEqual(DT.ask(sent)["options"], {"samples": "256"})               # the farm takes it
+
+        # Nothing ticked can't be kept: the dialog says why and stays open.
+        dlg = m.publish_more_dialog(host, options, dict(SHOT), "ai", done=got.append)
+        self.addCleanup(dlg.close)
+        self.spin(0.3)
+        for tick in dlg.findChild(m.OutputsTable).ticks.values():
+            tick.setChecked(False)
+        n = len(got)
+        ok(dlg)
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(len(got), n)
+        self.assertIn("No output is ticked", " ".join(self.said(x) for x in dlg.findChildren(self.QtWidgets.QLabel)))
+
+        # A node without Publish when done: the tick is greyed there too, and the node keeps its own.
+        dlg = m.publish_more_dialog(host, options, dict(SHOT), "ai", want=dict(EARLIER), on=True, publishing=False,
+                                    done=got.append)
+        self.addCleanup(dlg.close)
+        self.spin(0.3)
+        d = dlg.findChild(m.DispatchFields)
+        self.assertFalse(d.tick.isEnabled())
+        self.assertIn("Needs Publish when done", self.said(d.tick_help))
+        ok(dlg)
+        self.assertEqual(got[-1], {"outputs": None, "dispatch_template": None, "dispatch_on": None})
+
 
 if __name__ == "__main__":
     unittest.main()

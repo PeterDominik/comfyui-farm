@@ -59,6 +59,15 @@ NODE_TREE = [   # GET /api/v1/catalog?show=bri3 (decision 0054)
             {"name": "nano", "label": "Nano Banana 2 edit", "enabled": True, "allowed": True}]}]}]
 PUB_OPTIONS = {"steps": ["ai", "comp"], "step": "ai", "templates": ["ltx25_layout_render/default", "_global/default"],
                "template": "ltx25_layout_render/default", "labels": {}, "description": "Auto Publish"}
+# What the farm says of its own publish graph for a workflow (GET /api/v1/workflows/{name}/publish, `graph`): the
+# shows it publishes to, each output with its type and name, what it can't publish, the templates it dispatches.
+GRAPH = {"shows": ["rnd"], "only": False, "left": [{"output": "cloud", "why": "The cloud is a .ply file."}],
+         "dispatch_template": ["nuke", "houdini"], "outputs": [
+             {"output": "frames", "type": "render", "name": "ai.main.da3cam.main",
+              "tokens": {"step": "ai", "variant": "main", "name": "da3cam", "part": "main"}},
+             {"output": "camera", "type": "camera.usd", "name": "ai.da3cam.camera.defVariant",
+              "tokens": {"step": "ai", "instanceName": "da3cam", "part": "camera", "variant": "defVariant"}}]}
+TEMPLATE = {"graph": "nuke", "step": "comp", "variant": "aiReview", "frame_range": "fml"}
 
 
 # ---------------------------------------------------------------- a stand-in Nuke
@@ -90,6 +99,12 @@ class Knob:
 
     def setVisible(self, v):  # noqa: N802
         self.visible = v
+
+    def setEnabled(self, v):  # noqa: N802
+        self.on = bool(v)
+
+    def enabled(self):
+        return getattr(self, "on", True)
 
     def setRange(self, a, b):  # noqa: N802
         self.range = (a, b)
@@ -270,9 +285,10 @@ class FakeFarm:
         self.yes_needed = None
         self.workflow_list = [LAYOUT, CHORD]
         self.tree, self.catalog_shows = NODE_TREE, []
+        self.graph = None          # the farm's own publish graph, where a test has one (GRAPH)
 
     def publish_options(self, name):
-        return dict(PUB_OPTIONS, workflow=name)
+        return dict(PUB_OPTIONS, workflow=name, **({"graph": self.graph} if self.graph else {}))
 
     def submit(self, workflow, params, name=None, priority=0, show=None, shot=None, publish=None,
                confirm_cost=None):
@@ -307,6 +323,8 @@ class FakeFarm:
         self.published.append((jid, kw))
         self.jobs[jid]["publish"] = {"state": "queued", "show": kw.get("show"), "shot": kw.get("shot"),
                                      "step": kw.get("step")}
+        if self.graph and kw.get("template") is None:      # the farm's own graph publishes it (decision 0311)
+            self.jobs[jid]["publish"].update(id=f"pub-{jid[:8]}", road="graph", kind=kw.get("kind"))
         return self.jobs[jid]["publish"]
 
     def workflows(self):
@@ -842,6 +860,285 @@ class TheNode(Base):
         node["cf_map"].setValue("normal")
         self.m.knob_changed(node, node["cf_map"])
         self.assertEqual(read["file"].value(), "/o/t.normal_v001.%04d.exr")
+
+
+class ByTheFarmsGraph(Base):
+    """The node's Publish section where the farm's own publish graph publishes (decision 0327): no Nuke template,
+    the outputs and Dispatch template, each tick a knob, what they hold set in the panel's own fields."""
+
+    DA3 = dict(LAYOUT, publish={"step": "ai", "dispatch": True})
+
+    def setUp(self):
+        self.m = self.load()
+        self.farm.graph = json.loads(json.dumps(GRAPH))
+        self.farm.workflow_list = [self.DA3, CHORD]
+
+    def node(self, show="rnd", on=True, **more):
+        return self.m.create_node(self.DA3, raw={"input": SEQ}, publish_on=on,
+                                  pub_values={"show": show, "shot": "abc_0010", "kind": "shot", "step": "ai", **more})
+
+    def change(self, node, knob, value):
+        node[knob].setValue(value)
+        self.m.knob_changed(node, node[knob])
+
+    def ui(self):
+        """The panel's Qt half as the node uses it, standing in: each dialog it opens, with what it was given."""
+        opened = []
+        ui = types.SimpleNamespace(
+            Host=lambda model: ("host", model),
+            publish_more_dialog=lambda host, *a, **kw: opened.append(("more", a, kw)),
+            dispatch_dialog=lambda host, *a: opened.append(("dispatch", a)))
+        patch = mock.patch.object(self.m, "_ui", lambda: ui)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return opened
+
+    def test_the_graphs_road_has_no_nuke_template(self):
+        node = self.node()
+        self.assertFalse(node["cf_pub_template"].visible)
+        self.assertIn("The farm's own publish graph publishes each output", node["cf_pub_road"].value())
+        self.assertTrue(all(node[k].visible for k in ("cf_pub_road", "cf_pub_outs_said", "cf_pub_more", "cf_dsp")))
+        said = node["cf_pub_outs_said"].value()
+        self.assertIn("Every output is published, under the farm's own names.", said)
+        self.assertIn("render ai.main.da3cam.main, camera.usd ai.da3cam.camera.defVariant", said)
+        self.assertIn("each output its own publish", node["cf_publish"].tooltip.lower())
+        self.change(node, "cf_pub_step", "comp")                      # the step is part of every name
+        self.assertIn("render comp.main.da3cam.main", node["cf_pub_outs_said"].value())
+        # Another show: the Nuke template's road, as the node always was, and the line says why.
+        self.change(node, "cf_pub_show", "bri3")
+        self.assertTrue(node["cf_pub_template"].visible)
+        self.assertIn("bri3 isn't a show the farm's own publish graph publishes to (rnd)",
+                      node["cf_pub_road"].value())
+        self.assertFalse(any(node[k].visible for k in ("cf_pub_outs_said", "cf_pub_more", "cf_dsp", "cf_dsp_said")))
+        self.assertIn("a nuke template rendered", node["cf_publish"].tooltip.lower())
+        self.m.submit(node)
+        sent = self.farm.submitted[-1]["publish"]
+        self.assertEqual((sent["show"], sent["template"]), ("bri3", "ltx25_layout_render/default"))
+        self.assertFalse({"outputs", "dispatch_template"} & set(sent))
+
+    def test_a_workflow_the_graph_has_nothing_for_keeps_its_knobs(self):
+        self.farm.graph = None
+        node = self.node()
+        self.assertFalse({"cf_pub_outs", "cf_dsp", "cf_pub_more"} & set(node.knobs()))
+        self.assertTrue(node["cf_pub_template"].visible)
+        self.assertEqual(node["cf_pub_road"].value(), "")
+        self.m.submit(node)
+        self.assertEqual(self.farm.submitted[-1]["publish"]["template"], "ltx25_layout_render/default")
+
+    def test_dispatch_template_is_greyed_until_publish_when_done(self):
+        node = self.node(on=False)
+        self.assertTrue(node["cf_dsp"].visible)                        # in sight, and not to be ticked yet
+        self.assertFalse(node["cf_dsp"].enabled())
+        self.assertFalse(node["cf_dsp"].value())
+        self.assertFalse(node["cf_pub_more"].visible)
+        self.change(node, "cf_publish", True)
+        self.assertTrue(node["cf_dsp"].enabled())
+        self.assertTrue(node["cf_pub_more"].visible)
+        self.change(node, "cf_publish", False)
+        self.assertFalse(node["cf_dsp"].enabled())
+        # Dispatch template switched off in the farm: a node offers what can be asked.
+        self.farm.graph["dispatch_template"] = []
+        off = self.node()
+        self.assertFalse(off["cf_dsp"].visible)
+        self.assertNotIn("cf_dispatch_now", self.m.create_node(dict(LAYOUT), raw={"input": SEQ}).knobs())
+
+    def test_submit_asks_for_the_outputs_and_the_template(self):
+        node = self.node()
+        self.m.submit(node)                                            # nothing set: the farm's own, no template
+        sent = self.farm.submitted[-1]["publish"]
+        self.assertIsNone(sent["template"])
+        self.assertFalse({"outputs", "dispatch_template"} & set(sent))
+        outputs = {"camera": False, "frames": {"tokens": {"name": "mask"}}}
+        self.m.set_publish_more(node, outputs, True, dict(TEMPLATE))
+        self.assertTrue(node["cf_dsp"].value())
+        self.assertIn("1 of 2 published, 1 under a name of your own.", node["cf_pub_outs_said"].value())
+        self.assertIn("render ai.main.mask.main", node["cf_pub_outs_said"].value())
+        self.assertIn("Nuke · comp · aiReview · fml", node["cf_dsp_said"].value())
+        self.m.submit(node)
+        sent = self.farm.submitted[-1]["publish"]
+        self.assertEqual((sent["template"], sent["outputs"], sent["dispatch_template"]), (None, outputs, TEMPLATE))
+        # Unticked, the template stays picked: the tick brings it back.
+        self.change(node, "cf_dsp", False)
+        self.m.submit(node)
+        self.assertNotIn("dispatch_template", self.farm.submitted[-1]["publish"])
+        self.assertIn("aiReview", node["cf_dsp_said"].value())
+        self.change(node, "cf_dsp", True)
+        self.m.submit(node)
+        self.assertEqual(self.farm.submitted[-1]["publish"]["dispatch_template"], TEMPLATE)
+
+    def test_what_cant_be_sent_is_said_on_the_node(self):
+        node = self.node()
+        self.change(node, "cf_dsp", True)                              # ticked, and no template picked
+        self.assertIn("pick one with Outputs and template…", node["cf_dsp_said"].value())
+        self.m.submit(node)
+        self.assertEqual(self.farm.submitted, [])
+        self.assertIn("Dispatch template is ticked and no template is picked", node["cf_note"].value())
+        self.change(node, "cf_dsp", False)
+        self.m.set_publish_more(node, {"frames": False, "camera": False}, None, None)
+        self.assertIn("No output is ticked", node["cf_pub_outs_said"].value())
+        self.m.submit(node)
+        self.assertEqual(self.farm.submitted, [])
+        self.assertIn("No output is ticked: nothing would be published.", node["cf_note"].value())
+        self.m.set_publish_more(node, None, None, None)
+        self.m.submit(node)
+        self.assertEqual(len(self.farm.submitted), 1)
+
+    def test_a_node_from_the_panel_starts_on_what_its_form_asked(self):
+        outputs = {"camera": False}
+        node = self.node(road="graph", outputs=outputs, dispatch_template=dict(TEMPLATE))
+        self.assertTrue(node["cf_dsp"].value())
+        self.assertEqual(self.m.publish_values(node)["dispatch_template"], TEMPLATE)
+        self.assertEqual(self.m.publish_values(node)["outputs"], outputs)
+        plain = self.node()
+        self.assertFalse(plain["cf_dsp"].value())
+        self.assertEqual((plain["cf_pub_outs"].value(), plain["cf_dsp_ask"].value()), ("", ""))
+
+    def test_a_forced_dry_run_follows_the_road(self):
+        self.farm.graph["dry_run"] = True                              # publish.graph.dry_run
+        node = self.node()
+        self.assertTrue(node["cf_pub_dry"].value())
+        self.assertFalse(node["cf_pub_dry"].enabled())
+        self.assertIn("publish.graph.dry_run is on", node["cf_pub_dry"].tooltip)
+        self.assertIn("every such publish is a dry run", node["cf_pub_road"].value())
+        self.change(node, "cf_pub_show", "bri3")                       # a Nuke template's publish is a real one
+        self.assertFalse(node["cf_pub_dry"].value())
+        self.assertTrue(node["cf_pub_dry"].enabled())
+        self.change(node, "cf_pub_dry", True)                          # the artist's own tick stays
+        self.change(node, "cf_pub_step", "comp")
+        self.assertTrue(node["cf_pub_dry"].value())
+
+    def test_outputs_and_template_opens_the_panels_fields(self):
+        opened = self.ui()
+        node = self.node()
+        self.m.set_publish_more(node, {"camera": False}, True, dict(TEMPLATE))
+        self.change(node, "cf_pub_step", "comp")
+        self.m.publish_more(node)
+        _, (options, entity, step), given = opened[-1]
+        self.assertEqual(entity, {"show": "rnd", "shot": "abc_0010", "kind": "shot"})
+        self.assertEqual((step, options["workflow"], options["graph"]["shows"]), ("comp", self.DA3["name"], ["rnd"]))
+        self.assertEqual((given["asked"], given["want"], given["on"], given["publishing"]),
+                         ({"camera": False}, TEMPLATE, True, True))
+        other = {"graph": "houdini", "step": "lig", "variant": "turntable", "options": {"samples": 256}}
+        given["done"]({"outputs": None, "dispatch_template": other, "dispatch_on": True})
+        self.assertEqual((node["cf_pub_outs"].value(), json.loads(node["cf_dsp_ask"].value())), ("", other))
+        self.assertIn("Houdini · lig · turntable", node["cf_dsp_said"].value())
+        # No Publish when done: the dialog's tick can't be set, and the node's own is left as it is.
+        self.change(node, "cf_publish", False)
+        self.m.publish_more(node)
+        self.assertFalse(opened[-1][2]["publishing"])
+        opened[-1][2]["done"]({"outputs": {"camera": False}, "dispatch_template": None, "dispatch_on": None})
+        self.assertTrue(node["cf_dsp"].value())
+        self.assertEqual(json.loads(node["cf_dsp_ask"].value()), other)
+        # A show the graph doesn't publish to has nothing to set there, and without Qt there is no dialog.
+        n = len(opened)
+        self.change(node, "cf_pub_show", "bri3")
+        self.m.publish_more(node)
+        self.assertEqual(len(opened), n)
+        self.assertIn("bri3 isn", node["cf_note"].value())
+        with mock.patch.object(self.m, "_ui", lambda: None):
+            self.change(node, "cf_pub_show", "rnd")
+            self.m.publish_more(node)
+        self.assertIn("needs Nuke's Qt", node["cf_note"].value())
+
+    def published(self, node, **more):
+        """The node's first job, finished and published by the farm's graph, as the farm lists it."""
+        job = self.farm.finish("job00001-xxxx", 1)
+        job["publish"] = {
+            "id": "pub1", "road": "graph", "state": "published", "show": "rnd", "shot": "abc_0010", "kind": "shot",
+            "step": "ai", "frames": "1001-1010", "tractor_id": 77, "error": None, "title": "a title", "user": "someone",
+            "published": [{"output": "frames", "type": "render", "name": "ai.main.da3cam.main", "version": 3,
+                           "frames": 10, "files": 10, "path": "/rdo/shows/rnd/.published/x"}], **more}
+        self.m.apply_jobs([job])
+        return job
+
+    def test_publish_version_and_what_the_version_keeps(self):
+        node = self.node(on=False)
+        self.m.submit(node)
+        self.assertIsNone(self.farm.submitted[-1]["publish"])
+        self.farm.finish("job00001-xxxx", 1)
+        self.m.apply_jobs([self.farm.jobs["job00001-xxxx"]])
+        self.m.set_publish_more(node, {"camera": False}, True, dict(TEMPLATE))
+        self.m.publish_version(node)
+        jid, kw = self.farm.published[-1]
+        self.assertEqual((jid, kw["template"], kw["outputs"], kw["dispatch_template"]),
+                         ("job00001-xxxx", None, {"camera": False}, TEMPLATE))
+        rec = self.m._picked(node)
+        self.assertEqual((rec["publish"]["road"], rec["publish"]["id"]), ("graph", "pub-job00001"))
+        self.assertFalse(self.m.can_dispatch(node, rec))               # queued: nothing for a template to read yet
+        # Published, with its template on Tractor: the record keeps what Dispatch template… needs and no more.
+        self.published(node, dispatch_template={"state": "dispatched", "graph": "nuke", "step": "comp",
+                                                "variant": "aiReview", "tractor_id": 78, "title": "t", "user": "u",
+                                                "error": None})
+        pub = self.m._picked(node)["publish"]
+        self.assertEqual(pub["published"], [{"output": "frames", "type": "render", "name": "ai.main.da3cam.main",
+                                             "version": 3, "frames": 10, "files": 10}])
+        self.assertEqual(pub["dispatch_template"], {"state": "dispatched", "graph": "nuke", "step": "comp",
+                                                    "variant": "aiReview", "tractor_id": 78})
+        self.assertEqual((pub["id"], pub["kind"], pub["frames"]), ("pub1", "shot", "1001-1010"))
+        self.assertFalse({"title", "user"} & set(pub))
+        status = node["cf_status"].value()
+        self.assertIn("publish published", status)
+        self.assertIn("template sent to Tractor: Nuke comp/aiReview · Tractor job 78", status)
+
+    def test_a_publish_by_the_graph_is_followed_to_its_template(self):
+        done = {"status": "done"}
+        moving = self.m._still_moving
+        self.assertTrue(moving(dict(done, publish={"road": "graph", "state": "dispatched"})))
+        self.assertTrue(moving(dict(done, publish={"road": "graph", "state": "publishing"})))
+        self.assertFalse(moving(dict(done, publish={"road": "graph", "state": "published"})))
+        for state, follows in (("asked", True), ("queued", True), ("dispatching", True), ("dispatched", False),
+                               ("failed", False), ("dry_run", False)):
+            self.assertEqual(moving(dict(done, publish={"road": "graph", "state": "published",
+                                                        "dispatch_template": {"state": state}})), follows, state)
+        self.assertFalse(moving(dict(done, publish={"road": "graph", "state": "failed",
+                                                    "dispatch_template": {"state": "asked"}})))
+        self.assertFalse(moving(dict(done, publish={"state": "dispatched"})))      # a Nuke template's, on Tractor
+        self.assertTrue(moving({"status": "running"}))
+
+    def test_dispatch_template_for_a_published_version(self):
+        opened = self.ui()
+        node = self.node()
+        self.assertIn("cf_dispatch_now", node.knobs())
+        self.m.dispatch_version(node)                                  # no version yet
+        self.assertIn("Pick a version the farm's publish graph has published", node["cf_note"].value())
+        self.m.submit(node)
+        self.published(node)
+        rec = self.m._picked(node)
+        self.assertTrue(self.m.can_dispatch(node, rec))
+        self.m.dispatch_version(node)
+        (job, options, parent, sent) = opened[-1][1]
+        self.assertEqual((job["id"], job["publish"]["id"], job["publish"]["shot"], job["workflow"]),
+                         ("job00001-xxxx", "pub1", "abc_0010", self.DA3["name"]))
+        self.assertEqual(job["outputs"], {"first": 1001, "last": 1010})          # its frames, for Frame range
+        self.assertEqual(options["graph"]["dispatch_template"], ["nuke", "houdini"])
+        self.tracked.clear()
+        sent({"state": "published"}, dict(TEMPLATE))
+        self.assertIn("Template asked for: Nuke comp/aiReview.", node["cf_note"].value())
+        self.assertEqual(self.tracked, ["job00001-xxxx"])
+        # A version a Nuke template published, and a session without Qt.
+        self.farm.jobs["job00001-xxxx"]["publish"] = {"state": "dispatched", "show": "rnd", "shot": "abc_0010"}
+        self.m.apply_jobs([self.farm.jobs["job00001-xxxx"]])
+        self.assertFalse(self.m.can_dispatch(node, self.m._picked(node)))
+        self.published(node)
+        with mock.patch.object(self.m, "_ui", lambda: None):
+            self.m.dispatch_version(node)
+        self.assertIn("needs Nuke's Qt", node["cf_note"].value())
+
+    def test_rebuild_keeps_what_was_set(self):
+        node = self.node()
+        self.m.set_publish_more(node, {"camera": False}, True, dict(TEMPLATE))
+        self.m.rebuild(node)
+        self.assertEqual((json.loads(node["cf_pub_outs"].value()), json.loads(node["cf_dsp_ask"].value()),
+                          bool(node["cf_dsp"].value())), ({"camera": False}, TEMPLATE, True))
+        self.assertIn("aiReview", node["cf_dsp_said"].value())
+        self.m.submit(node)
+        self.assertEqual(self.farm.submitted[-1]["publish"]["dispatch_template"], TEMPLATE)
+        # The farm's graph as it is now: Rebuild asks again, and a show it has since been given takes its road.
+        self.change(node, "cf_pub_show", "bri3")
+        self.assertTrue(node["cf_pub_template"].visible)
+        self.farm.graph["shows"] = ["rnd", "bri3"]
+        self.m.rebuild(node)
+        self.assertFalse(node["cf_pub_template"].visible)
 
 
 class FromAPublishedRecord(Base):

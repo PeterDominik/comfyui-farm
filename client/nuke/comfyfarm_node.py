@@ -29,6 +29,12 @@ publishes with a job's pictures carries the job's record on a plain node, AIFarm
 Opening that script builds the AI Farm node again, with the workflow, every setting and the
 inputs the job had (AI Farm > Build the node of a published job does the same by hand).
 
+Where the farm's own publish graph publishes the node's show (decision 0327), the Publish knobs have
+no Nuke template: the outputs in a line, Dispatch template as a tick of its own, and "Outputs and
+template…", which opens the panel's own fields for both (comfyfarm_panel.publish_more_dialog) and keeps
+what they ask on the node. A version the graph has published gets "Dispatch template…". The rules are
+comfyfarm_publish's, the panel's own.
+
 Layout of this file:
   the core     everything that doesn't need Nuke: knob specs from a workflow, knob values
                to request params, version records (unit-tested)
@@ -45,6 +51,7 @@ import threading
 import time
 
 import comfyfarm_client as farm
+import comfyfarm_publish as CP    # a publish by the farm's own graph: its outputs, Dispatch template (decision 0327)
 from comfyfarm_panel import PanelModel
 
 NODE_TAG = "cf_workflow"          # the knob that makes a Group an AI Farm node
@@ -52,6 +59,10 @@ PARAM_PREFIX = "p_"               # knob names of the workflow's parameters
 PATH_SUFFIX = "_path"             # an image input's path knob: p_<name>_path
 PUB_KNOBS = ("cf_pub_show", "cf_pub_kind", "cf_pub_pick", "cf_pub_shot", "cf_pub_step", "cf_pub_template", "cf_pub_desc",
              "cf_pub_dry")
+# Said beside Dispatch template while it is ticked and no template is picked (decision 0327).
+NO_TEMPLATE = "pick one with Outputs and template…"
+# What a version's record keeps of its publish; the last five only of a publish by the graph.
+PUBLISH_KEPT = ("state", "show", "shot", "step", "tractor_id", "error", "id", "road", "kind", "frames")
 # Publish to's kinds, as the knob's menu has them (decision 0242): Rodeo's order.
 PUB_KINDS = ("Asset", "Sequence", "Shot")
 # Publish to's name is picked from the show's assets, sequences or shots (decision 0251): the first item is
@@ -228,7 +239,14 @@ def job_record(job: dict, posix: bool | None = None) -> dict:
         next((m["pattern"] for m in (rec.get("maps") or {}).values()), None)) or version_tag(rec.get("output_dir"))
     pub = job.get("publish")
     if pub:
-        rec["publish"] = {k: pub.get(k) for k in ("state", "show", "shot", "step", "tractor_id", "error")}
+        rec["publish"] = {k: pub.get(k) for k in PUBLISH_KEPT if k in PUBLISH_KEPT[:6] or pub.get(k) is not None}
+        if pub.get("road") == "graph":         # what Dispatch template… says and starts on (decision 0327)
+            rec["publish"]["published"] = [{k: x.get(k) for k in ("output", "type", "name", "version", "frames",
+                                                                  "files")} for x in pub.get("published") or []]
+            sent = pub.get("dispatch_template")
+            if sent:
+                rec["publish"]["dispatch_template"] = {k: sent.get(k) for k in (
+                    "state", "graph", "step", "variant", "tractor_id", "error") if sent.get(k) is not None}
     elif info.get("publish_request"):
         rec["publish"] = {"state": "when done", **{k: info["publish_request"].get(k) for k in ("show", "shot", "step")}}
     return rec
@@ -291,6 +309,8 @@ def status_text(rec: dict | None, retention: dict | None = None, now: float | No
         out += f"<br>publish {pub.get('state')}: {where}"
         if pub.get("error"):
             out += f" <font color='#f0a59c'>{_html(pub['error'][:200])}</font>"
+        if PanelModel.dispatch_line(pub):      # the template dispatched after it
+            out += f"<br>{_html(PanelModel.dispatch_line(pub)[:300])}"
     if st == "done":
         until = expiry(rec, retention)
         if until is not None:
@@ -425,6 +445,7 @@ _workflows: list[dict] = []          # the farm's workflows, for the Tab menu an
 _catalog: list | None = None         # the farm's menus for the session's show (decision 0054), or None
 _retention: dict | None = None       # the farm's retention settings (when frames expire)
 _tracked: set[str] = set()           # job ids being followed
+_host = None                         # what asks the farm for the node's dialogs (the panel's Host), once made
 _lock = threading.Lock()
 _poller: threading.Thread | None = None
 _pictures: dict[str, tuple | None] = {}   # workflow -> its picture files (picture_files), once asked
@@ -592,6 +613,12 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
         on.setTooltip(why or "A Nuke template rendered with the frames on Tractor (Daiquiri), with a daily in "
                              "Artist Review. Also: 'Publish version' publishes the picked version now.")
         pv = pub_values or PanelModel.publish_prefill(None, PanelModel.rdo_context(), options)
+        # What the farm said of its own publish graph for this workflow, kept in the script: the node's road and
+        # its outputs are worked out from it without asking again (Rebuild asks).
+        graph = None if why else options.get("graph")
+        add(_hidden("cf_pub_options", json.dumps({k: options.get(k) for k in ("graph", "no_template", "dry_run")}
+                                                 if graph else {})))
+        add(nuke.Text_Knob("cf_pub_road", "", ""))
         add(nuke.String_Knob("cf_pub_show", "Show", pv.get("show") or ""))
         kind = add(nuke.Enumeration_Knob("cf_pub_kind", "Publish to", list(PUB_KINDS)))
         kind.setValue((pv.get("kind") or "shot").capitalize() if (pv.get("kind") or "shot").capitalize() in PUB_KINDS
@@ -622,6 +649,24 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
         add(_hidden("cf_pub_listed"))
         add(nuke.String_Knob("cf_pub_desc", "Description", pv.get("description") or ""))
         node["cf_pub_desc"].setTooltip(options.get("description") or "Auto Publish")
+        if graph:
+            # The outputs and Dispatch template (decision 0327). Each tick is a knob; what they hold is set in the
+            # panel's own fields, behind the button, and kept here as the request says it.
+            asked = pv.get("dispatch_template")
+            add(_hidden("cf_pub_outs", keep.get("cf_pub_outs", json.dumps(pv["outputs"]) if pv.get("outputs") else "")))
+            add(_hidden("cf_dsp_ask", keep.get("cf_dsp_ask", json.dumps(asked) if asked else "")))
+            add(nuke.Text_Knob("cf_pub_outs_said", "Outputs", ""))
+            dsp = add(nuke.Boolean_Knob("cf_dsp", "Dispatch template"))
+            dsp.setFlag(nuke.STARTLINE)
+            dsp.setValue(bool(keep.get("cf_dsp", bool(asked))))
+            dsp.setTooltip("After the publish, as Batchquiri does: a template the pipeline has published for Nuke or "
+                           "Houdini is dispatched on Tractor, reads what was just published and sends its own daily. "
+                           "Needs Publish when done.")
+            said = add(nuke.Text_Knob("cf_dsp_said", "", ""))
+            said.clearFlag(nuke.STARTLINE)
+            more = add(_button("cf_pub_more", "Outputs and template…", "publish_more", startline=True))
+            more.setTooltip("Which outputs are published and under which names, and the template dispatched after: "
+                            "the panel's own fields")
         dry = add(nuke.Boolean_Knob("cf_pub_dry", "Dry run"))
         dry.setFlag(nuke.STARTLINE)
         dry.setValue(bool(options.get("dry_run") or pv.get("dry_run")))
@@ -638,6 +683,11 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
     add(_button("cf_cancel", "Cancel", "cancel"))
     if wf.get("publish"):
         add(_button("cf_publish_now", "Publish version", "publish_version"))
+        if isinstance(wf["publish"], dict) and wf["publish"].get("dispatch"):
+            add(_button("cf_dispatch_now", "Dispatch template…", "dispatch_version"))
+            node["cf_dispatch_now"].setTooltip("For the picked version, once the farm's publish graph has published "
+                                               "it: a Nuke or Houdini template the pipeline has published, "
+                                               "dispatched on Tractor as Batchquiri does")
     add(_button("cf_rebuild", "Rebuild", "rebuild"))
     node["cf_refresh"].setTooltip("Ask the farm about this node's jobs (and follow the running ones), and "
                                   "whether the workflow changed")
@@ -830,9 +880,53 @@ def publish_values(node) -> dict | None:
     keys = json.loads(node["cf_pub_keys"].value() or "[]")
     idx = int(node["cf_pub_template"].getValue()) if keys else -1
     kind = node["cf_pub_kind"].value().lower() if "cf_pub_kind" in node.knobs() else ""
-    return {"show": node["cf_pub_show"].value(), "shot": node["cf_pub_shot"].value(), "kind": kind,
-            "step": node["cf_pub_step"].value(), "template": keys[idx] if 0 <= idx < len(keys) else "",
-            "description": node["cf_pub_desc"].value(), "dry_run": bool(node["cf_pub_dry"].value())}
+    out = {"show": node["cf_pub_show"].value(), "shot": node["cf_pub_shot"].value(), "kind": kind,
+           "step": node["cf_pub_step"].value(), "template": keys[idx] if 0 <= idx < len(keys) else "",
+           "description": node["cf_pub_desc"].value(), "dry_run": bool(node["cf_pub_dry"].value())}
+    if by_graph(node):
+        out.update(graph_values(node), road="graph")
+    return out
+
+
+def _json(node, knob: str):
+    """A hidden knob's JSON, or None: not there, empty, or not JSON (a script changed by hand)."""
+    if knob not in node.knobs():
+        return None
+    try:
+        return json.loads(node[knob].value() or "null")
+    except ValueError:
+        return None
+
+
+def graph_options(node) -> dict:
+    """What the farm said of its own publish graph for the node's workflow when the knobs were built."""
+    return _json(node, "cf_pub_options") or {}
+
+
+def pub_show(node) -> str:
+    """The show the node publishes to: its knob, else the session's."""
+    return node["cf_pub_show"].value().strip() or PanelModel.rdo_context().get("show", "")
+
+
+def by_graph(node) -> bool:
+    """Whether the farm's own graph publishes this node's jobs: by its show, as the panel's form (decision 0326)."""
+    return "cf_pub_outs" in node.knobs() and CP.by_graph(graph_options(node), pub_show(node))
+
+
+def output_rows(node) -> list[dict]:
+    """The outputs as the node has them: the workflow's, with what was left out or named."""
+    return CP.outputs_set(CP.outputs(graph_options(node)), _json(node, "cf_pub_outs"))
+
+
+def graph_values(node) -> dict:
+    """What the node adds to a publish's request on the graph's road: {outputs?, dispatch_template?}, or {"why"}
+    for the artist to read. A tick without a template picked is refused: nothing would follow the publish."""
+    dispatch = None
+    if "cf_dsp" in node.knobs() and node["cf_dsp"].value():
+        ask = _json(node, "cf_dsp_ask")
+        dispatch = {"ask": ask} if ask else {"why": f"Dispatch template is ticked and no template is picked: "
+                                                    f"{NO_TEMPLATE}, or untick it."}
+    return CP.form_ask(output_rows(node), dispatch)
 
 
 def _picked(node, records: list[dict] | None = None) -> dict | None:
@@ -898,6 +992,8 @@ def knob_changed(node, knob) -> None:
     elif name in ("cf_pub_kind", "cf_pub_show"):
         fill_pick(node, kind_changed=name == "cf_pub_kind")
         pub_visible(node, bool(node["cf_publish"].value()))
+    elif name in ("cf_pub_step", "cf_dsp"):
+        pub_road(node)                     # the outputs' names follow the step; the tick's line
     elif name == "showPanel" and "cf_pub_pick" in node.knobs():
         fill_pick(node)                    # ShotGrid's lists as they are now (one may have been added)
         pub_visible(node, bool(node["cf_publish"].value()))
@@ -947,10 +1043,60 @@ def pub_visible(node, on: bool) -> None:
     """The publish knobs shown with Publish when done; the name as a list when ShotGrid's lists were had,
     else typed."""
     listed = "cf_pub_listed" in node.knobs() and bool(node["cf_pub_listed"].value())
+    graph = by_graph(node)
     for k in PUB_KNOBS:
         if k in node.knobs():
             node[k].setVisible(on and not (k == "cf_pub_pick" and not listed)
-                               and not (k == "cf_pub_shot" and listed))
+                               and not (k == "cf_pub_shot" and listed)
+                               and not (k == "cf_pub_template" and graph))    # no Nuke template on the graph's road
+    pub_road(node)
+
+
+def pub_road(node) -> None:
+    """The road the node's show takes, said above the publish knobs, and that road's knobs: where the farm's own
+    graph publishes, the outputs in a line and Dispatch template with the template picked for it."""
+    if "cf_pub_road" not in node.knobs():
+        return                             # a node made before the road: the Nuke template's
+    options, on = graph_options(node), bool(node["cf_publish"].value())
+    graph = by_graph(node)
+    note = CP.road_note(options, graph, pub_show(node)) if options else ""
+    node["cf_pub_road"].setValue(f"<font color='#a3a9b0'>{_html(note)}</font>" if note else "")
+    node["cf_pub_road"].setVisible(on and bool(note))
+    if "cf_pub_outs" not in node.knobs():
+        return                             # no graph for this workflow: its publish knobs as they always were
+    says = CP.ROAD["graph" if graph else "template"]
+    node["cf_publish"].setTooltip(f"{says[:1].upper()}{says[1:]}. Also: 'Publish version' publishes the picked "
+                                  f"version now.")
+    dry = node["cf_pub_dry"]
+    forced, says = CP.dry_run(options, graph)
+    dry.setTooltip(f"Dry run: {says}")
+    if forced:
+        dry.setValue(True)
+    elif not dry.enabled():
+        dry.setValue(False)                # it was forced on the other road, not the artist's tick
+    dry.setEnabled(not forced)
+    offered = bool((options.get("graph") or {}).get("dispatch_template"))
+    for k in ("cf_pub_outs_said", "cf_pub_more"):
+        node[k].setVisible(on and graph)
+    # The second tick stays in sight on the graph's road, greyed until Publish when done is ticked: a template
+    # reads what is published (Peter, 13 December).
+    node["cf_dsp"].setVisible(graph and offered)
+    node["cf_dsp"].setEnabled(on)
+    node["cf_dsp_said"].setVisible(on and graph and offered)
+    if not graph:
+        return
+    rows = output_rows(node)
+    step = node["cf_pub_step"].value()
+    names = ", ".join(f"{r['type']} {CP.name(r['tokens'], step, r['own'])}" for r in rows if r["on"] and not r["why"])
+    problem = CP.outputs_problem(rows)
+    node["cf_pub_outs_said"].setValue(
+        f"<font color='#e0a24a'>{_html(problem)}</font>" if problem
+        else f"{_html(CP.outputs_said(rows))}<br><font color='#a3a9b0'>{_html(names)}</font>")
+    ask = _json(node, "cf_dsp_ask")
+    ticked = bool(node["cf_dsp"].value())
+    said = CP.dispatch_said(ask) if ask else NO_TEMPLATE
+    node["cf_dsp_said"].setValue(
+        f"<font color='{'#e0a24a' if ticked and not ask else '#a3a9b0'}'>{_html(said)}</font>" if ticked or ask else "")
 
 
 # ------------------------------------------------------------ talking to the farm
@@ -990,7 +1136,11 @@ def submit(node) -> None:
     model.workflows = [wf]
     publish = None
     if "cf_publish" in node.knobs() and node["cf_publish"].value():
-        publish = PanelModel.publish_request(publish_values(node))
+        chosen = publish_values(node)
+        if chosen.get("why"):              # no output left to publish, a tick without its template
+            _note(node, chosen["why"], True)
+            return
+        publish = PanelModel.publish_request(chosen)
     name = node["cf_job_name"].value().strip() or None
     full = node.fullName()
     _note(node, "Submitting…")
@@ -1100,6 +1250,9 @@ def publish_version(node) -> None:
         _note(node, "Pick a finished version to publish.", True)
         return
     values = publish_values(node) or {}
+    if values.get("why"):
+        _note(node, values["why"], True)
+        return
     full, jid = node.fullName(), rec["id"]
     _note(node, "Publishing…")
 
@@ -1119,6 +1272,92 @@ def publish_version(node) -> None:
         _note(n, f"Publish {(job.get('publish') or {}).get('state') or 'queued'}.")
         track([jid])                      # follow the publish to Tractor
     _in_background(work, done)
+
+
+def _ui():
+    """The panel's Qt half, for the node's two dialogs, or None where there is no Qt (outside Nuke)."""
+    import comfyfarm_panel as ui          # here: the panel imports this module while it is loading
+    return ui if getattr(ui, "QtWidgets", None) is not None and hasattr(ui, "publish_more_dialog") else None
+
+
+def _ui_host(ui):
+    """What asks the farm for a dialog's fields: one for the session."""
+    global _host
+    if _host is None:
+        _host = ui.Host(PanelModel(client=farm))
+    return _host
+
+
+def set_publish_more(node, outputs: dict | None, dispatch_on: bool | None, dispatch: dict | None) -> None:
+    """Outputs and template…'s answer onto the node: what the request says of the outputs, the tick, and the
+    template picked. A template stays picked while its tick is off, so ticking it again brings it back.
+    `dispatch_on` None: the tick couldn't be set there (no Publish when done), so the node's stays as it is."""
+    node["cf_pub_outs"].setValue(json.dumps(outputs) if outputs else "")
+    if dispatch:
+        node["cf_dsp_ask"].setValue(json.dumps(dispatch))
+    if dispatch_on is not None:
+        node["cf_dsp"].setValue(bool(dispatch_on and dispatch))
+    pub_road(node)
+
+
+def publish_more(node) -> None:
+    """Outputs and template…: the panel's own fields for a publish by the farm's graph (decision 0326), for the
+    shot or asset the node publishes to; OK keeps what they ask on the node."""
+    ui = _ui()
+    if ui is None:
+        _note(node, "Outputs and template… needs Nuke's Qt, which this session doesn't have.", True)
+        return
+    if not by_graph(node):
+        _note(node, CP.road_note(graph_options(node), False, pub_show(node)) or "The farm's own publish graph "
+              "doesn't publish this workflow.", True)
+        return
+    full = node.fullName()
+    values = publish_values(node)
+    entity = CP.where(dict(values, show=pub_show(node)))
+
+    def done(got):
+        n = _by_name(full)
+        if n is not None:
+            set_publish_more(n, got.get("outputs"), got.get("dispatch_on"), got.get("dispatch_template"))
+            _note(n, "")
+    ui.publish_more_dialog(_ui_host(ui), dict(graph_options(node), workflow=node["cf_name"].value()), entity,
+                           node["cf_pub_step"].value(), asked=_json(node, "cf_pub_outs"),
+                           want=_json(node, "cf_dsp_ask"), on=bool(node["cf_dsp"].value()),
+                           publishing=bool(node["cf_publish"].value()), done=done)
+
+
+def can_dispatch(node, rec: dict | None) -> bool:
+    """A version gets Dispatch template… once the farm's own graph has published it, where the farm offers one."""
+    pub = (rec or {}).get("publish") or {}
+    offered = (_wf_of(node).get("publish") or {})
+    return bool(pub.get("road") == "graph" and pub.get("state") == "published" and pub.get("id")
+                and isinstance(offered, dict) and offered.get("dispatch"))
+
+
+def dispatch_version(node) -> None:
+    """Dispatch template…: for the picked version's publish, the dialog the panel's Queue opens (decision 0317)."""
+    rec = _picked(node)
+    if not can_dispatch(node, rec):
+        _note(node, "Pick a version the farm's publish graph has published: a template reads what is published.",
+              True)
+        return
+    ui = _ui()
+    if ui is None:
+        _note(node, "Dispatch template… needs Nuke's Qt, which this session doesn't have.", True)
+        return
+    full, name = node.fullName(), node["cf_name"].value()
+    job = {"id": rec["id"], "short_id": rec["short_id"], "name": node.name(), "workflow": name,
+           "publish": rec["publish"], "outputs": {"first": rec.get("first"), "last": rec.get("last")}}
+
+    def sent(_record, ask):
+        n = _by_name(full)
+        if n is not None:
+            _note(n, f"Template asked for: {PanelModel.dispatch_name(ask)}.")
+        track([rec["id"]])                # follow it to Tractor
+
+    def opened(options, error):
+        ui.dispatch_dialog(_ui_host(ui), job, {"why": str(error)} if error else options, None, sent)
+    _in_background(lambda: _publish_options(name), opened)
 
 
 def rebuild(node) -> None:
@@ -1142,6 +1381,9 @@ def rebuild(node) -> None:
     pub_on = bool(node["cf_publish"].value()) if "cf_publish" in node.knobs() else False
     pub = publish_values(node)
     keep = {"cf_jobs": node["cf_jobs"].value()}
+    for k in ("cf_pub_outs", "cf_dsp_ask", "cf_dsp"):      # what was set for a publish by the graph (decision 0327)
+        if k in node.knobs():
+            keep[k] = node[k].value()
     provider = PanelModel.provider_of(_catalog, name) or \
         (node["cf_provider"].value() if "cf_provider" in node.knobs() else "")
     picked = int(node["cf_version"].getValue())
@@ -1287,8 +1529,16 @@ def _poll_loop() -> None:
 
 
 def _still_moving(job: dict) -> bool:
+    """A job is followed until it has finished and its publish has got where it goes: a Nuke template's to Tractor,
+    one by the farm's own graph to published, and its template after it to Tractor (decision 0327)."""
     pub = job.get("publish") or {}
-    return job.get("status") not in farm.FINISHED or pub.get("state") in ("queued", "dispatching")
+    moving = ("queued", "dispatching")
+    if pub.get("road") == "graph":
+        sent = (pub.get("dispatch_template") or {}).get("state")
+        if pub.get("state") in moving + ("dispatched", "publishing") or (pub.get("state") == "published"
+                                                                         and sent in ("asked",) + moving):
+            return True
+    return job.get("status") not in farm.FINISHED or pub.get("state") in moving
 
 
 def apply_jobs(jobs: list[dict]) -> None:

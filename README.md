@@ -1497,6 +1497,15 @@ its image inputs as input arrows, and its result as its output (decision 0051).
   updates the knobs and inputs and keeps the values, connections and versions.
 - **Cancel** stops the picked version. **Publish when done** and **Publish version** use
   the same fields as the panel.
+- **Where the farm's own publish graph publishes the node's show** (decision 0327) there is no Nuke template.
+  A line says the road; **Outputs** says in a line how many outputs are published and under which names;
+  **Dispatch template** is a tick of its own, in sight and greyed until *Publish when done* is ticked, with the
+  picked template named beside it. **Outputs and template…** opens the panel's own fields for both, for the shot
+  or asset and the Step the node has: each output's tick and *Name…*, and the template's Graph, Step, Variant,
+  options and Frame range. OK keeps them on the node, saved with the script. Ticked with no template picked,
+  Submit says so and sends nothing. A version the graph has published has **Dispatch template…** beside
+  *Publish version*: the Queue's dialog, for that version. The road is the farm's as it was when the node was
+  built: after a change of `publish.graph.shows`, *Rebuild*. Both dialogs need Nuke's Qt.
 - **From a published job** (decision 0316). The workfile the farm's own publish graph publishes with a job's
   pictures (ShotGrid's *Work File* of the publish) carries the job's record on a plain node, `AIFarm_job_<id>`.
   Open it and the job's AI Farm node is built under that node: the workflow, every setting as the job was
@@ -2708,15 +2717,15 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0326. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0327. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
 sequence, geometry, each publish linked to the publishes the job was made from, the raw daily, and Dispatch
 template, a template the pipeline has published dispatched after the publish as Batchquiri does. The dashboard's
 Submit form, its Queue, Batch Submit and the Automate tab offer all of it but the raw daily (*In the dashboard*
-below), and so does the panel in Nuke and Houdini (*In the panel*); the AI Farm node in Nuke and the Houdini node
-follow.
+below), and so do the panel in Nuke and Houdini (*In the panel*) and the AI Farm node in Nuke (*AI Farm node*
+above); the Houdini node follows.
 
 - **What is published.** One publish of type `render` (`publish.graph.flow`, decision 0319) named
   `{step}.{variant}.{name}.{part}`: the publish's step, `publish.graph.variant` (`main`), the workflow's tag
@@ -2941,6 +2950,15 @@ To turn it on, on Rodeo's network:
     with an output left out and a name changed, and read *Publish log* once the job is done. Then right-click a
     finished job, *Publish…*, and one that is published, *Dispatch template…*. With an input path of a show the
     graph doesn't publish to, the fields are the Nuke template's, as before.
+12. The AI Farm node in Nuke (decision 0327), on that show. Make one (*Create node*, or the Tab menu) and open
+    its Publish section: no Nuke template, a line saying the farm's graph publishes, *Dispatch template* greyed.
+    Tick *Publish when done*: Outputs lists the names, and the second tick can be set. Tick it without a
+    template and press Submit: the node says to pick one. *Outputs and template…*: leave an output out, change a
+    name, pick a template (Step and Variant as Batchquiri lists them for the node's shot), OK; the two lines on
+    the node say it. Submit as a dry run and read *Publish log* in the panel once the job is done. Save the
+    script, open it again: the node still holds what was set. Then a real publish, and on the published version
+    *Dispatch template…*; the node's status says what became of it. Change Show to one the graph doesn't publish
+    to: the Nuke template is back.
 
 ### ShotGrid lookups
 

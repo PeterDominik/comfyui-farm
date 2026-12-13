@@ -1127,13 +1127,13 @@ if QtWidgets is not None:
                 "reads what was just published and sends its own daily")
 
         def __init__(self, panel, options: dict, entity, why=None, want: dict | None = None, only: bool = False,
-                     frames: str = "", parent=None):
+                     frames: str = "", parent=None, on: bool = False):
             super().__init__(parent)
             self.panel, self.model = panel, panel.model
             self.entity = entity                   # says {show, shot, kind} now: whose templates are offered
             self.why = why or (lambda: "")         # says why the tick can't be set now, or ""
             self.frames = frames                   # a finished job's frames, "1001-1084"
-            self.state = CP.Dispatch(options, want, self.last(), only=only)
+            self.state = CP.Dispatch(options, want, self.last(), only=only, on=on)   # on: an AI Farm node's own tick
             self._open = False                     # the fields are shown: the tick is set and can be
             self._drawing = False                  # the menus are being filled: not the artist's picks
             self._seq = 0
@@ -1882,6 +1882,82 @@ if QtWidgets is not None:
         if not stretch_last:
             row.addStretch(1)
         return w
+
+    class Host(QtCore.QObject):
+        """What a publish's fields need of a panel, where there is none: the farm's model, and its answers
+        delivered in the UI thread. An AI Farm node opens its dialogs with one (decision 0327)."""
+
+        def __init__(self, model=None, parent=None):
+            super().__init__(parent)
+            self.model = model or PanelModel()
+            self.relay = _Relay(self)
+            self.relay.finished.connect(self._deliver, QtCore.Qt.QueuedConnection)
+
+        def _async(self, fn, callback):
+            def work():
+                try:
+                    result, error = fn(), None
+                except Exception as e:  # noqa: BLE001 - shown in the dialog
+                    result, error = None, e
+                try:
+                    self.relay.finished.emit(callback, result, error)
+                except RuntimeError:   # Nuke was closed while the request ran
+                    pass
+            threading.Thread(target=work, daemon=True).start()
+
+        def _deliver(self, callback, result, error):
+            try:
+                callback(result, error)
+            except RuntimeError:   # the dialog was closed while the request ran
+                pass
+
+    def publish_more_dialog(host, options: dict, entity: dict, step: str, asked: dict | None = None,
+                            want: dict | None = None, on: bool = False, publishing: bool = True, parent=None,
+                            done=None):
+        """Outputs and template… of an AI Farm node (decision 0327): the panel's own fields for a publish by the
+        farm's graph, the outputs' table and Dispatch template, for the shot or asset the node publishes to.
+
+        `options`: what the farm said of the graph for the workflow. `entity`: {show, shot, kind}. `step`: the
+        node's Step, part of every name. `asked`, `want`, `on`: what the node holds, the outputs' part of a
+        request, the template picked and its tick. `publishing`: the node's Publish when done, without which
+        the tick can't be set. `done({outputs, dispatch_on, dispatch_template})` is called on OK. Returns the
+        dialog, open."""
+        dlg = QtWidgets.QDialog(parent)
+        dlg.setWindowTitle(f"Outputs and template · {entity.get('shot') or entity.get('show') or 'AI Farm'}")
+        dlg.resize(640, 600)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        box = QtWidgets.QWidget()
+        col = QtWidgets.QVBoxLayout(box)
+        col.setContentsMargins(0, 0, 0, 0)
+        table = OutputsTable(options, lambda: step, None, asked)
+        fields = DispatchFields(host, options, lambda: entity,
+                                lambda: CP.dispatch_why(options, True, publishing, table.rows), want=want, on=on)
+        table.on_change = fields.can
+        fields.setVisible(fields.state.shown(True))
+        col.addWidget(table)
+        col.addWidget(fields)
+        col.addStretch(1)
+        lay.addWidget(_scrolled(box), 1)
+        msg = QtWidgets.QLabel("")
+        msg.setWordWrap(True)
+        lay.addWidget(msg)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.rejected.connect(dlg.reject)
+        lay.addWidget(buttons)
+
+        def ok(*_):
+            got = CP.form_ask(table.rows, fields.ask())
+            if got.get("why"):
+                msg.setText(f"<span style='color:#e0675b'>{html.escape(got['why'])}</span>")
+                return
+            dlg.accept()
+            if done is not None:
+                # The tick as the dialog leaves it; None where it couldn't be set here, so the node keeps its own.
+                done({"outputs": got.get("outputs"), "dispatch_template": got.get("dispatch_template"),
+                      "dispatch_on": bool(got.get("dispatch_template")) if fields.tick.isEnabled() else None})
+        buttons.accepted.connect(ok)
+        dlg.open()
+        return dlg
 
     def _scrolled(widget):
         """A dialog's fields in a scroll area: a template's options can be taller than the screen."""
