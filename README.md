@@ -2709,15 +2709,20 @@ sequence, geometry, each publish linked to the publishes the job was made from, 
 with a Nuke template, and Dispatch template, a template the pipeline has published dispatched after the publish as
 Batchquiri does. The forms' own controls for what follows a publish are a later step.
 
-- **What is published.** One publish of type `render.ai` (`publish.graph.flow`) named `{step}.{variant}.{name}`: the
-  publish's step, `publish.graph.variant` (`main`) and the workflow's tag (`publish.graph.name`, `{tag}`), for
-  example `ai.main.alpha`. Its files follow the flow's filename template, `ai.main.alpha.v3.1001.png`. A request
-  may give `tokens` (`{"variant": "alt", "name": "hero"}`) over the defaults; the forms don't offer them yet.
+- **What is published.** One publish of type `render` (`publish.graph.flow`, decision 0319) named
+  `{step}.{variant}.{name}.{part}`: the publish's step, `publish.graph.variant` (`main`), the workflow's tag
+  (`publish.graph.name`, `{tag}`) and `publish.graph.part` (`main`), for example `ai.main.alpha.main`. Its files
+  follow the flow's filename template, `ai.main.alpha.main.v3.1001.png`. A request may give `tokens` (`{"variant":
+  "alt", "name": "hero"}`) over the defaults; the forms don't offer them yet. It is the type a Nuke placeholder
+  loads (type `render`, step `ai`), which is how a template dispatched after the publish finds it. The pipeline's
+  own flow for AI output, `render.ai` (`{step}.{variant}.{name}`, flow configs 11.8.0), can be set instead; no
+  template loader lists it yet, and a show on flow configs 11.7.0 refuses it.
 - **Its workfile.** A small Nuke script the manager writes as text: a Read for each picture the job read, a Read of
   the result, and one node, `AIFarm_job_<id>`, that carries the job's record (the workflow, every parameter, each
   input, the provenance file). It is published as a `workfile` (`{step}.nuke.{name}`) and linked to the frames, so
-  ShotGrid's *Work File* names it. `render.ai` needs no workfile: if it can't be published, the frames are
-  published without it and the publish says so. `publish.graph.workfile: false` publishes none. Opened in a Nuke
+  ShotGrid's *Work File* names it. A `render` publish needs its workfile: if it can't be published, the publish
+  fails, and `publish.graph.workfile: false` is refused for pictures. (`render.ai` needs none: there the frames
+  are published without it and the publish says so, and `workfile: false` publishes none.) Opened in a Nuke
   that has the farm's client, it gets the job's AI Farm node again (decision 0316, *From a published job* under
   the Nuke node above).
 - **Geometry** (decision 0312). Each USD file a job's definition names under `writes.geometry` is a publish of its
@@ -2803,7 +2808,7 @@ Batchquiri does. The forms' own controls for what follows a publish are a later 
   is not `dispatchGraph --dry-run`.
 - **What the farm shows.** The publish goes *publish queued*, *dispatching*, *sent to Tractor* (the Tractor job),
   *publishing*, then *published* with each output's type, name, version and folder
-  (`render.ai ai.main.alpha v3 (84 files)`), *dry run passed*, or *failed* with why. *Publish log* has the same,
+  (`render ai.main.alpha.main v3 (84 files)`), *dry run passed*, or *failed* with why. *Publish log* has the same,
   with the command and dispatchGraph's output.
 - **Never twice.** The graph's task checks everything, then asks the farm before it registers anything, and the
   farm says yes once. A task Tractor runs a second time publishes nothing.
@@ -2866,7 +2871,7 @@ To turn it on, on Rodeo's network:
    The job's details show *presentation sent to Tractor* with the template and the Tractor job; *Publish log* has
    the staged script, the command and `dispatchGraph`'s output. Open the staged script: its
    `Placeholder_Output_Comfyui` Read is on the published frames. Then look at what Daiquiri's graph made of it:
-   the precomp, its daily, and whether the precomp's publish names the `render.ai` publish among its upstream
+   the precomp, its daily, and whether the precomp's publish names the farm's `render` publish among its upstream
    files.
 9. Dispatch template (decision 0317): set `publish.graph.dispatch_template.enabled: true` and restart, leaving its
    `dry_run: true`. It needs a show that has shots or assets and published templates, which `rnd` hasn't: add

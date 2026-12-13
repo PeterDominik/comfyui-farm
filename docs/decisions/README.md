@@ -196,3 +196,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0316](0316-opening-a-published-workfile-builds-the-jobs-ai-farm-node.md) | Opening a published workfile builds the job's AI Farm node | accepted |
 | [0317](0317-dispatch-template-a-published-template-dispatched-after-a-publish-as-batchquiri-does.md) | Dispatch template: a published template dispatched after a publish, as Batchquiri does | accepted |
 | [0318](0318-the-farm-asks-the-pipeline-which-templates-an-entity-has.md) | The farm asks the pipeline which templates an entity has | accepted |
+| [0319](0319-a-jobs-pictures-are-published-as-render-with-step-ai.md) | A job's pictures are published as render with step ai | accepted |

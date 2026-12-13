@@ -381,6 +381,9 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   parameter passed into a template. Pictures are to be published as `render` with step `ai`, which a Nuke
   placeholder loads; no loader lists `render.ai`. Not yet done on Rodeo's network: a real dispatch, and a job on
   Tractor whose template loads what the farm published.
+  Pictures as `render` is built (decision 0319): `publish.graph.flow` is `render` by default, `ai.main.<name>.main`
+  with the workfile that flow demands; `render.ai` stays a value of the key for a show whose stack and loaders
+  have it.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

@@ -2123,7 +2123,7 @@ const PUB_STATE = { queued: ["publish queued", "muted"], dispatching: ["dispatch
                     // the farm's own publish graph (decision 0311): its task is publishing, then what each output became
                     publishing: ["publishing…", "warn"], published: ["published", "ok"] };
 // A publish the farm's own graph makes (decision 0311). What it was asked to publish, or what each output became:
-// "render.ai ai.main.flux v3 (120 files)".
+// "render ai.main.flux.main v3 (120 files)".
 const byGraph = p => p?.road === "graph";
 const pubItem = x => `${x.type} ${x.name}${x.version != null ? ` v${x.version}` : ""}${x.files ? ` (${x.files} file${x.files === 1 ? "" : "s"})` : x.frames ? ` (${x.frames} frame${x.frames === 1 ? "" : "s"})` : ""}`;
 const pubItems = p => (p.published?.length ? p.published : p.asked || []);
