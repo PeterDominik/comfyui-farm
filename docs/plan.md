@@ -367,8 +367,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   finder, `comfyfarm/publish/template_finder.py`, run in the pipeline's shell as a placeholder's lookup is, lists
   an entity's published templates with the level each comes from, a template's options and the entity's frame
   range, as Batchquiri reads them. A template the entity doesn't have is refused before a publish is made, options
-  are checked against the template's own, and `start` and `step-N` are written as numbers. `GET
-  /api/v1/publish/dispatch-templates` is what the forms' menus will read.
+  are checked against the template's own where it has published them (Houdini templates do; a Nuke template's are
+  in its script, and go as asked), and `start` and `step-N` are written as numbers. `GET
+  /api/v1/publish/dispatch-templates` is what the forms' menus read. The calls it makes were run on a workstation
+  one by one; the finder itself has not run on Rodeo's network yet.
   A workstation's read of the two graphs, every dispatch a dry run (13 December,
   `docs/rodeo-publish-pipeline.md`), confirmed the command for a shot and an asset and changed three things: the
   options go as `--exposeParameters` (the Nuke graph has no `--contextOption`), each value between quotes; a tick

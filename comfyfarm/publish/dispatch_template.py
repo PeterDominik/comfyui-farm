@@ -35,7 +35,8 @@ GRAPHS = {"nuke": "Nuke", "houdini": "Houdini"}     # the graph an artist picks,
 JOB, NONE = "job", "none"       # the job's own frames; the flag left out (the graph's own default)
 WORDS = ("full", "fml")         # ranges the graphs work out themselves, from the entity's
 START = "start"                 # the entity's first frame; and step-3: its range, every third frame. Batchquiri
-#                                 writes both as numbers from the entity's range, and so does the farm (0318)
+#                                 writes both as numbers from the entity's range, and so does the farm (0318):
+#                                 `start` is no word of either graph's, and `step-3` none of the Houdini graph's
 OPTIONS_MAX, VALUE_MAX, DESCRIPTION_MAX = 64, 200, 500
 
 # A step, a variant: a name as a publish's tokens hold them.
@@ -166,35 +167,59 @@ def needs_range(rng: str | None) -> bool:
 
 
 def _same(value) -> str:
-    """A template's own value of an option as text, to tell whether the artist changed it."""
+    """A value of a template's options file as the text that is sent for it."""
     if isinstance(value, bool):
-        return "True" if value else "False"
+        return ON if value else OFF
     if isinstance(value, (int, float)):
         return repr(value)
     return str(value if value is not None else "").strip()
 
 
-_YES, _NO = ("true", "1", "on", "yes"), ("false", "0", "off", "no")
+def _unchanged(value: str, own) -> bool:
+    """Whether an option's value is the template's own: as text, or as the same number (32 and 32.0)."""
+    if value == _same(own):
+        return True
+    try:
+        return not isinstance(own, str) and own is not None and float(value) == float(own)
+    except (TypeError, ValueError):
+        return False
+
+
+_YES, _NO = ("true", "1", "1.0", "on", "yes"), ("false", "0", "0.0", "off", "no")
+HEADING = "heading"             # an item of an options file that is a label between options, with no value
 
 
 def against(asked: dict, found: dict, entity: str = "the entity") -> tuple[dict, list[str]]:
     """An ask checked against what the pipeline has published for the entity (template_lookup's answer, an ok one):
-    (the ask as it is dispatched, what to tell the artist). A range of start or step-3 is written as numbers from
-    the entity's own range, an option is given its value as the template's file holds values, and one that is the
-    template's own value is left out, as Batchquiri sends only what was changed. ValueError when the entity has no
-    such template, an option isn't one of the template's, or a menu's value isn't one of its items."""
+    (the ask as it is dispatched, what to tell the artist). The variant is spelled as it is published, a range of
+    start or step-3 is written as numbers from the entity's own range, an option is given its value as Batchquiri
+    sends it (a menu's value, a tick as 1.0 or 0.0), and one that is the template's own value is left out, as
+    Batchquiri sends only what was changed. A template that has published no options (a Nuke template keeps its
+    own in its script) has the ones asked sent as they are, with a note. ValueError when the entity has no such
+    template, an option isn't one of the template's, or a menu's value isn't one of its items."""
     app, graph, step, variant = GRAPHS[asked["graph"]], asked["graph"], asked["step"], asked["variant"]
     mine = [t for t in found.get("templates") or [] if t.get("graph") == graph]
-    if not any(t.get("step") == step and t.get("variant") == variant for t in mine):
-        if not mine:
-            raise ValueError(f"{entity} has no published {app} template to dispatch.")
-        have = ", ".join(f"{t.get('step')}/{t.get('variant')}" for t in mine[:20]) + (", ..." if len(mine) > 20 else "")
-        raise ValueError(f"There's no published {app} template {step}/{variant} for {entity}: it has {have}.")
     out, notes = dict(asked, options=dict(asked.get("options") or {})), list(found.get("notes") or [])
+    if not any(t.get("step") == step and t.get("variant") == variant for t in mine):
+        # A variant keeps its case in the pipeline (Main is not main): one that differs by case alone is the one
+        # that was meant, when there is only one.
+        near = [t for t in mine if str(t.get("step")).lower() == step.lower()
+                and str(t.get("variant")).lower() == variant.lower()]
+        if len(near) != 1:
+            if not mine:
+                raise ValueError(f"{entity} has no published {app} template to dispatch.")
+            have = ", ".join(f"{t.get('step')}/{t.get('variant')}" for t in mine[:20]) \
+                + (", ..." if len(mine) > 20 else "")
+            raise ValueError(f"There's no published {app} template {step}/{variant} for {entity}: it has {have}.")
+        notes.append(f"Dispatched as {near[0]['step']}/{near[0]['variant']}, as the template is published "
+                     f"({step}/{variant} was asked).")
+        step, variant = out["step"], out["variant"] = near[0]["step"], near[0]["variant"]
     listed = found.get("options")
     if out["options"] and listed is None and not found.get("unread"):
-        raise ValueError(f"The {app} template {step}/{variant} has no options of its own: leave them out.")
-    known = {o.get("name"): o for o in listed or [] if isinstance(o, dict)}
+        notes.append(f"The {app} template {step}/{variant} has published no options, so the farm can't check "
+                     f"these: they are sent as asked, and one the template doesn't have is passed over without a "
+                     f"word.")
+    known = {o.get("name"): o for o in listed or [] if isinstance(o, dict) and o.get("type") != HEADING}
     same = []
     for name, value in list(out["options"].items()) if listed is not None else []:
         option = known.get(name)
@@ -202,24 +227,23 @@ def against(asked: dict, found: dict, entity: str = "the entity") -> tuple[dict,
             names = ", ".join(n for n, o in known.items() if not o.get("hidden")) or "none"
             raise ValueError(f"The {app} template {step}/{variant} has no option {name}: its options are {names}.")
         items = [i for i in option.get("menu_items") or [] if isinstance(i, (list, tuple)) and len(i) >= 2]
+        own = option.get("value")
         if items:
-            # by its value, or by the label the menu shows for it
+            # by its value, or by the label the menu shows for it: the value is what is sent
             match = next((i for i in items if _same(i[1]) == value), None) \
                 or next((i for i in items if str(i[0]).strip() == value), None)
             if match is None:
                 raise ValueError(f"Option {name} of the {app} template {step}/{variant} is one of "
                                  f"{', '.join(str(i[0]) for i in items[:20])}, not {value!r:.60}.")
             value = _same(match[1])
-        elif option.get("type") == "checkbox" or isinstance(option.get("value"), bool):
+        elif option.get("type") == "checkbox" or isinstance(own, bool):
             if value.lower() not in _YES + _NO:
                 raise ValueError(f"Option {name} of the {app} template {step}/{variant} is a tick: true or false, "
                                  f"not {value!r:.60}.")
-            on = value.lower() in _YES
-            # as the template's file writes a tick: True and False, or 1 and 0
-            own = option.get("value")
-            value = ("1" if on else "0") if isinstance(own, int) and not isinstance(own, bool) else \
-                ("True" if on else "False")
-        if value == _same(option.get("value")):
+            # as Batchquiri's cell holds a tick, whatever the file writes its own as (0.0 and 1.0, mostly)
+            value = ON if value.lower() in _YES else OFF
+            own = bool(own) if isinstance(own, (bool, int, float)) else own
+        if _unchanged(value, own):
             same.append(name)
             del out["options"][name]
         else:

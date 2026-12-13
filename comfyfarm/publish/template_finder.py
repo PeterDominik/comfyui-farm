@@ -13,8 +13,10 @@ What it finds, as Batchquiri does:
   on the entity and on each of its parents (sequence, project, facility); of two with one name the nearest wins,
   and `level` says where it comes from.
 - A template's options are a publish of type `workfileContextOptions` with the same three tokens, the nearest too.
-  Its file is JSON: a list of {name, value, type, menu_items, hidden}; `type` is checkbox, int_menu, string_menu,
-  or anything else for a line of text.
+  Its file is JSON: a list of {name, label, value, type, menu_items, hidden}; `type` is checkbox (its value 0.0 or
+  1.0), int_menu or string_menu (menu_items: [label, value] pairs), heading (a label between options, no value),
+  or text, or missing, for a line of text. Houdini templates have one; a Nuke template keeps its exposed
+  parameters in its script, and has none (docs/rodeo-publish-pipeline.md, "The update_and_render graphs").
 - The entity's frame range (ShotGrid's, through the pipeline), which `start` and `step-3` are worked out from.
 
 Its last line is MARK and JSON: {"ok": true, "templates": [{graph, step, variant, level, name}], "range": {start,
@@ -37,7 +39,7 @@ MARK = "COMFYFARM_TEMPLATES"            # main()'s answer: the last line that st
 TEMPLATES = "workfileTemplate"          # the publish type of a template
 OPTIONS = "workfileContextOptions"      # and of its options
 LEVELS = ("shot", "sequence", "asset", "project", "facility")       # where a template comes from, nearest first
-FIELDS = ("name", "value", "type", "menu_items", "hidden")          # what an option holds
+FIELDS = ("name", "label", "value", "type", "menu_items", "hidden")     # what an option holds
 OPTIONS_MAX, TEXT_MAX = 200, 500
 
 
@@ -84,9 +86,6 @@ class Pipeline(object):
     def tokens(self, publish):
         """A publish's name as its parts: {step, applicationName, variant}."""
         return dict(publish.getTokenValues() or {})
-
-    def name(self, publish):
-        return "%s" % (publish.name,)
 
     def level(self, publish):
         """Where a publish lives, by its context's type: the leaf types first, as one may inherit from another."""
@@ -162,7 +161,8 @@ def templates(pipeline, context):
                 continue
             level = pipeline.level(publish)
             rank = LEVELS.index(level) if level in LEVELS else len(LEVELS)
-            name = pipeline.name(publish)
+            # A template's name is its three tokens, as the pipeline joins them: comp.nuke.Main
+            name = ".".join(_text(tokens[k], 64) for k in ("step", "applicationName", "variant"))
             if name not in nearest or rank < nearest[name][0]:
                 nearest[name] = (rank, {"graph": _text(tokens["applicationName"], 64),
                                         "step": _text(tokens["step"], 64), "variant": _text(tokens["variant"], 64),
@@ -191,8 +191,9 @@ def options(pipeline, context, template, read=None):
     for item in (data if isinstance(data, list) else [])[:OPTIONS_MAX]:
         if not isinstance(item, dict) or not item.get("name"):
             continue
-        one = {"name": _text(item["name"], 64), "value": _plain(item.get("value")),
-               "type": _text(item.get("type") or "", 32), "hidden": bool(item.get("hidden")), "menu_items": []}
+        one = {"name": _text(item["name"], 64), "label": _text(item.get("label") or item["name"], 200),
+               "value": _plain(item.get("value")), "type": _text(item.get("type") or "", 32),
+               "hidden": bool(item.get("hidden")), "menu_items": []}
         for entry in (item.get("menu_items") or [])[:OPTIONS_MAX]:
             # [label, value], as the pipeline's menus hold them; a bare value is its own label
             if isinstance(entry, (list, tuple)) and len(entry) >= 2:

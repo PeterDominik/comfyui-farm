@@ -135,15 +135,22 @@ def write_pipeline(tmp: Path) -> tuple[Path, Path]:
         (tmp / "pipeline" / name).write_text(textwrap.dedent(text), encoding="utf-8")
     options = tmp / "options" / "comp.nuke.aiReview.json"
     options.parent.mkdir(parents=True, exist_ok=True)
+    # An options file as the pipeline writes one (docs/rodeo-publish-pipeline.md): a tick's value is 0.0 or 1.0,
+    # a text's may be a number, a heading is a label with no value, and an item may have no type at all.
+    more = {"comment": "", "order": 1, "menu_source": "", "autovalues": False, "minimum": 0.0, "maximum": 10.0}
     options.write_text(json.dumps([
-        {"name": "burnin", "value": True, "type": "checkbox", "menu_items": [], "hidden": False},
-        {"name": "slate", "value": 0, "type": "checkbox", "menu_items": [], "hidden": False},
-        {"name": "look", "value": "neutral", "type": "string_menu", "hidden": False,
-         "menu_items": [["Neutral", "neutral"], ["Warm night", "warm"]]},
-        {"name": "aov", "value": 2, "type": "int_menu", "menu_items": [["Beauty", 1], ["Alpha", 2]], "hidden": False},
-        {"name": "exposure", "value": 0.0, "type": "float", "menu_items": [], "hidden": False},
-        {"name": "note", "value": "", "type": "string", "menu_items": [], "hidden": False},
-        {"name": "internal", "value": "x", "type": "string", "menu_items": [], "hidden": True}]), encoding="utf-8")
+        {"name": "shotcode", "order": 0, "value": "abc"},
+        dict(more, name="burnin", label="Burn in", value=1.0, type="checkbox", menu_items=[], hidden=False),
+        dict(more, name="slate", label="slate", value=0.0, type="checkbox", menu_items=[], hidden=False),
+        dict(more, name="look", label="Look", value="neutral", type="string_menu", hidden=False,
+             menu_items=[["Neutral", "neutral"], ["Warm night", "warm"]]),
+        dict(more, name="aov", label="aov", value=2, type="int_menu", menu_items=[["Beauty", 1], ["Alpha", 2]],
+             hidden=False),
+        dict(more, name="Render", label="Render", type="heading", menu_items=[], hidden=False),
+        dict(more, name="exposure", label="exposure", value=0.0, type="text", menu_items=[], hidden=False),
+        dict(more, name="note", label="note", value="", type="text", menu_items=[], hidden=False),
+        dict(more, name="internal", label="internal", value="x", type="text", menu_items=[], hidden=True)]),
+        encoding="utf-8")
     data = tmp / "pipeline.json"
     data.write_text(json.dumps({
         "publishes": {
@@ -224,11 +231,15 @@ class TheFindersCommand(Tmp):
         code, got, output = self.tool(dict(SHOT, template=REVIEW))
         self.assertEqual((code, got["ok"]), (0, True), output)
         self.assertEqual([(o["name"], o["value"], o["type"], o["hidden"]) for o in got["options"]], [
-            ("burnin", True, "checkbox", False), ("slate", 0, "checkbox", False),
+            ("shotcode", "abc", "", False), ("burnin", 1.0, "checkbox", False), ("slate", 0.0, "checkbox", False),
             ("look", "neutral", "string_menu", False), ("aov", 2, "int_menu", False),
-            ("exposure", 0.0, "float", False), ("note", "", "string", False), ("internal", "x", "string", True)])
-        self.assertEqual(got["options"][2]["menu_items"], [["Neutral", "neutral"], ["Warm night", "warm"]])
-        self.assertEqual(got["options"][3]["menu_items"], [["Beauty", 1], ["Alpha", 2]])
+            ("Render", None, "heading", False), ("exposure", 0.0, "text", False), ("note", "", "text", False),
+            ("internal", "x", "text", True)])
+        self.assertEqual(got["options"][3]["menu_items"], [["Neutral", "neutral"], ["Warm night", "warm"]])
+        # the label a form shows, the name when the file has none; and only what the farm reads of an item
+        self.assertEqual([o["label"] for o in got["options"][:4]], ["shotcode", "Burn in", "slate", "Look"])
+        self.assertEqual(sorted(got["options"][1]), sorted(TF.FIELDS))
+        self.assertEqual(got["options"][4]["menu_items"], [["Beauty", 1], ["Alpha", 2]])
         # a template with none, and one whose file can't be read: said, and the templates are still listed
         code, got, _ = self.tool(dict(SHOT, template={"graph": "nuke", "step": "comp", "variant": "main"}))
         self.assertEqual((got["options"], got["unread"], got["notes"]), (None, False, []))
@@ -335,7 +346,7 @@ class TheManagersLookup(Tmp):
         lookup.find(SHOT, refresh=True)
         self.assertEqual(len(self.runs), 2)
         named = lookup.find(SHOT, DT.ask(REVIEW))               # with a template: its options too, asked once more
-        self.assertEqual((len(named["options"]), len(self.runs)), (7, 3))
+        self.assertEqual((len(named["options"]), len(self.runs)), (9, 3))
         self.assertEqual(json.loads(shlex.split(self.runs[2][-1])[2])["template"], REVIEW)
         lookup = self.lookup(cache_seconds=0)
         lookup.find(SHOT)
@@ -400,6 +411,10 @@ class AnAskAgainstThePipeline(Tmp):
     def test_a_template_the_entity_has(self):
         asked = DT.ask(dict(COMP, variant="main"))
         self.assertEqual(DT.against(asked, self.found(asked), "305046_0010"), (asked, []))
+        # a variant keeps its case in the pipeline: the one that differs by case alone is dispatched as published
+        out, notes = DT.against(DT.ask(dict(COMP, variant="AIreview")), self.found(), "305046_0010")
+        self.assertEqual((out["variant"], notes), ("aiReview", [
+            "Dispatched as comp/aiReview, as the template is published (comp/AIreview was asked)."]))
         for bad, why in ((dict(COMP, variant="nosuch"), "There's no published Nuke template comp/nosuch for "
                                                          "305046_0010: it has comp/aiReview, comp/main."),
                          (dict(COMP, step="lig"), "There's no published Nuke template lig/main for 305046_0010"),
@@ -416,17 +431,20 @@ class AnAskAgainstThePipeline(Tmp):
         ask = dict(REVIEW, options={"burnin": False, "slate": True, "look": "Warm night", "aov": 1,
                                     "exposure": 0.5, "note": "second look"})
         out, notes = DT.against(DT.ask(ask), self.found(ask), "305046_0010")
-        # a tick as the template's file writes it, a menu by its value whichever was given
-        self.assertEqual(out["options"], {"burnin": "False", "slate": "1", "look": "warm", "aov": "1",
+        # a tick as Batchquiri's cell holds one, a menu by its value whichever was given
+        self.assertEqual(out["options"], {"burnin": "0.0", "slate": "1.0", "look": "warm", "aov": "1",
                                           "exposure": "0.5", "note": "second look"})
         self.assertEqual(notes, [])
+        self.assertEqual(DT.flags(out, None)[1]["options"],
+                         'aov:"1",burnin:"0.0",exposure:"0.5",look:"warm",note:"second look",slate:"1.0"')
         same = dict(REVIEW, options={"burnin": True, "slate": "off", "look": "neutral", "aov": "Alpha",
-                                     "exposure": 0.0, "note": "", "internal": "x"})
+                                     "exposure": 0, "note": "", "internal": "x", "shotcode": "abc"})
         out, notes = DT.against(DT.ask(same), self.found(same), "305046_0010")
         self.assertEqual((out["options"], notes), ({}, [
-            "Left out, as the template's own values: aov, burnin, exposure, internal, look, note, slate."]))
-        for options, why in (({"nosuch": 1}, "has no option nosuch: its options are burnin, slate, look, aov, "
-                                             "exposure, note."),
+            "Left out, as the template's own values: aov, burnin, exposure, internal, look, note, shotcode, slate."]))
+        for options, why in (({"nosuch": 1}, "has no option nosuch: its options are shotcode, burnin, slate, look, "
+                                             "aov, exposure, note."),
+                             ({"Render": 1}, "has no option Render"),             # a heading is no option
                              ({"look": "cold"}, "Option look of the Nuke template comp/aiReview is one of Neutral, "
                                                 "Warm night, not 'cold'."),
                              ({"aov": 3}, "is one of Beauty, Alpha, not '3'"),
@@ -435,13 +453,17 @@ class AnAskAgainstThePipeline(Tmp):
                 DT.against(DT.ask(dict(REVIEW, options=options)), self.found(REVIEW), "305046_0010")
             self.assertIn(why, str(e.exception))
 
-    def test_a_template_with_no_options_takes_none_and_one_unread_takes_them_as_asked(self):
+    def test_a_template_with_no_options_published_or_unread_takes_them_as_asked_and_says_so(self):
+        """A Nuke template keeps its exposed parameters in its script: the pipeline has no list to check against."""
         ask = dict(COMP, options={"burnin": True})
-        with self.assertRaises(ValueError) as e:
-            DT.against(DT.ask(ask), self.found(ask), "305046_0010")
-        self.assertEqual(str(e.exception), "The Nuke template comp/main has no options of its own: leave them out.")
+        out, notes = DT.against(DT.ask(ask), self.found(ask), "305046_0010")
+        self.assertEqual(out["options"], {"burnin": "1.0"})
+        self.assertEqual(notes, ["The Nuke template comp/main has published no options, so the farm can't check "
+                                 "these: they are sent as asked, and one the template doesn't have is passed over "
+                                 "without a word."])
+        self.assertEqual(DT.against(DT.ask(COMP), self.found(COMP), "305046_0010")[1], [])      # none asked
         ask = dict(CFX, options={"substeps": 4})
-        out, notes = DT.against(DT.ask(ask, pictures=False), self.found(ask), "305046_0010")
+        out, notes = DT.against(DT.ask(ask), self.found(ask), "305046_0010")
         self.assertEqual(out["options"], {"substeps": "4"})
         self.assertIn("The options of cfx/clothSim couldn't be read", notes[0])
 
@@ -484,8 +506,8 @@ class APublishThatAsksForATemplate(Pipeline, DispatchBase):
         done = self.published(rec)
         self.assertEqual(done["dispatch_template"]["state"], "dispatched")
         call = self.calls_made()[1]
-        self.assertEqual(call[call.index("--owner") + 2:], ["--frameRange", "1001-1040x5", "--contextOption",
-                                                            "look:warm"])
+        self.assertEqual(call[call.index("--owner") + 2:], ["--frameRange", "1001-1040x5", "--exposeParameters",
+                                                            'look:"warm"'])
         self.assertEqual(done["dispatch_template"]["notes"], ["Left out, as the template's own value: burnin."])
         self.assertEqual(len(self.runs), 1)                     # the pipeline was asked once
 
@@ -494,8 +516,7 @@ class APublishThatAsksForATemplate(Pipeline, DispatchBase):
         for bad, why in ((dict(COMP, variant="nosuch"), "Dispatch template: There's no published Nuke template "
                                                          "comp/nosuch for 305046_0010: it has comp/aiReview, "
                                                          "comp/main."),
-                         (dict(REVIEW, options={"nosuch": 1}), "has no option nosuch"),
-                         (dict(COMP, options={"burnin": True}), "has no options of its own")):
+                         (dict(REVIEW, options={"nosuch": 1}), "has no option nosuch")):
             with self.assertRaises(ParamError) as e:
                 self.publish(job, dispatch_template=bad)
             self.assertIn(why, str(e.exception))
@@ -560,7 +581,7 @@ class APublishThatAsksForATemplate(Pipeline, DispatchBase):
         self.assertEqual(len(got["templates"]), 5)
         named = self.pub.dispatch_templates("bri3", "305046_0010", named={"graph": "nuke", "step": "comp",
                                                                           "variant": "aiReview"})
-        self.assertEqual([o["name"] for o in named["options"]][:3], ["burnin", "slate", "look"])
+        self.assertEqual([o["name"] for o in named["options"]][:3], ["shotcode", "burnin", "slate"])
         asset = self.pub.dispatch_templates("bri3", "prpCoat", kind="asset")
         self.assertEqual((asset["entity"], len(asset["templates"])),
                          ({"project": "bri3", "kind": "asset", "asset": "prpCoat"}, 5))
@@ -608,7 +629,7 @@ class Endpoint(Pipeline, Base):
         self.assertNotIn("output", got)
         named = client.get(path, params={"show": "bri3", "shot": "305046_0010", "graph": "nuke", "step": "comp",
                                          "variant": "aiReview"}).json()
-        self.assertEqual(len(named["options"]), 7)
+        self.assertEqual(len(named["options"]), 9)
         self.assertEqual(client.get(path, params={"show": "bri3"}).status_code, 422)            # no entity
         refused = client.get(path, params={"show": "bri3", "shot": "305046_0010", "graph": "maya", "step": "x"})
         self.assertEqual(refused.status_code, 400, refused.text)

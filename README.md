@@ -2787,10 +2787,13 @@ Batchquiri does. The forms' own controls for what follows a publish are a later 
   and facility (the nearest of a name wins), a template's own options, and the entity's frame range. It runs its
   finder (`comfyfarm/publish/template_finder.py`) in the pipeline's rez environment, in a clean login shell, as a
   placeholder's lookup is run, and keeps the answer for `cache_seconds`. With it on, a publish that asks for a
-  template the entity doesn't have is refused before anything is published, naming the ones it has; an option must
-  be one of the template's own (a menu's by its value or its label, a tick as true or false), and one left at the
-  template's own value isn't sent; and a frame range may be `start` or `step-3` (any `step-N`), written as numbers
-  from the entity's own range, as Batchquiri writes them. A lookup that breaks doesn't stop a publish: the
+  template the entity doesn't have is refused before anything is published, naming the ones it has (a variant is
+  spelled as it is published: `Main` for `main`, with a note); where the template has published its options, as
+  Houdini templates do, an option must be one of them (a menu's by its value or its label, a tick as true or
+  false), and one left at the template's own value isn't sent; a Nuke template keeps its exposed parameters in its
+  script, so its options are sent as asked, with a note that the farm couldn't check them; and a frame range may
+  be `start` or `step-3` (any `step-N`), written as numbers from the entity's own range, as Batchquiri writes
+  them, since the graphs don't know those words. A lookup that breaks doesn't stop a publish: the
   template is dispatched as asked and its record says it couldn't be checked. With it off, a step and a variant
   are taken as typed, and one with no template fails on Tractor, in the graph's words. `GET
   /api/v1/publish/dispatch-templates?show=&shot=` lists them, for the forms' menus.
@@ -2898,7 +2901,7 @@ To turn it on, on Rodeo's network:
     curl 'http://<manager>:9090/api/v1/publish/dispatch-templates?show=<show>&shot=<shot>&graph=nuke&step=<step>&variant=<variant>'
     ```
 
-    A first answer takes a few seconds (`seconds` says how many), the next is `cached`. `{"ok": false, "why"}`
+    A first answer takes about 12 seconds (`seconds` says how many), the next is `cached`. `{"ok": false, "why"}`
     with a `broken` lookup has the finder's output in the manager's log: that is the place to look if a call to
     the pipeline needs changing. Then ask for a template that doesn't exist with a publish: it is refused, naming
     the ones the shot has. And `"frame_range": "step-3"` goes to Tractor as numbers.
