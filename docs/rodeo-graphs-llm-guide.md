@@ -514,8 +514,11 @@ dispatches a row (Dispatch template, decision 0317): `update_and_render_nuke` or
 `--step`, `--variant`, `--description`, `--jobApp` and no `--workfile`, so the graph itself finds the
 `workfileTemplate` publish of that step, application and variant on the entity or its parents and builds the
 scene from it, and the template's placeholders find the entity's latest publishes. The template's options go as
-`--contextOption name:value,name:value`, and only the ones that were changed. What may be asked is in
-`comfyfarm/publish/dispatch_template.py`.
+`--exposeParameters name:"value",name:"value"`, and only the ones that were changed; a tick of the graph that is
+off is never named, because dispatchGraph switches a boolean on by its name whatever follows it; and a dispatch
+that names no job (a dry run's `jobTitle:`, a real one's `#ID:`) found no entity, whatever its exit code. How the
+two graphs read their parameters is in `docs/rodeo-publish-pipeline.md`, "The update_and_render graphs"; what may
+be asked is in `comfyfarm/publish/dispatch_template.py`.
 
 Every call to the pipeline is in the script's class `Pipeline`, as `docs/rodeo-publish-pipeline.md` describes that
 API: a change in it is a change there, and `tests/test_publish_graph.py` holds the stand-in the script is tested

@@ -494,7 +494,8 @@ class PublishDispatchTemplateConfig(BaseModel):
     enabled here."""
     enabled: bool = False
     # true: every dispatch is a dispatchGraph --dry-run. Daiquiri reads the command and sends nothing to Tractor,
-    # and the record shows the command and what dispatchGraph said of it. A show's first ones, until this is false.
+    # and the record shows the command and what dispatchGraph said of it: the job's title when it found the entity,
+    # and a dry run that names none is failed, saying so. A show's first ones, until this is false.
     dry_run: bool = True
     # The pipeline's graph for each kind of template an artist may pick, by name.
     graphs: dict[str, str] = Field(default_factory=lambda: {"nuke": "update_and_render_nuke",
@@ -503,13 +504,16 @@ class PublishDispatchTemplateConfig(BaseModel):
     # {description} {user} {job} {publish}, each shell-quoted. Run in publish.graph.shell. An asset gets
     # publish.asset_flag added, and a sequence publish.sequence_flag in place of --entities, as a publish through a
     # Nuke template does. After it come the flags of what the artist set, and only those: --frameRange, the
-    # template's options, --latest_workfile, --disable_daily, --chunkSize, --renderNode.
+    # template's options, --latest_workfile, --disable_daily, --chunkSize, --renderNode. --step is always there:
+    # with --entities and none, dispatchGraph takes `global`. --entities takes every word up to the next flag, so a
+    # flag follows it.
     command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_LAUNCHER}/rdo_rez_launcher.bash -a graph "
                     f"-c dispatchGraph {{graph}} --step {{step}} --variant {{variant}} --description {{description}} "
                     f"--jobApp {{app}} --entities {{shot}} --owner {{user}}")
-    # The flag the template's options go with, as name:value,name:value. Batchquiri sends --contextOption to both
-    # graphs; the Houdini graph calls it an older name of --exposeParameters.
-    options_flag: str = "--contextOption"
+    # The flag the template's options go with, as name:"value",name:"value". Both graphs have --exposeParameters;
+    # --contextOption, which Batchquiri sends, is the Houdini graph's older name for it, and the Nuke graph has
+    # none (it would drop the options without a word).
+    options_flag: str = "--exposeParameters"
     timeout: float = 300.0              # seconds dispatchGraph may take
     # Which templates an entity has, asked of the pipeline: the forms' menus and the check before a publish.
     find: PublishTemplateFindConfig = Field(default_factory=PublishTemplateFindConfig)

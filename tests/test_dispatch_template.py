@@ -42,7 +42,8 @@ class WhatMayBeAsked(unittest.TestCase):
                        "options": {"burnin": True, "exposure": 0.5, "look": " warm night ", "passes": 3},
                        "description": "  first   pass ", "latest_workfile": True, "disable_daily": True,
                        "chunk_size": 5})
-        self.assertEqual(full["options"], {"burnin": "True", "exposure": "0.5", "look": "warm night", "passes": "3"})
+        # a tick as Batchquiri's cell holds one
+        self.assertEqual(full["options"], {"burnin": "1.0", "exposure": "0.5", "look": "warm night", "passes": "3"})
         self.assertEqual((full["frame_range"], full["description"]), ("1001-1010x3", "first pass"))
         self.assertEqual(DT.ask(full), full)
 
@@ -57,6 +58,7 @@ class WhatMayBeAsked(unittest.TestCase):
                 (dict(COMP, command="dispatchGraph x"), "has no 'command'"),
                 (dict(COMP, options=["burnin"]), "options are the template's own, by name"),
                 (dict(COMP, options={"bad name": 1}), "isn't an option's name"),
+                (dict(COMP, options={"res.mult": 1}), "isn't an option's name"),      # the list's names are \\w+
                 (dict(COMP, options={"look": ["a"]}), "is a tick, a number or a line of text"),
                 (dict(COMP, options={"look": "x" * 201}), "value is too long"),
                 (dict(COMP, options={"n": float("nan")}), "isn't a number"),
@@ -79,45 +81,66 @@ class WhatMayBeAsked(unittest.TestCase):
             self.assertTrue(str(e.exception).startswith("Dispatch template"), e.exception)
 
     def test_an_options_value_is_one_the_list_can_carry(self):
-        """name:value,name:value is one argument: a value can't hold what ends a value or a name."""
-        for value in ("a,b", "a:b", 'say "hi"', "it's", "a`b`", "a\\b", "two\nlines", "tab\there"):
+        """name:"value",name:"value" is one argument, split at each `name:`: a value can't hold a colon, nor what
+        ends its quotes. A comma and an apostrophe it can, between the quotes."""
+        for value in ("a:b", "12:30", 'say "hi"', "a\\b", "two\nlines", "tab\there"):
             with self.assertRaises(ValueError, msg=value) as e:
                 DT.ask(dict(COMP, options={"look": value}))
-            self.assertIn("which the graph's list of options (name:value,name:value) can't carry", str(e.exception))
-        kept = DT.ask(dict(COMP, options={"look": "warm night $HOME; ls", "empty": ""}))["options"]
-        self.assertEqual(kept, {"empty": "", "look": "warm night $HOME; ls"})    # quoted when it is sent
+            self.assertIn('which the graph\'s list of options (name:"value",name:"value") can\'t carry',
+                          str(e.exception))
+        kept = DT.ask(dict(COMP, options={"look": "warm night $HOME; ls", "empty": "", "aovs": "beauty,diffuse",
+                                          "note": "it's `fine`"}))["options"]
+        self.assertEqual(kept, {"aovs": "beauty,diffuse", "empty": "", "look": "warm night $HOME; ls",
+                                "note": "it's `fine`"})                         # quoted when it is sent
 
     def test_the_frame_range(self):
-        pictures = (1001, 1005)
-        for asked, frames, sent in ((None, pictures, "1001-1005"), (None, None, None), ("job", pictures, "1001-1005"),
-                                    ("JOB", (7, 7), "7"), ("none", pictures, None), ("", pictures, "1001-1005"),
-                                    ("full", pictures, "full"), ("fml", None, "fml"), ("1001", None, "1001"),
-                                    (" 1001-1100 ", pictures, "1001-1100"), ("0990-1010x02", None, "990-1010x2")):
-            self.assertEqual(DT.frame_range(DT.ask(dict(COMP, frame_range=asked), pictures=bool(frames)), frames),
-                             sent, asked)
-        with self.assertRaises(ValueError) as e:        # the job's own frames, of a publish with no pictures
-            DT.ask(dict(CFX, frame_range="job"), pictures=False)
-        self.assertIn("this publish has none", str(e.exception))
+        frames = (1001, 1005)
+        for asked, have, sent in ((None, frames, "1001-1005"), (None, None, None), ("job", frames, "1001-1005"),
+                                  ("JOB", (7, 7), "7"), ("none", frames, None), ("", frames, "1001-1005"),
+                                  ("full", frames, "full"), ("fml", None, "fml"), ("1001", None, "1001"),
+                                  (" 1001-1100 ", frames, "1001-1100"), ("0990-1010x02", None, "990-1010x2")):
+            self.assertEqual(DT.frame_range(DT.ask(dict(COMP, frame_range=asked)), have), sent, asked)
+        with self.assertRaises(ValueError) as e:        # the job's own frames, of a job that wrote none
+            DT.frame_range(DT.ask(dict(CFX, frame_range="job")), None)
+        self.assertIn("this job wrote none", str(e.exception))
+
+    def test_the_jobs_own_frames(self):
+        """What a range that isn't said starts on, for pictures and for geometry alike."""
+        pictures = {"output": "frames", "kind": "frames", "first": 1001, "last": 1005}
+        mesh = {"output": "mesh", "kind": "file", "metadata": {"aiFarmOutput": {"output": "mesh"}}}
+        cache = {"output": "cache", "kind": "file", "metadata": {"aiFarmOutput": {"first": 1001, "last": 1024}}}
+        camera = {"output": "camera", "kind": "file", "metadata": {"aiFarmOutput": {"first": 995, "last": 1010}}}
+        wrote = {"frame_pattern_posix": "/x/a.%04d.png", "first": 1001, "last": 1005}
+        self.assertEqual(DT.span([pictures, cache]), (1001, 1005))          # the pictures', whatever else there is
+        self.assertEqual(DT.span([mesh], wrote), (1001, 1005))              # and when they were left out of the publish
+        self.assertEqual(DT.span([mesh, cache, camera]), (995, 1024))       # geometry alone: the frames it holds
+        self.assertEqual(DT.span([mesh, cache], {"geometry": {}}), (1001, 1024))
+        for none in ([mesh], [], None):                                     # one mesh has no range
+            self.assertIsNone(DT.span(none))
+        self.assertEqual(DT.span([{"kind": "frames", "first": 7, "last": None}]), (7, 7))
 
     def test_only_what_was_set_becomes_a_flag(self):
-        self.assertEqual(DT.flags(DT.ask(CFX, pictures=False), None), ("", {}))
+        self.assertEqual(DT.flags(DT.ask(CFX), None), ("", {}))
         text, values = DT.flags(DT.ask(dict(COMP, options={"look": "warm night", "burnin": False}, chunk_size=5,
                                             latest_workfile=True, disable_daily=True)), (1001, 1005))
+        # a tick of the graph that is off is never named: dispatchGraph switches one on by its name alone
         self.assertEqual(text, " --frameRange {frame_range} {options_flag} {options} --latest_workfile True "
                                "--disable_daily True --chunkSize {chunk_size}")
-        self.assertEqual(values, {"frame_range": "1001-1005", "options_flag": "--contextOption",
-                                  "options": "burnin:False,look:warm night", "chunk_size": 5})
+        self.assertEqual(values, {"frame_range": "1001-1005", "options_flag": "--exposeParameters",
+                                  "options": 'burnin:"0.0",look:"warm night"', "chunk_size": 5})
         text, values = DT.flags(DT.ask(dict(CFX, render_node="/out/karma1", frame_range="none")), (1001, 1005),
-                                "--exposeParameters")
+                                "--contextOption")
         self.assertEqual((text, values), (" --renderNode {render_node}", {"render_node": "/out/karma1"}))
+        self.assertNotIn("False", DT.flags(DT.ask(dict(COMP, latest_workfile=False, disable_daily=False)), None)[0])
         # dispatch.command quotes each value, so the options are one argument whatever they hold
         argv = D.command(["sh", "-c"], "x" + DT.flags(DT.ask(dict(COMP, options={"look": "a b; ls"})), None)[0],
                          DT.flags(DT.ask(dict(COMP, options={"look": "a b; ls"})), None)[1])
-        self.assertEqual(argv[-1], "x --contextOption 'look:a b; ls'")
+        self.assertEqual(argv[-1], "x --exposeParameters 'look:\"a b; ls\"'")
 
     def test_the_farm_ships_it_switched_off_and_as_a_dry_run(self):
         dc = Config.model_validate({"workers": []}).publish.graph.dispatch_template
-        self.assertEqual((dc.enabled, dc.dry_run, dc.options_flag), (False, True, "--contextOption"))
+        # --exposeParameters: both graphs have it, and the Nuke graph has no --contextOption
+        self.assertEqual((dc.enabled, dc.dry_run, dc.options_flag), (False, True, "--exposeParameters"))
         self.assertEqual(dc.graphs, {"nuke": "update_and_render_nuke", "houdini": "update_and_render_houdini"})
         for part in ("dispatchGraph {graph} --step {step} --variant {variant} --description {description}",
                      "--jobApp {app} --entities {shot} --owner {user}"):
@@ -192,21 +215,21 @@ class TheDispatch(DispatchBase):
         # each value is one argument, as it was typed: the shell runs none of it
         self.assertTrue(self.flag(call, "--description").startswith("slap comp; $(reboot) `id` 'quoted' (AI Farm "))
         self.assertEqual(call[call.index("--owner") + 2:], [
-            "--frameRange", "1001-1100x5", "--contextOption", "burnin:True,exposure:0.5,look:warm night",
+            "--frameRange", "1001-1100x5", "--exposeParameters", 'burnin:"1.0",exposure:"0.5",look:"warm night"',
             "--latest_workfile", "True", "--disable_daily", "True", "--chunkSize", "10"])
         sent = done["dispatch_template"]
         self.assertEqual((sent["state"], sent["asked"]["options"]["look"], sent["frame_range"]),
                          ("dispatched", "warm night", "1001-1100x5"))
         self.assertTrue(sent["description"].startswith("slap comp;"))
-        # the flag the options go with is the config's: the Houdini graph's newer name for it
-        self.dc.options_flag = "--exposeParameters"
+        # the flag the options go with is the config's: Batchquiri's, the Houdini graph's older name for it
+        self.dc.options_flag = "--contextOption"
         self.published(self.publish(dispatch_template=dict(COMP, options={"burnin": False}, frame_range="none")))
         call = self.calls_made()[-1]
-        self.assertEqual(call[call.index("--owner") + 2:], ["--exposeParameters", "burnin:False"])
+        self.assertEqual(call[call.index("--owner") + 2:], ["--contextOption", 'burnin:"0.0"'])
 
     def test_what_is_wrong_with_an_ask_is_said_before_anything_is_published(self):
         for bad, why in ((dict(COMP, step=""), "pick the step of the template"),
-                         (dict(COMP, options={"look": "a,b"}), "can't carry"),
+                         (dict(COMP, options={"look": "a:b"}), "can't carry"),
                          ({"graph": "nuke", "step": "comp", "workfile": "/tmp/evil.nk"}, "has no 'workfile'"),
                          ("comp", "takes the graph")):
             with self.assertRaises(ParamError, msg=bad) as e:
@@ -221,7 +244,8 @@ class TheDispatch(DispatchBase):
         self.assertEqual((len(self.calls_made()), self.store.publishes(self.done_job()["id"])), (0, []))
 
     def test_a_houdini_template_after_a_geometry_publish(self):
-        """Geometry has no pictures: no frame range is sent unless one is given, and the graph takes its own."""
+        """Geometry starts on the job's own frames too: the ones its files hold. One mesh has none, and then no
+        frame range is sent unless one is given, and the graph takes its own."""
         done = self.published(self.publish(self.geo_job(), dispatch_template=dict(CFX, render_node="/out/karma1")))
         sent = done["dispatch_template"]
         self.assertEqual((sent["state"], sent["frame_range"]), ("dispatched", None), sent)
@@ -231,12 +255,23 @@ class TheDispatch(DispatchBase):
             "--renderNode", "/out/karma1"])
         with self.assertRaises(ParamError) as e:
             self.publish(self.geo_job(), dispatch_template=dict(CFX, frame_range="job"))
-        self.assertIn("this publish has none", str(e.exception))
+        self.assertIn("Dispatch template: A frame range of job is the job's own frames, and this job wrote none",
+                      str(e.exception))
         done = self.published(self.publish(self.geo_job(), dispatch_template=dict(CFX, frame_range="fml")))
         self.assertEqual(self.flag(self.calls_made()[-1], "--frameRange"), "fml")
-        # pictures and geometry in one publish: the job's own frames
+        # a cache holds frames: they are the job's
+        moving = self.geo_job(cache={"first": 1001, "last": 1024})
+        done = self.published(self.publish(moving, dispatch_template=CFX))
+        self.assertEqual((self.flag(self.calls_made()[-1], "--frameRange"), done["dispatch_template"]["frame_range"]),
+                         ("1001-1024", "1001-1024"))
+        # pictures and geometry in one publish: the pictures' frames
         both = self.geo_job("da3_shot_camera", names=("camera", "mesh"), frames=True)
         self.published(self.publish(both, dispatch_template=CFX))
+        self.assertEqual(self.flag(self.calls_made()[-1], "--frameRange"), "1001-1005")
+        # and they are the job's when the pictures were left out of the publish
+        both = self.geo_job("da3_shot_camera", names=("camera", "mesh"), frames=True)
+        left = self.published(self.publish(both, dispatch_template=CFX, outputs={"frames": False}))
+        self.assertEqual([o["output"] for o in left["work"]["outputs"]], ["camera", "mesh"])
         self.assertEqual(self.flag(self.calls_made()[-1], "--frameRange"), "1001-1005")
 
     def test_an_asset_and_a_sequence_are_told_as_a_template_publish_tells_them(self):
@@ -288,11 +323,24 @@ class TheDispatch(DispatchBase):
         done = self.published(self.publish(dispatch_template=COMP))
         sent = done["dispatch_template"]
         self.assertEqual((sent["state"], sent.get("tractor_id"), sent["error"]), ("dry_run", None, None))
+        self.assertIn("305046_0010", sent["title"])             # what dispatchGraph named: it found the shot
         self.assertEqual(self.calls_made()[1][-1], "--dry-run")
         self.assertTrue(sent["command"].endswith("--frameRange 1001-1005 --dry-run"))
         # a dry run isn't one that was dispatched: asked again, nothing is kept as sent before it
         self.pub.ask_dispatch(done["id"], "jdoe", COMP)
         self.assertEqual(self.store.publish(done["id"])["dispatch_template"]["sent"], [])
+
+    def test_a_dry_run_that_names_no_job_found_nothing(self):
+        """dispatchGraph ends without an error when no entity has the name, an asset told as a shot too: the dry
+        run would have read well and the real dispatch sent nothing."""
+        self.dc.dry_run = True
+        self.dc.command += " --note nothing-please"
+        done = self.published(self.publish(dispatch_template=COMP))
+        sent = done["dispatch_template"]
+        self.assertEqual((done["state"], sent["state"]), ("published", "failed"), sent)
+        self.assertIn("The dry run dispatched nothing: dispatchGraph ended without an error, but its output names "
+                      "no job. It does that when it finds nothing called 305046_0010 in bri3.", sent["error"])
+        self.assertIn("parameterArgs", sent["output"])
 
     def test_a_dry_run_of_the_publish_dispatches_none(self):
         rec = self.publish(dispatch_template=COMP, dry_run=True)
@@ -340,7 +388,7 @@ class TheDispatch(DispatchBase):
         self.assertEqual((rec["state"], rec["dispatch_template"]),
                          ("dispatched", {"state": "asked", "asked": DT.ask(ask), "user": "ann"}), rec.get("error"))
         done = self.published(rec)
-        self.assertEqual(self.flag(self.calls_made()[-1], "--contextOption"), "burnin:True")
+        self.assertEqual(self.flag(self.calls_made()[-1], "--exposeParameters"), 'burnin:"1.0"')
         self.assertEqual(done["dispatch_template"]["user"], "ann")
 
     def test_a_restart_closes_one_it_interrupted(self):
@@ -404,7 +452,7 @@ class OverTheApi(Base):
         client.post(work, json={"stage": "publishing"})
         client.post(work, json={"ok": True, "published": [
             {"output": "frames", "type": "render.ai", "name": "ai.main.alpha", "version": 1, "files": 5}]})
-        refused = client.post(path, json=dict(COMP, options={"look": "a,b"}))
+        refused = client.post(path, json=dict(COMP, options={"look": "a:b"}))
         self.assertEqual(refused.status_code, 400, refused.text)
         self.assertIn("can't carry", refused.text)
         asked = client.post(path, json=dict(COMP, variant="aiReview", options={"burnin": True}, user="asmith"))
@@ -414,7 +462,7 @@ class OverTheApi(Base):
         self.pub._pool.shutdown(wait=True)                      # the dispatch, in its worker thread
         sent = client.get(f"/api/v1/jobs/{job['id']}/publishes").json()["publishes"][0]["dispatch_template"]
         self.assertEqual((sent["state"], sent["asked"]["variant"]), ("dry_run", "aiReview"), sent)
-        self.assertIn("--contextOption burnin:True --dry-run", sent["command"])
+        self.assertIn("""--exposeParameters 'burnin:"1.0"' --dry-run""", sent["command"])
         listed = client.get(f"/api/v1/jobs/{job['id']}").json()["publish"]["dispatch_template"]
         self.assertEqual((listed["state"], listed["graph"], listed["step"], listed["variant"]),
                          ("dry_run", "nuke", "comp", "aiReview"))

@@ -35,6 +35,26 @@ description. Submitting a row runs one command in the entity's context:
   Batchquiri writes from the entity's range in ShotGrid: its start, or `start-end` stepped by 3, 5 or 10.
 - It reads the Tractor job from `#ID: <digits>` in dispatchGraph's output, as the farm already does.
 
+How the two graphs read such a command was then read and run on a workstation, every dispatch a `--dry-run`
+(the same day; `docs/rodeo-publish-pipeline.md`, "The update_and_render graphs", holds it). Four things there
+are not what Batchquiri's code suggests:
+
+- **A tick of the graph is switched on by being named.** dispatchGraph gives a boolean parameter the opposite of
+  its default whatever value follows: `--latest_workfile False` loads the latest workfile.
+- **The Nuke graph has no `contextOption`.** Both graphs have `exposeParameters`; `contextOption` is the Houdini
+  graph's deprecated name for it, used only when `exposeParameters` is empty. What Batchquiri sends for a Nuke row
+  is dropped.
+- **The list of options is split at each `name:`** (`(\w+):([^:]*)(,|$)`), and each value is read as a Python
+  literal: `Res_Mult:0.5` is a number, `Res_Mult:"0.5"` is text, `f:01001` is 1001, and a value with a colon
+  becomes another option. Between double quotes a comma is carried.
+- **An entity that isn't found is no error.** `--entities` with a name no shot has, or an asset without
+  `--batch-assets`, ends with exit 0 and nothing dispatched. A real dispatch prints `#ID: <digits>`; a dry run
+  prints the job's title (`jobTitle: [Nuke Render] <show> - <entity> - <variant> - <step> - <graph>`) and no id.
+
+It also confirmed what the farm's command relies on: `--entities` with `--step` (without one the step is
+`global`), `--variant`, `--owner` and no workfile gives the job Batchquiri's own shell gives, for a shot and for
+an asset with `--batch-assets`, on both graphs.
+
 ## Decision
 
 **After a publish by the farm's graph, the farm dispatches what one row of Batchquiri dispatches.** A publish
@@ -55,14 +75,20 @@ dispatch waits for the graph's word.
 **Only what the artist set is sent after it**, as Batchquiri sends only the options that were changed: a flag left
 out is the graph's own default.
 
-- `--frameRange`: not said, it is the job's own frames for a publish with pictures (the published frames keep
-  their numbers) and left out for geometry alone. `job` says the first explicitly, `none` leaves it out, `full` and
-  `fml` go as they are, and numbers go as they are (`1001`, `1001-1010`, `1001-1010x3`).
-- The template's options: `--contextOption name:value,name:value`, one argument. The flag is
-  `publish.graph.dispatch_template.options_flag`, because the Houdini graph calls `contextOption` an older name of
-  `exposeParameters`.
+- `--frameRange`: not said, it is the job's own frames, for pictures and for geometry alike (Peter, on the
+  redrawn board: "I would give same default to the geometry as well, the job's frames"). They are its pictures'
+  frames, published or left out of the publish, and for a job of geometry alone the frames its files hold (a
+  cache, a camera). Only a job with none, one mesh, has the flag left out. `job` says it explicitly, `none` leaves
+  it out (the Nuke graph's own is `full`, each write node's range; the Houdini graph's is each node's own),
+  `full` and `fml` go as they are, and numbers go as they are (`1001`, `1001-1010`, `1001-1010x3`), which both
+  graphs take.
+- The template's options: `--exposeParameters name:"value",name:"value"`, one argument, which both graphs read.
+  Each value is written between double quotes, as Batchquiri writes it, so it is text on the graph's side
+  whatever it looks like, and a tick is `1.0` or `0.0`, as Batchquiri's cell holds one. The flag is
+  `publish.graph.dispatch_template.options_flag`.
 - `--latest_workfile True`; for a Nuke template `--disable_daily True` and `--chunkSize <n>`; for a Houdini one
-  `--renderNode <node>`. One given to the other graph is refused.
+  `--renderNode <node>`. One given to the other graph is refused. A tick that is off is never named, since naming
+  it switches it on.
 
 **The entity is told as a publish through a template tells it** (decisions 0241, 0242): `--entities` with the
 shot, `publish.asset_flag` added for an asset, and `publish.sequence_flag` in place of `--entities` for a sequence
@@ -72,9 +98,9 @@ network for `update_and_render_nuke` with a workfile; the command is the config'
 
 **Every value is checked before anything is published, and quoted before it reaches a shell.** The step, the
 variant and each option's name are names; the frame range is one of the words or numbers; an option's value is a
-tick, a number or a line of text. An option's value may not hold `,` `:` a quote, a backtick or a backslash: the
-list `name:value,name:value` has no way to carry them that the farm has seen work, so it is refused, saying so,
-rather than guessed. Nothing else is taken (a `workfile`, a `command`): the request is refused (CLAUDE.md,
+tick, a number or a line of text. An option's name is letters, digits and `_`, which is all the list's names can
+be; its value may not hold `:`, a double quote or a backslash, which the list can't carry between its quotes, and
+is refused, saying so. Nothing else is taken (a `workfile`, a `command`): the request is refused (CLAUDE.md,
 Identity).
 
 **It is its own record on the publish**, `dispatch_template`: `asked` (waiting for the publish), `queued`,
@@ -88,9 +114,14 @@ before are kept in `sent`. One caught by the manager's stop is failed at its sta
 true` adds dispatchGraph's own `--dry-run`, so Daiquiri reads the command and sends nothing to Tractor, and the
 record shows the command and what dispatchGraph said of it.
 
-**The farm's own Nuke templates are not part of this.** Decision 0315's presentation stays as built, off by
-default, until Peter says whether the farm's own templates are still offered after a publish (the redrawn board's
-third point); if not, it is removed in a pull request of its own.
+**A dispatch that names no job failed.** dispatchGraph's exit code doesn't say whether it found the entity, so
+the farm reads what it named: a real dispatch without a Tractor job is `failed`, and so is a dry run without the
+job's title, each saying that dispatchGraph found nothing of that name. More than one Tractor job (a shot's name
+that two sequences have) is noted on the record.
+
+**The farm's own Nuke templates are not part of this.** Peter agreed to the redrawn board's third point: only
+published templates are offered after a publish. Decision 0315's presentation is removed in a pull request of
+its own.
 
 **Not in this step:**
 
@@ -110,13 +141,20 @@ third point); if not, it is removed in a pull request of its own.
 - Deploy: `git pull` on the manager and restart it (its database gains a column by itself);
   `publish.graph.dispatch_template.enabled: true` to allow it, then `dry_run: false` once a dry run reads well.
   Nothing is copied to the bank, the graph's script is unchanged, and agents are unchanged.
-- Not proven until tried on the `rnd` show, and asked of a workstation in the meantime: that the two graphs take
-  `--entities` with `--step` and `--variant` and no `--workfile`; how each reads its list of options, and whether
-  a value may hold `,` or `:`; that `--frameRange` takes numbers on both; that a template's placeholder can name a
-  `render.ai` publish, which no show has published yet.
-- Which template shows the farm's output is the template's matter: its placeholder names the publish it loads. Two
-  ways are on the board for Peter to choose between: templates made for a kind of output, or the farm passing the
-  published name as one of the template's options so one template serves every workflow. Nothing in this step
-  takes a side: the options go as the artist set them.
+- Read and dry-run on a workstation, not yet dispatched for real: the command for a shot and an asset on both
+  graphs, the options' syntax, the frame range's words and numbers. Not proven: a real dispatch (the line with
+  the Tractor job was read in the source, not seen), a job run on Tractor, and a sequence. The `rnd` show has no
+  shots or assets, so the first ones need a show that has, with a published template.
+- Which template shows the farm's output is the template's matter: its placeholder names the publish it loads.
+  Peter: templates are prepared by artists, and the farm passes no parameter into them for now. A template that
+  serves several workflows does it by the name they publish under (every masking workflow publishes `mask`, and
+  the template's placeholder names `mask`). A template lives on the step its artist published it on; the publish
+  under `ai` or the step the artist picks; a Nuke placeholder reads a publish of any step.
+- No loader lists `render.ai` (the Nuke placeholder's types are fixed, and have `render`), and the flow configs
+  the shows run (11.7.0) don't have the flow. Peter chose `render` with step `ai` for the farm's pictures, which
+  today's placeholders load; a pull request of its own changes the farm's default. Houdini's USD loader takes
+  `geometry.usd`, `deformedGeometry.usd` and `camera.usd`; the Nuke placeholder takes none of the USD flows.
+- A placeholder's "latest" is taken when the Tractor task runs, after the publish: the dispatch waits for the
+  graph's word, so the farm's publish is there to be found.
 - The raw daily and the presentation keep their own switches and records. A request may ask for any of the three;
   the forms will offer one.
