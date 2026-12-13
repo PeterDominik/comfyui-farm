@@ -39,8 +39,10 @@ and JSON, and its values are set on knobs as values. A record that doesn't decod
 says a format newer than the client's (`RECORD_FORMAT`, the farm's `FORMAT`) is not guessed at: the client says the
 node carries no record it reads, and to update the client.
 
-**Nothing here may stop a script from opening.** On opening, what was built and what couldn't be is a line in the
-script editor, never a dialog; a script with no record is left alone without a word and without asking the farm;
+**Nothing here may stop a script from opening.** The callback itself only queues a look for Nuke's main thread:
+Nuke runs it with the Root's own callback, which may be before the script's other nodes are there, and the queue
+is reached once the script has loaded. On opening, what was built and what couldn't be is a line in the script
+editor, never a dialog; a script with no record is left alone without a word and without asking the farm;
 the farm is asked in the background, and only for a workflow this session doesn't know yet; a farm that can't be
 reached, a workflow it no longer has and any fault in one record are each said, and the next record still gets its
 node. By hand, the same is said in a dialog.
@@ -60,5 +62,5 @@ the farm's `workfile.py` and checks the names are the same.
 - The node's *Result* isn't pointed at the published frames or the job's own: the job's versions belong to the
   node that submitted it. The workfile's `AIFarm_result` Read shows the result.
 - Not built: the same for Houdini (geometry is published without a workfile, decision 0312).
-- Not run in a real Nuke: the test stand-in plays Nuke. To prove on Rodeo's network: that Nuke runs the callback
-  after the script's nodes exist, that a node may be made from it, and `getText()` on the record's knob.
+- Not run in a real Nuke: the test stand-in plays Nuke. To prove on Rodeo's network: that the queued look runs
+  once the script's nodes exist, that a node may be made from it, and `getText()` on the record's knob.

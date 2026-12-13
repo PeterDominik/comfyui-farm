@@ -1243,9 +1243,17 @@ def build_from_records(quiet: bool = False) -> None:
 
 def on_script_load() -> None:
     """Nuke's onScriptLoad (menu.py adds it, so only where Nuke has its windows): a script that carries a
-    published job's record gets its AI Farm node. Nothing here may stop a script from opening."""
+    published job's record gets its AI Farm node. Nothing here may stop a script from opening.
+
+    The script is looked at from the main thread's queue, not from the callback itself: Nuke runs the callback
+    with the Root's own, which may be before the script's other nodes are there."""
+    def look(_nothing, _error):
+        try:
+            build_from_records(quiet=True)
+        except Exception:  # noqa: BLE001
+            pass
     try:
-        build_from_records(quiet=True)
+        _in_background(lambda: None, look)
     except Exception:  # noqa: BLE001
         pass
 

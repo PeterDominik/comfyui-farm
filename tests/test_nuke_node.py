@@ -921,6 +921,18 @@ class FromAPublishedRecord(Base):
         self.m.rebuild(node)
         self.assertEqual(node["cf_from_job"].value(), "7d6d548b-1111-2222-3333-444455556666")
 
+    def test_opening_looks_at_the_script_once_nuke_has_loaded_it(self):
+        """Nuke runs the callback with the Root's own, maybe before the script's other nodes are there: the look
+        waits in the main thread's queue."""
+        self.workfile()
+        held = []
+        with mock.patch.object(self.m, "_in_background", lambda work, done: held.append((work, done))):
+            self.m.on_script_load()
+            self.assertEqual((self.groups(), len(held)), ([], 1))       # nothing looked at inside the callback
+        work, done = held[0]
+        done(work(), None)                                              # Nuke's main thread, idle again
+        self.assertEqual(len(self.groups()), 1)
+
     def test_opening_it_again_builds_no_second_node(self):
         self.workfile()
         self.m.on_script_load()
