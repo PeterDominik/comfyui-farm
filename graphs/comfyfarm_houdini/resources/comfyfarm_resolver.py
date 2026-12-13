@@ -21,7 +21,9 @@ payload.usd over its .abc) opens empty there (decision 0289). For such a publish
 `usdcat --flatten` (rez package `usd`, in a clean login shell with the show's context, as the manager runs the
 pipeline's commands; COMFYFARM_USDCAT replaces the command) and gives the farm the one USD it writes, in
 `ai_preprocess/` beside the version's files. A version's files never change, so a later job reuses it; the
-pipeline's purger removes the folder with the version, and this file deletes nothing there.
+pipeline's purger removes the folder with the version, and this file deletes nothing there. An Alembic typed as a
+path on a form is made one USD the same way by the farm's prep graph (decision 0309), stamped with the Alembic's
+time: a file still being worked on changes, so its USD is made again when it does.
 """
 from __future__ import print_function
 
@@ -301,12 +303,28 @@ def not_made(label, source):
             "Houdini once, or give %s a USD path." % (label, _what(source), ON))
 
 
-def flatten(found, show, label, run=None):
+def usd_of(source):
+    """Where the farm's one USD of an Alembic, or of a USD over one, goes: ai_preprocess/<its name>.usdc beside it."""
+    return "%s/%s/%s.usdc" % (os.path.dirname(source), PREPROCESS, os.path.splitext(os.path.basename(source))[0])
+
+
+def made_from(target, source):
+    """Whether target, the USD flatten(stamped=True) made of source, is there and was made of source as it is now:
+    it carries source's time (decision 0309), so an Alembic written again since is made again."""
+    try:
+        return os.path.getsize(target) > 0 and abs(os.path.getmtime(target) - os.path.getmtime(source)) < 0.001
+    except OSError:
+        return False
+
+
+def flatten(found, show, label, run=None, stamped=False):
     """A publish's Alembic, or its USD over one, as one USD the farm reads: (path, None, None). Made once per
     version, with the pipeline's usdcat, in ai_preprocess/ beside the version's files; a version's files never
     change, so a later job reuses it. Written under a name of this job's own and renamed when whole, so two jobs
     never read half a file. Nothing is deleted there: the pipeline's purger removes the folder with the version.
-    With --no-flatten (the manager's lookup) nothing is made: the path the USD will have comes back, not there yet."""
+    With --no-flatten (the manager's lookup) nothing is made: the path the USD will have comes back, not there yet.
+    `stamped`: an Alembic typed as a path, which may change (decision 0309): the USD takes its time, and is reused
+    only while the two match, else made again over the old one."""
     source = found[0]
     if found[1] is not None:
         raise PublishError("%s is a cache of one Alembic or USD file a frame (%s): the farm can't read it, and this "
@@ -314,9 +332,9 @@ def flatten(found, show, label, run=None):
                                label, os.path.basename(source)))
     folder = os.path.dirname(source) + "/" + PREPROCESS
     stem = os.path.splitext(os.path.basename(source))[0]
-    target = folder + "/" + stem + ".usdc"
+    target = usd_of(source)
     what = _what(source)
-    if os.path.isfile(target) and os.path.getsize(target) > 0:
+    if made_from(target, source) if stamped else os.path.isfile(target) and os.path.getsize(target) > 0:
         _say("%s %s: made into one USD before, %s" % (label, what, target))
         return (target, None, None)
     if not FLATTEN:
@@ -348,8 +366,15 @@ def flatten(found, show, label, run=None):
                                            (output or "no output").strip()[-1500:]))
     if code:
         _say("WARNING: usdcat ended with exit code %s after writing the file whole" % code)
+    if stamped:
+        try:
+            os.utime(partial, (time.time(), os.path.getmtime(source)))
+        except OSError as error:            # read all the same; the next job makes it again
+            _say("WARNING: can't give %s the Alembic's time (%s): the next job makes it again" % (partial, error))
     try:
-        os.rename(partial, target)
+        # Over an old one when the Alembic changed (stamped): os.replace does that on Windows too; Python 2.7 has only
+        # rename, which does it on Linux, where the graphs run.
+        getattr(os, "replace", os.rename)(partial, target)
     except OSError as error:
         raise PublishError("%s: can't name the USD usdcat wrote %s (%s)." % (label, target, error))
     _say("%s: one USD in %d s, %s" % (label, time.time() - began, target))

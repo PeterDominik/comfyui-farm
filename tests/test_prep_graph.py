@@ -18,6 +18,7 @@ from pathlib import Path
 
 from comfyfarm.config import Config
 from comfyfarm.fileio import cache as K
+from comfyfarm.fileio.errors import SequenceError
 from comfyfarm.manager.db import JobStore
 from comfyfarm.manager.events import EventBus
 from comfyfarm.definitions import DefinitionRegistry, ParamError
@@ -647,6 +648,150 @@ class AlembicNotDispatched(AlembicBase):
         self.assertEqual(job["status"], "failed")
         self.assertIn("The prep graph couldn't be dispatched (exit 1: dispatchGraph: graph comfyfarm_prep not found in "
                       "the bank), and " + LABEL, job["error"])
+
+
+TYPED = "/rdo/shows/xyz/.published/abc/abc_0010/deformedGeometry/v3/alembic"      # an Alembic typed as a path
+TYPED_USDC = f"{TYPED}/ai_preprocess/body.usdc"                                     # what the graph makes of it
+
+
+class TypedBase(Base):
+    """An Alembic typed as a path on an input that reads USD (decision 0309), with the prep graph's Alembic step on:
+    its USD is made by the graph's first lane, beside it, stamped with its time."""
+
+    def make(self, **prep) -> Farm:
+        cfg = Config.model_validate(config(self.root, **{"alembic": True, **prep}))
+        store = JobStore(Path(cfg.database))
+        self.addCleanup(store.close)
+        farm = Farm(cfg, store, DefinitionRegistry(REPO / "workflows"), EventBus())    # processes too: geo_read_test
+        farm.preps._run = self.run_tool
+        self.addCleanup(farm.preps._pool.shutdown, True)
+        return farm
+
+    def setUp(self):
+        super().setUp()
+        self.abc = f"{self.root}/shows/xyz/.published/abc/abc_0010/deformedGeometry/v3/alembic/body.abc"
+        self.made_at = f"{os.path.dirname(self.abc)}/ai_preprocess/body.usdc"
+        os.makedirs(os.path.dirname(self.abc))
+        Path(self.abc).write_bytes(b"Ogawa")
+
+    def submit(self, raw=f"{TYPED}/body.abc", **more) -> dict:
+        return self.farm.submit("geo_read_test", {"geometry": raw, **more}, "ann")
+
+    def make_usd(self, stamped=True) -> None:
+        """The graph's first lane made the USD: with the Alembic's time, as the resolver's flatten stamps it."""
+        os.makedirs(os.path.dirname(self.made_at), exist_ok=True)
+        Path(self.made_at).write_bytes(b"PXR-USDC flattened")
+        if stamped:
+            t = os.path.getmtime(self.abc)
+            os.utime(self.made_at, (t, t))
+
+    def garment(self) -> str:
+        """A USD the job reads as it is, for the input beside the Alembic."""
+        os.makedirs(f"{self.root}/shows/xyz/.published/abc/abc_0010/geo/v1")
+        Path(f"{self.root}/shows/xyz/.published/abc/abc_0010/geo/v1/garment.usd").write_bytes(b"PXR-USDC")
+        return "/rdo/shows/xyz/.published/abc/abc_0010/geo/v1/garment.usd"
+
+
+class TypedAlembics(TypedBase):
+    FLATTEN = {"from": f"{TYPED}/body.abc", "to": TYPED_USDC, "show": "xyz", "label": "Geometry", "stamped": True}
+
+    def test_held_while_the_graph_makes_its_usd(self):
+        job = self.submit()
+        self.assertEqual((job["status"], job["waits_for"]), ("queued", "prep"))
+        self.assertEqual(job["params"]["geometry"], TYPED_USDC)              # the USD it will read
+        self.assertEqual(job["info"]["flatten"], {"geometry": self.FLATTEN})
+        self.assertEqual(job["warnings"], [])
+        self.round()
+        rec = self.farm.store.prep(job["id"])
+        self.assertEqual((rec["state"], rec["frames"], rec["files"]), ("dispatched", 0, ["geometry"]))
+        self.assertEqual(self.farm.store.get(job["id"])["stage"],
+                         "its Alembic input is being made into USD on Tractor (job 6501887)")
+        self.assertEqual(self.farm.preps.work(job["id"])["flatten"], [dict(self.FLATTEN, param="geometry")])
+
+    def test_made_the_job_joins_the_queue(self):
+        job = self.submit()
+        self.round()
+        self.make_usd()
+        self.farm.preps.report(job["id"], True, kept=0)
+        job = self.farm.store.get(job["id"])
+        self.assertEqual((job["status"], job["waits_for"], job["warnings"]), ("queued", None, []))
+        self.assertIn(job["id"], self.queued())
+
+    def test_the_form_says_so_before_submit(self):
+        s = self.farm.plan_summary(self.farm.plan("geo_read_test", {"geometry": f"{TYPED}/body.abc"}))
+        self.assertIn(f"Geometry is Alembic: Tractor makes it one USD before the job runs, a few minutes "
+                      f"({TYPED_USDC}).", s["notes"])
+        self.assertEqual(s["flatten"], {"geometry": TYPED_USDC})
+
+    def test_made_before_it_goes_straight_to_a_gpu(self):
+        self.make_usd()
+        job = self.submit()
+        self.assertEqual((job["waits_for"], job["params"]["geometry"]), (None, TYPED_USDC))
+        self.assertNotIn("flatten", job["info"])
+        self.assertIsNone(self.farm.store.prep(job["id"]))
+        s = self.farm.plan_summary(self.farm.plan("geo_read_test", {"geometry": f"{TYPED}/body.abc"}))
+        self.assertIn(f"Geometry is Alembic: the job reads the USD made of it before ({TYPED_USDC}).", s["notes"])
+
+    def test_an_alembic_written_again_since_is_made_again(self):
+        self.make_usd()
+        later = time.time() + 60
+        os.utime(self.abc, (later, later))                                 # exported again over the same file
+        job = self.submit()
+        self.assertEqual(job["waits_for"], "prep")
+        self.round()
+        self.assertEqual(self.farm.store.prep(job["id"])["state"], "dispatched")
+        self.farm.preps.report(job["id"], True, kept=0)                    # done, with the old USD still there
+        job = self.farm.store.get(job["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertIn(f"Geometry needs the USD it makes of the Alembic ({TYPED_USDC}), which isn't there",
+                      job["error"])
+
+    def test_a_usd_made_by_hand_isnt_taken_for_it(self):
+        self.make_usd(stamped=False)                                       # not the Alembic's time
+        os.utime(self.made_at, (1.0, 1.0))
+        self.assertEqual(self.submit()["waits_for"], "prep")
+
+    def test_its_frames_stay_with_it(self):
+        job = self.submit(self.garment(), cache=f"{TYPED}/body.abc 1001-1100")
+        self.assertEqual(job["params"]["cache"], f"{TYPED_USDC} 1001-1100")
+        self.assertEqual(job["params"]["geometry"], "/rdo/shows/xyz/.published/abc/abc_0010/geo/v1/garment.usd")
+        self.assertEqual(list(job["info"]["flatten"]), ["cache"])
+        self.assertEqual(job["info"]["flatten"]["cache"]["label"], "Cache")
+
+    def test_run_again_after_it_failed(self):
+        job = self.submit()
+        self.round()
+        self.farm.preps.report(job["id"], False, why="usdcat crashed")
+        self.assertEqual(self.farm.store.get(job["id"])["status"], "failed")
+        again = self.farm.retry(job["id"], "ann")
+        self.assertEqual((again["waits_for"], again["params"]["geometry"]), ("prep", TYPED_USDC))
+        self.assertEqual(again["info"]["flatten"], {"geometry": self.FLATTEN})
+
+    def test_off_it_is_refused_as_before(self):
+        self.farm = self.make(alembic=False)
+        with self.assertRaises(SequenceError) as e:
+            self.submit()
+        self.assertIn("Geometry takes .usd, .usda, .usdc", str(e.exception))
+        self.assertIn("The farm doesn't read Alembic", str(e.exception))
+
+    def test_an_alembic_a_frame_is_refused_as_before(self):
+        with self.assertRaises(SequenceError) as e:
+            self.submit(self.garment(), cache=f"{TYPED}/body.%04d.abc 1001-1002")
+        self.assertIn("The farm doesn't read Alembic", str(e.exception))
+
+    def test_one_that_isnt_there(self):
+        with self.assertRaises(SequenceError) as e:
+            self.submit(f"{TYPED}/nobody.abc")
+        self.assertEqual(str(e.exception), f"Geometry: nobody.abc not found in {os.path.dirname(self.abc)} (as the "
+                                           f"farm's machines see it).")
+
+    def test_one_in_no_shows_folder(self):
+        os.makedirs(f"{self.root}/elsewhere")
+        Path(f"{self.root}/elsewhere/body.abc").write_bytes(b"Ogawa")
+        with self.assertRaises(ParamError) as e:
+            self.submit(f"{self.root}/elsewhere/body.abc")
+        self.assertIn("Geometry is Alembic (body.abc), which the farm can't read. Tractor makes it one USD with the "
+                      "pipeline of the show it is in", str(e.exception))
 
 
 class OverTheApi(Base):

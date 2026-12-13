@@ -28,7 +28,8 @@ start. Their word changes nothing for the job, and their frames are kept for the
 An input from a form that is Alembic, or a USD over one (decision 0307, convert.prep.alembic), is a USD the graph's
 first lane makes with the pipeline's usdcat (the resolver's flatten, which the Houdini graph runs too). No GPU
 machine can make it, so its job is always held, and fails, saying why, when the USD isn't there once the graph is
-done or gave up: without it the job can't run."""
+done or gave up: without it the job can't run. An Alembic typed as a path (decision 0309) is made the same way, its USD
+stamped with the Alembic's time and made again when the Alembic changes."""
 
 from __future__ import annotations
 
@@ -45,6 +46,7 @@ from ..fileio import wire as W
 from ..fileio.ocio import REPO
 from ..protocol import now
 from ..publish import dispatch as D
+from ..publish import resolver as R
 
 log = logging.getLogger("comfyfarm")
 
@@ -78,8 +80,21 @@ def wanted(cfg, info: dict, main: str | None) -> bool:
 
 
 def made_of(info: dict) -> dict:
-    """{input: {from, to, show, label}}: the job's inputs whose Alembic the graph makes one USD of (decision 0307)."""
+    """{input: {from, to, show, label[, stamped]}}: the job's inputs whose Alembic the graph makes one USD of
+    (decision 0307; stamped, one typed as a path, decision 0309)."""
     return info.get("flatten") or {}
+
+
+def unmade(m: dict, mappings) -> bool:
+    """Whether the USD of one of a job's Alembic inputs (made_of) is still to be made, as this machine sees it. One a
+    job before made is read as it is; a typed path's (stamped) only while it carries its Alembic's time."""
+    to = P.to_farm(m["to"], mappings)
+    if m.get("stamped"):
+        return not R.made_from(to, P.to_farm(m["from"], mappings))
+    try:
+        return os.path.getsize(to) == 0
+    except OSError:
+        return True
 
 
 def _doing(frames: int, files: int) -> str:
@@ -325,15 +340,8 @@ class Preps:
     def to_make(self, job: dict) -> dict[str, dict]:
         """{input: its flatten} for each Alembic input whose USD isn't there yet (decision 0307), as this machine
         sees it: one a job before made is read as it is."""
-        out = {}
-        for param, m in made_of(job.get("info") or {}).items():
-            try:
-                if os.path.getsize(P.to_farm(m["to"], self.cfg.paths.mappings)) > 0:
-                    continue
-            except OSError:
-                pass
-            out[param] = m
-        return out
+        return {param: m for param, m in made_of(job.get("info") or {}).items()
+                if unmade(m, self.cfg.paths.mappings)}
 
     def _main(self, job: dict) -> str | None:
         wf = self.farm.registry.workflows.get(job["workflow"])

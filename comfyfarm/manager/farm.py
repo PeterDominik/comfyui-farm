@@ -418,12 +418,14 @@ class Farm:
         cfg = self.cfg if evaluation is None else self.cfg.model_copy(update={
             "paths": self.cfg.paths.model_copy(update={"allowed_output_roots": [evaluation]})})
         # Inputs named as a placeholder: looked up now, each replaced by the files it names (decision 0295). An
-        # Alembic's (or a USD's over one) is the USD the prep graph makes of it before the job runs (decision 0307);
-        # `made`: such inputs of the job run again (retry()).
+        # Alembic's (or a USD's over one) is the USD the prep graph makes of it before the job runs (decision 0307),
+        # and so is an Alembic typed as a path (decision 0309); `made`: such inputs of the job run again (retry()).
         params, placeholders, flatten = self._placeholders(wf, params or {})
+        params, typed, alembics = self._typed_alembics(wf, params, show, placeholders)
+        flatten = {**flatten, **typed}
         if made and self.flattens():
             flatten = {**{k: v for k, v in made.items() if (params or {}).get(k) is not None
-                          and not os.path.isfile(P.to_farm(v["to"], self.cfg.paths.mappings))}, **flatten}
+                          and PP.unmade(v, self.cfg.paths.mappings)}, **flatten}
         values = wf.validate(params)
         pc = self.cfg.paths
         # ShotGrid Version links among the inputs: read as the paths ShotGrid has for them
@@ -515,7 +517,7 @@ class Farm:
                 "show": show_, "shot": shot_, "seq_name": seq_name,
                 "source": source, "out_dir": None, "version": None, "picked": None, "artifacts": [], "cfg": cfg,
                 "cost": cost, "budget": budget, "provider_label": label, "placeholders": placeholders,
-                "outputs_at": at, "flatten": flatten}
+                "outputs_at": at, "flatten": flatten, "alembics": alembics}
         # No machine may take it now (requires, drained, offline): shown before submitting
         # and as a queued job's stage, but not kept as a warning (it passes).
         plan["waits"] = self.desk.requires_note(wf.name) if self.desk and evaluation is None else None
@@ -956,6 +958,49 @@ class Farm:
                 flatten[param] = {k: later[k] for k in ("from", "to", "show", "label")}
         return out, found, flatten
 
+    def _typed_alembics(self, wf, params: dict, show: str | None, placeholders: dict) -> tuple[dict, dict, list]:
+        """Inputs that read USD, typed as a path to an Alembic (decision 0309): with the prep graph's Alembic step on
+        (convert.prep.alembic), each is replaced by the USD the graph makes of it in ai_preprocess/ beside it, as a
+        placeholder's is (decision 0307), with the show's pipeline (the show its folder is in). That USD carries the
+        Alembic's time: a typed path may be a file still being worked on, so it is made again once the Alembic
+        changes. -> (params, {input: its flatten, studio paths, stamped}, notes the form shows). Off, or an Alembic
+        a frame, the input is refused as before (fileio/files.py says why)."""
+        if not self.flattens():
+            return params, {}, []
+        pc = self.cfg.paths
+        out, flatten, notes = dict(params), {}, []
+        for port in wf.files.values():
+            raw = params.get(port.name)
+            if port.name in placeholders or not isinstance(raw, str) or not raw.strip():
+                continue
+            takes = F.accepted(port.takes, port.extensions)
+            if PL.R.ALEMBIC in takes or not set(PL.R.USD) & set(takes):
+                continue                    # reads Alembic itself, or no USD either: its own check says so
+            path, first, last = P.parse_input(raw)
+            farm = P.to_farm(path, pc.mappings)
+            name = farm.rpartition("/")[2]
+            if os.path.splitext(name)[1].lower() != "." + PL.R.ALEMBIC or P.printf_pattern(name):
+                continue
+            label = (wf.params[port.name].label or port.name) if port.name in wf.params else port.name
+            studio = P.to_posix(farm, pc.mappings)
+            where = P.context_from_path(farm, pc.context_patterns, pc.shot_name).get("show") or show
+            if not studio or not where:
+                raise ParamError(f"{label} is Alembic ({name}), which the farm can't read. Tractor makes it one USD "
+                                 f"with the pipeline of the show it is in, and {path} isn't in a show's folder that "
+                                 f"Tractor's machines see: give {label} a USD path, or an Alembic in a show's folder.")
+            if pc.validate_inputs and not os.path.isfile(farm):
+                raise SequenceError(f"{label}: {name} not found in {farm.rpartition('/')[0]} (as the farm's machines "
+                                    f"see it).")
+            m = {"from": studio, "to": PL.R.usd_of(studio), "show": where, "label": label, "stamped": True}
+            out[port.name] = m["to"] if first is None else f"{m['to']} {first}-{last}"
+            if PP.unmade(m, pc.mappings):
+                flatten[port.name] = m
+                notes.append(f"{label} is Alembic: Tractor makes it one USD before the job runs, a few minutes "
+                             f"({m['to']}).")
+            else:
+                notes.append(f"{label} is Alembic: the job reads the USD made of it before ({m['to']}).")
+        return out, flatten, notes
+
     def plan_summary(self, plan: dict) -> dict:
         """The JSON-safe part of a plan, as the dashboard shows it."""
         pc = self.cfg.paths
@@ -973,7 +1018,7 @@ class Farm:
                              for n, x in (plan.get("placeholders") or {}).items()},
             # Alembic inputs the prep graph makes one USD of before the job runs (decision 0307): {input: the USD}
             "flatten": {n: x["to"] for n, x in (plan.get("flatten") or {}).items()},
-            "notes": plan["notes"] + ([plan["waits"]] if plan.get("waits") else []),
+            "notes": plan["notes"] + list(plan.get("alembics") or []) + ([plan["waits"]] if plan.get("waits") else []),
             "eta": self.plan_eta(plan),
             "cost": plan.get("cost"),                       # at an outside provider: the estimate (decision 0059)
             "input_kind": seq.kind if seq else None, "convert": I.summary(seq, pc),

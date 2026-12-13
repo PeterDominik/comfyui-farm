@@ -481,7 +481,8 @@ task, after the farm was told.
 The first lane also makes the job's Alembic inputs one USD when the answer lists them under `flatten` (decision
 0307): it loads `resources/comfyfarm_resolver.py`, the resolver's copy that `build.py` writes as the Houdini graph's
 does, and calls its `flatten`, which runs the pipeline's `usdcat --flatten` in a clean login shell into
-`ai_preprocess/` beside the Alembic. A lane with no frames to convert runs no lane process.
+`ai_preprocess/` beside the Alembic. An item with `stamped` (an `.abc` typed as a path, decision 0309) gives the
+USD the Alembic's time and makes it again once they differ. A lane with no frames to convert runs no lane process.
 
 ### 11.4 The studio's graphs, to learn from
 
