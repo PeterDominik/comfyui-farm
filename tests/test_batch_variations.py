@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_dashboard_envs import HARNESS, NODE, STATIC   # noqa: E402
 
 SCRIPT = STATIC / "batch.js"
+PUBLISH = STATIC / "publish.js"
 REPO = Path(__file__).resolve().parent.parent
 
 # Flux 2 Klein 4B edit's fields, as GET /api/v1/workflows gives them.
@@ -67,7 +68,9 @@ class TheArithmetic(unittest.TestCase):
     def run_js(self, *cases):
         with tempfile.TemporaryDirectory() as tmp:
             script, harness, data = Path(tmp) / "batch.js", Path(tmp) / "harness.js", Path(tmp) / "cases.json"
-            script.write_text("var window = { addEventListener() {} };\n" + SCRIPT.read_text(encoding="utf-8") + AFTER,
+            # publish.js first, as the page loads it: a row's publish asks it whether the farm's own graph publishes.
+            script.write_text("var window = { addEventListener() {} };\n" + PUBLISH.read_text(encoding="utf-8")
+                              + SCRIPT.read_text(encoding="utf-8") + AFTER,
                               encoding="utf-8")
             harness.write_text(HARNESS, encoding="utf-8")
             data.write_text(json.dumps(list(cases)), encoding="utf-8")

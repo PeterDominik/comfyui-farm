@@ -104,6 +104,38 @@ function pgOutputsAsk(rows) {
   return Object.keys(out).length ? out : null;
 }
 
+// The table as a request left it: `ask` is what pgOutputsAsk gave before (a job's earlier publish, a batch kept in
+// the browser). An output it doesn't name is as the farm has it; one the graph can't publish stays unpublished.
+function pgOutputsSet(rows, ask) {
+  for (const r of rows) {
+    const a = ask ? ask[r.output] : undefined;
+    if (r.why || a === undefined || a === null) continue;
+    if (a === false) r.on = false;
+    else if (a && typeof a.tokens === "object" && a.tokens) {
+      r.own = {};
+      for (const [k, v] of Object.entries(a.tokens)) if (k in r.tokens && k !== "step") r.own[k] = String(v);
+    }
+  }
+  return rows;
+}
+
+// The templates a form offers: all the lookup found, or only the ones published on some levels. A batch whose rows
+// go to different shots offers the project's and the facility's, which every one of them can reach.
+function pgLevels(templates, levels = null) {
+  return levels ? (templates || []).filter(t => levels.includes(t.level)) : templates || [];
+}
+
+// The table in one line, for a form that shows it only behind Choose… (a batch).
+function pgOutputsSaidLine(rows) {
+  const can = rows.filter(r => !r.why), on = can.filter(r => r.on);
+  const named = on.filter(r => Object.entries(r.own || {}).some(([k, v]) =>
+    k !== "step" && String(v).trim() && String(v).trim() !== r.tokens[k])).length;
+  if (!can.length) return "";
+  return (on.length === can.length ? "Every output is published" : `${on.length} of ${can.length} published`)
+    + (named ? `, ${named === on.length && named > 1 ? "each" : named} under a name of your own.`
+             : on.length ? ", under the farm's own names." : ".");
+}
+
 // The steps that have a template of a graph, and a step's variants with where each lives, from the lookup's list.
 function pgSteps(templates, graph) {
   return [...new Set((templates || []).filter(t => t.graph === graph).map(t => t.step))];
@@ -276,19 +308,36 @@ function pgEntity(px) {
   return { show: v.show || h.show || "", shot, kind: v.shot ? v.kind : shot ? (h.shot ? "shot" : "asset") : null };
 }
 
+// The entity a form's templates are asked for: the one it was wired with (a published publish's own, or a function
+// that says it now: a batch's), else the form's fields.
+function pgWhere(px) {
+  const f = pgForms[px];
+  return typeof f.entity === "function" ? f.entity() : (f.entity ? f.entity : pgEntity(px));
+}
+// What the lookup found, of the levels the form offers.
+function pgTemplates(px) {
+  const f = pgForms[px], found = f.dsp.found;
+  return pgLevels((found && found.ok && found.templates) || [], typeof f.levels === "function" ? f.levels() : f.levels);
+}
+
 // Wire a form's publish fields: `o` the workflow's publish options, `hint` what the input path names (or a
 // function that says it now: Submit's changes as the path is typed), `job` a
-// finished job (the outputs it wrote, its frames), `want` a dispatch asked before, `enabled()` whether Publish is
-// ticked (Submit), `only` "dispatch" for the dialog of a publish that is published already, `entity` that
-// publish's own and `frames` the frames it published.
+// finished job (the outputs it wrote, its frames), `want` a dispatch asked before and `outputs` what was asked of
+// the outputs before, `on` the Dispatch template tick set from the start, `enabled()` whether Publish is ticked
+// (Submit), `only` "dispatch" for the dialog of a publish that is published already, `entity` that publish's own
+// and `frames` the frames it published. For a batch: `entity` and `levels` as functions (pgWhere, pgTemplates),
+// `compact` the outputs as one line with Choose…, `tick` the line beside the Dispatch template tick, and
+// `changed()` called when what the form asks may have changed.
 function pgWire(px, o, more = {}) {
   const hint = typeof more.hint === "function" ? more.hint : () => more.hint || {};
   const f = pgForms[px] = { o, hint, job: more.job || null, want: { ...(more.want || {}) }, only: more.only,
                             enabled: more.enabled || (() => true), entity: more.entity || null,
-                            frames: more.frames || "",
-                            rows: pgOutputs(o, more.job ? pgWrote(more.job) : null), edit: null,
-                            dsp: { on: !!more.only, values: {}, found: null, options: {}, seq: 0, more: false,
-                                   picked: null, range: "", numbers: "" } };
+                            frames: more.frames || "", levels: more.levels || null, compact: !!more.compact,
+                            tick: more.tick || "", changed: more.changed || null, open: false,
+                            rows: pgOutputsSet(pgOutputs(o, more.job ? pgWrote(more.job) : null), more.outputs),
+                            edit: null,
+                            dsp: { on: !!more.only || !!more.on, values: {}, found: null, options: {}, seq: 0,
+                                   more: false, picked: null, range: "", numbers: "" } };
   const again = () => pgRoad(px);
   for (const id of ["show", "shot"]) {
     const el = $("#" + px + id);
@@ -305,7 +354,7 @@ function pgWire(px, o, more = {}) {
 function pgRoad(px, first = false) {
   const f = pgForms[px];
   if (!f) return;
-  const where = f.entity || pgEntity(px), graph = f.only ? true : pgByGraph(f.o, where.show);
+  const where = pgWhere(px), graph = f.only ? true : pgByGraph(f.o, where.show);
   const key = `${graph}|${where.show}|${where.shot}|${where.kind}`;
   if (!first && key === f.key) return;
   const moved = f.key && key.split("|").slice(1).join("|") !== f.key.split("|").slice(1).join("|");
@@ -355,6 +404,19 @@ function pgDrawOutputs(px) {
   const f = pgForms[px], box = $("#" + px + "outs");
   if (!f || !box || !f.graph) return;
   const g = f.o.graph || {}, step = $("#" + px + "step")?.value || "";
+  if (f.compact && !f.open) {                     // a batch: one line, the table behind Choose…
+    const can = f.rows.filter(r => !r.why), on = can.filter(r => r.on);
+    box.innerHTML = `<span class="lbl">Outputs · each its own publish</span>
+      <div class="pgline">${can.map(r => `<span class="pgchip${r.on ? "" : " off"}">${esc(r.what.toLowerCase())} <span class="mono">${esc(r.type)}</span></span>`).join("")
+        || '<span class="help">Nothing of this workflow is one the graph publishes.</span>'}
+        ${can.length ? `<button type="button" class="small" data-choose aria-expanded="false">Choose…</button>` : ""}</div>
+      <span class="help">${esc(pgOutputsSaidLine(f.rows))}</span>
+      <span class="help warn" id="${px}outsWhy" role="status"></span>`;
+    box.onchange = box.oninput = null;
+    box.onclick = e => { if (e.target.closest("[data-choose]")) { f.open = true; pgDrawOutputs(px); box.querySelector("input")?.focus(); } };
+    pgOutputsSaid(px);
+    return;
+  }
   const rows = f.rows.map(r => {
     if (r.why)
       return `<div class="pgrow off" role="row"><span role="cell">${esc(r.what)}</span>
@@ -379,6 +441,7 @@ function pgDrawOutputs(px) {
     </div>
     ${frames && g.workfile ? `<span class="help" id="${px}wfNote"${frames.on ? "" : " hidden"}>With the frames goes a Nuke script that recreates this job (its inputs, prompt and every setting), published as their workfile.</span>` : ""}
     ${g.link_inputs ? '<span class="help">Each publish is linked in ShotGrid to the publishes among the job\'s inputs.</span>' : ""}
+    ${f.compact ? '<div><button type="button" class="small" data-choose aria-expanded="true">Done</button></div>' : ""}
     <span class="help warn" id="${px}outsWhy" role="status"></span>`;
   box.onchange = e => {
     const name = e.target.dataset.out;
@@ -398,6 +461,7 @@ function pgDrawOutputs(px) {
     pgOutputsSaid(px);
   };
   box.onclick = e => {
+    if (e.target.closest("[data-choose]")) { f.open = false; f.edit = null; pgDrawOutputs(px); return; }
     const name = e.target.dataset.edit;
     if (name == null) return;
     f.edit = f.edit === name ? null : name;
@@ -409,7 +473,10 @@ function pgDrawOutputs(px) {
 function pgOutputsSaid(px) {
   const f = pgForms[px], why = $("#" + px + "outsWhy");
   if (why) why.textContent = pgOutputsProblem(f.rows);
+  pgTold(px);
 }
+// What the form asks may have changed: a form that keeps it (a batch, for its rows) is told.
+function pgTold(px) { const f = pgForms[px]; if (f && f.changed) f.changed(); }
 
 // ---- Dispatch template
 // Whether the tick can be set now, and why not.
@@ -427,8 +494,8 @@ function pgDispatchCan(px) {
   const why = pgDispatchWhy(px);
   tick.disabled = !!why;
   tick.closest("label").classList.toggle("off", !!why);
-  help.textContent = why || "after the publish, as Batchquiri does: a template published for Nuke or Houdini, on "
-    + "Tractor, which reads what was just published and sends its own daily";
+  help.textContent = why || f.tick || "after the publish, as Batchquiri does: a template published for Nuke or "
+    + "Houdini, on Tractor, which reads what was just published and sends its own daily";
   const open = !why && !!(f.only || tick.checked);
   if (box.hidden === open) {
     box.hidden = !open;
@@ -481,7 +548,7 @@ function pgDrawDispatch(px, moved = false) {
       if (f.dsp.range === "numbers") f.dsp.numbers = w.frame_range;
     }
     if (w.latest_workfile || w.disable_daily || w.chunk_size || w.render_node) f.dsp.more = true;
-    $("#" + px + "dspOn").onchange = e => { f.dsp.on = e.target.checked; pgDispatchCan(px); };
+    $("#" + px + "dspOn").onchange = e => { f.dsp.on = e.target.checked; pgDispatchCan(px); pgTold(px); };
     $("#" + px + "dGraph").onclick = e => {
       const k = e.target.closest("button")?.dataset.graph;
       if (k) pgPicked(px, { graph: k });
@@ -504,7 +571,7 @@ function pgDrawDispatch(px, moved = false) {
 async function pgLoadTemplates(px, refresh = false) {
   const f = pgForms[px];
   if (!f || !$("#" + px + "dspBox") || $("#" + px + "dspBox").hidden) return;
-  const where = f.entity || pgEntity(px), note = $("#" + px + "dNote"), seq = ++f.dsp.seq;
+  const where = pgWhere(px), note = $("#" + px + "dNote"), seq = ++f.dsp.seq;
   if (!where.show || !where.shot) {
     f.dsp.found = { ok: false, find: true, typed: true,
                     why: "Fill in Show and Publish to: the templates offered are the ones that shot or asset can "
@@ -533,8 +600,8 @@ async function pgLoadTemplates(px, refresh = false) {
 function pgDrawTemplates(px) {
   const f = pgForms[px], d = f.dsp, found = d.found || {}, note = $("#" + px + "dNote");
   const offered = (f.o.graph && f.o.graph.dispatch_template) || found.graphs || [];
-  const templates = found.ok ? found.templates || [] : [];
-  const where = f.entity || pgEntity(px);
+  const templates = pgTemplates(px);
+  const where = pgWhere(px);
   d.typed = !found.ok || !templates.some(t => offered.includes(t.graph));
   if (!d.picked) d.picked = pgPick(templates, offered, d.picked || f.want, pgLast());
   if (d.typed && !d.picked.step) {
@@ -545,7 +612,10 @@ function pgDrawTemplates(px) {
   note.className = "help wide" + (found.ok || found.typed || found.find === false ? "" : " warn");
   note.textContent = found.ok
     ? (templates.length ? (found.notes || []).join(" ")
-       : `The pipeline has no template published that ${where.shot} can reach. Publish one from Nuke or Houdini, as for Batchquiri.`)
+       : (found.templates || []).length
+         ? "No template is published on the project or the facility, which every row can reach. Type the step and "
+           + "the variant of one that each row's own shot or asset has."
+         : `The pipeline has no template published that ${where.shot} can reach. Publish one from Nuke or Houdini, as for Batchquiri.`)
     : found.find === false
       ? "The farm isn't asking the pipeline which templates are published (publish.graph.dispatch_template.find): "
         + "type the template's step and variant as Batchquiri lists them."
@@ -558,7 +628,7 @@ function pgDrawTemplates(px) {
 // The pick as it stands: the pressed graph, its steps, the step's variants, then that template's options.
 function pgDrawPick(px) {
   const f = pgForms[px], d = f.dsp, found = d.found || {}, p = d.picked;
-  const templates = found.ok ? found.templates || [] : [];
+  const templates = pgTemplates(px);
   for (const b of $("#" + px + "dGraph").querySelectorAll("button")) {
     b.setAttribute("aria-pressed", String(b.dataset.graph === p.graph));
     if (!d.typed) b.title = pgSteps(templates, b.dataset.graph).length ? "" : `No ${PG_APP[b.dataset.graph]} template is published for this entity`;
@@ -588,7 +658,7 @@ function pgDrawPick(px) {
 
 // A graph, a step or a variant was picked: what hangs under it follows.
 function pgPicked(px, change) {
-  const f = pgForms[px], d = f.dsp, templates = (d.found && d.found.ok && d.found.templates) || [];
+  const f = pgForms[px], d = f.dsp, templates = pgTemplates(px);
   const offered = (f.o.graph && f.o.graph.dispatch_template) || (d.found && d.found.graphs) || [];
   const want = { ...d.picked, ...change };
   if (d.typed || !pgSteps(templates, want.graph).length) {
@@ -623,7 +693,7 @@ function pgDrawMore(px) {
 // The picked template's own options, asked of the pipeline once per template and kept while the form is open.
 async function pgLoadOptions(px) {
   const f = pgForms[px], d = f.dsp, p = d.picked, box = $("#" + px + "dOpts");
-  const where = f.entity || pgEntity(px);
+  const where = pgWhere(px);
   const key = `${d.foundFor}|${p.graph}/${p.step}/${p.variant}`;
   d.optKey = key;
   if (d.typed || !p.step || !(d.found && d.found.ok)) {
@@ -704,7 +774,7 @@ function pgDispatchValues(px) {
   const d = f.dsp, p = d.picked || {}, got = d.options[d.optKey];
   if (!d.found)
     return { why: "Dispatch template: the pipeline is still being asked for the templates. Try again in a moment." };
-  const where = f.entity || pgEntity(px);
+  const where = pgWhere(px);
   if (d.found.ok && !d.typed && !p.step)
     return { why: `Dispatch template: the pipeline has no ${PG_APP[p.graph] || ""} template published that `
                 + `${where.shot} can reach.` };
@@ -722,8 +792,9 @@ function pgSaid(px) {
   const f = pgForms[px], said = $("#" + px + "dSaid");
   if (!f || !said) return;
   const got = pgDispatchValues(px), d = f.dsp, p = d.picked || {};
-  const variants = (d.found && d.found.ok && pgVariants(d.found.templates, p.graph, p.step)) || [];
+  const variants = pgVariants(pgTemplates(px), p.graph, p.step);
   const mark = variants.find(x => x.variant === p.variant)?.mark || "";
+  pgTold(px);
   if (!got || !got.ask) { said.textContent = ""; return; }
   said.textContent = `${f.only ? "Dispatched now" : "Once the publish is done"}: `
     + pgDispatchSaid(got.ask, mark, Object.keys(got.ask.options || {}).length)
