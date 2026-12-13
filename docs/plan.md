@@ -400,7 +400,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   Houdini.
   The AI Farm node in Nuke has them too (decision 0327): the two ticks are knobs, and *Outputs and template…*
   opens the panel's own fields for what they hold, kept on the node; a version the graph has published gets
-  *Dispatch template…*. Not yet tried inside Nuke. Still to do, its own pull request: the Houdini node.
+  *Dispatch template…*. Not yet tried inside Nuke.
+  Houdini's node has them too (decision 0328), built as Nuke's: the manager's dispatch options check both asks
+  and write them into the graph's `--publishParams`, and `comfyfarm_houdini` passes them on (copy the graph's
+  folder to the bank). Not yet tried inside Houdini. Every form of step 5 is in.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

@@ -977,6 +977,57 @@ class GraphPublish(ManagerSetup):
                          [("publish", "NeDO cloth simulation is published only by the farm's own publish graph, "
                                       "which publishes to abc: bri3 is not one of them.")])
 
+    def node(self, **pp) -> dict:
+        """Houdini's AI Farm node asking for its options, with Publish when done ticked."""
+        return AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True,
+                                             "show": "bri3", "publish_params": pp})
+
+    def test_houdinis_node_asks_the_same(self):                                 # decision 0328
+        d = self.node(step="roto", template="_global/default", outputs=self.OUTS, dispatch_template=dict(NUKE))
+        self.assertEqual((d["problems"], d["publish_road"]), ([], "graph"))
+        # No Nuke template on this road, whatever the node's menu holds.
+        self.assertEqual(d["publish_params"], {"step": "roto", "outputs": self.OUTS, "dispatch_template": NUKE})
+        self.assertEqual(d["pairs"][-1], [
+            "publishParams", "{'step': 'roto', 'outputs': {'frames': {'tokens': {'name': 'mask'}}}, "
+                             "'dispatch_template': {'graph': 'nuke', 'step': 'comp', 'variant': 'Main'}}"])
+        g = d["publish_options"]["graph"]                    # what the node's form needs of the graph, as it is now
+        self.assertEqual((g["shows"], g["dispatch_template"], [o["output"] for o in g["outputs"]]),
+                         (["bri3"], ["nuke", "houdini"], ["frames"]))
+        plain = self.node()
+        self.assertEqual((plain["problems"], plain["publish_road"], plain["publish_params"]), ([], "graph", {}))
+        # Checked as a job's would be, each named by its field.
+        bad = self.node(outputs={"depth": False}, dispatch_template={"graph": "maya", "step": "comp"})
+        self.assertEqual([(p["field"], p["text"]) for p in bad["problems"]],
+                         [("publish.outputs", "There is no output 'depth' to publish (frames)."),
+                          ("publish.dispatch_template", "Dispatch template: pick the graph, nuke or houdini ('maya' "
+                                                        "isn't one).")])
+        self.assertEqual(bad["pairs"], [])
+        bad = self.node(dispatch_template={**NUKE, "options": {"hdri": "it's"}})
+        self.assertEqual(fields_with_problems(bad), ["publish.dispatch_template"])
+        bad = self.node(outputs={"frames": False})
+        self.assertIn("nothing to publish", bad["problems"][0]["text"])
+        # Without Publish when done nothing of it is asked, and the node still learns what the graph offers.
+        off = AUT.dispatch_node(self.farm, {"workflow": "sam3_mask", "params": {"prompt": "people"}})
+        self.assertEqual((off["ok"], off["publish_road"], off["publish_options"]["graph"]["shows"]),
+                         (True, None, ["bri3"]))
+
+    def test_houdinis_node_where_a_nuke_template_publishes(self):
+        # The road is the destination's show: Publish to's, else the node's Context's, else the session's.
+        self.farm.cfg.publish.graph.shows = ["abc"]
+        d = self.node(step="roto", template="_global/default")
+        self.assertEqual((d["problems"], d["publish_road"], d["publish_params"]), ([], "template", {"step": "roto"}))
+        bad = self.node(outputs=self.OUTS, dispatch_template=dict(NUKE))
+        self.assertEqual(fields_with_problems(bad), ["publish.outputs", "publish.dispatch_template"])
+        self.assertIn("a Nuke template does. Leave it out.", bad["problems"][1]["text"])
+        spec_ = {"workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True, "show": "abc",
+                 "publish_params": {"outputs": self.OUTS}}
+        self.assertEqual(AUT.dispatch_node(self.farm, spec_)["publish_road"], "graph")
+        there = AUT.dispatch_node(self.farm, {**spec_, "show": "bri3", "context": {"show": "abc", "shot": "x_0010"}})
+        self.assertEqual(there["publish_road"], "graph")
+        named = AUT.dispatch_node(self.farm, {**spec_, "publish_params": {"show": "bri3", "shot": "301011_0070",
+                                                                          "outputs": self.OUTS}})
+        self.assertEqual((named["publish_road"], fields_with_problems(named)), ("template", ["publish.outputs"]))
+
     def test_tried_on_a_version(self):
         t = AUT.try_on(self.farm, self.spec(), f"{SITE}/detail/Version/4865327", "pdominik")
         dry = t["checks"][-1]
@@ -1118,6 +1169,13 @@ class Endpoints(unittest.TestCase):
         self.assertEqual(b["publish_params"], {"outputs": outs, "dispatch_template": NUKE})
         refused = c.post("/api/v1/automates/build", json=spec(publish=True, outputs=["frames"]))
         self.assertEqual(refused.status_code, 422)                          # a list is not what an output is asked
+        # Houdini's node asks the same in its publish's fields (decision 0328), and hears what the graph offers.
+        d = c.post("/api/v1/automates/dispatch", json={
+            "workflow": "sam3_mask", "params": {"prompt": "people"}, "publish": True, "show": "bri3",
+            "publish_params": {"outputs": outs, "dispatch_template": NUKE}}).json()
+        self.assertEqual((d["problems"], d["publish_road"], d["publish_params"]),
+                         ([], "graph", {"outputs": outs, "dispatch_template": NUKE}))
+        self.assertEqual(d["publish_options"]["graph"]["shows"], ["bri3"])
 
 
 if __name__ == "__main__":

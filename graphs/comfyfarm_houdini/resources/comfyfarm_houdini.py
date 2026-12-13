@@ -42,7 +42,10 @@ twin for frames instead of a ShotGrid Version; comfyfarm_trigger, which Daiquiri
     --publish                     publish the result when the job is done (the farm's defaults)    (optional)
     --publishParams "{..}"        changes to that publish: show, shot, step, template, description, dry_run.
                                   Without show and shot, the ROP's context (dispatchGraph's project and
-                                  entity) gives them, else the farm reads them from the input's path (optional)
+                                  entity) gives them, else the farm reads them from the input's path. Of a
+                                  publish by the farm's own publish graph also `outputs` and
+                                  `dispatch_template`, each a dict the farm reads and checks as it is
+                                  (decision 0328)                                                  (optional)
     --dryRun                      have the farm plan the job, and check the publish, and queue nothing
 
 Standard library only, and Python 2.7 as well as 3, like comfyfarm_trigger: the graph job runs in the rez
@@ -80,6 +83,7 @@ SHARE = os.environ.get("COMFYFARM_SHARE", "/rdo/bank/comfy_farm")   # holds mana
 PLACEHOLDER = "REQUIRED"                                           # the graph's default for what must be given
 TIMEOUT = 30                                                       # seconds, per request
 PUBLISH_KEYS = ("show", "shot", "kind", "step", "template", "description", "dry_run")   # the farm's `publish` object
+GRAPH_KEYS = ("outputs", "dispatch_template")      # and, of a publish by the farm's own graph, these two dicts
 LATEST = "latest:"
 ERROR = "error:"                                                   # the node's input row: why it has none
 RANGE = re.compile(r"^(.*\S)\s+(-?\d+(?:-\d+)?)$")                 # 'path first-last' or 'path frame'
@@ -253,12 +257,17 @@ def _context_name(value):
 
 def _publish_request(data):
     """The farm's `publish` object, or None. Show, shot and its kind: publishParams' when they name a shot, an
-    asset or a sequence, else the ROP's context (the farm asks ShotGrid what its entity is)."""
+    asset or a sequence, else the ROP's context (the farm asks ShotGrid what its entity is). Of a publish by the
+    farm's own graph it may hold `outputs` and `dispatch_template`, each a dict the farm reads and checks as it
+    is (decision 0328), as comfyfarm_trigger passes them."""
     changes = _dict(data.get("publishParams"), "publishParams")
-    unknown = sorted(set(changes) - set(PUBLISH_KEYS))
+    unknown = sorted(set(changes) - set(PUBLISH_KEYS) - set(GRAPH_KEYS))
     if unknown:
-        raise ValueError("publishParams has %s: the farm's publish takes %s." % (", ".join(unknown),
-                                                                                 ", ".join(PUBLISH_KEYS)))
+        raise ValueError("publishParams has %s: the farm's publish takes %s." % (
+            ", ".join(unknown), ", ".join(PUBLISH_KEYS + GRAPH_KEYS)))
+    for key in GRAPH_KEYS:
+        if key in changes and not isinstance(changes[key], dict):
+            raise ValueError("publishParams' %s must be a dict, got %r." % (key, changes[key]))
     if not data.get("publish"):
         if changes:
             _say("WARNING: publishParams without --publish: nothing will be published.")

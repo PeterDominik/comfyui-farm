@@ -1214,7 +1214,7 @@ hidden, because the farm writes those from the form.
 | Input | where the frames come from (the table below) |
 | Its other inputs | a section for each of the workflow's other inputs, images or files (a reference image, a mask, NeDO's body cache), named after it: A placeholder or A path, as the Input (decision 0290, below) |
 | Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs. The submit stops on any field or input marked `*` left empty, with the farm away too |
-| Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there |
+| Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there. Where the farm's own publish graph publishes that destination (decision 0328) there is no Nuke template: a line says the road, **Outputs** says in a line what is published and under which names, **Dispatch template** is a tick of its own, greyed until *Publish when done* is ticked, **Template** names the one picked, and **Outputs and template…** opens the panel's own fields for both, for the shot or asset the node publishes to. What they ask is kept on the node, saved with the scene, and goes into the options the farm writes. Ticked with no template picked, the submit stops and says so |
 | Plan only | the graph's `--dryRun` (decision 0236): the graph job looks up its input, asks the farm whether it would take the job and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still run. For the first submit of a new set-up |
 | Check | what Tractor's submit would refuse in this node, said now |
 
@@ -1365,7 +1365,9 @@ frames: the newest `vN` folder beside the one in the path, when it runs), `--inp
 `--input` feeds, `input` when left out, `none` for a workflow that takes no input, decision 0277), `--params`,
 `--publish`, `--publishParams` and `--dryRun`; a publish's show and shot come from the node's
 ROP context (dispatchGraph's `project` and `entity`) unless `publishParams` names a shot, an asset or
-a sequence (`shot`, with its `kind`; a `show` or `kind` without `shot` is left out, decision 0246). Installing
+a sequence (`shot`, with its `kind`; a `show` or `kind` without `shot` is left out, decision 0246). Of a publish
+by the farm's own graph, `publishParams` may also hold `outputs` and `dispatch_template`, two dicts the farm reads
+and checks as it is given them (decision 0328); a bank copy from before that refuses them. Installing
 it is a step on Rodeo's network: copy the whole folder to `/rdo/bank/comfy_farm/graphs/comfyfarm_houdini/`.
 
 **An input can name a publish** instead of a path (decision 0230), the way a PlaceholderRdo
@@ -2621,7 +2623,7 @@ retention:
 | GET | `/api/v1/shotgrid/projects/{show}/entities?refresh=` | What a publish can go to: the shots, `sequences` (ShotGrid's and the shots') and `assets` `[{code, type, status}]` |
 | GET | `/api/v1/shotgrid/published?show=&kind=&entity=&type=&tokens=&name=&refresh=` | A placeholder's menus: the entity's publish `types`; for a `type`, one menu per name token, the `name` and what Latest and Latest approved take (decision 0293) |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
-| POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`, and `input_param`, the param the node's Input feeds (null: none, decision 0277). Writes nothing |
+| POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`, and `input_param`, the param the node's Input feeds (null: none, decision 0277). `publish_params` may hold `outputs` and `dispatch_template` where the farm's own graph publishes the node's destination; the answer says which road that is (`publish_road`) and what the graph offers for the workflow (`publish_options`, decision 0328). Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`, and `publish_road` (`graph` where the farm's own publish graph publishes to its show, then the form's `outputs` and `dispatch_template` are checked and written, decision 0323; `template`; null when nothing is published). Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
 | GET | `/api/v1/automates?show=` | Every Daiquiri Automate running the farm's graph (or one show's): `automates` `[{id, url, show, name, status, on, held, workflow, owner, mine, spec…}]` (`spec`: the form that wrote it), `can_publish`, `why` |
@@ -2717,15 +2719,15 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0327. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0328. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
 sequence, geometry, each publish linked to the publishes the job was made from, the raw daily, and Dispatch
 template, a template the pipeline has published dispatched after the publish as Batchquiri does. The dashboard's
 Submit form, its Queue, Batch Submit and the Automate tab offer all of it but the raw daily (*In the dashboard*
-below), and so do the panel in Nuke and Houdini (*In the panel*) and the AI Farm node in Nuke (*AI Farm node*
-above); the Houdini node follows.
+below), and so do the panel in Nuke and Houdini (*In the panel*), the AI Farm node in Nuke (*AI Farm node* above)
+and Houdini's (*The AI Farm dispatch node* above).
 
 - **What is published.** One publish of type `render` (`publish.graph.flow`, decision 0319) named
   `{step}.{variant}.{name}.{part}`: the publish's step, `publish.graph.variant` (`main`), the workflow's tag
@@ -2959,6 +2961,15 @@ To turn it on, on Rodeo's network:
     script, open it again: the node still holds what was set. Then a real publish, and on the published version
     *Dispatch template…*; the node's status says what became of it. Change Show to one the graph doesn't publish
     to: the Nuke template is back.
+13. Houdini's AI Farm node (decision 0328), in a scene of that show. Copy `graphs/comfyfarm_houdini` to the bank
+    first. Make the node (*Create node*, or the ROP network's Tab menu): its Publish section has no Nuke
+    template, a line saying the farm's graph publishes, and *Dispatch template* greyed. Tick *Publish when
+    done*, then *Dispatch template*, and press *Check*: it says no template is picked. *Outputs and template…*:
+    leave an output out, pick a template, OK; the Outputs and Template lines say it, and *Check* passes. Tick
+    *Plan only* and submit with Tractor: the graph job's log says what the farm would publish and dispatch, and
+    queues nothing. Then a real submit, and read *Publish log* in the panel once the job is done. Untick
+    *Publish to the node's Context* and name a shot of a show the graph doesn't publish to: the Nuke template
+    is back.
 
 ### ShotGrid lookups
 

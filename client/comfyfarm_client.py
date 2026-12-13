@@ -288,7 +288,10 @@ def dispatch_options(workflow: str, params: dict | None = None, publish: bool = 
     """The options for Houdini's AI Farm dispatch node (the farm's graph, after the renders):
     {graph, workflow, options, pairs: [[name, value]], problems: [{field, text}], ok}. `context`: the
     node's Context, {show, shot}, where it publishes when the publish fields name nothing; the farm
-    checks that destination as it will when the job is asked for (sent only when there is one)."""
+    checks that destination as it will when the job is asked for (sent only when there is one).
+    Where the farm's own publish graph publishes that destination, `publish_params` may hold `outputs` and
+    `dispatch_template` as publish() takes them, and the answer has `publish_road` (graph or template) and
+    `publish_options`, what the farm's graph offers for the workflow now (decision 0328)."""
     body = {"workflow": workflow, "params": params or {}, "publish": publish,
             "publish_params": publish_params or {}, "dry_run": dry_run, "show": show or ""}
     if context:
