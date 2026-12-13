@@ -1,0 +1,429 @@
+"""What follows a job on the panel's form and on a finished job in its Queue, as on the dashboard's (decision 0321):
+two options, each off until an artist ticks it.
+
+Publish when done, where the farm's own publish graph publishes (decisions 0311, 0312): each output of the job its
+own publish, so the form lists them, each with a tick, the type it is published as and its name; Name… opens the
+name's tokens. Where a Nuke template publishes (a show the graph isn't switched on for), the form is the one it
+always was.
+
+Dispatch template (decisions 0317, 0318): after the publish, a template the pipeline has published for the shot or
+asset is dispatched on Tractor, as a row of Batchquiri is. Its fields are that row's: the graph (Nuke or Houdini),
+the template's step and its variant, the template's own options, a frame range and a description; behind More…,
+the latest workfile, the Nuke graph's no daily and chunk size, the Houdini graph's render node.
+
+These are the dashboard's own rules (comfyfarm/manager/static/publish.js, its first part), function for function,
+so a form in a DCC asks what the form in the browser asks: tests/test_panel_publish.py runs both on the same cases.
+Change the two together. Everything here is plain Python, without Qt or a DCC; the fields themselves are
+comfyfarm_panel.PublishFields.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+APPS = {"nuke": "Nuke", "houdini": "Houdini"}
+# Where a template lives, as Batchquiri marks it in its variant menu, and as a sentence says it.
+MARK = {"shot": "S", "sequence": "(SQ)", "asset": "(A)", "project": "(P)", "facility": "(F)"}
+WHERE = {"shot": "the shot", "sequence": "its sequence", "asset": "the asset", "project": "the project",
+         "facility": "the facility"}
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")              # a token of a publish's name; a step; a variant
+NUMBERS = re.compile(r"^(\d{1,7})(?:-(\d{1,7})(?:x(\d{1,4}))?)?$")   # 1001, 1001-1010, 1001-1010x3
+NODE = re.compile(r"^/?[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$")        # a Houdini render node: its name or its path
+# What a publish is, in the line beside Publish when done: by the farm's own graph, or by a Nuke template.
+ROAD = {"graph": "each output its own publish, registered in ShotGrid, by the farm's publish graph on Tractor",
+        "template": "a Nuke template rendered with the frames on Tractor (Daiquiri), with a daily in Artist Review"}
+RANGE_STEPS = {3: "third", 5: "fifth", 10: "tenth"}
+DESCRIPTION_MAX = 500
+
+
+def _text(value) -> str:
+    return str(value if value is not None else "").strip()
+
+
+def _quoted(text: str) -> str:
+    """A value as it is said back to the artist, in double quotes."""
+    return json.dumps(text, ensure_ascii=False)
+
+
+# ------------------------------------------------------------------------------------------------ the road
+def by_graph(options: dict | None, show: str | None) -> bool:
+    """Whether the farm's own graph publishes this workflow to that show: the shows publish.graph names, every show
+    when it names none. A workflow no Nuke template publishes (geometry) has no other road, and the farm says so
+    of a show that isn't one of them."""
+    g = (options or {}).get("graph")
+    if not g:
+        return False
+    shows = [s for s in (_text(x).lower() for x in g.get("shows") or []) if s]
+    return bool(g.get("only")) or not shows or _text(show).lower() in shows
+
+
+def road_note(options: dict, graph: bool, show: str | None) -> str:
+    """One line on the road, above the fields."""
+    g = options.get("graph")
+    if not g:
+        return ""
+    shows = ", ".join(g.get("shows") or [])
+    if graph:
+        return ("The farm's own publish graph publishes each output as it is, a publish of its own registered in "
+                "ShotGrid" + (f", in {shows}." if g.get("only") and shows else ".")
+                + (" For now every such publish is a dry run: the pipeline checks it on a blade and nothing is "
+                   "published (publish.graph.dry_run)." if g.get("dry_run") else ""))
+    show = _text(show)
+    no = (f"{show} isn't a show" if show else "No show is named yet, so this isn't one") \
+        + f" the farm's own publish graph publishes to ({shows})"
+    # The other road needs a Nuke template of the workflow's: without one nothing can publish there.
+    if options.get("no_template"):
+        return f"{no}, and the other road needs a Nuke template. {options['no_template']}"
+    return f"{no}: a Nuke template is rendered with the frames on Tractor (Daiquiri), with a daily in Artist Review."
+
+
+def dry_run(options: dict, graph: bool) -> tuple[bool, str]:
+    """(whether every publish on this road is a dry run now, what the Dry run tick says of it)."""
+    g = options.get("graph") or {}
+    forced = bool(options.get("dry_run") or (graph and g.get("dry_run")))
+    if options.get("dry_run"):
+        return forced, "publish.dry_run is on in the manager's config"
+    if graph:
+        return forced, ("publish.graph.dry_run is on in the manager's config: " if g.get("dry_run") else "") \
+            + "the pipeline checks every file and name on a blade; nothing is published and no template is dispatched"
+    return forced, "Daiquiri checks it, nothing goes to Tractor"
+
+
+# ------------------------------------------------------------------------------------------------ the outputs
+def name(tokens: dict | None, step: str | None, own: dict | None = None) -> str:
+    """An output's name as the pipeline joins it: its tokens in the flow's order, with dots. The step is the
+    publish's."""
+    tokens, own = tokens or {}, own or {}
+    return ".".join(((step or tokens[k]) if k == "step" else _text(own.get(k)) or tokens[k]) or "?" for k in tokens)
+
+
+def wrote(job: dict | None) -> list[str]:
+    """The outputs a finished job wrote, by the names the graph knows them under: its frames, each file of its
+    geometry."""
+    out = (job or {}).get("outputs") or {}
+    return (["frames"] if out.get("frame_pattern_posix") or out.get("frame_pattern") else []) \
+        + [x["name"] for x in (out.get("geometry") or {}).get("outputs") or [] if x.get("name")]
+
+
+def outputs(options: dict | None, wrote: list[str] | None = None) -> list[dict]:
+    """The outputs table's rows, from a workflow's publish options: what the graph publishes, each ticked, then
+    what it can't publish, with why. `wrote`: of a finished job, only what it wrote."""
+    g = (options or {}).get("graph") or {}
+
+    def what(n):
+        return "The frames" if n == "frames" else f"The {n}"
+    rows = [{"output": x["output"], "what": what(x["output"]), "type": x.get("type") or "",
+             "tokens": dict(x.get("tokens") or {}), "own": {}, "on": True, "why": ""} for x in g.get("outputs") or []]
+    rows += [{"output": x["output"], "what": what(x["output"]), "type": "", "tokens": {}, "own": {}, "on": False,
+              "why": x.get("why") or ""} for x in g.get("left") or []]
+    return [r for r in rows if r["output"] in wrote] if wrote else rows
+
+
+def _own(row: dict) -> dict:
+    """What an artist changed of a row's name: the tokens typed that aren't the farm's own (never the step)."""
+    return {k: _text(v) for k, v in (row.get("own") or {}).items()
+            if k != "step" and _text(v) and _text(v) != row["tokens"].get(k)}
+
+
+def outputs_problem(rows: list[dict]) -> str:
+    """What is wrong with the table as it stands, for the artist to read, or ""."""
+    can = [r for r in rows if not r["why"]]
+    on = [r for r in can if r["on"]]
+    if not on:
+        return ("No output is ticked: nothing would be published. Tick one, or untick Publish when done." if can
+                else "The farm's publish graph can publish nothing of this job.")
+    for r in on:
+        for k, v in (r.get("own") or {}).items():
+            if _text(v) and not NAME.match(_text(v)):
+                return (f"{r['what']}: the name's {k} is {_quoted(_text(v))}. Letters, digits, '_' and '-' only, "
+                        f"as it is part of the publish's name.")
+    names: dict[str, str] = {}
+    for r in on:
+        key = f"{r['type']} {name(r['tokens'], '', r.get('own'))}"
+        if key in names:
+            return (f"{names[key]} and {r['what'].lower()} would both be published as {key}, one a version of the "
+                    f"other: give one of them another name (Name…).")
+        names[key] = r["what"]
+    return ""
+
+
+def outputs_ask(rows: list[dict]) -> dict | None:
+    """What the request says of the outputs: {name: False} leaves one out, {name: {"tokens": {..}}} names one. None
+    when every output is published under the farm's own name, which is what a request without `outputs` means."""
+    out: dict = {}
+    for r in rows:
+        if r["why"]:
+            continue
+        own = _own(r)
+        if not r["on"]:
+            out[r["output"]] = False
+        elif own:
+            out[r["output"]] = {"tokens": own}
+    return out or None
+
+
+def outputs_set(rows: list[dict], ask: dict | None) -> list[dict]:
+    """The table as a request left it: `ask` is what outputs_ask gave before (a job's earlier publish, a node's
+    knob). An output it doesn't name is as the farm has it; one the graph can't publish stays unpublished."""
+    for r in rows:
+        a = (ask or {}).get(r["output"])
+        if r["why"] or a is None:
+            continue
+        if a is False:
+            r["on"] = False
+        elif isinstance(a, dict) and isinstance(a.get("tokens"), dict) and a["tokens"]:
+            r["own"] = {k: str(v) for k, v in a["tokens"].items() if k in r["tokens"] and k != "step"}
+    return rows
+
+
+def outputs_said(rows: list[dict]) -> str:
+    """The table in one line: how many are published, and how many under a name of the artist's own."""
+    can = [r for r in rows if not r["why"]]
+    on = [r for r in can if r["on"]]
+    named = sum(1 for r in on if _own(r))
+    if not can:
+        return ""
+    return ("Every output is published" if len(on) == len(can) else f"{len(on)} of {len(can)} published") \
+        + (f", {'each' if named == len(on) and named > 1 else named} under a name of your own." if named
+           else ", under the farm's own names." if on else ".")
+
+
+# ------------------------------------------------------------------------------------------------ the templates
+def levels(templates: list[dict] | None, only: list[str] | None = None) -> list[dict]:
+    """The templates a form offers: all the lookup found, or only the ones published on some levels."""
+    return [t for t in templates or [] if t.get("level") in only] if only else list(templates or [])
+
+
+def steps(templates: list[dict] | None, graph: str) -> list[str]:
+    """The steps that have a template of a graph, in the lookup's order."""
+    out: list[str] = []
+    for t in templates or []:
+        if t.get("graph") == graph and t.get("step") not in out:
+            out.append(t["step"])
+    return out
+
+
+def variants(templates: list[dict] | None, graph: str, step: str) -> list[dict]:
+    """A step's variants with where each lives: [{variant, level, mark, name}]."""
+    return [{"variant": t["variant"], "level": t.get("level") or "", "mark": MARK.get(t.get("level"), ""),
+             "name": t.get("name") or f"{step}.{graph}.{t['variant']}"}
+            for t in templates or [] if t.get("graph") == graph and t.get("step") == step]
+
+
+def variant_said(templates: list[dict] | None, picked: dict) -> str:
+    """Where the picked template lives, as a sentence under the Variant menu."""
+    v = next((x for x in variants(templates, picked.get("graph"), picked.get("step"))
+              if x["variant"] == picked.get("variant")), None)
+    if not v:
+        return ""
+    return f"The template published as {v['name']}" + (f", on {WHERE[v['level']]}" if WHERE.get(v["level"]) else "") + "."
+
+
+def pick(templates: list[dict] | None, graphs: list[str] | None, want: dict | None = None,
+         last: dict | None = None) -> dict:
+    """The template a form starts on: what was asked (a job's earlier dispatch), else the one this artist dispatched
+    last, else the first graph that has a template, its first step and that step's `main`, or its first variant.
+    `last`: {graph, nuke: {step, variant}, houdini: {step, variant}}."""
+    want, last, offered = want or {}, last or {}, list(graphs or [])
+
+    def has(g):
+        return any(t.get("graph") == g for t in templates or [])
+    asked = [g for g in (want.get("graph"), last.get("graph")) if g and g in offered]
+    graph = next((g for g in asked if has(g)), None) or next((g for g in offered if has(g)), None) \
+        or (asked[0] if asked else None) or (offered[0] if offered else "")
+    mine, its = last.get(graph) or {}, steps(templates, graph)
+    step = next((s for s in (want.get("step") if want.get("graph") == graph else "", mine.get("step"))
+                 if s and s in its), None) or (its[0] if its else "")
+    names = [v["variant"] for v in variants(templates, graph, step)]
+    variant = next((v for v in (want.get("variant") if want.get("graph") == graph and want.get("step") == step
+                                else "", mine.get("variant") if mine.get("step") == step else "")
+                    if v and v in names), None) \
+        or next((v for v in names if v.lower() == "main"), None) or (names[0] if names else "")
+    return {"graph": graph, "step": step, "variant": variant}
+
+
+# ------------------------------------------------------------------------------------------------ a template's options
+def ticked(value) -> bool:
+    """A tick's published value: the pipeline's options files hold 1.0 and 0.0."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "1.0", "true", "on", "yes")
+    return bool(value)
+
+
+def options(published: list | None) -> list[dict]:
+    """A template's own options as the form shows them, at their published values: a tick, a menu or a line of
+    text. One the template's author hid isn't shown; a heading is a label between the others."""
+    rows = []
+    for p in published or []:
+        if not isinstance(p, dict) or not p.get("name") or p.get("hidden"):
+            continue
+        label = p.get("label") or p["name"]
+        if p.get("type") == "heading":
+            rows.append({"kind": "heading", "name": p["name"], "label": label})
+            continue
+        items = [[str(i[0]), i[1]] for i in p.get("menu_items") or [] if isinstance(i, (list, tuple)) and len(i) >= 2]
+        if p.get("type") == "checkbox":
+            rows.append({"kind": "check", "name": p["name"], "label": label, "value": ticked(p.get("value"))})
+        elif items:
+            rows.append({"kind": "menu", "name": p["name"], "label": label, "value": p.get("value"), "items": items})
+        else:
+            rows.append({"kind": "text", "name": p["name"], "label": label,
+                         "value": "" if p.get("value") is None else _said(p["value"])})
+    return rows
+
+
+def _said(value) -> str:
+    """A value as the browser writes it in a field: 16.0 is 16, true is true."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def changed(row: dict, value) -> bool:
+    """Whether the form's value of an option is another than the one it was published with. None: never touched."""
+    if value is None or row["kind"] == "heading":
+        return False
+    if row["kind"] == "check":
+        return bool(value) != row["value"]
+    return _said(value).strip() != ("" if row.get("value") is None else _said(row["value"]).strip())
+
+
+def options_ask(rows: list[dict], values: dict | None = None) -> dict:
+    """What is sent of the options: only the ones changed, as Batchquiri sends them. A tick as true or false, a
+    menu's item by its own value, a text as it is typed."""
+    out, values = {}, values or {}
+    for r in rows:
+        v = values.get(r["name"])
+        if not changed(r, v):
+            continue
+        if r["kind"] == "check":
+            out[r["name"]] = bool(v)
+        elif r["kind"] == "menu":
+            out[r["name"]] = next((i[1] for i in r["items"] if _said(i[1]) == _said(v)), v)
+        else:
+            out[r["name"]] = _said(v).strip()
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ what is asked
+def ranges(frames: str | None, without: str | None, range_: dict | None) -> list[dict]:
+    """The Frame range menu: the job's own frames first, which is what the farm sends when nothing is said, then
+    the template's own (the flag left out) and Batchquiri's presets. `start` and `step-N` are written as numbers
+    from the entity's own range, which only the lookup knows: `off` says why one can't be picked. `frames`: a
+    finished job's, "1001-1084"; `without`: why the lookup gave no range ("which is switched off"), "" when it
+    did; `range_`: the entity's {start, end}."""
+    whole = f" ({range_['start']}-{range_['end']})" if range_ and range_.get("start") is not None else ""
+    needs = (f"needs the entity's own range, from the farm's lookup of the published templates, {without}"
+             if without else "")
+    return [
+        {"value": "", "label": f"The job's frames, {frames}" if frames else "The job's frames",
+         "help": "The frames this job writes: what the farm sends. A job with none, one mesh, leaves the range to "
+                 "the template."},
+        {"value": "none", "label": "None", "help": "The flag is left out: the template's own range."},
+        {"value": "full", "label": "full", "help": f"The entity's full range{whole}, as the graph reads it."},
+        {"value": "fml", "label": "fml", "help": "The first, the middle and the last frame."},
+        {"value": "start", "label": "start", "help": "The first frame only.", "off": needs},
+        *({"value": f"step-{n}", "label": f"step-{n}", "off": needs,
+           "help": f"Every {word} frame of the full range."} for n, word in RANGE_STEPS.items()),
+        {"value": "numbers", "label": "Numbers…",
+         "help": "Frames as Tractor takes them: 1001, 1001-1010 or 1001-1010x3."}]
+
+
+def dispatch_ask(v: dict) -> dict:
+    """The request's `dispatch_template` from the form's values, {"ask": ..}, or {"why": ..} for the artist to
+    read. Only what is set is sent: a flag left out is the graph's own default. `v`: {graph, step, variant, options
+    (the changed ones), range, numbers, description, latest_workfile, disable_daily, chunk_size, render_node}."""
+    graph, step, variant = _text(v.get("graph")), _text(v.get("step")), _text(v.get("variant"))
+    if graph not in APPS:
+        return {"why": "Dispatch template: pick the graph, Nuke or Houdini."}
+    if not step:
+        return {"why": "Dispatch template: pick the step of the template."}
+    if not NAME.match(step):
+        return {"why": f"Dispatch template: {_quoted(step)} isn't a step's name."}
+    if variant and not NAME.match(variant):
+        return {"why": f"Dispatch template: {_quoted(variant)} isn't a variant's name."}
+    ask: dict = {"graph": graph, "step": step}
+    if variant:
+        ask["variant"] = variant
+    for key, value in (v.get("options") or {}).items():
+        if isinstance(value, str) and re.search(r'[:"\\]', value):
+            return {"why": f"Dispatch template: option {key} can't hold a colon, a double quote or a backslash, "
+                           f"which the graph's list of options can't carry."}
+    if v.get("options"):
+        ask["options"] = dict(v["options"])
+    if v.get("range") == "numbers":
+        m = NUMBERS.match(_text(v.get("numbers")))
+        if not m:
+            return {"why": "Dispatch template: the frame range is numbers, 1001, 1001-1010 or 1001-1010x3."}
+        if m.group(2) is not None and int(m.group(2)) < int(m.group(1)):
+            return {"why": f"Dispatch template: the frame range {m.group(0)} ends before it starts."}
+        if m.group(3) is not None and int(m.group(3)) < 1:
+            return {"why": f"Dispatch template: the frame range {m.group(0)} steps by nothing."}
+        ask["frame_range"] = m.group(0)
+    elif _text(v.get("range")):
+        ask["frame_range"] = _text(v.get("range"))
+    description = " ".join(_text(v.get("description")).split())
+    if len(description) > DESCRIPTION_MAX:
+        return {"why": f"Dispatch template: the description is too long ({DESCRIPTION_MAX} characters at most)."}
+    if description:
+        ask["description"] = description
+    if v.get("latest_workfile"):
+        ask["latest_workfile"] = True
+    if graph == "nuke":
+        if v.get("disable_daily"):
+            ask["disable_daily"] = True
+        if _text(v.get("chunk_size")):
+            try:
+                chunk = float(_text(v.get("chunk_size")))
+            except ValueError:
+                chunk = 0.0
+            if not chunk.is_integer() or not 1 <= chunk <= 1000:
+                return {"why": "Dispatch template: the chunk size is a number of frames, 1 to 1000."}
+            ask["chunk_size"] = int(chunk)
+    if graph == "houdini" and _text(v.get("render_node")):
+        if not NODE.match(_text(v.get("render_node"))):
+            return {"why": f"Dispatch template: {_quoted(_text(v.get('render_node')))} isn't a render node's "
+                           f"name or path."}
+        ask["render_node"] = _text(v.get("render_node"))
+    return {"ask": ask}
+
+
+def dispatch_said(ask: dict | None, mark: str = "", changed_: int = 0) -> str:
+    """One line naming what is dispatched, for the form's summary: "Nuke · comp · aiReview (F) · the job's frames"."""
+    if not ask:
+        return ""
+    rng = "the template's own range" if ask.get("frame_range") == "none" else ask.get("frame_range") or "the job's frames"
+    return " · ".join(x for x in (
+        APPS.get(ask.get("graph"), ask.get("graph") or ""), ask.get("step") or "",
+        f"{ask.get('variant') or 'main'}{' ' + mark if mark else ''}", rng,
+        f"{changed_} option{'' if changed_ == 1 else 's'} changed" if changed_ else "") if x)
+
+
+def dispatch_why(options: dict, graph: bool, publishing: bool, rows: list[dict], only: bool = False) -> str:
+    """Whether the Dispatch template tick can be set now: why not, or ""."""
+    if only:
+        return ""
+    if not options.get("graph") or not graph:
+        return "Follows a publish by the farm's own publish graph, which doesn't publish to this show."
+    if not publishing:
+        return "Needs Publish when done: the template reads what is published."
+    if not any(r["on"] and not r["why"] for r in rows):
+        return "Tick an output above: the template reads what is published."
+    return ""
+
+
+def remember(last: dict | None, ask: dict) -> dict:
+    """What is kept of a dispatch for the next form: the graph, and that graph's step and variant."""
+    return {**(last or {}), "graph": ask["graph"],
+            ask["graph"]: {"step": ask["step"], "variant": ask.get("variant") or "main"}}
+
+
+def job_frames(job: dict | None) -> str:
+    """A finished job's frames as the Frame range menu says them, "1001-1084", or "" when it wrote none."""
+    out = (job or {}).get("outputs") or {}
+    if out.get("first") is None or out.get("last") is None:
+        return ""
+    return f"{out['first']}-{out['last']}"
