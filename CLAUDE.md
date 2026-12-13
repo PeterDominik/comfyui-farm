@@ -132,4 +132,6 @@ configs match the behaviour, and the pull request says how it was tested and wha
   outside Rodeo's network. Those steps are done there and merged back by pull request.
   Rodeo's publish flows (each publish type's naming template and tokens, as the pipeline's
   `rdo_flow` lists them) are in `docs/rodeo-publish-flows.md`: a placeholder's menus and a
-  publish's name follow them.
+  publish's name follow them. How the pipeline's publish itself behaves (what it copies, names, links and
+  returns; `create_daily`), as read on a workstation, is in `docs/rodeo-publish-pipeline.md`: the farm's publish
+  graph (decision 0310) follows it.

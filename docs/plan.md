@@ -302,9 +302,9 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   the job may race the graph instead of being held, decision 0306, `convert.prep.hold: false`; an Alembic input
   from Nuke or the dashboard is made one USD by the graph's first lane, decision 0307, `convert.prep.alembic`, and so
   is an `.abc` typed as a path, made again when it changes, decision 0309;
-  movies are not sent to it yet); B4 a post graph and a
-  publish graph of the farm's, in the shape of the pipeline
-  team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
+  movies are not sent to it yet); B4 a publish graph of the farm's for every output, in the shape of the pipeline
+  team's `ingest_unreal` (the design and its steps are below; there is no post graph: a workflow writes a format
+  that publishes as it is). Later: cancelling a job stops its Tractor job too.
 - A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every
   input on the panel is A path or A placeholder, in Nuke and Houdini (decision 0297); Houdini's node gets a menu
   per token and a path's Frame, and the panel's Create node fills its rows (decision 0298). After Peter's test (11
@@ -315,6 +315,17 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   on the Current context (the shot of the Version that fired) or a Custom one, or A path; the trigger graph reads
   them with its own copy of the resolver, and the outputs go to the shot of the Version that fired (`outputs_at`).
   Not yet run on Tractor with the pipeline, nor against Rodeo's ShotGrid.
+- B4, the farm's publish graph (decision 0310; Peter confirmed the design on 13 December, after a read of the
+  pipeline on his workstation, `docs/rodeo-publish-pipeline.md`): every output its own pipeline publish, of the type
+  its definition names, through one graph, `graphs/comfyfarm_publish`, whose one script calls the pipeline's publish
+  manager; publishing, a raw daily and a presentation each only when the artist asks, at submit or on a finished
+  job. A pull request a step, each proven on the `rnd` show: 1 the graph and the manager's half for images and
+  sequences (the Nuke workfile written as text, the farm told what was published), a dry run first; 2 geometry
+  (NeDO's cache, DA3's camera and mesh, the point cloud written as USD); 3 dependencies on the inputs' publishes;
+  4 the raw daily; 5 the forms, boards on the canvas first; 6 the presentation after the publish (the Nuke
+  templates pointed at the published files, then a Houdini template); 7 the Nuke staging removed as a way to
+  publish. Should the pipeline team rather the farm not call their publish manager from a script: a graph per
+  publish type, as the record lays out.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
