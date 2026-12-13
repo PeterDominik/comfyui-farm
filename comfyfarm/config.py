@@ -547,9 +547,12 @@ class PublishGraphConfig(BaseModel):
     # A publish whose graph hasn't said how it went after this long is failed, saying so: a graph that died, or a
     # Tractor queue that is full, never leaves a publish "sent to Tractor" for ever.
     wait_minutes: float = Field(120.0, gt=0)
-    # What an image or a sequence is published as (decision 0310): the flow, its filename template, and the
-    # tokens a workflow or the artist doesn't give ({tag}: the workflow's tag; the step is the publish's own).
-    flow: str = "render.ai"
+    # What an image or a sequence is published as: the flow, its filename template, and the tokens a workflow or
+    # the artist doesn't give ({tag}: the workflow's tag; the step is the publish's own). `render`, named
+    # {step}.{variant}.{name}.{part} with step `ai`, is what a Nuke placeholder can load today, and it needs the
+    # workfile below. `render.ai` ({step}.{variant}.{name}, no workfile needed) is the pipeline's own flow for
+    # this, new in flow configs 11.8.0: no template loader lists it yet, and a show on 11.7.0 refuses it.
+    flow: str = "render"
     filename_template: str = "render"
     variant: str = "main"
     name: str = "{tag}"

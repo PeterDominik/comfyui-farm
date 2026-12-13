@@ -92,7 +92,10 @@ class Base(unittest.TestCase):
                         "command": f"{call} update_and_render_nuke --description {{description}} --step {{step}} "
                                    f"--entities {{shot}} --workfile {{workfile}} --owner {{user}}",
                         "show_folder": str(self.tmp / "shows" / "{show}"),
+                        # render.ai: the flow these tests were written against, with no part in its name and no
+                        # need of a workfile. The farm's own default, render, is PicturesAsRenders' below.
                         "graph": {"enabled": True, "dry_run": False, "shows": ["bri3"], "shell": ["/bin/sh", "-c"],
+                                  "flow": "render.ai",
                                   "command": f"{call} {{graph}} --publish {{publish}} --description {{description}} "
                                              f"--owner {{user}} --show {{show}}", **self.graph}}})
         for show in ("bri3", "xyz"):
@@ -146,7 +149,9 @@ class WhichRoad(Base):
 
     def test_it_is_off_until_enabled_and_a_dry_run_until_said(self):
         graph = Config.model_validate({"workers": []}).publish.graph
-        self.assertEqual((graph.enabled, graph.dry_run, graph.flow, graph.workfile), (False, True, "render.ai", True))
+        # pictures as `render`, which a Nuke placeholder loads, with the workfile that flow needs
+        self.assertEqual((graph.enabled, graph.dry_run, graph.flow, graph.part, graph.workfile),
+                         (False, True, "render", "main", True))
 
     def test_another_show_is_published_with_the_template_as_before(self):
         rec = self.publish(show="xyz", shot="abc_0010")
@@ -1568,6 +1573,47 @@ class Scripted:
                 return G.execute({"publish": rec["id"]})
             finally:
                 self.log = out.getvalue()
+
+@unittest.skipUnless(POSIX, "Tractor's blades are Linux: the script links the frames")
+class PicturesAsRenders(Scripted, Base):
+    """The farm's default: a job's pictures are a `render` publish with step `ai`, the type a Nuke placeholder
+    lists (Peter, 13 December), named {step}.{variant}.{name}.{part} and linked to its workfile."""
+
+    graph = {"flow": "render"}
+
+    def test_the_name_has_a_part_and_the_forms_are_told_so(self):
+        names = {"step": "ai", "variant": "main", "name": "i2i", "part": "main"}
+        graph = self.pub.options("wan22_i2i")["graph"]
+        self.assertEqual((graph["flow"], graph["tokens"], graph["outputs"]), (
+            "render", names, [{"output": "frames", "type": "render", "name": "ai.main.i2i.main", "tokens": names}]))
+        rec = self.publish(tokens={"variant": "v2", "name": "mask", "part": "left"})
+        out = rec["work"]["outputs"][0]
+        self.assertEqual((out["flow"], out["name"]), ("render", "ai.v2.mask.left"))
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("ltx25_alpha_gen", {"tokens": {"lod": "hi"}}, show="bri3", shot="305046_0010")
+        self.assertIn("A render publish has no 'lod' in its name (step, variant, name, part)", str(e.exception))
+
+    def test_it_is_published_after_its_workfile_and_named_by_the_flows_template(self):
+        rec = self.publish()
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual(done["state"], "published", done.get("error"))
+        script, frames = done["published"]
+        self.assertEqual((script["type"], script["name"]), ("workfile", "ai.nuke.alpha"))
+        self.assertEqual((frames["output"], frames["type"], frames["name"], frames["version"], frames["files"]),
+                         ("frames", "render", "ai.main.alpha.main", 1, 5))
+        made_script, made = self.pipeline.published
+        self.assertEqual((made_script.flow, made.flow), ("workfile", "render"))
+        self.assertEqual(made.item.metadata.dependencies, {"workfile": made_script})    # which `render` asks for
+        self.assertEqual(sorted(os.listdir(frames["path"])),
+                         [".data.json"] + [f"ai.main.alpha.main.v1.{n}.png" for n in range(1001, 1006)])
+
+    def test_it_needs_the_workfile(self):
+        self.cfg.publish.graph.workfile = False
+        with self.assertRaises(ParamError) as e:
+            self.publish()
+        self.assertIn("A render publish needs a workfile, and publish.graph.workfile is off", str(e.exception))
+
 
 @unittest.skipUnless(POSIX, "Tractor's blades are Linux: the script links the frames")
 class TheScript(Scripted, Base):
