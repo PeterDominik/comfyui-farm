@@ -207,7 +207,40 @@ convert:
             if j["status"] in statuses:
                 return j
             time.sleep(0.15)
-        self.fail(f"job {job_id[:8]} stuck in {farm.get(job_id)['status']}, wanted {statuses}")
+        self.fail(f"job {job_id[:8]} stuck in {farm.get(job_id)['status']}, wanted {statuses}\n{self.told(job_id)}")
+
+    def told(self, job_id, lines=40) -> str:
+        """What a wait that failed adds to its message: the job's timeline and the gateway's last lines. The
+        folder they are in is gone when the class ends, and CI keeps no files, so the run's log is where a
+        failure on a machine nobody can open has to say why."""
+        out = ["the job's timeline:"]
+        try:
+            events = farm.events(job_id)
+            for e in events:
+                since = e["at"] - events[0]["at"]
+                out.append(f"  +{since:6.2f}s {e['event']} -> {e['status']} (attempt {e['attempt']})")
+        except Exception as e:  # noqa: BLE001
+            out.append(f"  not read: {e}")
+        out.append(f"the gateway's last {lines} lines (but each request it answered, this wait's looks among them):")
+        try:
+            log = (self.tmp / "gateway.log").read_text(errors="replace").splitlines()
+            out += ["  " + line[:240] for line in [x for x in log if " uvicorn.access: " not in x][-lines:]]
+        except OSError as e:
+            out.append(f"  not read: {e}")
+        return "\n".join(out)
+
+    def wait_in_comfy(self, timeout=40) -> str:
+        """Until ComfyUI itself is running a prompt, as the mock says: its id. The farm's own "running" comes
+        through the gateway, whose one loop also answers this test: while that loop is busy for as long as the
+        mock's few seconds on a job, the job goes from dispatched to done between two looks."""
+        end = time.time() + timeout
+        while time.time() < end:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.comfy_port}/queue", timeout=5) as r:
+                running = json.load(r)["queue_running"]
+            if running:
+                return running[0][1]
+            time.sleep(0.05)
+        self.fail("ComfyUI never ran a prompt")
 
     def outputs(self, job):
         return sorted(os.listdir(job["info"]["output_dir"]))
@@ -1027,7 +1060,10 @@ convert:
 
     def test_07_comfyui_crash_mid_job_requeues(self):
         job = self.submit()
-        self.wait_for(job["id"], ("running",))
+        # Mid-job is ComfyUI's to say, not the gateway's, which test_06 has just restarted: on Windows it twice
+        # showed this job as done without ever showing it running, so the crash was never reached.
+        self.wait_in_comfy()
+        time.sleep(0.3)     # a few nodes in: the agent has its answer to the submit, and the run is far from over
         self.stop_comfy()
         time.sleep(1.5)
         self.start_comfy()
