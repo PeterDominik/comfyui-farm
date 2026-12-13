@@ -1,0 +1,931 @@
+"""The farm's own publish graph (decisions 0310 and 0311): which publishes take that road, what the manager asks the
+graph to publish (comfyfarm/publish/work.py, workfile.py), the graph's answer and a graph that never answers
+(publisher.py), and the graph itself (graphs/comfyfarm_publish) against a stand-in for Rodeo's publish pipeline that
+behaves as docs/rodeo-publish-pipeline.md says the real one does.
+
+The farm here is the manager's own publisher, called as the API would; dispatchGraph is test_publish's stand-in.
+
+    python -m unittest tests.test_publish_graph -v
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import time
+import types
+import unittest
+import uuid
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from comfyfarm.config import Config
+from comfyfarm.definitions import ParamError
+from comfyfarm.manager import sweeper
+from comfyfarm.manager.db import JobStore
+from comfyfarm.manager.events import EventBus
+from comfyfarm.manager.farm import Farm
+from comfyfarm.publish import publisher as PB
+from comfyfarm.publish import work as WK
+from comfyfarm.publish import workfile as WF
+from comfyfarm.runners.comfyui_workflow import WorkflowRegistry
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_publish import FAKE_DISPATCH, PLATE, TEMPLATE, SaysWhich  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+HERE = REPO / "graphs" / "comfyfarm_publish"
+POSIX = os.name != "nt"
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BUILD = load("comfyfarm_publish_build", HERE / "build.py")
+G = load("comfyfarm_publish_script", HERE / "resources" / "comfyfarm_publish.py")
+
+
+class Base(unittest.TestCase):
+    """A farm whose publishes to bri3 go through its own publish graph, a stand-in dispatchGraph, and a finished
+    job whose five frames are on disk."""
+
+    graph: dict = {}
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        templates = self.tmp / "publishTemplates" / "Nuke"
+        (templates / "ltx25_alpha_gen").mkdir(parents=True)
+        shutil.copy(TEMPLATE, templates / "ltx25_alpha_gen" / "default.nk")
+        fake = self.tmp / "dispatchGraph.py"
+        fake.write_text(FAKE_DISPATCH)
+        self.calls = self.tmp / "calls.jsonl"
+        call = f"CALLS={self.calls} {sys.executable} {fake}"
+        self.cfg = Config.model_validate({
+            "workers": [], "database": str(self.tmp / "farm.db"),
+            "publish": {"enabled": True, "dry_run": False, "templates": str(templates),
+                        "staging": str(templates / ".staging"), "shell": ["/bin/sh", "-c"],
+                        "command": f"{call} update_and_render_nuke --description {{description}} --step {{step}} "
+                                   f"--entities {{shot}} --workfile {{workfile}} --owner {{user}}",
+                        "show_folder": str(self.tmp / "shows" / "{show}"),
+                        "graph": {"enabled": True, "dry_run": False, "shows": ["bri3"], "shell": ["/bin/sh", "-c"],
+                                  "command": f"{call} {{graph}} --publish {{publish}} --description {{description}} "
+                                             f"--owner {{user}} --show {{show}}", **self.graph}}})
+        for show in ("bri3", "xyz"):
+            (self.tmp / "shows" / show).mkdir(parents=True)
+        self.store = JobStore(self.tmp / "farm.db")
+        self.addCleanup(self.store.close)
+        self.farm = Farm(self.cfg, self.store, WorkflowRegistry(REPO / "workflows"), EventBus())
+        self.pub = self.farm.publisher
+        self.addCleanup(self.pub._pool.shutdown, True)
+        self.out = self.tmp / "renders" / "305046_0010"
+        self.out.mkdir(parents=True)
+        self.pattern = f"{self.out.as_posix()}/305046_0010.plate.alpha_v002.%04d.png"
+        for n in range(1001, 1006):
+            Path(self.pattern % n).write_bytes(b"\x89PNG frame %d" % n)
+
+    def done_job(self, workflow="ltx25_alpha_gen", **info) -> dict:
+        return self.store.insert({
+            "id": str(uuid.uuid4()), "workflow": workflow, "user": "jdoe", "name": "305046_0010", "status": "done",
+            "priority": 0, "params": {"prompt": "a [red] {door} $HOME \"quoted\"", "seed": 7}, "prompt": {},
+            "created_at": time.time(), "finished_at": time.time(),
+            "info": {"show": "bri3", "seq": "305046", "shot": "305046_0010",
+                     "input": {"farm_path": PLATE, "first": 1001, "last": 1005, "kind": "exr"}, "input_posix": PLATE,
+                     "inputs": {}, **info},
+            "outputs": {"frame_pattern_posix": self.pattern, "first": 1001, "last": 1005, "frames": 5,
+                        "provenance_posix": f"{self.out.as_posix()}/305046_0010.plate.alpha_v002.provenance.json"}})
+
+    def publish(self, job=None, wait=True, dry_run=False, **req) -> dict:
+        job = job or self.done_job()
+        return self.pub.start_publish(job["id"], req, "jdoe", dry_run=dry_run, wait=wait)
+
+    def calls_made(self) -> list[list[str]]:
+        return [json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
+
+
+@unittest.skipUnless(POSIX, "the manager dispatches from Linux")
+class WhichRoad(Base):
+    def test_only_the_shows_and_workflows_named(self):
+        cfg = self.cfg.publish
+        self.assertTrue(WK.by_graph(cfg, "bri3", "ltx25_alpha_gen"))
+        self.assertTrue(WK.by_graph(cfg, "BRI3", "ltx25_alpha_gen"))
+        self.assertFalse(WK.by_graph(cfg, "xyz", "ltx25_alpha_gen"))
+        self.assertFalse(WK.by_graph(cfg, None, "ltx25_alpha_gen"))
+        cfg.graph.workflows = ["wan22_i2i"]
+        self.assertFalse(WK.by_graph(cfg, "bri3", "ltx25_alpha_gen"))
+        cfg.graph.shows, cfg.graph.workflows = [], []
+        self.assertTrue(WK.by_graph(cfg, "xyz", "anything"))
+        cfg.graph.enabled = False
+        self.assertFalse(WK.by_graph(cfg, "bri3", "ltx25_alpha_gen"))
+        cfg.graph.enabled, cfg.enabled = True, False
+        self.assertFalse(WK.by_graph(cfg, "bri3", "ltx25_alpha_gen"))
+
+    def test_it_is_off_until_enabled_and_a_dry_run_until_said(self):
+        graph = Config.model_validate({"workers": []}).publish.graph
+        self.assertEqual((graph.enabled, graph.dry_run, graph.flow, graph.workfile), (False, True, "render.ai", True))
+
+    def test_another_show_is_published_with_the_template_as_before(self):
+        rec = self.publish(show="xyz", shot="abc_0010")
+        self.assertEqual((rec["state"], rec["road"], rec["template"], rec["work"]),
+                         ("dispatched", None, "default", None), rec.get("error"))
+        self.assertIn("update_and_render_nuke", self.calls_made()[0])
+        self.assertTrue(Path(rec["workfile"]).is_file())               # the staged template
+
+    def test_no_template_is_needed_where_the_graph_publishes(self):
+        """Wan has no template: it is published in bri3, and refused elsewhere as before."""
+        options = self.pub.options("wan22_i2i")
+        self.assertIsNone(options["why"])
+        self.assertEqual(options["graph"], {"shows": ["bri3"], "flow": "render.ai", "dry_run": False, "workfile": True,
+                                            "tokens": {"step": "ai", "variant": "main", "name": "i2i"}})
+        checked = self.pub.check("wan22_i2i", {"template": "whatever"}, show="bri3", shot="305046_0010")
+        self.assertEqual((checked["template"], checked["road"], checked["tokens"]), (None, "graph", None))
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("wan22_i2i", {}, show="xyz", shot="abc_0010")
+        self.assertIn("No usable template for Wan", str(e.exception))
+        self.cfg.publish.graph.enabled = False
+        self.assertIn("No usable template for Wan", self.pub.options("wan22_i2i")["why"])
+        self.assertIsNone(self.pub.options("ltx25_alpha_gen")["graph"])
+
+    def test_a_sequence_needs_no_flag_of_dispatchgraphs(self):
+        """The graph's script builds the context: where the template publishes, a sequence is refused until
+        publish.sequence_flag is set (decision 0242)."""
+        self.assertEqual(self.cfg.publish.sequence_flag, "")
+        checked = self.pub.check("ltx25_alpha_gen", {"shot": "305046", "kind": "sequence"}, show="bri3")
+        self.assertEqual((checked["kind"], checked["road"]), ("sequence", "graph"))
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("ltx25_alpha_gen", {"shot": "abc", "kind": "sequence"}, show="xyz")
+        self.assertIn("publish.sequence_flag", str(e.exception))
+
+    def test_what_is_not_published_stays_so(self):
+        self.assertIn("texture publisher", self.pub.options("chord_pbr")["why"])
+        self.assertIsNone(self.pub.options("chord_pbr")["graph"])
+
+    def test_the_parts_of_the_name(self):
+        rec = self.publish(tokens={"variant": "v2", "name": "hero"})
+        out = rec["work"]["outputs"][0]
+        self.assertEqual((out["name"], out["tokens"]), ("ai.v2.hero", {"step": "ai", "variant": "v2", "name": "hero"}))
+        for tokens, said in (({"name": "a.b"}, "letters, digits, '_' and '-' only"),
+                             ({"part": "left"}, "A render.ai publish has no 'part' in its name"),
+                             ("hero", "a dict of its name's parts")):
+            with self.assertRaises(ParamError) as e:
+                self.pub.check("ltx25_alpha_gen", {"tokens": tokens}, show="bri3", shot="305046_0010")
+            self.assertIn(said, str(e.exception))
+        with self.assertRaises(ParamError) as e:                    # where the template publishes, it names them
+            self.pub.check("ltx25_alpha_gen", {"tokens": {"name": "hero"}}, show="xyz", shot="abc_0010")
+        self.assertIn("through a Nuke template", str(e.exception))
+
+    def test_a_flow_the_farm_does_not_know_is_said(self):
+        self.cfg.publish.graph.flow = "precomp"
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("ltx25_alpha_gen", {}, show="bri3", shot="305046_0010")
+        self.assertIn("publish.graph.flow is 'precomp'", str(e.exception))
+        self.cfg.publish.graph.flow, self.cfg.publish.graph.workfile = "render", False
+        with self.assertRaises(ParamError) as e:
+            self.pub.check("ltx25_alpha_gen", {}, show="bri3", shot="305046_0010")
+        self.assertIn("A render publish needs a workfile", str(e.exception))
+        self.cfg.publish.graph.workfile = True
+        work = self.publish()["work"]
+        self.assertEqual(work["outputs"][0]["name"], "ai.main.alpha.main")
+        self.assertTrue(work["workfile"]["required"])
+
+
+@unittest.skipUnless(POSIX, "the manager dispatches from Linux")
+class WhatTheGraphIsAsked(Base):
+    def test_the_graph_is_dispatched_with_the_publish_alone(self):
+        rec = self.publish(description="first pass")
+        self.assertEqual((rec["state"], rec["road"], rec["tractor_id"], rec["template"]),
+                         ("dispatched", "graph", "6501887", None), rec.get("error"))
+        self.assertIsNotNone(rec["dispatched_at"])
+        call = self.calls_made()[0]
+        self.assertEqual(call[0], self.cfg.publish.graph.path)
+        self.assertEqual(call[call.index("--publish") + 1], rec["id"])
+        self.assertEqual((call[call.index("--owner") + 1], call[call.index("--show") + 1]), ("jdoe", "bri3"))
+        self.assertTrue(call[call.index("--description") + 1].startswith("first pass"))
+        self.assertFalse((Path(self.cfg.publish.staging)).exists())        # nothing is staged on this road
+
+    def test_the_work(self):
+        job = self.done_job(published_inputs={"input": {"type": "plate", "name": "main", "version": 3}})
+        rec = self.publish(job)
+        answer = self.pub.work(rec["id"])
+        self.assertEqual((answer["ok"], answer["open"], answer["state"]), (True, True, "dispatched"))
+        work = answer["work"]
+        self.assertEqual((work["version"], work["publish"], work["job"], work["user"], work["dry_run"]),
+                         (WK.VERSION, rec["id"], job["id"], "jdoe", False))
+        self.assertEqual(work["context"], {"project": "bri3", "kind": "shot", "sequence": "305046",
+                                           "shot": "305046_0010"})
+        self.assertEqual(work["outputs"], [{
+            "output": "frames", "flow": "render.ai", "tokens": {"step": "ai", "variant": "main", "name": "alpha"},
+            "name": "ai.main.alpha", "template": "render", "ext": "png", "pattern": self.pattern, "first": 1001,
+            "last": 1005, "count": 5}])
+        self.assertIn(job["id"][:8], work["description"])
+        meta = work["metadata"]["aiFarm"]
+        self.assertEqual((meta["job"], meta["workflow"], meta["params"]["seed"], meta["published_inputs"]),
+                         (job["id"], "ltx25_alpha_gen", 7, {"input": {"type": "plate", "name": "main", "version": 3}}))
+        self.assertTrue(meta["provenance"].endswith(".provenance.json"))
+        script = work["workfile"]
+        self.assertEqual((script["flow"], script["tokens"], script["required"]),
+                         ("workfile", {"step": "ai", "applicationName": "nuke", "name": "alpha"}, False))
+        self.assertEqual(script["file"], f"aifarm_ltx25_alpha_gen_{job['id'][:8]}.nk")
+        self.assertEqual(WF.read_record(script["text"])["params"], job["params"])
+        self.assertIn(f" file {PLATE}", script["text"])                 # the input, as the job read it
+        self.assertIn(f" file {self.pattern}", script["text"])          # the result, the farm's own copy
+        self.assertEqual(self.pub.work("nosuch")["ok"], False)
+
+    def test_job_lists_carry_what_was_asked_and_never_the_work(self):
+        rec = self.publish()
+        said = PB.summary(self.store.publish(rec["id"]))
+        self.assertEqual((said["road"], said["published"]), ("graph", None))
+        self.assertEqual(said["asked"], [{"output": "frames", "type": "render.ai", "name": "ai.main.alpha",
+                                          "frames": 5}])
+        self.assertNotIn("work", said)
+
+    def test_where_it_goes(self):
+        rec, info = {"show": "bri3", "shot": "305046_0010", "kind": None}, {"shot": "305046_0010", "seq": "305046"}
+        sg = SaysWhich(**{"305046_0010": "shot", "prpLantern": "asset", "305046": "sequence"})
+        sg.sequence_of = lambda show, shot: {"100_0020": "100b"}.get(shot)
+        self.assertEqual(WK.context(rec, info, sg), ({"project": "bri3", "kind": "shot", "sequence": "305046",
+                                                      "shot": "305046_0010"}, []))
+        self.assertEqual(WK.context(dict(rec, shot="prpLantern"), info, sg)[0],
+                         {"project": "bri3", "kind": "asset", "asset": "prpLantern"})
+        self.assertEqual(WK.context(dict(rec, shot="305046"), info, sg)[0],
+                         {"project": "bri3", "kind": "sequence", "sequence": "305046"})
+        # another shot than the job's: ShotGrid's sequence, else the name before its number, said
+        self.assertEqual(WK.context(dict(rec, shot="100_0020", kind="shot"), info, sg)[0]["sequence"], "100b")
+        where, notes = WK.context(dict(rec, shot="200_0030", kind="shot"), info, sg)
+        self.assertEqual((where["sequence"], notes), ("200", ["ShotGrid didn't say which sequence 200_0030 is in: "
+                                                              "200, from its name."]))
+        with self.assertRaises(ParamError) as e:
+            WK.context(dict(rec, shot="oner", kind="shot"), info, sg)
+        self.assertIn("can't tell which sequence shot oner is in", str(e.exception))
+        where, notes = WK.context(dict(rec, shot="300_0040"), info, sg)          # ShotGrid can't say what it is
+        self.assertEqual(where["kind"], "shot")
+        self.assertIn("it is published to as a shot", notes[0])
+        # the job's own shot is one: its path said so, and ShotGrid isn't asked
+        sg.asked.clear()
+        self.assertEqual(WK.context(rec, info, sg)[0]["kind"], "shot")
+        self.assertEqual(sg.asked, [])
+
+    def test_a_job_with_no_frames_or_a_shot_with_no_sequence_is_refused_before_anything_is_sent(self):
+        job = self.done_job()
+        with self.assertRaises(ParamError):
+            self.pub.start_publish(job["id"], {"shot": "oner", "kind": "shot"}, "jdoe", wait=True)
+        self.assertEqual(self.calls_made(), [])
+        self.assertEqual(self.store.publishes(job["id"]), [])
+
+    def test_a_long_record_leaves_its_parameters_to_the_provenance_file(self):
+        job = self.done_job()
+        job["params"] = {"prompt": "x" * (WK.METADATA_MAX + 1)}
+        wf = self.farm.registry.get("ltx25_alpha_gen")
+        meta = WK._metadata(WF.record_of(job, wf))["aiFarm"]
+        self.assertIn("the provenance file has them", meta["params"])
+        self.assertLess(len(json.dumps(meta)), 2000)
+
+    def test_publish_when_done(self):
+        """Asked at submit: the request kept with the job is published through the graph when the job is done."""
+        asked = {**self.pub.check("ltx25_alpha_gen", {"tokens": {"variant": "alt"}}, show="bri3",
+                                  shot="305046_0010"), "user": "ann"}
+        job = self.done_job(publish_request=asked)
+        self.pub.publish_requested()
+        rec = self.store.publishes(job["id"])[0]
+        self.assertEqual((rec["state"], rec["road"], rec["user"], rec["work"]["outputs"][0]["name"]),
+                         ("dispatched", "graph", "ann", "ai.alt.alpha"), rec.get("error"))
+
+
+@unittest.skipUnless(POSIX, "the manager dispatches from Linux")
+class TheGraphsAnswer(Base):
+    PUBLISHED = [{"output": "workfile", "type": "workfile", "name": "ai.nuke.alpha", "version": 2, "files": 1,
+                  "path": "/rdo/shows/bri3/.published/305046/305046_0010/workfile/ai.nuke.alpha/v2"},
+                 {"output": "frames", "type": "render.ai", "name": "ai.main.alpha", "version": 3, "files": 5,
+                  "path": "/rdo/shows/bri3/.published/305046/305046_0010/render.ai/ai.main.alpha/v3"}]
+
+    def test_published(self):
+        rec = self.publish()
+        self.assertEqual(self.pub.report(rec["id"], stage="publishing"), {"ok": True})
+        self.assertEqual(self.store.publish(rec["id"])["state"], "publishing")
+        said = self.pub.report(rec["id"], ok=True, published=self.PUBLISHED, notes=["a note\nin two lines"])
+        self.assertEqual(said, {"ok": True, "recorded": True, "state": "published"})
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], done["error"], done["published"]), ("published", None, self.PUBLISHED))
+        self.assertEqual(done["notes"], ["a note in two lines"])
+        self.assertIsNotNone(done["finished_at"])
+        listed = self.farm.annotate([self.store.get(rec["job_id"])])[0]["publish"]
+        self.assertEqual((listed["state"], listed["published"][1]["version"]), ("published", 3))
+        self.assertEqual(WK.said(done["published"], False),
+                         "published: workfile ai.nuke.alpha v2 (1 files); render.ai ai.main.alpha v3 (5 files)")
+
+    def test_only_one_task_publishes_and_only_once(self):
+        """Tractor may run a task a second time: the farm lets the first publish, and tells every other no."""
+        rec = self.publish()
+        self.assertTrue(self.pub.report(rec["id"], stage="publishing")["ok"])
+        again = self.pub.report(rec["id"], stage="publishing")
+        self.assertEqual(again["ok"], False)
+        self.assertIn("is publishing already: it is published once", again["why"])
+        self.pub.report(rec["id"], ok=True, published=self.PUBLISHED)
+        self.assertIn("is published already", self.pub.report(rec["id"], stage="publishing")["why"])
+        late = self.pub.report(rec["id"], ok=False, why="a second task failed")        # changes nothing
+        self.assertEqual((late["recorded"], self.store.publish(rec["id"])["state"]), (False, "published"))
+        self.assertEqual(self.pub.work(rec["id"])["open"], False)
+        self.assertEqual(self.pub.report(rec["id"], stage="deleting")["ok"], False)
+
+    def test_what_the_graph_says_is_kept_as_text_and_numbers(self):
+        rec = self.publish()
+        junk = [{"output": "frames", "type": "render.ai", "name": "n" * 500, "version": "3", "files": {"a": 1},
+                 "path": ["/x"], "run": "rm -rf /"}, "text", {"type": "", "name": "x"}, None]
+        self.pub.report(rec["id"], ok=True, published=junk, notes=[{"a": 1}, "x" * 900, ""] + ["n"] * 40)
+        done = self.store.publish(rec["id"])
+        self.assertEqual(done["published"], [{"output": "frames", "type": "render.ai", "name": "n" * 200,
+                                              "version": 3, "files": None, "path": "['/x']"}])
+        self.assertEqual((len(done["notes"]), done["notes"][0], len(done["notes"][1])), (19, "{'a': 1}", 500))
+
+    def test_a_dry_run_registers_nothing_and_says_so(self):
+        rec = self.publish(dry_run=True)
+        self.assertEqual((rec["state"], rec["work"]["dry_run"]), ("dispatched", True), rec.get("error"))
+        self.assertNotIn("--dry-run", self.calls_made()[0])            # the graph runs: the pipeline checks it
+        self.assertIn("nothing is published", rec["notes"][0])
+        items = [dict(p, version=None, path=None) for p in self.PUBLISHED]
+        self.assertEqual(self.pub.report(rec["id"], ok=True, published=items)["state"], "dry_run")
+        self.assertEqual(WK.said(self.store.publish(rec["id"])["published"], True),
+                         "checked, nothing published: workfile ai.nuke.alpha (1 files); render.ai ai.main.alpha "
+                         "(5 files)")
+        self.cfg.publish.graph.dry_run = True                           # the show's first publishes: every one
+        self.assertTrue(self.publish()["work"]["dry_run"])
+
+    def test_a_failure_keeps_what_was_published_before_it(self):
+        rec = self.publish()
+        self.pub.report(rec["id"], stage="publishing")
+        self.pub.report(rec["id"], ok=False, why="IOError: disk full", published=self.PUBLISHED[:1])
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], done["error"], done["published"]),
+                         ("failed", "IOError: disk full", self.PUBLISHED[:1]))
+
+    def test_saying_it_went_well_and_naming_nothing_is_a_failure(self):
+        rec = self.publish()
+        self.assertEqual(self.pub.report(rec["id"], ok=True, published=[])["state"], "failed")
+        self.assertIn("named nothing it published", self.store.publish(rec["id"])["error"])
+
+    def test_a_graph_that_says_nothing_is_failed(self):
+        rec, other = self.publish(), self.publish()
+        self.pub.report(other["id"], stage="publishing")
+        self.pub.give_up_overdue()
+        self.assertEqual(self.store.publish(rec["id"])["state"], "dispatched")         # still in time
+        long_ago = time.time() - self.cfg.publish.graph.wait_minutes * 60 - 5
+        for r in (rec, other):
+            self.store.update_publish(r["id"], dispatched_at=long_ago)
+        self.pub.give_up_overdue()
+        done, half = self.store.publish(rec["id"]), self.store.publish(other["id"])
+        self.assertEqual((done["state"], half["state"]), ("failed", "failed"))
+        self.assertIn("(Tractor job 6501887) said nothing in 120 minutes", done["error"])
+        self.assertIn("nothing was published", done["error"])
+        self.assertIn("started publishing and said nothing more", half["error"])
+        self.assertIn("part of it may be published", half["error"])
+        self.assertEqual(self.pub.report(rec["id"], ok=True, published=self.PUBLISHED)["recorded"], False)
+
+    def test_the_dispatch_failing(self):
+        rec = self.publish(description="fail-please")
+        self.assertEqual(rec["state"], "failed")
+        self.assertIn("couldn't be dispatched (exit 2): ERROR", rec["error"])
+        rec = self.publish(description="nothing-please")
+        self.assertEqual(rec["state"], "failed")
+        self.assertIn("its output names no Tractor job", rec["error"])
+        self.cfg.publish.graph.command = "dispatchGraph {graph} --nosuch {nosuch}"
+        self.assertIn("publish.graph.command uses {nosuch}", self.publish()["error"])
+
+    def test_a_restart_closes_what_it_interrupted(self):
+        job = self.done_job()
+        rows = {}
+        for state in ("queued", "dispatching", "dispatched", "publishing"):
+            rows[state] = self.store.insert_publish({
+                "id": str(uuid.uuid4()), "job_id": job["id"], "created_at": time.time(), "user": "jdoe",
+                "state": state, "show": "bri3", "shot": "305046_0010", "step": "ai", "road": "graph", "work": {}})["id"]
+        nuke = self.store.insert_publish({"id": str(uuid.uuid4()), "job_id": job["id"], "created_at": time.time(),
+                                          "user": "jdoe", "state": "queued", "show": "bri3", "shot": "x"})["id"]
+        self.pub.close_interrupted()
+        got = {state: self.store.publish(pid) for state, pid in rows.items()}
+        self.assertEqual([got[s]["state"] for s in rows], ["failed", "failed", "dispatched", "publishing"])
+        self.assertIn("restarted before it dispatched", got["queued"]["error"])
+        self.assertIn("may have reached Tractor", got["dispatching"]["error"])
+        self.assertEqual(self.store.publish(nuke)["state"], "queued")      # the template's road: as it was
+
+    def test_the_farms_frames_are_kept_while_the_graph_copies_them(self):
+        job = {"status": "done", "finished_at": time.time() - 30 * 86400, "info": {}}
+        self.assertEqual(sweeper.expiry(job, [{"state": "publishing"}], 3), (None, None))
+        expires, sent = sweeper.expiry(job, [{"state": "published", "finished_at": time.time()}], 3)
+        self.assertLess(expires, time.time())              # published: the copies are the pipeline's, these expire
+        self.assertIsNone(sent)
+
+
+class TheTable(unittest.TestCase):
+    def test_an_older_database_gets_the_columns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "farm.db"
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE publishes (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, created_at REAL NOT NULL, "
+                       "user TEXT, state TEXT NOT NULL, show TEXT, shot TEXT, step TEXT, template TEXT, "
+                       "description TEXT, frames TEXT, workfile TEXT, command TEXT, output TEXT, tractor_id TEXT, "
+                       "title TEXT, error TEXT, notes TEXT, finished_at REAL)")
+            db.execute("INSERT INTO publishes (id, job_id, created_at, state) VALUES ('old', 'j', 1, 'dispatched')")
+            db.commit()
+            db.close()
+            store = JobStore(path)
+            self.addCleanup(store.close)
+            old = store.publish("old")
+            self.assertEqual((old["road"], old["work"], old["published"], old["notes"]), (None, None, None, []))
+            new = store.insert_publish({"id": "new", "job_id": "j", "created_at": 2, "state": "dispatched",
+                                        "road": "graph", "work": {"version": 1}})
+            self.assertEqual(new["work"], {"version": 1})
+            self.assertEqual([r["id"] for r in store.publishes_open()], ["new"])
+            self.assertIsNone(store.update_publish("new", only_from=("queued",), state="failed"))
+            self.assertEqual(store.update_publish("new", only_from=("dispatched",), published=[{"a": 1}])["published"],
+                             [{"a": 1}])
+
+
+class TheWorkfile(unittest.TestCase):
+    """A Nuke script written as text: the Reads, and one node that carries the job's record."""
+
+    RECORD = {"comfyfarm_workfile": WF.FORMAT, "job": "0123456789abcdef", "user": "jdoe", "workflow": "flux_edit",
+              "workflow_label": "Flux edit", "params": {"prompt": "a [red] {door} $HOME \"q\" \\ é\nline two"}}
+
+    def script(self, **kw) -> str:
+        inputs = {"input": {"path": PLATE, "first": 1001, "last": 1050, "kind": "exr"},
+                  "clip": {"path": "/x/clip.mov", "first": 1, "last": 9, "kind": "movie"}, "mask": None}
+        return WF.nuke_script(self.RECORD, inputs=inputs,
+                              output={"path": "/out/a.%04d.png", "first": 1001, "last": 1050}, **kw)
+
+    def test_the_record_comes_back_whatever_it_holds(self):
+        text = self.script()
+        self.assertEqual(WF.read_record(text), self.RECORD)
+        knob = next(line for line in text.splitlines() if line.startswith(f" {WF.RECORD_KNOB} "))
+        self.assertRegex(knob, r"^ cf_record [A-Za-z0-9+/=]+$")          # nothing Tcl would run
+        self.assertNotIn("$HOME", text)
+        self.assertNotIn("[red]", text)
+
+    def test_its_nodes(self):
+        text = self.script()
+        self.assertIn(" first_frame 1001\n last_frame 1050\n", text)
+        self.assertIn(f"Read {{\n inputs 0\n file {PLATE}\n file_type exr\n first 1001\n last 1050", text)
+        self.assertIn(" name AIFarm_input_input\n", text)
+        clip = text[text.index(" file /x/clip.mov"):].split("}")[0]
+        self.assertNotIn(" first ", clip)                              # a movie keeps its own frame numbers
+        self.assertNotIn("AIFarm_input_mask", text)                    # an input left empty
+        self.assertIn(" name AIFarm_result\n", text)
+        self.assertIn(f"NoOp {{\n inputs 0\n name {WF.NODE}01234567\n", text)
+        self.assertEqual(text.count("{"), text.count("}"))
+
+    def test_another_script_carries_no_record(self):
+        self.assertIsNone(WF.read_record(TEMPLATE.read_text()))
+        self.assertIsNone(WF.read_record(" cf_record bm90IGpzb24=\n"))
+        self.assertIsNone(WF.read_record(None))
+
+
+# ================================================================ the graph
+class Graph(unittest.TestCase):
+    def setUp(self):
+        self.graph = json.loads(BUILD.text())
+
+    def test_the_file_is_what_build_writes(self):
+        self.assertEqual((HERE / "comfyfarm_publish.json").read_text(encoding="utf-8"), BUILD.text(),
+                         "Run python graphs/comfyfarm_publish/build.py")
+
+    def test_check_says_when_it_is_stale(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(BUILD, "HERE", Path(tmp)):
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(BUILD.main(["--check"]), 1)
+                BUILD.main([])
+                self.assertEqual(BUILD.main(["--check"]), 0)
+
+    def test_one_parameter_and_one_task(self):
+        """The farm's id of the publish, which dispatchGraph requires: the rest the graph asks the farm for. One
+        task: the farm lets one publish, once."""
+        self.assertEqual(list(self.graph["parameters"]), ["publish"])
+        data = self.graph["parameters"]["publish"][0]["_value"][0]
+        self.assertEqual((data["classDefinition"], data["parameters"]),
+                         ("Data", {"name": "publish", "value": "REQUIRED"}))
+        nodes = {n["_id"]: n for n in self.graph["topLevelNodes"] if "classDefinition" in n}
+        runs = [n for n in nodes.values() if n["classDefinition"] == "PythonProcess"]
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["inputParameters"]["processInput"]["_id"], data["_id"])
+        script = nodes[runs[0]["inputParameters"]["processScript"]["_id"]]
+        self.assertEqual(script["parameters"], {"exists": True, "filePath": "resources/comfyfarm_publish.py"})
+        self.assertTrue((HERE / "resources" / "comfyfarm_publish.py").is_file())
+        self.assertEqual(runs[0]["parameters"]["rezPackages"], None)        # in the job's own process
+
+    def test_the_manager_dispatches_this_graph_by_default(self):
+        self.assertTrue(Config.model_validate({"workers": []}).publish.graph.path.endswith(
+            "graphs/comfyfarm_publish/comfyfarm_publish"))
+        self.assertEqual(G.VERSION, WK.VERSION)
+
+
+class WhatAGraphJobCanRun(unittest.TestCase):
+    """comfyfarm_publish.py runs in the graph job's own process, in the show's Python: 2.7 on older shows."""
+
+    NOT_IN_27 = (ast.JoinedStr, ast.AnnAssign, ast.Nonlocal, ast.YieldFrom, ast.AsyncFunctionDef, ast.Await,
+                 ast.NamedExpr)
+    ALLOWED = {"__future__", "getpass", "json", "os", "re", "shutil", "socket", "sys", "tempfile", "urllib",
+               "urllib2", "rdo_context", "rdo_publish_pipeline"}
+
+    def setUp(self):
+        self.tree = ast.parse((HERE / "resources" / "comfyfarm_publish.py").read_text(encoding="utf-8"))
+
+    def test_no_python_3_only_syntax(self):
+        for node in ast.walk(self.tree):
+            self.assertNotIsInstance(node, self.NOT_IN_27, "line %s" % getattr(node, "lineno", "?"))
+            if isinstance(node, ast.arg):
+                self.assertIsNone(node.annotation, "an annotation, line %s" % node.lineno)
+            if isinstance(node, (ast.FunctionDef, ast.Lambda)):
+                self.assertEqual(node.args.kwonlyargs, [], "a keyword-only argument, line %s" % node.lineno)
+                if isinstance(node, ast.FunctionDef):
+                    self.assertIsNone(node.returns, "a return annotation, line %s" % node.lineno)
+            if isinstance(node, ast.Raise):
+                self.assertIsNone(node.cause, "raise from, line %s" % node.lineno)
+            if isinstance(node, ast.Starred):
+                self.fail("a starred expression, line %s" % node.lineno)
+
+    def test_the_standard_library_and_the_pipeline_asked_for_inside_its_class(self):
+        imported = set()
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Import):
+                imported |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add((node.module or "").split(".")[0])
+        self.assertLessEqual(imported, self.ALLOWED, "a graph job's Python may lack anything else")
+        top = set()
+        for node in self.tree.body:
+            if isinstance(node, ast.Import):
+                top |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                top.add((node.module or "").split(".")[0])
+        self.assertFalse(top & {"rdo_context", "rdo_publish_pipeline"}, "the pipeline is imported as it is asked")
+
+    def test_every_call_to_the_pipeline_is_in_its_class(self):
+        """One place to change when the pipeline's API does: nothing outside Pipeline touches what it returns."""
+        theirs = {"addFile", "metadata", "dependencies", "versionNumber", "rootDirectory", "manager", "contexts"}
+        for node in self.tree.body:
+            if isinstance(node, ast.ClassDef) and node.name == "Pipeline":
+                continue
+            used = {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)} & theirs
+            self.assertFalse(used, "line %s uses %s outside Pipeline" % (node.lineno, sorted(used)))
+
+    def test_print_is_the_function_and_it_defines_what_the_engine_calls(self):
+        futures = [n for n in self.tree.body if isinstance(n, ast.ImportFrom) and n.module == "__future__"]
+        self.assertIn("print_function", {a.name for f in futures for a in f.names})
+        execute = [n for n in self.tree.body if isinstance(n, ast.FunctionDef) and n.name == "execute"]
+        self.assertEqual([a.arg for a in execute[0].args.args], ["processInput", "processArguments"])
+
+
+# ---------------------------------------------------------------- a stand-in for Rodeo's publish pipeline
+class FakeMetadata(dict):
+    """As MetadataToPublish: items, and `dependencies`, a dict of any keys, each to one publish."""
+
+    def __init__(self):
+        super().__init__()
+        self._dependencies = {}
+
+    @property
+    def dependencies(self):
+        return self._dependencies
+
+    @dependencies.setter
+    def dependencies(self, value):
+        if isinstance(value, (list, tuple, set)):
+            raise ValueError("dependencies is a dict")
+        self._dependencies = dict(value)
+
+
+class FakeItem:
+    """As FileToPublish: files given to prepare(), or added one by one under a filename template."""
+
+    def __init__(self, pipeline, files, context, flow, tokens):
+        self.pipeline, self.context, self.flow, self.tokens = pipeline, context, flow, dict(tokens)
+        self.files = [(files, None, {})] if isinstance(files, str) else []
+        self.metadata, self.description, self.validated = FakeMetadata(), "", False
+
+    def addFile(self, path, template, tokens=None):
+        self.files.append((path, template, dict(tokens or {})))
+        self.pipeline.links.append((path, os.path.islink(path), os.path.realpath(path)))
+
+    def validate(self):
+        for path, _, _ in self.files:
+            if not os.path.exists(path):
+                raise IOError(f"{path} does not exist")
+        for value in self.metadata.dependencies.values():
+            if not isinstance(value, (FakeItem, FakePublished)):
+                raise ValueError("a dependency is a publish")
+        if self.flow == "render" and "workfile" not in [d.flow for d in self.metadata.dependencies.values()]:
+            raise ValueError("render needs a workfile")
+        self.validated = True
+
+
+class FakePath(tuple):
+    rootDirectory = ""
+
+
+class FakeVersion:
+    def __init__(self, number):
+        self.number = number
+
+    def __int__(self):
+        return self.number
+
+    def __str__(self):
+        return f"v{self.number}"
+
+
+class FakePublished:
+    def __init__(self, item, version, root, files):
+        self.flow, self.item = item.flow, item
+        self.name = ".".join(item.tokens[k] for k in WK.TOKENS.get(item.flow, ("step", "applicationName", "name"))
+                             ) + f"_v{version}"
+        self.versionNumber = FakeVersion(version)
+        self.path = FakePath(files)
+        self.path.rootDirectory = root
+
+
+class FakePipeline:
+    """rdo_context and rdo_publish_pipeline.manager, as far as the graph's script calls them. publish() copies as
+    the real one does: each file into a version folder, one alone renamed to the publish's name, a file added
+    under a template named by it."""
+
+    def __init__(self, root: Path, fail: tuple = ()):
+        self.root, self.fail = root, fail
+        self.prepared, self.published, self.links = [], [], []
+        self.contexts = types.SimpleNamespace(
+            Shot=lambda project, sequence, shot: ("Shot", project, sequence, shot),
+            Asset=lambda project, asset: ("Asset", project, asset),
+            Sequence=lambda project, sequence: ("Sequence", project, sequence))
+        self.manager = types.SimpleNamespace(prepare=self.prepare, publish=self.publish)
+
+    def modules(self) -> dict:
+        package = types.ModuleType("rdo_publish_pipeline")
+        package.manager = self.manager
+        return {"rdo_context": self.contexts, "rdo_publish_pipeline": package}
+
+    def prepare(self, releaseItems, context, flowName, **flowTokens):
+        item = FakeItem(self, releaseItems, context, flowName, flowTokens)
+        self.prepared.append(item)
+        return item
+
+    def publish(self, releaseItems, context=None, flowName=None, **flowTokens):
+        item = releaseItems
+        if flowName in self.fail:
+            raise IOError(f"No space left on device ({flowName})")
+        name = ".".join(str(v) for v in flowTokens.values())
+        version = 1 + len([p for p in self.published if p.flow == flowName])
+        root = self.root / ".published" / flowName / name / f"v{version}"
+        root.mkdir(parents=True)
+        files = []
+        for path, template, tokens in item.files:
+            if template:
+                target = root / f"{name}.v{version}.{tokens['frame']}.{tokens['ext']}"
+            else:
+                target = root / f"{name}{os.path.splitext(path)[1]}"
+            shutil.copy2(path, target)
+            files.append(str(target))
+        done = FakePublished(item, version, str(root), files)
+        self.published.append(done)
+        return [done]
+
+
+@unittest.skipUnless(POSIX, "Tractor's blades are Linux: the script links the frames")
+class TheScript(Base):
+    """graphs/comfyfarm_publish/resources/comfyfarm_publish.py, against the manager's own publisher and the stand-in
+    pipeline."""
+
+    def setUp(self):
+        super().setUp()
+        self.pipeline = FakePipeline(self.tmp)
+        self.told = []
+
+        def call(path, body=None):
+            pid = path.split("/")[4]
+            if body is None:
+                return self.pub.work(pid)
+            self.told.append(body)
+            return self.pub.report(pid, **{k: body.get(k) for k in ("stage", "ok", "published", "why", "notes")})
+        for patch in (mock.patch.object(G, "_call", call), mock.patch.object(G, "_base_url", lambda: "http://farm"),
+                      mock.patch.dict(sys.modules, self.pipeline.modules())):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.temps = []
+        real = tempfile.mkdtemp
+
+        def mkdtemp(*a, **kw):
+            self.temps.append(real(*a, **kw))
+            return self.temps[-1]
+        patch = mock.patch.object(G.tempfile, "mkdtemp", mkdtemp)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def execute(self, rec) -> dict:
+        with redirect_stdout(io.StringIO()) as out:
+            try:
+                return G.execute({"publish": rec["id"]})
+            finally:
+                self.log = out.getvalue()
+
+    def test_it_publishes_the_workfile_then_the_frames_that_link_it(self):
+        job = self.done_job()
+        rec = self.publish(job)
+        result = self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual(done["state"], "published", done.get("error"))
+        self.assertEqual(result["published"], done["published"])
+        script, frames = done["published"]
+        self.assertEqual((script["output"], script["type"], script["name"], script["version"], script["files"]),
+                         ("workfile", "workfile", "ai.nuke.alpha", 1, 1))
+        self.assertEqual((frames["output"], frames["type"], frames["name"], frames["version"], frames["files"]),
+                         ("frames", "render.ai", "ai.main.alpha", 1, 5))
+        self.assertEqual(frames["path"], str(self.tmp / ".published" / "render.ai" / "ai.main.alpha" / "v1"))
+        made_script, made = self.pipeline.published
+        self.assertEqual((made_script.flow, made.flow), ("workfile", "render.ai"))
+        self.assertEqual(made.item.context, ("Shot", "bri3", "305046", "305046_0010"))
+        # named by the flow's template, its frame as the farm's file has it
+        self.assertEqual(sorted(os.listdir(frames["path"])), [f"ai.main.alpha.v1.{n}.png" for n in range(1001, 1006)])
+        self.assertEqual([(t, k) for _, t, k in made.item.files][0], ("render", {"frame": "1001", "ext": "png"}))
+        self.assertEqual(Path(frames["path"], "ai.main.alpha.v1.1003.png").read_bytes(), b"\x89PNG frame 1003")
+        # the published workfile is the dependency, under the key the pipeline fills sg_work_file from
+        self.assertEqual(made.item.metadata.dependencies, {"workfile": made_script})
+        self.assertEqual(made.item.metadata["aiFarm"]["job"], job["id"])
+        self.assertIn(job["id"][:8], made.item.description)
+        self.assertTrue(made.item.validated and made_script.item.validated)
+        published_script = Path(script["path"], "ai.nuke.alpha.nk").read_text()
+        self.assertEqual(WF.read_record(published_script)["job"], job["id"])
+        # it published from links in a folder of its own, which is gone; the farm's frames are as they were
+        self.assertTrue(all(is_link and real == self.pattern % (1001 + i)
+                            for i, (_, is_link, real) in enumerate(self.pipeline.links)))
+        self.assertEqual([os.path.exists(t) for t in self.temps], [False])
+        self.assertEqual(sorted(os.listdir(self.out)), [os.path.basename(self.pattern % n) for n in range(1001, 1006)])
+        self.assertEqual([b.get("stage") or b.get("ok") for b in self.told], ["publishing", True])
+
+    def test_a_dry_run_checks_everything_and_registers_nothing(self):
+        rec = self.publish(dry_run=True)
+        result = self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], result["dry_run"]), ("dry_run", True), done.get("error"))
+        self.assertEqual(self.pipeline.published, [])
+        self.assertEqual([(p["type"], p["name"], p["version"], p["files"]) for p in done["published"]],
+                         [("workfile", "ai.nuke.alpha", None, 1), ("render.ai", "ai.main.alpha", None, 5)])
+        script, frames = self.pipeline.prepared
+        self.assertTrue(script.validated and frames.validated)
+        self.assertEqual(frames.metadata.dependencies, {"workfile": script})     # checked with the one to be
+        self.assertEqual([b.get("stage") for b in self.told], [None])            # never claimed: nothing to publish
+        self.assertIn("DRY RUN", self.log)
+
+    def test_a_missing_or_empty_frame_stops_it_before_the_pipeline_is_asked(self):
+        rec = self.publish()
+        os.remove(self.pattern % 1002)
+        Path(self.pattern % 1004).write_bytes(b"")
+        with self.assertRaises(G.PublishFailed) as e:
+            self.execute(rec)
+        self.assertIn("2 of the job's 5 files can't be published", str(e.exception))
+        self.assertIn("1002.png (missing)", str(e.exception))
+        self.assertIn("1004.png (empty)", str(e.exception))
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], done["published"]), ("failed", None))
+        self.assertIn("Nothing was published", done["error"])
+        self.assertEqual((self.pipeline.prepared, self.pipeline.published), ([], []))
+
+    def test_a_task_run_a_second_time_publishes_nothing(self):
+        rec = self.publish()
+        self.execute(rec)
+        with self.assertRaises(G.NotAgain) as e:
+            self.execute(rec)
+        self.assertIn("is published already", str(e.exception))
+        self.assertEqual(len(self.pipeline.published), 2)
+        # another task has it: this one checks, asks, is told no, and registers nothing
+        other = self.publish()
+        self.pub.report(other["id"], stage="publishing")
+        with self.assertRaises(G.NotAgain):
+            self.execute(other)
+        self.assertEqual(len(self.pipeline.published), 2)
+        self.assertEqual(self.store.publish(other["id"])["state"], "publishing")
+
+    def test_a_publish_that_fails_tells_the_farm_what_was_published_before(self):
+        self.pipeline.fail = ("render.ai",)
+        rec = self.publish()
+        with self.assertRaises(G.PublishFailed):
+            self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual(done["state"], "failed")
+        self.assertIn("No space left on device (render.ai)", done["error"])
+        self.assertEqual([(p["type"], p["version"]) for p in done["published"]], [("workfile", 1)])
+        self.assertEqual([os.path.exists(t) for t in self.temps], [False])
+        self.assertTrue(os.path.exists(self.pattern % 1001))
+
+    def test_the_output_is_published_without_a_workfile_that_could_not_be(self):
+        """render.ai needs none: a note says so. A flow that needs one fails instead."""
+        self.pipeline.fail = ("workfile",)
+        rec = self.publish()
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], [p["type"] for p in done["published"]]), ("published", ["render.ai"]))
+        self.assertIn("The workfile couldn't be published", done["notes"][-1])
+        self.assertEqual(self.pipeline.published[0].item.metadata.dependencies, {})
+        self.cfg.publish.graph.flow = "render"
+        rec = self.publish()
+        with self.assertRaises(G.PublishFailed):
+            self.execute(rec)
+        self.assertEqual(self.store.publish(rec["id"])["state"], "failed")
+        self.assertEqual(len(self.pipeline.published), 1)
+
+    def test_no_workfile_when_the_farm_is_told_not_to_make_one(self):
+        self.cfg.publish.graph.workfile = False
+        rec = self.publish()
+        self.assertIsNone(rec["work"]["workfile"])
+        self.execute(rec)
+        self.assertEqual([p.flow for p in self.pipeline.published], ["render.ai"])
+        self.assertEqual(self.pipeline.published[0].item.metadata.dependencies, {})
+
+    def test_an_asset_and_a_single_image(self):
+        self.farm.shotgrid = SaysWhich(prpLantern="asset")
+        single = f"{self.out.as_posix()}/still.png"
+        Path(single).write_bytes(b"\x89PNG")
+        job = self.done_job()
+        self.store.update(job["id"], outputs={"frame_pattern_posix": single, "first": 1, "last": 1, "frames": 1})
+        rec = self.publish(self.store.get(job["id"]), shot="prpLantern")
+        self.execute(rec)
+        made = self.pipeline.published[-1]
+        self.assertEqual(made.item.context, ("Asset", "bri3", "prpLantern"))
+        self.assertEqual(os.listdir(made.path.rootDirectory), ["ai.main.alpha.v1.0001.png"])
+
+    def test_without_the_pipeline_the_farm_is_told(self):
+        rec = self.publish()
+        with mock.patch.dict(sys.modules, {"rdo_context": None, "rdo_publish_pipeline": None}):
+            with self.assertRaises(G.PublishFailed) as e:
+                self.execute(rec)
+        self.assertIn("can't load the pipeline's publish manager", str(e.exception))
+        self.assertIn("can't load the pipeline's publish manager", self.store.publish(rec["id"])["error"])
+
+    def test_a_graph_older_than_the_farm_says_to_copy_it_again(self):
+        rec = self.publish()
+        work = dict(rec["work"], version=WK.VERSION + 1)
+        self.store.update_publish(rec["id"], work=work)
+        with self.assertRaises(G.PublishFailed) as e:
+            self.execute(rec)
+        self.assertIn("Copy the whole graphs/comfyfarm_publish folder", str(e.exception))
+        self.assertEqual(self.store.publish(rec["id"])["state"], "failed")
+
+    def test_it_needs_the_publish(self):
+        for given in ({}, {"publish": "REQUIRED"}, {"publish": " "}):
+            with self.assertRaises(ValueError):
+                G.execute(given)
+        with self.assertRaises(G.FarmError):
+            self.execute({"id": "nosuch"})
+
+    def test_frame_files(self):
+        self.assertEqual(G.frame_files({"pattern": "/a/b.%04d.exr", "first": 8, "last": 10}),
+                         [("0008", "/a/b.0008.exr"), ("0009", "/a/b.0009.exr"), ("0010", "/a/b.0010.exr")])
+        self.assertEqual(G.frame_files({"pattern": "/a/b.%d.png", "first": 7, "last": 7}), [("7", "/a/b.7.png")])
+        self.assertEqual(G.frame_files({"pattern": "/a/still.png", "first": 1, "last": 1}),
+                         [("0001", "/a/still.png")])
+
+
+@unittest.skipUnless(POSIX, "the manager dispatches from Linux")
+class OverTheApi(Base):
+    """GET and POST /api/v1/publishes/{id}/work, as the graph calls them."""
+
+    def test_the_graph_reads_its_work_and_says_what_it_published(self):
+        try:
+            from fastapi.testclient import TestClient
+
+            from comfyfarm.manager.app import create_app
+        except ImportError:
+            self.skipTest("needs the web stack")
+        self.store.close()
+        app = create_app(self.cfg, local_agents=False)
+        self.farm, self.store = app.state.farm, app.state.farm.store
+        self.addCleanup(self.store.close)
+        self.pub = self.farm.publisher
+        client = TestClient(app)
+        job = self.done_job()
+        rec = client.post(f"/api/v1/jobs/{job['id']}/publish",
+                          json={"wait": True, "user": "jdoe", "tokens": {"variant": "alt"}}).json()
+        self.assertEqual((rec["state"], rec["road"]), ("dispatched", "graph"), rec)
+        path = f"/api/v1/publishes/{rec['id']}/work"
+        work = client.get(path).json()
+        self.assertEqual((work["open"], work["work"]["outputs"][0]["name"]), (True, "ai.alt.alpha"))
+        self.assertEqual(client.post(path, json={}).status_code, 422)
+        self.assertEqual(client.post(path, json={"stage": "publishing"}).json(), {"ok": True})
+        said = client.post(path, json={"ok": True, "published": [
+            {"output": "frames", "type": "render.ai", "name": "ai.alt.alpha", "version": 1, "files": 5}]}).json()
+        self.assertEqual(said["state"], "published")
+        listed = client.get(f"/api/v1/jobs/{job['id']}").json()["publish"]
+        self.assertEqual((listed["state"], listed["published"][0]["version"], listed["road"]),
+                         ("published", 1, "graph"))
+        self.assertEqual(client.get("/api/v1/publishes/nosuch/work").json()["ok"], False)
+        self.assertEqual(client.post("/api/v1/publishes/nosuch/work", json={"ok": True}).json()["ok"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()
