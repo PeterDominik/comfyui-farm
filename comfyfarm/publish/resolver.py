@@ -370,7 +370,9 @@ def flatten(found, show, label, run=None, stamped=False):
         except OSError as error:            # read all the same; the next job makes it again
             _say("WARNING: can't give %s the Alembic's time (%s): the next job makes it again" % (partial, error))
     try:
-        os.rename(partial, target)
+        # Over an old one when the Alembic changed (stamped): os.replace does that on Windows too; Python 2.7 has only
+        # rename, which does it on Linux, where the graphs run.
+        getattr(os, "replace", os.rename)(partial, target)
     except OSError as error:
         raise PublishError("%s: can't name the USD usdcat wrote %s (%s)." % (label, target, error))
     _say("%s: one USD in %d s, %s" % (label, time.time() - began, target))
