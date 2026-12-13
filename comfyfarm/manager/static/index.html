@@ -498,6 +498,47 @@
   .destmore > br:first-child { display: none; }
   .msg:empty { display: none; }
   .pubbox { border-left-color: var(--accent); }
+  /* What follows a job (publish.js): the outputs the farm's own graph publishes, then Dispatch template */
+  .pubbox .wide, #pubForm .wide { grid-column: 1 / -1; }
+  .pgouts { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pgtable { border: 1px solid var(--line); }
+  .pgrow { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(110px, .8fr) minmax(0, 1.6fr) auto; gap: 12px;
+           align-items: center; padding: 6px 12px; border-top: 1px solid var(--line); min-height: 44px; }
+  .pgrow:first-child { border-top: 0; }
+  .pgrow.pghead { min-height: 0; padding: 8px 12px; background: var(--panel); color: var(--label);
+                  font: 600 10px/1.3 var(--font-wide); letter-spacing: .14em; text-transform: uppercase; }
+  .pgrow.off .mono { color: var(--faint); }
+  .pgrow label.check, .pgopt label.check { min-height: 0; align-self: center; }
+  .pgname { overflow-wrap: anywhere; }
+  .pgedit { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-top: 1px dashed var(--line);
+            background: var(--panel); }
+  .pgtoks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; }
+  form .pgtoks label.mono { font: 12px/1.3 var(--mono); letter-spacing: 0; text-transform: none; }   /* a token's name, as it is spelled */
+  .pgdsp { grid-column: 1 / -1; display: flex; flex-direction: column; min-width: 0; }
+  .pgdsp > label.check { align-self: stretch; }
+  .pgdsp > label.check input { flex: none; }
+  .pgtick { white-space: nowrap; }
+  .pgdsp > label.check.off { color: var(--faint); }
+  .pgf { display: flex; flex-direction: column; gap: 8px; min-width: 0; align-items: flex-start; }
+  .pggrow { flex: 1; min-width: 0; display: flex; }
+  .pggrow > select, .pggrow > input { flex: 1; width: 0; min-width: 0; }
+  .pgopts { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pgopts:empty, #pubForm .help:empty, .pubbox .help:empty { display: none; }
+  .pgoptgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 12px; }
+  .pgopt { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); min-width: 0; }
+  .pgopt.ch { border-color: var(--accent); }
+  .pgopt label.check { align-self: flex-start; }
+  .pgoptname { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .pgchg { margin-left: auto; font: 600 9px/1 var(--font-wide); letter-spacing: .14em; text-transform: uppercase;
+           color: var(--accent-text); }
+  .pgopthead { grid-column: 1 / -1; padding-top: 6px; }
+  .pgmorehead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .pgmore { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px; padding: 12px;
+            border: 1px dashed var(--line); align-items: start; }
+  .pgmore label.check { flex-wrap: wrap; align-self: start; min-height: 0; gap: 6px 12px; }
+  .pgmore label.check input { flex: none; }
+  .pgmore label.check .help { flex-basis: 100%; }
+  @media (max-width: 720px) { .pgrow { grid-template-columns: minmax(0, 1fr) auto; } .pgrow.pghead { display: none; } }
   /* An input: A path or A placeholder (decision 0299), as drawn on the A3 board */
   .inslot { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .inhead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
@@ -1324,6 +1365,7 @@
 <script src="/spend.js"></script>
 <script src="/files.js"></script>
 <script src="/inputs.js"></script>
+<script src="/publish.js"></script>
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1476,7 +1518,7 @@ function applyDeepLink() {
   pendingDeep = null;
   state.wantPublish = d.publish;                      // the form's publish part loads after it
   if (d.workflow && state.workflows.some(w => w.name === d.workflow)) { catalogShow(d.workflow); renderForm(); }
-  else if (d.publish && $("#pubToggle")) { state.wantPublish = false; $("#pubToggle").checked = true; $("#pubBox").hidden = false; }
+  else if (d.publish && $("#pubToggle")) { state.wantPublish = false; $("#pubToggle").checked = true; $("#pubToggle").onchange({ target: $("#pubToggle") }); }
   const wf = state.workflows.find(w => w.name === $("#wfSelect").value), inputs = (wf?.params || []).filter(p => p.type === "sequence");
   const seqP = inputs.find(p => p.primary) || inputs[0], el = seqP && $("#p_" + seqP.name);
   if (el && d.input) {
@@ -1734,10 +1776,11 @@ function renderForm() {
       const job = await withYes(yes => api("/api/v1/jobs", { method: "POST", body: JSON.stringify(
         yes == null ? body : { ...body, confirm_cost: yes }) }), confirm);
       upsert(job); state.open.add(job.id); render();
+      pgSent(body.publish?.dispatch_template);
       const pub = job.info.publish_request;
       msg.className = "msg ok";
       msg.innerHTML = `Queued ${esc(job.short_id)} → ${esc(job.info.output_dir_posix || job.info.output_dir)} `
-        + (pub ? `· publishes to ${esc(pub.shot)} ${esc(pub.step)} when done${pub.dry_run ? " (dry run)" : ""} ` : "")
+        + (pub ? `· publishes to ${esc(pub.shot)} ${esc(pub.step)} when done${pub.dry_run ? " (dry run)" : ""}${pub.dispatch_template ? `, then dispatches ${esc(dispatchName(pub.dispatch_template))}` : ""} ` : "")
         + `<button class="small" type="button" data-showjob="${esc(job.id)}">show in queue</button>`;
       $("#p_" + seqP?.name)?.select();
       scheduleDest(wf, seqP, outP, 0);   // that folder is now taken; show where the next run would go
@@ -1825,6 +1868,7 @@ async function updateDest(wf, seqP, outP) {
     const asset = r.shot ? null : r.asset || Object.values(r.sources || {}).map(x => x.asset).find(Boolean) || null;
     state.planHint = { show: r.show, shot: r.shot, asset };
     prefillTarget("sp_", { ...r, asset });
+    pgRoad("sp_");                       // the show decides who publishes, the entity which templates there are
     const dir = r.output_dir_posix || r.output_dir;
     const files = r.last_file && r.last_file !== r.first_file
       ? `<code>${esc(r.first_file)}</code> … <code>${esc(r.last_file)}</code>` : `<code>${esc(r.first_file)}</code>`;
@@ -1980,7 +2024,8 @@ function detail(j) {
       ${["done", "failed", "cancelled"].includes(j.status) ? `<button class="small" data-retry="${j.id}">Run again</button>` : ""}
       ${j.kind === "set" ? "" : `<button class="small" data-prompt="${j.id}">API JSON</button>`}
       <button class="small" data-timeline="${j.id}" title="What happened to this job, where and for how long">Timeline</button>
-      ${j.status === "done" && j.kind !== "set" && wfPublish(j.workflow) ? `<button class="small" data-publish="${j.id}" title="Render a Nuke template with these frames on Tractor (Daiquiri), with a daily in Artist Review">Publish…</button>` : ""}
+      ${j.status === "done" && j.kind !== "set" && wfPublish(j.workflow) ? `<button class="small" data-publish="${j.id}" title="${j.publish ? "A new version of what is ticked there" : "Publish this job's outputs through the pipeline: pick where to, what, and a template to dispatch after it"}">${j.publish ? "Publish again…" : "Publish…"}</button>` : ""}
+      ${canDispatch(j) ? `<button class="small" data-dispatch="${j.id}" title="A Nuke or Houdini template the pipeline has published, dispatched on Tractor as Batchquiri does: it reads what this job published">${j.publish.dispatch_template ? "Dispatch another template…" : "Dispatch template…"}</button>` : ""}
       ${j.publish ? `<button class="small" data-publog="${j.id}" title="Each publish of this job: the command run and Daiquiri's output">Publish log</button>` : ""}
     </div></div></td></tr>`;
 }
@@ -2052,6 +2097,7 @@ $("#jobs").addEventListener("click", async e => {
     }
     if (t.dataset.retryfailed) { t.disabled = true; upsert(await api(`/api/v1/jobs/${t.dataset.retryfailed}/retry-failed`, { method: "POST" })); await loadBatches(t.dataset.retryfailed); return; }
     if (t.dataset.publish) { await openPublish(state.jobs.get(t.dataset.publish)); return; }
+    if (t.dataset.dispatch) { await openDispatch(state.jobs.get(t.dataset.dispatch)); return; }
     if (t.dataset.publog) { await openPublishLog(t.dataset.publog); return; }
     if (t.dataset.timeline) { await openTimeline(t.dataset.timeline); return; }
     if (t.dataset.prompt) {
@@ -2125,6 +2171,10 @@ const PUB_STATE = { queued: ["publish queued", "muted"], dispatching: ["dispatch
 // A publish the farm's own graph makes (decision 0311). What it was asked to publish, or what each output became:
 // "render ai.main.flux.main v3 (120 files)".
 const byGraph = p => p?.road === "graph";
+// A finished job gets Dispatch template… once the farm's own graph has published it, where the farm offers it.
+const canDispatch = j => byGraph(j.publish) && j.publish.state === "published" && !!wfPublish(j.workflow)?.dispatch;
+// The template a publish was last asked to dispatch, for a form to start on.
+const pgWant = p => { const d = p?.dispatch_template; return d?.graph ? { graph: d.graph, step: d.step, variant: d.variant } : {}; };
 const pubItem = x => `${x.type} ${x.name}${x.version != null ? ` v${x.version}` : ""}${x.files ? ` (${x.files} file${x.files === 1 ? "" : "s"})` : x.frames ? ` (${x.frames} frame${x.frames === 1 ? "" : "s"})` : ""}`;
 const pubItems = p => (p.published?.length ? p.published : p.asked || []);
 // The raw daily of a publish by the graph (decision 0314): the pipeline's create_daily on the published frames,
@@ -2168,17 +2218,6 @@ function dispatchSet(d) {
           a.disable_daily ? "no daily" : "", a.chunk_size ? `chunk size ${a.chunk_size}` : "",
           a.render_node ? `render node ${a.render_node}` : ""].filter(Boolean).join(" · ");
 }
-// The forms' line on it: where the graph publishes, and each output's type and name there (decision 0312: the
-// frames, and each USD of the job's geometry; what it can't publish is said with why).
-function graphNote(o) {
-  const g = o.graph;
-  if (!g) return "";
-  const where = g.shows.length ? `In ${g.shows.join(", ")}` : "In every show";
-  const outs = (g.outputs || []).map(x => `${esc(x.output === "frames" ? "the frames" : `the ${x.output}`)} as <code>${esc(x.type)}</code> ${esc(x.name)}${x.output === "frames" && g.workfile ? ", with a Nuke script that recreates the job as their workfile" : ""}`);
-  const left = (g.left || []).map(x => esc(x.why)).join(" ");
-  return `<div class="help" style="grid-column:1/-1">${esc(where)} the farm's own publish graph publishes ${outs.length ? `each output as it is: ${outs.join("; ")}` : "nothing of this workflow"}. ${g.only ? "No Nuke template publishes this workflow." : "The Nuke template isn't used there."}${left ? ` ${left}` : ""}${g.link_inputs && outs.length ? " Each is linked to the publishes among the job's inputs." : ""}${g.dry_run ? " For now every such publish is a dry run: the pipeline checks it on a blade and nothing is published (publish.graph.dry_run)." : ""}</div>`;
-}
-
 // ShotGrid, through the manager (it alone has the script): the active shows, and what each show's
 // publishes can go to (its assets, sequences and shots), for the Publish to field. Kept for a few
 // minutes here; the ↻ button reloads them (one just created).
@@ -2390,28 +2429,37 @@ function destValues(px) {
 }
 
 // The fields of a publish, their ids prefixed: show, Publish to (empty = read from the input
-// path; decision 0242), step, template, description, dry run. `v`:
-// values to start from; `hint`: what the input path names.
+// path; decision 0242), step, template, description, and the place of the outputs' table where the farm's own
+// graph publishes (publish.js). `v`: values to start from; `hint`: what the input path names.
 function publishFields(o, px, v = {}, hint = {}) {
   const opts = (list, cur) => list.map(x => `<option ${x === cur ? "selected" : ""}>${esc(x)}</option>`).join("");
   const unusable = Object.entries(o.unusable || {});
   const tplOpts = (o, cur) => o.templates.map(k =>
     `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc((o.labels || {})[k] || tplLabel(k, o.workflow))}</option>`).join("")
-    || (o.graph ? '<option value="">none: the publish graph needs none</option>' : "");
+    || (o.graph ? '<option value="">none saved for this workflow</option>' : "");
   // Templates that can't be used: named, why in the tooltip.
   const tplHelp = unusable.length ? `Not usable: ${unusable.map(([n]) => tplLabel(n, o.workflow)).join(", ")} (hover for why)` : "";
   const tplTip = unusable.length ? unusable.map(([n, w]) => `${tplLabel(n, o.workflow)}: ${w}`).join("\n") : "";
-  return `${graphNote(o)}${destFields(px, v, hint)}
+  return `<div class="help wide" id="${px}road"></div>${destFields(px, v, hint)}
     <label>Step<select id="${px}step">${opts(o.steps, v.step || o.step)}</select></label>
-    <label>Nuke template<span class="inrow"><select id="${px}template">${tplOpts(o, v.template && o.templates.includes(v.template) ? v.template : o.template)}</select><button type="button" class="small" id="${px}tplRefresh" title="Reload the templates (one was just published)">↻</button></span><span class="help ${unusable.length ? "warn" : ""}" id="${px}tplHelp" title="${esc(tplTip)}">${esc(tplHelp)}</span></label>
+    <label id="${px}tplRow">Nuke template<span class="inrow"><select id="${px}template">${tplOpts(o, v.template && o.templates.includes(v.template) ? v.template : o.template)}</select><button type="button" class="small" id="${px}tplRefresh" title="Reload the templates (one was just published)">↻</button></span><span class="help ${unusable.length ? "warn" : ""}" id="${px}tplHelp" title="${esc(tplTip)}">${esc(tplHelp)}</span></label>
     <label class="wide">Description<input id="${px}description" value="${esc(v.description || "")}" placeholder="${esc(o.description)}" maxlength="500"></label>
-    <label class="check flat wide"><input type="checkbox" id="${px}dry"${o.dry_run || v.dry_run ? " checked" : ""}${o.dry_run ? " disabled" : ""}> Dry run
-      <span class="help">${o.dry_run ? "publish.dry_run is on in the manager's config" : o.graph ? "nothing is published: Daiquiri checks a template's command; the farm's publish graph checks every file and name on a blade" : "Daiquiri checks it, nothing goes to Tractor"}</span></label>`;
+    ${pgOutputsSlot(px)}`;
 }
+// Dry run, the last of a publish's fields, after the template to dispatch: it holds for both.
+function dryField(o, px, v = {}) {
+  return `<label class="check flat wide"><input type="checkbox" id="${px}dry"${o.dry_run || v.dry_run ? " checked" : ""}${o.dry_run ? " disabled" : ""}> Dry run
+      <span class="help" id="${px}dryHelp">${o.dry_run ? "publish.dry_run is on in the manager's config" : "Daiquiri checks it, nothing goes to Tractor"}</span></label>`;
+}
+// What a form's publish holds. Where the farm's own graph publishes (publish.js) no Nuke template is named, and
+// the outputs to leave out or to name and the template to dispatch afterwards are added; a form that can't be
+// sent as it stands throws why, for the form's message.
 function publishValues(px) {
   const v = id => $("#" + px + id)?.value.trim() || null;
-  return { ...destValues(px), step: v("step"), template: v("template"), description: v("description"),
-           dry_run: !!$("#" + px + "dry")?.checked };
+  const graph = pgForms[px]?.graph, more = pgValues(px);
+  if (more.why) throw new Error(more.why);
+  return { ...destValues(px), step: v("step"), template: graph ? null : v("template"), description: v("description"),
+           dry_run: !!$("#" + px + "dry")?.checked, ...more };
 }
 
 // What Submit's Publish to starts as: the input path's shot or asset, marked as read from it.
@@ -2427,12 +2475,18 @@ async function loadPublishForm(wf) {
   if (!slot || $("#pubSlot") !== slot) return;   // the form was redrawn meanwhile
   if (o.why) { state.wantPublish = false; slot.innerHTML = `<div class="help">Publishing: ${esc(o.why)}</div>`; return; }
   slot.innerHTML = `<label class="check flat"><input type="checkbox" id="pubToggle"> Publish when done
-      <span class="help">a Nuke template rendered with the frames on Tractor (Daiquiri), with a daily in Artist Review</span></label>
-    <div class="pubbox" id="pubBox" hidden>${publishFields(o, "sp_", planDest(), state.planHint || {})}</div>`;
-  $("#pubToggle").onchange = e => { $("#pubBox").hidden = !e.target.checked; };
-  if (state.wantPublish) { state.wantPublish = false; $("#pubToggle").checked = true; $("#pubBox").hidden = false; }
+      <span class="help" id="sp_tickHelp">${o.graph ? PG_ROAD.graph : PG_ROAD.template}</span></label>
+    <div class="pubbox" id="pubBox" hidden>${publishFields(o, "sp_", planDest(), state.planHint || {})}</div>
+    ${pgDispatchSlot("sp_")}
+    <div class="pubbox" id="pubDry" hidden>${dryField(o, "sp_")}</div>`;
+  const shown = on => { $("#pubBox").hidden = $("#pubDry").hidden = !on; };
+  $("#pubToggle").onchange = e => { shown(e.target.checked); pgDispatchCan("sp_"); };
+  if (state.wantPublish) { state.wantPublish = false; $("#pubToggle").checked = true; shown(true); }
   wireShotGrid("sp_");
   wireTemplateReload("sp_", wf.name);
+  // The outputs and Dispatch template, where the farm's own graph publishes (publish.js). The second tick is
+  // greyed until the first is set: a template reads what is published.
+  pgWire("sp_", o, { hint: () => state.planHint || {}, enabled: () => !!$("#pubToggle")?.checked });
 }
 
 // Job details: the latest publish (or the one asked for at submit).
@@ -2440,7 +2494,7 @@ function publishRows(j) {
   const p = j.publish, ask = j.info?.publish_request;
   if (!p && !ask) return "";
   const to = x => esc([x.show, x.shot, x.step].filter(Boolean).join(" · ")) + (x.template ? ` with ${esc(tplLabel(x.template, j.workflow))}` : "");
-  if (!p) return `<div>Publish</div><div class="muted">When it's done: ${to(ask)}${ask.dry_run ? " (dry run)" : ""}</div>`;
+  if (!p) return `<div>Publish</div><div class="muted">When it's done: ${to(ask)}${ask.dry_run ? " (dry run)" : ""}${ask.dispatch_template ? `, then dispatch template ${esc(dispatchName(ask.dispatch_template))}` : ""}</div>`;
   const [label, cls] = PUB_STATE[p.state] || [p.state, "muted"];
   const notes = (p.notes || []).filter(n => !(p.state === "dry_run" && n.startsWith("dry run")));
   const graph = byGraph(p);
@@ -2471,32 +2525,77 @@ dlg.addEventListener("click", async e => {
   if (t.dataset.copy && await copyText(t.dataset.copy)) { t.textContent = "copied"; setTimeout(() => t.textContent = "copy", 1200); }
 });
 
-// Publish a finished job: the template, step, show, shot and description, then dispatch.
+// Publish a finished job: where to, the step and the description; where a Nuke template publishes, the template;
+// where the farm's own graph does, the outputs the job wrote, each with its tick and its name, and the template to
+// dispatch after it (publish.js). Then dispatch.
 async function openPublish(j) {
   if (!j) return;
   const o = await pubOptions(j.workflow), i = j.info || {}, out = j.outputs || {};
   const last = j.publish || i.publish_request || {};
   $("#pubTitle").textContent = `Publish ${j.short_id} · ${j.name || ""}`;
   $("#pubBody").innerHTML = o.why ? `<div class="empty">${esc(o.why)}</div>` : `<form id="pubForm" autocomplete="off">
-      <div class="help" style="grid-column:1/-1">The template is copied to the staging folder with its
+      <div class="help" id="dp_tplLead" style="grid-column:1/-1">The template is copied to the staging folder with its
         <code>Placeholder_Output_Comfyui</code> Read on this job's frames${out.first != null ? ` (${out.first}-${out.last})` : ""},
         then Daiquiri's ${esc(wfPublish(j.workflow)?.graph || "update_and_render_nuke")} renders its Writes on Tractor and makes a daily in Artist Review.</div>
       ${publishFields(o, "dp_", { show: last.show || i.show, shot: last.shot || i.shot, kind: last.shot ? last.kind : null,
                                   from: last.shot ? "" : "the job's input", step: last.step, template: last.template,
                                   description: last.description !== o.description ? last.description : "" }, i)}
+      ${pgDispatchSlot("dp_")}
+      ${dryField(o, "dp_")}
       <div class="actions"><button class="primary" type="submit">Publish</button><button type="button" data-close>Cancel</button>
         <span class="msg" id="pubMsg"></span></div></form>`;
   const f = $("#pubForm");
-  if (f) { wireShotGrid("dp_"); wireTemplateReload("dp_", j.workflow); }
+  if (f) {
+    wireShotGrid("dp_"); wireTemplateReload("dp_", j.workflow);
+    // What the job was asked to dispatch when it was submitted is where the block starts; it stays unticked.
+    pgWire("dp_", o, { hint: i, job: j, want: i.publish_request?.dispatch_template || pgWant(j.publish) });
+  }
   if (f) f.onsubmit = async e => {
     e.preventDefault();
     const msg = $("#pubMsg"), btn = f.querySelector("button[type=submit]");
-    btn.disabled = true; msg.className = "msg"; msg.textContent = "Staging the template…";
+    btn.disabled = true; msg.className = "msg";
+    msg.textContent = pgForms.dp_?.graph ? "Asking the farm's publish graph…" : "Staging the template…";
     try {
-      const rec = await api(`/api/v1/jobs/${j.id}/publish`, { method: "POST", body: JSON.stringify(publishValues("dp_")) });
+      const values = publishValues("dp_");
+      const rec = await api(`/api/v1/jobs/${j.id}/publish`, { method: "POST", body: JSON.stringify(values) });
+      pgSent(values.dispatch_template);
       const cur = state.jobs.get(j.id);
       if (cur) cur.publish = rec;      // live updates follow as it's dispatched
       state.open.add(j.id); render(); dlg.close();
+    } catch (err) { msg.className = "msg err"; msg.textContent = err.message; btn.disabled = false; }
+  };
+  dlg.showModal();
+}
+
+// Dispatch template for a publish that is published (decision 0317): the artist looked at the publish first. The
+// same block as the Publish dialog's, for the publish's own shot or asset; it may be sent again, with another
+// template or other options, and each is a Tractor job of its own in the Publish log.
+async function openDispatch(j) {
+  const p = j?.publish;
+  if (!p) return;
+  const o = await pubOptions(j.workflow), offered = o.graph?.dispatch_template || [];
+  const items = (p.published || []).filter(x => x.output !== "workfile").map(pubItem);
+  $("#pubTitle").textContent = `Dispatch template · ${j.short_id} · ${j.name || ""}`;
+  $("#pubBody").innerHTML = o.why || !offered.length
+    ? `<div class="empty">${esc(o.why || "Dispatch template isn't switched on in the farm (publish.graph.dispatch_template.enabled in the manager's config.yaml).")}</div>`
+    : `<form id="pubForm" autocomplete="off">
+      <div class="help" style="grid-column:1/-1">A template the pipeline has published for ${esc(p.shot)} of ${esc(p.show)}, for Nuke or Houdini,
+        dispatched on Tractor as a row of Batchquiri is. Its placeholders find the latest publishes there${items.length ? `, this job's among them: <span class="mono">${esc(items.join(", "))}</span>` : ""}.</div>
+      ${pgDispatchSlot("dt_")}
+      <div class="actions"><button class="primary" type="submit">Dispatch</button><button type="button" data-close>Cancel</button>
+        <span class="msg" id="pubMsg"></span></div></form>`;
+  const f = $("#pubForm");
+  if (f) pgWire("dt_", o, { only: "dispatch", job: j, want: pgWant(p), frames: p.frames,
+                            entity: { show: p.show, shot: p.shot, kind: p.kind || null } });
+  if (f) f.onsubmit = async e => {
+    e.preventDefault();
+    const msg = $("#pubMsg"), btn = f.querySelector("button[type=submit]"), got = pgDispatchValues("dt_");
+    if (got?.why) { msg.className = "msg err"; msg.textContent = got.why; return; }
+    btn.disabled = true; msg.className = "msg"; msg.textContent = "Checking the template…";
+    try {
+      await api(`/api/v1/publishes/${p.id}/dispatch-template`, { method: "POST", body: JSON.stringify(got.ask) });
+      pgSent(got.ask);
+      state.open.add(j.id); dlg.close();       // the job's row follows as it is dispatched
     } catch (err) { msg.className = "msg err"; msg.textContent = err.message; btn.disabled = false; }
   };
   dlg.showModal();

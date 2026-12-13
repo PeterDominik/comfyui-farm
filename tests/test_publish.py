@@ -311,7 +311,7 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(old["template"], "_global/over_plate")
         self.assertEqual(self.calls_made()[-1][-3], "1001-1050")
         info = self.pub.publish_info(self.farm.registry.get("wan22_i2i"))
-        self.assertEqual(info, {"step": "ai", "graph": "update_and_render_nuke"})
+        self.assertEqual(info, {"step": "ai", "graph": "update_and_render_nuke", "dispatch": False})
         self.assertIsNone(self.pub.publish_info(self.farm.registry.get("chord_pbr")))
 
     def test_check(self):
