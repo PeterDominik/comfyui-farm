@@ -311,9 +311,9 @@ def check_files(work):
 
 
 def media_of(paths, ext):
-    """The published frames among a publish's files, as whatever reads them next is given them (a daily, a
-    presentation): {"media": the pattern (name.v3.%04d.png), "first", "last"}, or None when the listing holds no
-    numbered file of this extension. The pipeline lists every file, or the sequence in its own notation."""
+    """The published frames among a publish's files, as whatever reads them next is given them (a daily):
+    {"media": the pattern (name.v3.%04d.png), "first", "last"}, or None when the listing holds no numbered file of
+    this extension. The pipeline lists every file, or the sequence in its own notation."""
     end, found = ".%s" % _text(ext).lower(), {}
     for path in paths:
         if not path.lower().endswith(end):

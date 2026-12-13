@@ -167,7 +167,7 @@ class WhichRoad(Base):
         names = {"step": "ai", "variant": "main", "name": "i2i"}
         self.assertEqual(options["graph"], {
             "shows": ["bri3"], "flow": "render.ai", "dry_run": False, "workfile": True, "tokens": names, "only": False,
-            "link_inputs": True, "daily": False, "presentation": False, "dispatch_template": [],
+            "link_inputs": True, "daily": False, "dispatch_template": [],
             "outputs": [{"output": "frames", "type": "render.ai", "name": "ai.main.i2i", "tokens": names}],
             "left": []})
         checked = self.pub.check("wan22_i2i", {"template": "whatever"}, show="bri3", shot="305046_0010")
@@ -972,234 +972,6 @@ class TheRawDaily(DailyBase):
         self.assertEqual([r["state"] for r in (first, second, third)], ["published"] * 3)
 
 
-@unittest.skipUnless(POSIX, "the manager dispatches from Linux")
-class ThePresentation(DailyBase):
-    """Decision 0315: one of the workflow's Nuke templates on the published frames, when the artist asked for one."""
-
-    def setUp(self):
-        super().setUp()
-        self.cfg.publish.graph.presentation.enabled = True
-        self.media = f"{self.v3}/ai.main.alpha.v3.%04d.png"
-
-    def test_asked_with_the_publish_the_template_reads_the_published_frames(self):
-        rec = self.publish(presentation=True, description="first pass")
-        self.assertEqual(rec["presentation"], {"state": "asked", "template": "default", "user": "jdoe"})
-        self.assertEqual(len(self.calls_made()), 1)                         # the publish graph, and nothing yet
-        done = self.published(rec)
-        self.assertEqual(done["state"], "published")
-        pres = done["presentation"]
-        self.assertEqual((pres["state"], pres["tractor_id"], pres["error"], pres["user"], pres["template"]),
-                         ("dispatched", "6501887", None, "jdoe", "default"))
-        staged = Path(pres["workfile"])
-        self.assertEqual(staged.name, f"presentation-{rec['id'][:8]}-default.nk")
-        # dispatched as a publish through a template is: the same graph, with the staged script
-        self.assertEqual(self.calls_made()[1], [
-            "update_and_render_nuke", "--description", done["work"]["description"], "--step", "ai", "--entities",
-            "305046_0010", "--workfile", str(staged), "--owner", "jdoe"])
-        self.assertTrue(done["work"]["description"].startswith("first pass"))
-        # its output Read is on what was published, not on the job's own folder
-        text = staged.read_text()
-        self.assertIn(f"file {self.media}", text)
-        self.assertNotIn(self.pattern, text)
-        self.assertEqual(pres["media"], self.media)
-        listed = PB.summary(done)["presentation"]
-        self.assertEqual(listed, {"state": "dispatched", "tractor_id": "6501887", "error": None, "user": "jdoe",
-                                  "title": pres["title"], "template": "default"})
-
-    def test_it_is_off_unless_asked_and_refused_until_enabled(self):
-        done = self.published(self.publish())
-        self.assertEqual((done["presentation"], len(self.calls_made())), (None, 1))
-        self.assertIsNone(PB.summary(done)["presentation"])
-        self.assertTrue(self.pub.options("ltx25_alpha_gen")["graph"]["presentation"])
-        self.cfg.publish.graph.presentation.enabled = False
-        self.assertFalse(self.pub.options("ltx25_alpha_gen")["graph"]["presentation"])
-        for ask in (lambda: self.publish(presentation=True), lambda: self.pub.ask_presentation(done["id"], "jdoe")):
-            with self.assertRaises(ParamError) as e:
-                ask()
-            self.assertIn("publish.graph.presentation.enabled", str(e.exception))
-
-    def test_the_template_is_one_of_the_workflows_own(self):
-        store = Path(self.cfg.publish.templates)
-        shutil.copy(TEMPLATE, store / "ltx25_alpha_gen" / "over_plate.nk")
-        self.assertEqual(self.publish(presentation="over_plate")["presentation"]["template"], "over_plate")
-        self.assertEqual(self.publish(presentation=True)["presentation"]["template"], "default")
-        for bad in ("nosuch", "../../etc/passwd", "/tmp/evil"):
-            with self.assertRaises(ParamError) as e:
-                self.publish(presentation=bad)
-            self.assertIn("to present the publish with", str(e.exception), bad)
-        self.assertEqual(len(list((store / ".staging").glob("*/presentation-*"))), 0)
-        # none saved for the workflow: said, with where to save one
-        (store / "ltx25_alpha_gen" / "default.nk").unlink()
-        (store / "ltx25_alpha_gen" / "over_plate.nk").unlink()
-        with self.assertRaises(ParamError) as e:
-            self.publish(presentation=True)
-        self.assertIn("has no Nuke template to present its publish with", str(e.exception))
-        self.assertFalse(self.pub.options("ltx25_alpha_gen")["graph"]["presentation"])
-
-    def test_only_of_pictures_and_only_where_the_graph_publishes(self):
-        with self.assertRaises(ParamError) as e:
-            self.publish(self.geo_job(), presentation=True)                 # geometry alone
-        self.assertIn("no Houdini template for geometry yet", str(e.exception))
-        self.assertFalse(self.pub.options("geo_adapt_test")["graph"]["presentation"])
-        both = self.geo_job("da3_shot_camera", names=("camera", "mesh"), frames=True)
-        with self.assertRaises(ParamError) as e:                            # pictures, and no template: the graph
-            self.publish(both, presentation=True)                           # alone publishes this workflow
-        self.assertIn("has no Nuke template to present its publish with", str(e.exception))
-        with self.assertRaises(ParamError) as e:                            # a show the Nuke template publishes to
-            self.publish(self.done_job(show="xyz"), presentation=True)
-        self.assertIn("through a Nuke template, which is its presentation", str(e.exception))
-        with self.assertRaises(ParamError):
-            self.publish(presentation=True, outputs={"frames": False})      # its pictures left out
-
-    def test_a_dry_run_dispatches_none(self):
-        rec = self.publish(presentation=True, dry_run=True)
-        self.assertIsNone(rec["presentation"])
-        self.assertIn("A presentation was asked for: a dry run dispatches none.", rec["notes"])
-        self.pub.report(rec["id"], ok=True, published=self.said())
-        self.assertEqual((self.store.publish(rec["id"])["state"], len(self.calls_made())), ("dry_run", 1))
-
-    def test_a_publish_that_fails_gets_none(self):
-        rec = self.publish(presentation=True)
-        self.pub.report(rec["id"], ok=False, why="IOError: disk full")
-        done = self.store.publish(rec["id"])
-        self.assertEqual((done["state"], done["presentation"]["state"], done["presentation"]["error"]),
-                         ("failed", "failed", "The publish failed, so no presentation was made."))
-        self.assertEqual(len(self.calls_made()), 1)
-
-    def test_frames_that_are_missing_or_said_to_be_anywhere_else_get_none(self):
-        done = self.published(self.publish(presentation=True), missing=[1003])
-        self.assertEqual((done["state"], done["presentation"]["state"]), ("published", "failed"))
-        self.assertIn("so no presentation was dispatched: the template's render would stop at the holes",
-                      done["presentation"]["error"])
-        for media in ("/rdo/shows/bri3/work/plates/a.%04d.png",
-                      f"{self.tmp.as_posix()}/shows/xyz/.published/a/b.%04d.png",
-                      f"{self.v3}/../../../../../../work/a.%04d.png"):
-            rec = self.publish(presentation=True)
-            self.pub.report(rec["id"], ok=True, published=self.said(media=media))
-            pres = self.store.publish(rec["id"])["presentation"]
-            self.assertEqual(pres["state"], "failed", media)
-            self.assertIn("no presentation was dispatched (publish.graph.daily.published_root", pres["error"])
-        rec = self.publish(presentation=True)
-        self.pub.report(rec["id"], ok=True, published=[{k: v for k, v in item.items() if k != "media"}
-                                                       for item in self.said()])
-        self.assertIn("didn't say where the published frames are",
-                      self.store.publish(rec["id"])["presentation"]["error"])
-        self.assertEqual(len(self.calls_made()), 5)                 # the five publish graphs, and no template
-
-    def test_what_the_graph_says_is_written_into_the_script_as_text(self):
-        """Where the frames are is the graph's word: in the staged script it is a file name and nothing Nuke runs."""
-        self.cfg.publish.graph.daily.published_root = ""
-        media = '/mnt/x/.published/a/[python {open("/tmp/x","w")}] $env(HOME) "q".%04d.png'
-        rec = self.publish(presentation=True)
-        self.pub.report(rec["id"], ok=True, published=self.said(media=media))
-        pres = self.store.publish(rec["id"])["presentation"]
-        self.assertEqual(pres["state"], "dispatched", pres)
-        text = Path(pres["workfile"]).read_text()
-        self.assertIn(r'\[python \{open(\"/tmp/x\",\"w\")\}\] \$env(HOME)', text)
-        self.assertNotIn("[python {open", text)
-
-    def test_an_asset_and_a_sequence_are_told_as_a_template_publish_tells_them(self):
-        done = self.published(self.publish(presentation=True, shot="envSchool", kind="asset"))
-        pres = done["presentation"]
-        self.assertEqual((pres["state"], pres["tractor_id"]), ("dispatched", "6810001"), pres)
-        self.assertEqual(self.calls_made()[1][-1], "--batch-assets")
-        with self.assertRaises(ParamError) as e:                # a sequence, while its flag isn't set
-            self.publish(presentation=True, shot="305046", kind="sequence")
-        self.assertIn("publish.sequence_flag", str(e.exception))
-        self.cfg.publish.sequence_flag = "--sequences"
-        done = self.published(self.publish(presentation=True, shot="305046", kind="sequence"))
-        self.assertEqual((done["presentation"]["state"], done["presentation"]["tractor_id"]),
-                         ("dispatched", "6900001"))
-        call = self.calls_made()[-1]
-        self.assertEqual((call[call.index("--sequences") + 1], "--entities" in call), ("305046", False))
-
-    def test_a_dispatch_that_fails_is_said_and_the_publish_stays_published(self):
-        command = self.cfg.publish.command
-        for more, why in ((" --note fail-please", "couldn't be dispatched (exit 2): ERROR"),
-                          (" --note nothing-please", "wasn't sent to Tractor"),
-                          (" --nosuch {nosuch}", "publish.command uses {nosuch}")):
-            self.cfg.publish.command = command + more
-            done = self.published(self.publish(presentation=True))
-            self.assertEqual((done["state"], done["presentation"]["state"]), ("published", "failed"))
-            self.assertIn(why, done["presentation"]["error"])
-            self.assertIsNotNone(done["presentation"]["finished_at"])
-        # a template that went away between the ask and the publish
-        rec = self.publish(presentation=True)
-        (Path(self.cfg.publish.templates) / "ltx25_alpha_gen" / "default.nk").unlink()
-        done = self.published(rec)
-        self.assertEqual((done["state"], done["presentation"]["state"]), ("published", "failed"))
-        self.assertIn("Couldn't stage the template", done["presentation"]["error"])
-
-    def test_asked_after_the_publish_was_seen_and_again_with_another_template(self):
-        shutil.copy(TEMPLATE, Path(self.cfg.publish.templates) / "ltx25_alpha_gen" / "over_plate.nk")
-        rec = self.publish()
-        with self.assertRaises(PB.PublishError) as e:
-            self.pub.ask_presentation(rec["id"], "asmith")
-        self.assertEqual((e.exception.status, "this publish is not published yet" in str(e.exception)), (409, True))
-        self.published(rec)
-        self.assertEqual(self.pub.ask_presentation(rec["id"], "asmith")["presentation"]["state"], "queued")
-        first = self.store.publish(rec["id"])["presentation"]
-        self.assertEqual((first["state"], first["user"], first["template"], first["sent"]),
-                         ("dispatched", "asmith", "default", []))
-        self.assertEqual(self.calls_made()[1][-1], "asmith")                # the render is the one's who asked
-        self.pub.ask_presentation(rec["id"], "jdoe", "over_plate")          # and again: each a render of its own
-        second = self.store.publish(rec["id"])["presentation"]
-        self.assertEqual((second["state"], second["template"], second["user"]), ("dispatched", "over_plate", "jdoe"))
-        self.assertEqual([(x["template"], x["tractor_id"], x["user"]) for x in second["sent"]],
-                         [("default", "6501887", "asmith")])
-        self.assertNotEqual(second["workfile"], first["workfile"])
-        self.assertEqual(len(self.calls_made()), 3)
-        with self.assertRaises(ParamError) as e:
-            self.pub.ask_presentation(rec["id"], "jdoe", "nosuch")
-        self.assertIn("There's no template", str(e.exception))
-        for pid, status in (("nosuch", 404), (self.publish(self.done_job(show="xyz"))["id"], 404)):
-            with self.assertRaises(PB.PublishError) as e:                   # no publish; one a template made
-                self.pub.ask_presentation(pid, "asmith")
-            self.assertEqual(e.exception.status, status)
-
-    def test_one_being_dispatched_is_not_asked_twice_and_a_dry_farm_sends_none(self):
-        rec = self.published(self.publish())
-        self.store.update_publish(rec["id"], presentation={"state": "dispatching", "template": "default"})
-        with self.assertRaises(PB.PublishError) as e:
-            self.pub.ask_presentation(rec["id"], "jdoe")
-        self.assertIn("is being dispatched already", str(e.exception))
-        self.store.update_publish(rec["id"], presentation=None)
-        self.cfg.publish.dry_run = True
-        with self.assertRaises(PB.PublishError) as e:
-            self.pub.ask_presentation(rec["id"], "jdoe")
-        self.assertEqual((e.exception.status, "publish.dry_run" in str(e.exception)), (409, True))
-        self.assertEqual(len(self.calls_made()), 1)
-
-    def test_with_a_raw_daily_each_is_dispatched_and_recorded_on_its_own(self):
-        done = self.published(self.publish(daily=True, presentation=True))
-        self.assertEqual((done["daily"]["state"], done["presentation"]["state"]), ("dispatched", "dispatched"))
-        self.assertEqual([c[0].rsplit("/", 1)[-1] for c in self.calls_made()],
-                         ["comfyfarm_publish", "create_daily", "update_and_render_nuke"])
-
-    def test_publish_when_done_keeps_the_ask(self):
-        kept = self.pub.check("ltx25_alpha_gen", {"presentation": True}, show="bri3", shot="305046_0010")
-        self.assertEqual(kept["presentation"], "default")
-        self.assertNotIn("presentation", self.pub.check("ltx25_alpha_gen", {}, show="bri3", shot="305046_0010"))
-        job = self.done_job(publish_request={**kept, "user": "ann"})
-        self.pub.publish_requested()
-        rec = self.store.publishes(job["id"])[0]
-        self.assertEqual((rec["state"], rec["presentation"]),
-                         ("dispatched", {"state": "asked", "template": "default", "user": "ann"}), rec.get("error"))
-
-    def test_a_restart_closes_a_presentation_it_interrupted(self):
-        first, second, third = (self.published(self.publish()) for _ in range(3))
-        self.store.update_publish(first["id"], presentation={"state": "queued", "template": "default"})
-        self.store.update_publish(second["id"], presentation={"state": "dispatching", "template": "default"})
-        self.store.update_publish(third["id"], presentation={"state": "dispatched", "tractor_id": "7"})
-        self.pub.close_interrupted()
-        first, second, third = (self.store.publish(r["id"]) for r in (first, second, third))
-        self.assertEqual([r["presentation"]["state"] for r in (first, second, third)],
-                         ["failed", "failed", "dispatched"])
-        self.assertIn("before it dispatched the presentation: ask for it again", first["presentation"]["error"])
-        self.assertIn("may have reached Tractor", second["presentation"]["error"])
-        self.assertEqual([r["state"] for r in (first, second, third)], ["published"] * 3)
-
-
 class TheTable(unittest.TestCase):
     def test_an_older_database_gets_the_columns(self):
         tmp = tempfile.mkdtemp()
@@ -1216,21 +988,45 @@ class TheTable(unittest.TestCase):
         store = JobStore(path)
         self.addCleanup(store.close)            # before the folder goes: Windows keeps an open file
         old = store.publish("old")
-        self.assertEqual((old["road"], old["work"], old["published"], old["notes"], old["daily"], old["presentation"]),
-                         (None, None, None, [], None, None))
+        self.assertEqual((old["road"], old["work"], old["published"], old["notes"], old["daily"]),
+                         (None, None, None, [], None))
+        self.assertNotIn("presentation", old)
         new = store.insert_publish({"id": "new", "job_id": "j", "created_at": 2, "state": "dispatched",
-                                    "road": "graph", "work": {"version": 1}, "daily": {"state": "asked"},
-                                    "presentation": {"state": "asked", "template": "default"}})
-        self.assertEqual((new["work"], new["daily"], new["presentation"]),
-                         ({"version": 1}, {"state": "asked"}, {"state": "asked", "template": "default"}))
+                                    "road": "graph", "work": {"version": 1}, "daily": {"state": "asked"}})
+        self.assertEqual((new["work"], new["daily"]), ({"version": 1}, {"state": "asked"}))
         self.assertEqual([r["id"] for r in store.publishes_with_daily(0)], ["new"])
         self.assertEqual(store.publishes_with_daily(3), [])
-        self.assertEqual([r["id"] for r in store.publishes_with_presentation(0)], ["new"])
-        self.assertEqual(store.publishes_with_presentation(3), [])
         self.assertEqual([r["id"] for r in store.publishes_open()], ["new"])
         self.assertIsNone(store.update_publish("new", only_from=("queued",), state="failed"))
         self.assertEqual(store.update_publish("new", only_from=("dispatched",), published=[{"a": 1}])["published"],
                          [{"a": 1}])
+
+
+    def test_a_database_that_kept_a_presentation_is_read_without_it(self):
+        """A manager that ran decision 0315's code added the column, and may have filled it. The farm's own
+        presentation is gone (decision 0320): the database is opened as it is, and its publishes are given without
+        the column."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = Path(tmp) / "farm.db"
+        store = JobStore(path)
+        store.insert_publish({"id": "was", "job_id": "j", "created_at": 1, "state": "published", "road": "graph",
+                              "daily": {"state": "dispatched"}})
+        store.close()
+        db = sqlite3.connect(path)
+        self.assertNotIn("presentation", {r[1] for r in db.execute("PRAGMA table_info(publishes)")})
+        db.execute("ALTER TABLE publishes ADD COLUMN presentation TEXT")
+        db.execute("""UPDATE publishes SET presentation='{"state": "dispatched", "template": "default"}'""")
+        db.commit()
+        db.close()
+        store = JobStore(path)
+        self.addCleanup(store.close)            # before the folder goes: Windows keeps an open file
+        was = store.publish("was")
+        self.assertNotIn("presentation", was)
+        self.assertEqual((was["state"], was["daily"]), ("published", {"state": "dispatched"}))
+        self.assertEqual([r["id"] for r in store.publishes_with_daily(0)], ["was"])
+        self.assertNotIn("presentation", store.update_publish("was", daily={"state": "failed"}))
+        self.assertNotIn("presentation", PB.summary(was))
 
 
 class TheWorkfile(unittest.TestCase):
@@ -2108,27 +1904,14 @@ class OverTheApi(Base):
         self.assertEqual(client.post("/api/v1/publishes/nosuch/daily").status_code, 404)
         asked = client.post(f"/api/v1/jobs/{job['id']}/publish", json={"wait": True, "user": "jdoe", "daily": True})
         self.assertEqual(asked.json()["daily"], {"state": "asked", "user": "jdoe"}, asked.text)
-        # and a presentation (decision 0315): the same, with one of the workflow's own templates
-        pres = f"/api/v1/publishes/{rec['id']}/presentation"
-        refused = client.post(pres, json={"user": "jdoe"})
-        self.assertEqual(refused.status_code, 400, refused.text)
-        self.assertIn("publish.graph.presentation.enabled", refused.text)
-        self.cfg.publish.graph.presentation.enabled = True
-        refused = client.post(pres, json={"template": "nosuch"})
-        self.assertEqual(refused.status_code, 400, refused.text)
-        self.assertIn("There's no template", refused.text)
-        refused = client.post(pres)
-        self.assertEqual(refused.status_code, 409, refused.text)
-        self.assertIn("didn't say where the published frames are", refused.text)
-        self.assertEqual(client.post("/api/v1/publishes/nosuch/presentation").status_code, 404)
+        # The farm's own presentation (decision 0315) is gone (decision 0320): no such endpoint, and the word in a
+        # publish's request is one the farm doesn't know, passed over as any other is.
+        self.assertEqual(client.post(f"/api/v1/publishes/{rec['id']}/presentation", json={"user": "jdoe"}).status_code,
+                         404)
         asked = client.post(f"/api/v1/jobs/{job['id']}/publish",
                             json={"wait": True, "user": "jdoe", "presentation": True})
-        self.assertEqual(asked.json()["presentation"], {"state": "asked", "template": "default", "user": "jdoe"},
-                         asked.text)
-        asked = client.post(f"/api/v1/jobs/{job['id']}/publish",
-                            json={"wait": True, "user": "jdoe", "presentation": "default"})
-        self.assertEqual(asked.json()["presentation"]["template"], "default", asked.text)
-
+        self.assertEqual((asked.status_code, "presentation" in asked.json()), (201, False), asked.text)
+        self.assertNotIn("presentation", client.get(f"/api/v1/jobs/{job['id']}").json()["publish"])
 
 if __name__ == "__main__":
     unittest.main()

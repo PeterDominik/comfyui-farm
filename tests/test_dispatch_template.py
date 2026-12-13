@@ -404,11 +404,11 @@ class TheDispatch(DispatchBase):
         self.assertIn("may have reached Tractor", second["dispatch_template"]["error"])
         self.assertEqual([r["state"] for r in (first, second, third)], ["published"] * 3)
 
-    def test_the_raw_daily_and_the_presentation_are_not_touched(self):
+    def test_the_raw_daily_is_not_touched(self):
         """Each is its own record: a dispatch asked beside a daily leaves the daily as it was."""
         done = self.published(self.publish(dispatch_template=COMP, daily=True))
-        self.assertEqual((done["daily"]["state"], done["dispatch_template"]["state"], done["presentation"]),
-                         ("dispatched", "dispatched", None))
+        self.assertEqual((done["daily"]["state"], done["dispatch_template"]["state"]), ("dispatched", "dispatched"))
+        self.assertNotIn("presentation", done)
         self.assertEqual([c[0] for c in self.calls_made()],
                          [Path(self.cfg.publish.graph.path).as_posix(), "create_daily", "update_and_render_nuke"])
 

@@ -182,11 +182,6 @@ class PublishRequest(BaseModel):
     # pipeline's create_daily. Off unless asked for; refused until publish.graph.daily.enabled, where a Nuke
     # template publishes, and for a publish with no pictures.
     daily: bool = False
-    # A presentation of the published frames (decision 0315): one of the workflow's Nuke templates, by its key, or
-    # true for its default one, staged on the published frames and dispatched once they are published. Off unless
-    # asked for; refused until publish.graph.presentation.enabled, where a Nuke template publishes (it is the
-    # presentation there), and for a publish with no pictures.
-    presentation: bool | str | None = None
     # Dispatch template (decision 0317): a template the pipeline has published, dispatched for the entity once
     # the farm's own graph has published, as Batchquiri dispatches a row: {graph: nuke | houdini, step, variant?,
     # options?: {name: value}, frame_range?, description?, latest_workfile?, disable_daily?, chunk_size?,
@@ -202,12 +197,6 @@ class PublishRequest(BaseModel):
 
 class DailyRequest(BaseModel):
     """A raw daily of a publish that is published already (decision 0314)."""
-    user: str | None = None   # ignored when API keys are configured
-
-
-class PresentationRequest(BaseModel):
-    """A presentation of a publish that is published already (decision 0315)."""
-    template: str | None = Field(None, max_length=200)      # a template's key; None: the workflow's default
     user: str | None = None   # ignored when API keys are configured
 
 
@@ -840,22 +829,6 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         asked = (req.user if req else None) or ident.user
         user = ident.user if cfg.auth.api_keys else (asked.strip()[:64] or job["user"])
         return farm.publisher.ask_daily(publish_id, user)
-
-    @app.post("/api/v1/publishes/{publish_id}/presentation", status_code=201)
-    def publish_presentation(publish_id: str, req: PresentationRequest | None = None,
-                             ident: Identity = Depends(identity)):
-        """A presentation of what a publish by the farm's graph published (decision 0315): one of the workflow's
-        own Nuke templates, named by its key, staged on the published frames and dispatched as a publish through
-        a template is. It may be asked again. It runs the command the manager's config names, with a template
-        from the farm's own store and the publish's own values."""
-        rec = store.publish(publish_id)
-        if not rec:
-            raise HTTPException(404, "The farm has no such publish.")
-        job = _job_or_404(rec["job_id"])
-        _may_touch(ident, job)
-        body = req.model_dump() if req else {}
-        user = ident.user if cfg.auth.api_keys else ((body.get("user") or ident.user).strip()[:64] or job["user"])
-        return farm.publisher.ask_presentation(publish_id, user, body.get("template"))
 
     @app.get("/api/v1/publish/dispatch-templates")
     def dispatch_templates(show: str = Query(max_length=64), shot: str = Query(max_length=64),
