@@ -1,5 +1,5 @@
 // What follows a job, on the Submit form and on a finished job in the Queue (the plan's B4, step 5; the board
-// Peter agreed to on 13 December): two options, each off until an artist ticks it.
+// Peter agreed to on 13 December; decision 0321): two options, each off until an artist ticks it.
 //
 // Publish when done, where the farm's own publish graph publishes (decisions 0311, 0312): each output of the job
 // its own publish, so the form lists them, each with a tick, the type it is published as and its name; Name…
@@ -417,8 +417,6 @@ function pgDispatchWhy(px) {
   const f = pgForms[px], g = f.o.graph;
   if (f.only) return "";
   if (!g || !f.graph) return "Follows a publish by the farm's own publish graph, which doesn't publish to this show.";
-  if (!(g.dispatch_template || []).length)
-    return "Not switched on in the farm (publish.graph.dispatch_template.enabled in the manager's config.yaml).";
   if (!f.enabled()) return "Needs Publish when done: the template reads what is published.";
   if (!f.rows.some(r => r.on && !r.why)) return "Tick an output above: the template reads what is published.";
   return "";
@@ -442,7 +440,8 @@ function pgDrawDispatch(px, moved = false) {
   const f = pgForms[px], slot = $("#" + px + "dsp");
   if (!f || !slot) return;
   const g = f.o.graph, offered = (g && g.dispatch_template) || [];
-  slot.hidden = !f.only && (!g || !f.graph);
+  // Not on a Nuke template's road, and not while the farm has it switched off: a form offers what can be asked.
+  slot.hidden = !f.only && (!g || !f.graph || !offered.length);
   if (slot.hidden) return;
   if (!$("#" + px + "dspOn")) {
     slot.innerHTML = `<label class="check flat"${f.only ? " hidden" : ""}><input type="checkbox" id="${px}dspOn"${f.dsp.on ? " checked" : ""}> <span class="pgtick">Dispatch template</span>

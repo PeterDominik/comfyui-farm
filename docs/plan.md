@@ -381,6 +381,13 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   Pictures as `render` is built (decision 0319): `publish.graph.flow` is `render` by default, `ai.main.<name>.main`
   with the workfile that flow demands; `render.ai` stays a value of the key for a show whose stack and loaders
   have it.
+  Step 5 is built for the dashboard (decision 0321): on the Submit form and on a finished job in the Queue, where
+  the graph publishes, *Publish when done* lists each output with a tick, its type and its name (*Name…* opens the
+  tokens), and a second tick, *Dispatch template*, greyed until the first is set, holds a row of Batchquiri whose
+  Step and Variant menus and options come from the lookup; a job that is published has *Dispatch template…* of
+  its own. In a show the graph doesn't publish to the form is the Nuke template's, as it was. Still to do, each
+  its own pull request: Batch Submit and Automate, the Nuke panel, the Houdini node. Not yet tried on Rodeo's
+  network: the forms against the real lookup.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
