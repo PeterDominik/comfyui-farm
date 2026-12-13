@@ -339,11 +339,14 @@ publish:
     workflows: []            # empty: every workflow that publishes
     dry_run: true            # every publish by the graph is checked on a blade and publishes nothing: start with this
     path: /rdo/bank/comfy_farm/graphs/comfyfarm_publish/comfyfarm_publish    # the graph's copy in the bank, without .json
-    flow: render.ai          # what an image or a sequence is published as
+    flow: render             # what an image or a sequence is published as: ai.main.<name>.main, which a Nuke
+    #                          placeholder loads (type render, step ai). render.ai (ai.main.<name>) is the
+    #                          pipeline's own flow for AI output, from flow configs 11.8.0: no loader lists it yet
     filename_template: render
     variant: main            # {step}.{variant}.{name}: the step is the publish's own
     name: "{tag}"            # the workflow's tag
     workfile: true           # the Nuke script that recreates the job, published and linked to the frames
+    link_inputs: true        # each publish depends on the job's inputs that are publishes (decision 0313)
     # A job's geometry (decision 0312): each USD file its own publish, a mesh as geometry.usd, a cache as
     # deformedGeometry.usd, a point cloud as particles.usd, a camera as camera.usd, with no workfile. Their names
     # are {step}.{instanceName}.{part}.{variant}.{lod} (a camera's has no lod); the step is the publish's own.
@@ -353,6 +356,46 @@ publish:
       variant: defVariant
       lod: hi
       layer: ""                # a folder under the publish's version for the file (usd); empty: the version folder
+    # The raw daily (decision 0314): the pipeline's create_daily on the published frames, dispatched by the manager
+    # once the graph says they are published. An artist's option on each publish, off unless asked for, and not
+    # offered until enabled here. Pictures only. No Version type is given.
+    daily:
+      enabled: false
+      published_root: "/rdo/shows/{show}/.published"   # a daily is made only of frames under it; empty: any .published
+      # {graph} (create_daily) {show} {shot} {step} {media} {description} {user} {job} {publish}, each shell-quoted:
+      # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/rodeo/setup/rdo_rez_launcher/current/rdo_rez_launcher.bash -a graph -c dispatchGraph {graph} --input_media {media} --description {description} --step {step} --entities {shot} --owner {user}"
+    # Dispatch template (decision 0317): after a publish, a template the pipeline has published for the shot or
+    # asset (a workfileTemplate publish, found by its step, application and variant) is dispatched with the
+    # pipeline's update_and_render graph, as Batchquiri dispatches a row. No workfile is named: the graph builds the
+    # scene from the template on Tractor, where its placeholders find the entity's latest publishes. An artist's
+    # option on each publish, off unless asked for, and not offered until enabled here.
+    dispatch_template:
+      enabled: false
+      dry_run: true          # every dispatch is a dispatchGraph --dry-run: nothing reaches Tractor until this is false.
+      #                        One that names no job (no shot or asset of that name) is failed, saying so
+      graphs:                # the pipeline's graph for each kind of template
+        nuke: update_and_render_nuke
+        houdini: update_and_render_houdini
+      # the template's options go with it, as name:"value",name:"value". Both graphs read --exposeParameters;
+      # --contextOption (Batchquiri's) is the Houdini graph's older name, and the Nuke graph has none
+      options_flag: "--exposeParameters"
+      timeout: 300           # seconds dispatchGraph may take
+      # {graph} {app} (Nuke | Houdini) {show} {shot} {step} {variant} {description} {user} {job} {publish}, each
+      # shell-quoted; the flags of what the artist set follow it (--frameRange, the options, --latest_workfile,
+      # --disable_daily, --chunkSize, --renderNode):
+      # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/rodeo/setup/rdo_rez_launcher/current/rdo_rez_launcher.bash -a graph -c dispatchGraph {graph} --step {step} --variant {variant} --description {description} --jobApp {app} --entities {shot} --owner {user}"
+      # Which templates a shot or an asset has, asked of the pipeline (decision 0318): the farm's finder
+      # (comfyfarm/publish/template_finder.py) run in the pipeline's rez environment, in a clean login shell, as a
+      # placeholder's lookup is. With it on, a template that doesn't exist is refused before a publish is made,
+      # its options are checked against the template's own, and a frame range of start or step-3 is written from
+      # the entity's own range. Off: a step and a variant are taken as they are typed.
+      find:
+        enabled: false
+        timeout: 120
+        cache_seconds: 300   # what a lookup found is used again for this long
+        workers: 2           # lookups at once
+        # {tool} {ask} (the entity, and a template, as JSON) {show}, each shell-quoted:
+        # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez env rdo_publish_pipeline -- python {tool} --ask {ask}"
     wait_minutes: 120        # a graph that hasn't said how it went by then: the publish is failed, saying so
     timeout: 300             # seconds dispatchGraph may take
     # {graph} {show} {publish} (the farm's id of the publish) {job} {user} {description}, each shell-quoted:

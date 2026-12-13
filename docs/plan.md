@@ -318,13 +318,13 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
 - B4, the farm's publish graph (decision 0310; Peter confirmed the design on 13 December, after a read of the
   pipeline on his workstation, `docs/rodeo-publish-pipeline.md`): every output its own pipeline publish, of the type
   its definition names, through one graph, `graphs/comfyfarm_publish`, whose one script calls the pipeline's publish
-  manager; publishing, a raw daily and a presentation each only when the artist asks, at submit or on a finished
+  manager; publishing, and what follows it, each only when the artist asks, at submit or on a finished
   job. A pull request a step, each proven on the `rnd` show: 1 the graph and the manager's half for images and
   sequences (the Nuke workfile written as text, the farm told what was published), a dry run first; 2 geometry
   (NeDO's cache, DA3's camera and mesh, the point cloud written as USD); 3 dependencies on the inputs' publishes;
-  4 the raw daily; 5 the forms, boards on the canvas first; 6 the presentation after the publish (the Nuke
-  templates pointed at the published files, then a Houdini template); 7 the Nuke staging removed as a way to
-  publish. Should the pipeline team rather the farm not call their publish manager from a script: a graph per
+  4 the raw daily; 5 the forms, boards on the canvas first; 6 what follows the publish (first a presentation
+  with the farm's own Nuke templates, then Dispatch template in its place); 7 the Nuke staging removed as a
+  way to publish. Should the pipeline team rather the farm not call their publish manager from a script: a graph per
   publish type, as the record lays out. Step 1 is built (decision 0311, `publish.graph`, off by default and a dry
   run until said): `comfyfarm/publish/work.py` and `workfile.py`, the publisher's graph road, the two
   `/api/v1/publishes/{id}/work` endpoints and `graphs/comfyfarm_publish`, tested against a stand-in for the
@@ -333,6 +333,61 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   workfile, `publish.graph.geometry` for the names, `publish: {template: false}` in the six geometry definitions,
   and a request's `outputs` to leave one out or name it. Not yet run on Rodeo's network either; a PLY point cloud
   is not published until its workflow writes USD.
+  Step 3 is built (decision 0313): every publish depends on the job's inputs that are themselves publishes, a
+  placeholder's by what the job read and a typed path's inside `.published` by the path, looked up by the graph;
+  one it can't find is a note, `publish.graph.link_inputs: false` links none. Not yet run on Rodeo's network: a
+  dependency in another entity, and `fromPath` on a frame of a sequence.
+  Step 4 is built (decision 0314): a raw daily when a publish asks for one (`daily: true`,
+  `publish.graph.daily.enabled`), the pipeline's `create_daily` on the published frames, dispatched by the manager
+  once the graph says where they are; none for geometry, in a dry run, or over a missing published frame; asked
+  afterwards with `POST /api/v1/publishes/{id}/daily`. Through the API until the forms (step 5) offer it. Not yet
+  run on Rodeo's network: `dispatchGraph create_daily` with these arguments.
+  Step 5's board is on the canvas for Peter (13 December): three options, each off, in every form and on a finished
+  job, with a tick, a type and a name for each output. No form code before he agrees.
+  Step 6 was first built as a presentation (decision 0315): one of the workflow's own Nuke templates staged with
+  its output Read on the published frames. It is removed (decision 0320): Peter chose Dispatch template for what
+  follows a publish, and only templates the pipeline has published are offered there.
+  The workfile's other half is built too (decision 0316): the Nuke client reads the record a published workfile
+  carries and builds the job's AI Farm node when the script is opened, or from *AI Farm > Build the node of a
+  published job*. Not yet run in a real Nuke.
+  Peter's answers to the step 5 board (13 December) changed steps 5 and 6. The raw daily leaves every form (its
+  code stays, off). What follows a publish is **Dispatch template**, to work as Batchquiri does, the artists' own
+  tool: a template the pipeline has published (a `workfileTemplate` publish, by step, application and variant) is
+  dispatched with `update_and_render_nuke` or `update_and_render_houdini` and no workfile, and its placeholders find
+  the entity's latest publishes on Tractor. The board is redrawn with two ticks, Publish when done and Dispatch
+  template, and a row of Batchquiri's fields; no form code before he agrees to it.
+  The dispatch is built (decision 0317, `publish.graph.dispatch_template`, off by default and a dispatchGraph
+  `--dry-run` until said): `dispatch_template` in a publish's request, or `POST
+  /api/v1/publishes/{id}/dispatch-template` on a published one, and again; only the flags the artist set are sent.
+  Through the API until the forms offer it.
+  The templates' lookup is built (decision 0318, `publish.graph.dispatch_template.find`, off by default): the farm's
+  finder, `comfyfarm/publish/template_finder.py`, run in the pipeline's shell as a placeholder's lookup is, lists
+  an entity's published templates with the level each comes from, a template's options and the entity's frame
+  range, as Batchquiri reads them. A template the entity doesn't have is refused before a publish is made, options
+  are checked against the template's own where it has published them (Houdini templates do; a Nuke template's are
+  in its script, and go as asked), and `start` and `step-N` are written as numbers. `GET
+  /api/v1/publish/dispatch-templates` is what the forms' menus read. The calls it makes were run on a workstation
+  one by one; the finder itself has not run on Rodeo's network yet.
+  A workstation's read of the two graphs, every dispatch a dry run (13 December,
+  `docs/rodeo-publish-pipeline.md`), confirmed the command for a shot and an asset and changed three things: the
+  options go as `--exposeParameters` (the Nuke graph has no `--contextOption`), each value between quotes; a tick
+  that is off is never named (dispatchGraph switches one on by its name); and a dispatch that names no job, dry or
+  real, is failed, because an entity that isn't found is no error to dispatchGraph. Peter agreed to the redrawn
+  board the same day: two ticks, the Batchquiri row, only published templates (decision 0315's presentation with
+  the farm's own Nuke templates is removed, decision 0320), the job's frames as the range for geometry too, and no
+  parameter passed into a template. Pictures are to be published as `render` with step `ai`, which a Nuke
+  placeholder loads; no loader lists `render.ai`. Not yet done on Rodeo's network: a real dispatch, and a job on
+  Tractor whose template loads what the farm published.
+  Pictures as `render` is built (decision 0319): `publish.graph.flow` is `render` by default, `ai.main.<name>.main`
+  with the workfile that flow demands; `render.ai` stays a value of the key for a show whose stack and loaders
+  have it.
+  Step 5 is built for the dashboard (decision 0321): on the Submit form and on a finished job in the Queue, where
+  the graph publishes, *Publish when done* lists each output with a tick, its type and its name (*Name…* opens the
+  tokens), and a second tick, *Dispatch template*, greyed until the first is set, holds a row of Batchquiri whose
+  Step and Variant menus and options come from the lookup; a job that is published has *Dispatch template…* of
+  its own. In a show the graph doesn't publish to the form is the Nuke template's, as it was. Still to do, each
+  its own pull request: Batch Submit and Automate, the Nuke panel, the Houdini node. Not yet tried on Rodeo's
+  network: the forms against the real lookup.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

@@ -190,3 +190,12 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0310](0310-the-farm-publishes-every-output-itself-through-one-graph.md) | The farm publishes every output itself, through one graph | accepted |
 | [0311](0311-a-publish-by-the-farms-graph-is-asked-for-by-id-claimed-once-and-answered.md) | A publish by the farm's graph is asked for by id, claimed once, and answered | accepted |
 | [0312](0312-a-jobs-geometry-is-published-by-the-graph-one-usd-a-publish.md) | A job's geometry is published by the graph, one USD a publish | accepted |
+| [0313](0313-a-publish-depends-on-the-publishes-the-job-was-made-from.md) | A publish depends on the publishes the job was made from | accepted |
+| [0314](0314-the-raw-daily-is-create-daily-on-the-published-frames-when-asked.md) | The raw daily is create_daily on the published frames, when asked | accepted |
+| [0315](0315-a-presentation-is-a-nuke-template-on-the-published-frames-when-asked.md) | A presentation is a Nuke template on the published frames, when asked | replaced by 0320 |
+| [0316](0316-opening-a-published-workfile-builds-the-jobs-ai-farm-node.md) | Opening a published workfile builds the job's AI Farm node | accepted |
+| [0317](0317-dispatch-template-a-published-template-dispatched-after-a-publish-as-batchquiri-does.md) | Dispatch template: a published template dispatched after a publish, as Batchquiri does | accepted |
+| [0318](0318-the-farm-asks-the-pipeline-which-templates-an-entity-has.md) | The farm asks the pipeline which templates an entity has | accepted |
+| [0319](0319-a-jobs-pictures-are-published-as-render-with-step-ai.md) | A job's pictures are published as render with step ai | accepted |
+| [0320](0320-the-farms-own-presentation-is-removed-only-published-templates-follow-a-publish.md) | The farm's own presentation is removed: only published templates follow a publish | accepted |
+| [0321](0321-the-dashboards-forms-list-each-output-of-a-publish-and-offer-dispatch-template.md) | The dashboard's forms list each output of a publish and offer Dispatch template | accepted |

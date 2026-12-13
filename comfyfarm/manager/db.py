@@ -128,7 +128,9 @@ CREATE TABLE IF NOT EXISTS publishes (
     road TEXT,                  -- "graph": the farm's own publish graph (0311); NULL: the Nuke template
     work TEXT,                  -- what the graph is asked to publish, as JSON (0311)
     published TEXT,             -- what each output became, as the graph said it, as JSON (0311)
-    dispatched_at REAL
+    dispatched_at REAL,
+    daily TEXT,                 -- the raw daily asked of it and how its dispatch went, as JSON (0314)
+    dispatch_template TEXT      -- the published template dispatched after it, as asked, and its dispatch (0317)
 );
 CREATE INDEX IF NOT EXISTS publishes_job ON publishes(job_id, created_at);
 CREATE TABLE IF NOT EXISTS preps (            -- a job's inputs converted on Tractor before a GPU takes it (0304)
@@ -307,6 +309,10 @@ class JobStore:
                                  ("dispatched_at", "REAL")):                               # 0311
                 if column not in publishes:
                     self._db.execute(f"ALTER TABLE publishes ADD COLUMN {column} {kind}")
+            if "daily" not in publishes:                                                    # 0314
+                self._db.execute("ALTER TABLE publishes ADD COLUMN daily TEXT")
+            if "dispatch_template" not in publishes:                                        # 0317
+                self._db.execute("ALTER TABLE publishes ADD COLUMN dispatch_template TEXT")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
                 self._db.execute("ALTER TABLE rollouts ADD COLUMN gate TEXT")
             self._db.execute("CREATE INDEX IF NOT EXISTS jobs_output_key ON jobs(output_key)")
@@ -1021,11 +1027,16 @@ class JobStore:
                              (r["id"], r["state"], r.get("started_at"), now(), json.dumps(rest)))
 
     # ---------------------------------------------------------------- publishes
-    _PUBLISH_JSON = ("work", "published")        # kept as JSON, None when not said (0311)
+    # kept as JSON, None when not said (0311 to 0317)
+    _PUBLISH_JSON = ("work", "published", "daily", "dispatch_template")
+    # Columns a manager of an earlier version added to its database and nothing reads now: `presentation`, the
+    # farm's own presentation of a publish (decision 0315), removed for Dispatch template (decision 0320). A
+    # database that has one keeps it, and its rows are given without it.
+    _PUBLISH_GONE = ("presentation",)
 
     @classmethod
     def _publish_row(cls, row) -> dict:
-        d = dict(row)
+        d = {k: v for k, v in dict(row).items() if k not in cls._PUBLISH_GONE}
         d["notes"] = json.loads(d["notes"]) if d.get("notes") else []
         for key in cls._PUBLISH_JSON:
             d[key] = json.loads(d[key]) if d.get(key) else None
@@ -1069,6 +1080,17 @@ class JobStore:
         return [self._publish_row(r) for r in
                 self._q("SELECT * FROM publishes WHERE road='graph' AND state IN ('queued','dispatching',"
                         "'dispatched','publishing') ORDER BY created_at")]
+
+    def publishes_with_daily(self, since: float) -> list[dict]:
+        """The publishes made since then that a raw daily was asked of (0314), for the manager's start to close the
+        ones its stop left in the middle of their dispatch."""
+        return [self._publish_row(r) for r in
+                self._q("SELECT * FROM publishes WHERE daily IS NOT NULL AND created_at >= ?", (since,))]
+
+    def publishes_with_dispatch_template(self, since: float) -> list[dict]:
+        """The publishes made since then that a template's dispatch was asked of (0317), for the same."""
+        return [self._publish_row(r) for r in
+                self._q("SELECT * FROM publishes WHERE dispatch_template IS NOT NULL AND created_at >= ?", (since,))]
 
     def publish(self, pid: str) -> dict | None:
         rows = self._q("SELECT * FROM publishes WHERE id=?", (pid,))

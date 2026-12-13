@@ -24,6 +24,11 @@ nodes). The menus are the farm's (decision 0054) for the session's show: a workf
 may not use is listed "(not on this show)", and picking it says why. The node's label names
 its provider.
 
+And from a published job's record (decision 0316): the workfile the farm's publish graph
+publishes with a job's pictures carries the job's record on a plain node, AIFarm_job_<id>.
+Opening that script builds the AI Farm node again, with the workflow, every setting and the
+inputs the job had (AI Farm > Build the node of a published job does the same by hand).
+
 Layout of this file:
   the core     everything that doesn't need Nuke: knob specs from a workflow, knob values
                to request params, version records (unit-tested)
@@ -32,6 +37,7 @@ Layout of this file:
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -58,6 +64,14 @@ POLL_SECONDS = 3.0
 STATUS_TILES = {"queued": 0x8F7FB5FF, "preparing": 0xB59A5AFF, "dispatched": 0x7F8FA5FF, "running": 0x5A8FB5FF,
                 "postprocessing": 0x5A8FB5FF, "done": 0x5AA06EFF, "failed": 0xB5655AFF, "cancelled": 0x6E7378FF}
 IDLE_TILE = 0x4A5A6AFF
+# A published job's record (the farm's comfyfarm/publish/workfile.py writes it, decision 0311): the node that
+# carries it, its knob (base64 of the record's JSON), the newest format this client reads, the workfile's Read of
+# each picture the job read, and, on the node built from a record, the job it recreates.
+RECORD_NODE = "AIFarm_job_"
+RECORD_KNOB = "cf_record"
+RECORD_FORMAT = 1
+RECORD_INPUT = "AIFarm_input_"
+FROM_JOB = "cf_from_job"
 STATUS_COLORS = {"done": "#93d6a6", "failed": "#f0a59c", "cancelled": "#a3a9b0"}
 
 
@@ -148,6 +162,35 @@ def raw_from_knobs(wf: dict, values: dict, inputs: dict) -> dict:
         elif name in values:
             v = values[name]
             raw[name] = v if spec["kind"] in ("bool", "text", "choice") else ("" if v is None else str(v))
+    return raw
+
+
+def read_record(text) -> dict | None:
+    """A published job's record from its knob's text, or None when it isn't one this client reads: not base64 of
+    JSON, no job or workflow named, or a format newer than RECORD_FORMAT."""
+    try:
+        record = json.loads(base64.b64decode(str(text or "").strip(), validate=True).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(record, dict) or not record.get("job") or not record.get("workflow"):
+        return None
+    fmt = record.get("comfyfarm_workfile")
+    if not isinstance(fmt, int) or isinstance(fmt, bool) or not 1 <= fmt <= RECORD_FORMAT:
+        return None
+    return record
+
+
+def record_raw(wf: dict, record: dict) -> dict:
+    """The form's values a record gives the workflow as the farm has it now: each parameter the job was
+    submitted with that the workflow still has. One it no longer has is left out, and one it gained takes the
+    farm's default."""
+    params = record.get("params") if isinstance(record.get("params"), dict) else {}
+    raw = {}
+    for spec in knob_specs(wf):
+        value = params.get(spec["param"])
+        if value is None:
+            continue
+        raw[spec["param"]] = str(value) if spec["kind"] in ("image", "folder") else value
     return raw
 
 
@@ -1113,6 +1156,106 @@ def rebuild(node) -> None:
     show(node, pick=picked)
     show_picture(node)
     _note(node, "Rebuilt from the farm's workflow.")
+
+
+# ------------------------------------------------------------ a published job's node (decision 0316)
+def _knob_text(knob) -> str:
+    """A knob's text as it was written: Nuke's value() evaluates a string's Tcl."""
+    try:
+        return knob.getText()
+    except AttributeError:
+        return knob.value()
+
+
+def record_nodes() -> list:
+    """The nodes of this script that carry a published job's record."""
+    return [n for n in nuke.allNodes("NoOp", recurseGroups=False)
+            if n.name().startswith(RECORD_NODE) and RECORD_KNOB in n.knobs()]
+
+
+def built_from(job: str):
+    """The AI Farm node of this script that was built from that job's record, or None."""
+    return next((n for n in nuke.allNodes("Group", recurseGroups=False)
+                 if is_farm_node(n) and FROM_JOB in n.knobs() and n[FROM_JOB].value() == job), None)
+
+
+def build_from_record(rec_node, workflows: list[dict]):
+    """(the AI Farm node built from a record's node, what was done), or (None, why none was): the workflow as the
+    farm has it now, the settings the job was submitted with, and each input arrow on the workfile's Read of
+    that input. The typed paths stay in the path knobs, so a new Submit reads what the job read."""
+    record = read_record(_knob_text(rec_node[RECORD_KNOB]))
+    if record is None:
+        return None, (f"{rec_node.name()} carries no record this AI Farm client reads: update the client, or the "
+                      "node was changed by hand.")
+    job = str(record["job"])
+    have = built_from(job)
+    if have is not None:
+        return None, f"{have.name()} is the node of job {job[:8]} already."
+    wf = next((w for w in workflows if w["name"] == record["workflow"]), None)
+    if wf is None:
+        return None, (f"The farm has no workflow {record.get('workflow_label') or record['workflow']} "
+                      f"({record['workflow']}) any more, so the node of job {job[:8]} can't be built.")
+    connect = {}
+    for p in image_params(wf):
+        src = nuke.toNode(RECORD_INPUT + re.sub(r"[^A-Za-z0-9_]", "_", p["name"]))
+        if src is not None:
+            connect[p["name"]] = src
+    node = create_node(wf, raw=record_raw(wf, record), job_name=str(record.get("name") or ""), connect=connect)
+    node.addKnob(_hidden(FROM_JOB, job))
+    node.setXYpos(rec_node.xpos(), rec_node.ypos() + 90)
+    _note(node, f"Built from the record of job {job[:8]}"
+                + (f", by {record['user']}" if record.get("user") else "") + ". Submit makes a new version.")
+    return node, f"{node.name()} is the node of job {job[:8]}, as it was submitted."
+
+
+def build_from_records(quiet: bool = False) -> None:
+    """AI Farm > Build the node of a published job: for each record this script carries, the AI Farm node that
+    recreates the job. `quiet` is what opening a script does: a script with no record is left alone without a
+    word, and what couldn't be built is said in the script editor, never in a dialog."""
+    if not record_nodes():
+        if not quiet:
+            nuke.message("AI Farm: this script carries no published job's record (a node named "
+                         f"{RECORD_NODE}...). Open the workfile of a publish made by the AI Farm.")
+        return
+
+    # The farm is asked only for a workflow this session doesn't know yet: a record no client reads asks nothing.
+    records = (read_record(_knob_text(n[RECORD_KNOB])) for n in record_nodes())
+    wanted = {r["workflow"] for r in records if r}
+
+    def work():
+        return _workflows if wanted <= {w["name"] for w in _workflows} else load_workflows()
+
+    def done(workflows, error):
+        said = [str(error)] if error else []
+        for rec_node in ([] if error else record_nodes()):
+            try:
+                said.append(build_from_record(rec_node, workflows)[1])
+            except Exception as e:  # noqa: BLE001 - one record never stops the next, nor a script's opening
+                said.append(f"{rec_node.name()}: {e}")
+        if quiet:
+            for line in said:
+                getattr(nuke, "tprint", print)(f"AI Farm: {line}")
+        elif said:
+            nuke.message("AI Farm: " + "\n".join(said))
+    # After the script has loaded, and without holding Nuke while the farm answers.
+    _in_background(work, done)
+
+
+def on_script_load() -> None:
+    """Nuke's onScriptLoad (menu.py adds it, so only where Nuke has its windows): a script that carries a
+    published job's record gets its AI Farm node. Nothing here may stop a script from opening.
+
+    The script is looked at from the main thread's queue, not from the callback itself: Nuke runs the callback
+    with the Root's own, which may be before the script's other nodes are there."""
+    def look(_nothing, _error):
+        try:
+            build_from_records(quiet=True)
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        _in_background(lambda: None, look)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # ------------------------------------------------------------ following jobs

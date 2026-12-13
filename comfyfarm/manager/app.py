@@ -178,10 +178,41 @@ class PublishRequest(BaseModel):
     # And what to do with each output (decision 0312): {"cloud": false} leaves one out, {"mesh": {"tokens":
     # {"lod": "lo"}}} names one. None: every output the graph can publish, under publish.graph's names.
     outputs: dict | None = None
+    # A raw daily of the published frames, once the farm's own graph has published them (decision 0314): the
+    # pipeline's create_daily. Off unless asked for; refused until publish.graph.daily.enabled, where a Nuke
+    # template publishes, and for a publish with no pictures.
+    daily: bool = False
+    # Dispatch template (decision 0317): a template the pipeline has published, dispatched for the entity once
+    # the farm's own graph has published, as Batchquiri dispatches a row: {graph: nuke | houdini, step, variant?,
+    # options?: {name: value}, frame_range?, description?, latest_workfile?, disable_daily?, chunk_size?,
+    # render_node?}. Off unless asked for; refused until publish.graph.dispatch_template.enabled and where a Nuke
+    # template publishes.
+    dispatch_template: dict | None = None
     # dispatchGraph --dry-run: Daiquiri checks it, nothing goes to Tractor. The farm's own publish graph: it runs
     # on a blade, the pipeline checks every file and name there, and nothing is published.
     dry_run: bool = False
     wait: bool = False        # answer once it's dispatched (or failed), not as soon as it's queued
+    user: str | None = None   # ignored when API keys are configured
+
+
+class DailyRequest(BaseModel):
+    """A raw daily of a publish that is published already (decision 0314)."""
+    user: str | None = None   # ignored when API keys are configured
+
+
+class DispatchTemplateRequest(BaseModel):
+    """A published template dispatched for a publish that is published already (decision 0317): what one row of
+    Batchquiri holds. The publisher checks each value (comfyfarm.publish.dispatch_template)."""
+    graph: str = Field(max_length=32)                       # nuke | houdini
+    step: str = Field(max_length=64)                        # the template's step
+    variant: str | None = Field(None, max_length=64)        # None: main
+    options: dict | None = None                             # the template's own options that were changed
+    frame_range: str | None = Field(None, max_length=64)    # job | none | full | fml | 1001-1010x3
+    description: str | None = Field(None, max_length=500)   # None: the publish's
+    latest_workfile: bool = False
+    disable_daily: bool = False                             # Nuke
+    chunk_size: int | None = None                           # Nuke
+    render_node: str | None = Field(None, max_length=200)   # Houdini
     user: str | None = None   # ignored when API keys are configured
 
 
@@ -394,6 +425,12 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def inputs_js():
         """Every input on the Submit form, A path or A placeholder (static/inputs.js)."""
         return FileResponse(HERE / "static" / "inputs.js", media_type="text/javascript", headers=FRESH)
+
+    @app.get("/publish.js", include_in_schema=False)
+    def publish_js():
+        """What follows a job on the Submit form and in the Queue: Publish when done by the farm's own publish
+        graph, each output with its tick and its name, and Dispatch template (static/publish.js)."""
+        return FileResponse(HERE / "static" / "publish.js", media_type="text/javascript", headers=FRESH)
 
     @app.get("/catalog.js", include_in_schema=False)
     def catalog_js():
@@ -784,6 +821,52 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
             raise HTTPException(422, "Say a stage, or how it went (ok).")
         return farm.publisher.report(publish_id, stage=req.stage, ok=req.ok, published=req.published, why=req.why,
                                      notes=req.notes)
+
+    @app.post("/api/v1/publishes/{publish_id}/daily", status_code=201)
+    def publish_daily(publish_id: str, req: DailyRequest | None = None, ident: Identity = Depends(identity)):
+        """A raw daily of what a publish by the farm's graph published (decision 0314): the pipeline's create_daily
+        on the published frames, asked for after the artist has seen the publish. One a publish. It runs the
+        command the manager's config names, with the publish's own values."""
+        rec = store.publish(publish_id)
+        if not rec:
+            raise HTTPException(404, "The farm has no such publish.")
+        job = _job_or_404(rec["job_id"])
+        _may_touch(ident, job)
+        asked = (req.user if req else None) or ident.user
+        user = ident.user if cfg.auth.api_keys else (asked.strip()[:64] or job["user"])
+        return farm.publisher.ask_daily(publish_id, user)
+
+    @app.get("/api/v1/publish/dispatch-templates")
+    def dispatch_templates(show: str = Query(max_length=64), shot: str = Query(max_length=64),
+                           kind: str | None = Query(None, max_length=16),
+                           graph: str | None = Query(None, max_length=32),
+                           step: str | None = Query(None, max_length=64),
+                           variant: str | None = Query(None, max_length=64), refresh: bool = False,
+                           ident: Identity = Depends(identity)):
+        """What Dispatch template can offer for a shot, an asset or a sequence (decision 0318): the templates the
+        pipeline has published for it, as Batchquiri lists them (`templates`: graph, step, variant and the `level`
+        each comes from), the entity's frame `range`, and with `graph` and `step` named (and `variant`, else main)
+        that template's own `options`. {"ok": false, "why"} while it is switched off. A plain `def`: it waits on
+        the pipeline's shell. It runs the farm's own finder with names the publisher has checked."""
+        named = {"graph": graph, "step": step, "variant": variant} if (graph or step or variant) else None
+        return farm.publisher.dispatch_templates(show, shot, kind, named, refresh)
+
+    @app.post("/api/v1/publishes/{publish_id}/dispatch-template", status_code=201)
+    def publish_dispatch_template(publish_id: str, req: DispatchTemplateRequest,
+                                  ident: Identity = Depends(identity)):
+        """Dispatch template (decision 0317): a template the pipeline has published for the publish's shot or
+        asset, dispatched with the pipeline's update_and_render graph as Batchquiri dispatches a row, asked for
+        after the artist has seen the publish. It may be asked again. It runs the command the manager's config
+        names, with names, numbers and a line of text that the publisher has checked, each quoted."""
+        rec = store.publish(publish_id)
+        if not rec:
+            raise HTTPException(404, "The farm has no such publish.")
+        job = _job_or_404(rec["job_id"])
+        _may_touch(ident, job)
+        body = req.model_dump()
+        asked = body.pop("user", None) or ident.user
+        user = ident.user if cfg.auth.api_keys else (asked.strip()[:64] or job["user"])
+        return farm.publisher.ask_dispatch(publish_id, user, body)
 
     # ---------------------------------------------------------------- publish templates
     # scope: a workflow's name, or _global (every workflow). Anyone may save; every

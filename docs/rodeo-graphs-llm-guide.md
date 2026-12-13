@@ -486,7 +486,7 @@ USD the Alembic's time and makes it again once they differ. A lane with no frame
 
 ### 11.4 `comfyfarm_publish` (the farm's manager -> the pipeline's publish)
 
-`graphs/comfyfarm_publish/` (decisions 0310, 0311 and 0312) is the smallest: one parameter, `publish` (the farm's id
+`graphs/comfyfarm_publish/` (decisions 0310 to 0315) is the smallest: one parameter, `publish` (the farm's id
 of a publish, required), wired straight into one `PythonProcess`. One task on purpose: a job's outputs are published
 in an order, and the farm lets one task publish, once. The farm's manager dispatches it when an artist asks for a
 job to be published in a show `publish.graph` names:
@@ -498,10 +498,25 @@ dispatchGraph /rdo/bank/comfy_farm/graphs/comfyfarm_publish/comfyfarm_publish --
 `resources/comfyfarm_publish.py` runs in the job's own process (Python 2.7 or 3, the standard library only, no copy
 of the farm's code). It asks the farm what to publish (`GET /api/v1/publishes/<id>/work`): a job's frames, and each
 USD file of its geometry, one publish each. It checks that every file is there, builds the pipeline's context itself
-(`rdo_context.Shot`, `Asset` or `Sequence`: the graph is given no `--entities`), prepares and validates the workfile
-and each output with the pipeline's publish manager, tells the farm it is about to publish (`POST {"stage":
-"publishing"}`, refused for a second task), publishes, and tells the farm what each output became (`POST` to the
-same address). A dry run stops after the validation.
+(`rdo_context.Shot`, `Asset` or `Sequence`: the graph is given no `--entities`), looks up the publishes the job was
+made from (`manager.find` and the publish's `version(number)`, as the placeholder lookup does, or
+`PublishedFile.fromPath` for an input typed as a path) to give them to each output as dependencies, prepares and
+validates the workfile and each output with the pipeline's publish manager, tells the farm it is about to publish
+(`POST {"stage": "publishing"}`, refused for a second task), publishes, and tells the farm what each output became
+(`POST` to the same address): its type, name, version and folder, and of published frames their pattern, range and
+any that is missing, which is what the manager gives `create_daily` when the artist asked for a raw daily (the
+graph itself dispatches nothing). A dry run stops after the validation.
+
+After the graph's word the manager may also dispatch a template the pipeline has published, as Batchquiri
+dispatches a row (Dispatch template, decision 0317): `update_and_render_nuke` or `update_and_render_houdini` with
+`--step`, `--variant`, `--description`, `--jobApp` and no `--workfile`, so the graph itself finds the
+`workfileTemplate` publish of that step, application and variant on the entity or its parents and builds the
+scene from it, and the template's placeholders find the entity's latest publishes. The template's options go as
+`--exposeParameters name:"value",name:"value"`, and only the ones that were changed; a tick of the graph that is
+off is never named, because dispatchGraph switches a boolean on by its name whatever follows it; and a dispatch
+that names no job (a dry run's `jobTitle:`, a real one's `#ID:`) found no entity, whatever its exit code. How the
+two graphs read their parameters is in `docs/rodeo-publish-pipeline.md`, "The update_and_render graphs"; what may
+be asked is in `comfyfarm/publish/dispatch_template.py`.
 
 Every call to the pipeline is in the script's class `Pipeline`, as `docs/rodeo-publish-pipeline.md` describes that
 API: a change in it is a change there, and `tests/test_publish_graph.py` holds the stand-in the script is tested

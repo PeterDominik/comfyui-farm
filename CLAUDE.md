@@ -44,7 +44,7 @@ python -m comfyfarm standalone                                   # manager and a
 | `comfyfarm/adapters/` | the farm's own converters between what a job leaves and the files a studio reads, run in the `geo` runner environment: `__init__.py` is the farm's half (is the environment built here, run a script in it), each other file a script of that environment (`geometry_out.py`: arrays to USD, PLY, OBJ and a camera's Nuke script; `geometry_in.py`: USD, OBJ, PLY and GLB to arrays, for a process) |
 | `comfyfarm/comfyenv/` | the farm's ComfyUI environment: spec, compare, sync |
 | `comfyfarm/envs/`, `environments/` | runner environments: uv projects in the repo, locked; published to the bank as releases; built and checked on each machine (`comfyfarm env`) |
-| `comfyfarm/publish/`, `comfyfarm/shotgrid/` | publishing through Daiquiri and Tractor; ShotGrid; `publish/resolver.py`, a placeholder's lookup, which the graphs run a copy of; `publish/work.py` and `workfile.py`, what the farm's own publish graph is asked to publish, a job's pictures and geometry, and the Nuke script that recreates a job (decisions 0311, 0312) |
+| `comfyfarm/publish/`, `comfyfarm/shotgrid/` | publishing through Daiquiri and Tractor; ShotGrid; `publish/resolver.py`, a placeholder's lookup, which the graphs run a copy of; `publish/work.py` and `workfile.py`, what the farm's own publish graph is asked to publish, a job's pictures and geometry, each linked to the publishes among the job's inputs, and the Nuke script that recreates a job (decisions 0311 to 0313); `publish/publisher.py` dispatches it, and the raw daily of what it published when one was asked for (decision 0314); `publish/dispatch_template.py`, Dispatch template: what may be asked of a template the pipeline has published, dispatched after the publish as Batchquiri dispatches a row (decision 0317); `publish/template_finder.py` and `template_lookup.py`, which templates and options an entity has, asked of the pipeline in its own shell (decision 0318) |
 | `client/` | the shared client and the panel; `nuke/` and `houdini/` adapt it to each DCC |
 | `graphs/` | the farm's own rdo_graph_core graphs, copied to the bank folder: `comfyfarm_houdini` (Houdini's dispatch node), `comfyfarm_trigger` (Daiquiri's), `comfyfarm_prep` (the manager's, decision 0305) and `comfyfarm_publish` (the manager's, decision 0311: a job's outputs published through the pipeline's publish manager), each with a `build.py` that writes its json. The repo is the source: the graphs that run are always copies of these folders in the bank folder, never edited there. What graphs are, how to use and build them: `docs/rodeo-graphs-llm-guide.md` |
 | `workflows/` | one folder per definition: `process.yaml` (or the older `manifest.yaml`) and the ComfyUI graph, or a process's code; `tasks.yaml`, the menus' tasks |
@@ -80,6 +80,14 @@ decision record first.
   copy of the farm's code beside it: the manager works out what to publish (`comfyfarm/publish/work.py`) and the script
   asks for it. Every call to the pipeline is in its class `Pipeline`. Its `VERSION` is `work.py`'s: change both
   together (decision 0311).
+- `comfyfarm/publish/template_finder.py` is standard library only and parses as Python 2.7 too: the manager runs it
+  in the pipeline's rez environment (`publish.graph.dispatch_template.find.command`), where an older show's Python
+  is 2.7 and nothing of the farm is on the path. Every call to the pipeline is in its class `Pipeline`, made as
+  Batchquiri makes it (decision 0318; `tests/test_template_lookup.py` checks all three).
+- The Nuke client reads the record `comfyfarm/publish/workfile.py` writes into a published workfile and builds the
+  job's AI Farm node from it (decision 0316). The client never imports the farm's package, so the record's names
+  and its `FORMAT` are repeated in `client/nuke/comfyfarm_node.py` (`RECORD_*`): change both together
+  (`tests/test_nuke_node.py` checks they agree).
 - `catalog.py` imports neither the manager, the agent, a runner nor the web stack:
   `definitions.py` checks every definition's place in the menus against it.
 - `comfyfarm --help` works without the web stack.

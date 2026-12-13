@@ -33,6 +33,7 @@ from ..fileio.errors import SequenceError
 from ..protocol import ACTIVE, FINISHED, HELD, ON_WORKER, batch, now
 from ..definitions import DefinitionRegistry, ParamError
 from ..publish import lookup as PL
+from ..publish import template_lookup as TL
 from ..publish.publisher import Publisher, PublishError, show_folder, summary as publish_summary
 from ..shotgrid import ShotGrid
 from ..shotgrid import menu as SM
@@ -156,6 +157,8 @@ class Farm:
         self.publisher = Publisher(self)
         # A placeholder on an input, looked up at submit with the pipeline (decision 0295).
         self.lookup = PL.Lookup(cfg.publish.lookup)
+        # The published templates of a shot or an asset, asked of the pipeline for Dispatch template (decision 0318).
+        self.dispatch_templates = TL.TemplateLookup(cfg.publish.graph.dispatch_template.find)
         # Long EXR inputs converted on Tractor before a GPU takes the job (decision 0304).
         self.preps = PP.Preps(self)
         # Expired outputs, listed once a day (retention; a dry run for now).

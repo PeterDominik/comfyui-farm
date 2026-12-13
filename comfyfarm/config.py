@@ -439,6 +439,77 @@ class PublishGeometryConfig(BaseModel):
     layer: str = ""
 
 
+class PublishDailyConfig(BaseModel):
+    """The raw daily of what the farm's own publish graph published: the pipeline's `create_daily` on the published
+    frames, dispatched by the manager once the graph says they are published. An artist's option on a publish, off
+    unless asked for, and not offered at all until enabled here. Pictures only: geometry has none."""
+    enabled: bool = False
+    graph: str = "create_daily"         # the pipeline's own graph, by name
+    # {graph} {show} {shot} {step} {media} (the published frames: "<pattern> <first>-<last>", or one file)
+    # {description} {user} {job} {publish}, each shell-quoted. Run in publish.graph.shell. An asset gets
+    # publish.asset_flag added, and a sequence publish.sequence_flag in place of --entities, as a publish through a
+    # Nuke template does. No sg_version_type is given: most Versions leave it empty (Peter, 13 December).
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_LAUNCHER}/rdo_rez_launcher.bash -a graph "
+                    f"-c dispatchGraph {{graph}} --input_media {{media}} --description {{description}} "
+                    f"--step {{step}} --entities {{shot}} --owner {{user}}")
+    timeout: float = 300.0              # seconds dispatchGraph may take
+    # A daily is made only of frames under this folder ({show}): the graph says where it published them, and
+    # create_daily writes links over missing frames in the folder it is given, so the manager sends it nowhere
+    # else. Empty: any path that holds /.published/.
+    published_root: str = "/rdo/shows/{show}/.published"
+
+
+class PublishTemplateFindConfig(BaseModel):
+    """The published templates of a shot or an asset, asked of the pipeline (comfyfarm.publish.template_lookup,
+    decision 0318): Dispatch template's menus, and the check that a template exists before a publish is made for
+    it. The farm's finder runs in the pipeline's rez environment, in a clean login shell, as a placeholder's lookup
+    does. Off until enabled: Dispatch template then takes a step and a variant as they are typed."""
+    enabled: bool = False
+    shell: list[str] = Field(default_factory=lambda: ["env", "-i", "HOME={home}", "USER={user}", "LOGNAME={user}",
+                                                      "/bin/bash", "-lc"])
+    # {tool} (comfyfarm/publish/template_finder.py) {ask} (the entity, and a template, as JSON) {show} (for the
+    # pipeline's context), each shell-quoted.
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_REZ} env rdo_publish_pipeline -- "
+                    f"python {{tool}} --ask {{ask}}")
+    timeout: float = 120.0
+    cache_seconds: float = 300.0                # what a lookup found is used again for this long
+    workers: int = 2                            # lookups at once
+
+
+class PublishDispatchTemplateConfig(BaseModel):
+    """Dispatch template (decision 0317): after a publish by the farm's own graph, a template the pipeline has
+    published for the entity (a `workfileTemplate` publish, found by its step, application and variant) is
+    dispatched with the pipeline's update_and_render graph, the way Batchquiri dispatches a row. No workfile is
+    named: the graph builds the scene from the template on Tractor, where the template's placeholders find the
+    entity's latest publishes. An artist's option on a publish, off unless asked for, and not offered at all until
+    enabled here."""
+    enabled: bool = False
+    # true: every dispatch is a dispatchGraph --dry-run. Daiquiri reads the command and sends nothing to Tractor,
+    # and the record shows the command and what dispatchGraph said of it: the job's title when it found the entity,
+    # and a dry run that names none is failed, saying so. A show's first ones, until this is false.
+    dry_run: bool = True
+    # The pipeline's graph for each kind of template an artist may pick, by name.
+    graphs: dict[str, str] = Field(default_factory=lambda: {"nuke": "update_and_render_nuke",
+                                                            "houdini": "update_and_render_houdini"})
+    # {graph} {app} (Nuke or Houdini, the graph's --jobApp) {show} {shot} {step} and {variant} (the template's)
+    # {description} {user} {job} {publish}, each shell-quoted. Run in publish.graph.shell. An asset gets
+    # publish.asset_flag added, and a sequence publish.sequence_flag in place of --entities, as a publish through a
+    # Nuke template does. After it come the flags of what the artist set, and only those: --frameRange, the
+    # template's options, --latest_workfile, --disable_daily, --chunkSize, --renderNode. --step is always there:
+    # with --entities and none, dispatchGraph takes `global`. --entities takes every word up to the next flag, so a
+    # flag follows it.
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_LAUNCHER}/rdo_rez_launcher.bash -a graph "
+                    f"-c dispatchGraph {{graph}} --step {{step}} --variant {{variant}} --description {{description}} "
+                    f"--jobApp {{app}} --entities {{shot}} --owner {{user}}")
+    # The flag the template's options go with, as name:"value",name:"value". Both graphs have --exposeParameters;
+    # --contextOption, which Batchquiri sends, is the Houdini graph's older name for it, and the Nuke graph has
+    # none (it would drop the options without a word).
+    options_flag: str = "--exposeParameters"
+    timeout: float = 300.0              # seconds dispatchGraph may take
+    # Which templates an entity has, asked of the pipeline: the forms' menus and the check before a publish.
+    find: PublishTemplateFindConfig = Field(default_factory=PublishTemplateFindConfig)
+
+
 class PublishGraphConfig(BaseModel):
     """The farm's own publish graph (comfyfarm.publish.work, decisions 0310 and 0311): each output of a job is
     published as it is, a pipeline publish of its own registered in ShotGrid, by graphs/comfyfarm_publish on Tractor,
@@ -467,17 +538,28 @@ class PublishGraphConfig(BaseModel):
     # A publish whose graph hasn't said how it went after this long is failed, saying so: a graph that died, or a
     # Tractor queue that is full, never leaves a publish "sent to Tractor" for ever.
     wait_minutes: float = Field(120.0, gt=0)
-    # What an image or a sequence is published as (decision 0310): the flow, its filename template, and the
-    # tokens a workflow or the artist doesn't give ({tag}: the workflow's tag; the step is the publish's own).
-    flow: str = "render.ai"
+    # What an image or a sequence is published as: the flow, its filename template, and the tokens a workflow or
+    # the artist doesn't give ({tag}: the workflow's tag; the step is the publish's own). `render`, named
+    # {step}.{variant}.{name}.{part} with step `ai`, is what a Nuke placeholder can load today, and it needs the
+    # workfile below. `render.ai` ({step}.{variant}.{name}, no workfile needed) is the pipeline's own flow for
+    # this, new in flow configs 11.8.0: no template loader lists it yet, and a show on 11.7.0 refuses it.
+    flow: str = "render"
     filename_template: str = "render"
     variant: str = "main"
     name: str = "{tag}"
     part: str = "main"                  # for a flow that has one (render)
     # The Nuke script that recreates the job, published as a workfile and linked to the output (decision 0310).
     workfile: bool = True
+    # Each input of the job that is itself a publish is linked to what the job's outputs are published as, as a
+    # dependency (decision 0313): an input given as a placeholder, by the publish and version the job read, and an
+    # input typed as a path inside .published, when the pipeline knows a publish at that path. False: none is.
+    link_inputs: bool = True
     # A job's meshes, caches, cameras and point clouds: the names they are published under (decision 0312).
     geometry: PublishGeometryConfig = Field(default_factory=PublishGeometryConfig)
+    # The raw daily of the published frames, when the artist asks for one.
+    daily: PublishDailyConfig = Field(default_factory=PublishDailyConfig)
+    # A template the pipeline has published, dispatched for the entity after the publish, when the artist asks.
+    dispatch_template: PublishDispatchTemplateConfig = Field(default_factory=PublishDispatchTemplateConfig)
 
 
 class PublishConfig(BaseModel):

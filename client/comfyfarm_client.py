@@ -398,7 +398,7 @@ def events(job_id: str) -> list:
 
 def published_text(item: dict) -> str:
     """One output of a publish the farm's own publish graph made, or was asked to make (decision 0311):
-    'render.ai ai.main.flux v3 (120 files)'."""
+    'render ai.main.flux.main v3 (120 files)'."""
     version = f" v{item['version']}" if item.get("version") is not None else ""
     count, what = (item["files"], "file") if item.get("files") else (item.get("frames"), "frame")
     return f"{item.get('type')} {item.get('name')}{version}" + (f" ({count} {what}{'' if count == 1 else 's'})"

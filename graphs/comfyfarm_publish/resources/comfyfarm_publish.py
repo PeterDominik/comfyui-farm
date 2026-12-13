@@ -1,6 +1,7 @@
-"""The farm's publish graph (decisions 0310, 0311 and 0312): a finished AI Farm job's outputs published as they are,
-each a pipeline publish of its own registered in ShotGrid: its frames, with the Nuke script that recreates the job
-as their workfile, and each USD file of its geometry (a mesh, a cache, a camera, a point cloud).
+"""The farm's publish graph (decisions 0310 to 0314): a finished AI Farm job's outputs published as they are, each a
+pipeline publish of its own registered in ShotGrid: its frames, with the Nuke script that recreates the job as their
+workfile, and each USD file of its geometry (a mesh, a cache, a camera, a point cloud), each linked to the publishes
+the job was made from.
 
 The farm's manager dispatches this graph when an artist asks for a job to be published, in a show and for a workflow
 that publish.graph names:
@@ -15,17 +16,22 @@ The graph is one PythonProcess that runs this script, which
    metadata, and the workfile's text;
 2. checks every file before the pipeline is asked anything: each is there and not empty. A publish that fails
    part of the way leaves a void entry in ShotGrid and uses up a version number, so what can be known first is;
-3. builds the pipeline's context, writes the workfile into a temporary folder and prepares its publish (flow
-   `workfile`), then prepares each output's through symbolic links in the temporary folder: frames each added
-   with the flow's filename template so the published names follow it, a geometry file alone (the pipeline names
-   a publish's one file after the publish); the metadata, the workfile as the frames' dependency, the
+3. builds the pipeline's context and looks up each publish the job was made from (`dependencies` in the answer: a
+   placeholder's by where it is, its type, name and version; a typed path's by the path). One the pipeline doesn't
+   find is a note on the publish, not its failure;
+4. writes the workfile into a temporary folder and prepares its publish (flow `workfile`), then prepares each
+   output's through symbolic links in the temporary folder: frames each added with the flow's filename template
+   so the published names follow it, a geometry file alone (the pipeline names a publish's one file after the
+   publish); the metadata, the dependencies (the inputs' publishes, and the workfile for the frames), the
    description. Then validates every one of them;
-4. a dry run (`dry_run` in the answer) stops there: everything was checked under its real name, nothing registered;
-5. else tells the farm it is about to publish (POST {"stage": "publishing"}), which the farm lets one task do,
+5. a dry run (`dry_run` in the answer) stops there: everything was checked under its real name, nothing registered;
+6. else tells the farm it is about to publish (POST {"stage": "publishing"}), which the farm lets one task do,
    once: a task Tractor runs a second time is told no, and publishes nothing twice. Then publishes the workfile and
    each output;
-6. tells the farm how it went: POST /api/v1/publishes/<publish>/work {ok, published: [{output, type, name, version,
-   path, files}], why, notes}. A failure fails the task too, so Tractor shows it; the farm was told first.
+7. tells the farm how it went: POST /api/v1/publishes/<publish>/work {ok, published: [{output, type, name, version,
+   path, files}], why, notes}. A failure fails the task too, so Tractor shows it; the farm was told first. Of
+   published frames it also says where they are (`media`, their pattern, `first`, `last`) and which are `missing`,
+   having looked at each: the farm dispatches the raw daily of them when the artist asked for one (decision 0314).
 
 The pipeline copies what it publishes and leaves the sources alone (docs/rodeo-publish-pipeline.md). The links are
 there because the pipeline's own ingest graph publishes from links, with a note that a failed graph's input may be
@@ -66,11 +72,13 @@ except NameError:
     STRING_TYPES = (str,)
     TEXT = None
 
-VERSION = 2                                                        # of `work` and of the answer: the farm's is checked
+VERSION = 4                                                        # of `work` and of the answer: the farm's is checked
 SHARE = os.environ.get("COMFYFARM_SHARE", "/rdo/bank/comfy_farm")   # holds manager.json
 PLACEHOLDER = "REQUIRED"                                           # the graph's default for what must be given
 TIMEOUT = 30                                                       # seconds, per request
 NUMBER = re.compile(r"%0?(\d*)d")                                  # a frame's number in the farm's patterns
+NUMBERED = re.compile(r"^(.*[._])(\d+)(\.[A-Za-z0-9]+)$")           # a published frame: name.v3.1001.png
+RV_RANGE = re.compile(r"^(.*?)(\d+)-(\d+)(#|@+)(\.[A-Za-z0-9]+)$")  # or the pipeline's notation: name.1001-1007#.png
 SHOWN = 5                                                          # missing files named in an error
 COPY_AGAIN = "Copy the whole graphs/comfyfarm_publish folder from the farm's repo to the bank again."
 PIPELINE_HELP = ("The graph must run in the show's pipeline environment, as dispatchGraph starts it; tell the "
@@ -173,12 +181,32 @@ class Pipeline(object):
         self.contexts, self.manager = rdo_context, manager
 
     def context(self, where):
-        """The pipeline's context for {project, and sequence + shot, or asset, or sequence}."""
+        """The pipeline's context for {project, and sequence + shot, or asset, or sequence, or nothing more}."""
         if where.get("asset"):
             return self.contexts.Asset(where["project"], where["asset"])
         if where.get("shot"):
             return self.contexts.Shot(where["project"], where["sequence"], where["shot"])
-        return self.contexts.Sequence(where["project"], where["sequence"])
+        if where.get("sequence"):
+            return self.contexts.Sequence(where["project"], where["sequence"])
+        return self.contexts.Project(where["project"])
+
+    def find(self, where, kind, name, number):
+        """The published file of this type, name and version number in a context, or None. The calls the farm's
+        placeholder lookup makes (comfyfarm/publish/resolver.py): manager.find, one ShotGrid query, whose
+        publishes hold their versions."""
+        for publish in list(self.manager.find(self.context(where), name=name, publishType=kind) or []):
+            if _text(getattr(publish, "name", "")) == name:
+                return publish.version(int(number))
+        return None
+
+    def at(self, path):
+        """The published file that holds this path (any file under its version folder). The pipeline raises
+        ValueError when the path is no registered publish."""
+        return self.manager.PublishedFile.fromPath(path)
+
+    def name(self, published):
+        """A published file as it names itself: <publish name>_v<N>."""
+        return _text(getattr(published, "name", "")) or "a publish"
 
     def prepare(self, files, context, flow, tokens):
         """A publish about to be made (a FileToPublish) of these files: a path, {layer: path} for a file in a
@@ -228,6 +256,15 @@ class Pipeline(object):
             _say("WARNING: the publish's path can't be read: %s" % (error,))
         return out
 
+    def listing(self, published):
+        """The published file's files as the pipeline lists them, as text: every file, or a sequence in its own
+        notation (name.1001-1007#.png). [] when it can't be read."""
+        try:
+            return [("%s" % (path,)).replace("\\", "/") for path in tuple(published.path)]
+        except Exception as error:  # noqa: BLE001
+            _say("WARNING: the publish's files can't be listed: %s" % (error,))
+            return []
+
 
 # ================================================================ what is published
 def frame_files(output):
@@ -273,6 +310,64 @@ def check_files(work):
     return files
 
 
+def media_of(paths, ext):
+    """The published frames among a publish's files, as whatever reads them next is given them (a daily):
+    {"media": the pattern (name.v3.%04d.png), "first", "last"}, or None when the listing holds no numbered file of
+    this extension. The pipeline lists every file, or the sequence in its own notation."""
+    end, found = ".%s" % _text(ext).lower(), {}
+    for path in paths:
+        if not path.lower().endswith(end):
+            continue                    # the pipeline's own files beside them
+        ranged = RV_RANGE.match(path)
+        if ranged:
+            width = 4 if ranged.group(4) == "#" else len(ranged.group(4))
+            return {"media": "%s%%0%dd%s" % (ranged.group(1), width, ranged.group(5)),
+                    "first": int(ranged.group(2)), "last": int(ranged.group(3))}
+        numbered = NUMBERED.match(path)
+        if numbered:
+            found.setdefault((numbered.group(1), len(numbered.group(2)), numbered.group(3)), []).append(
+                int(numbered.group(2)))
+    if not found:
+        return None
+    (head, width, tail), numbers = max(found.items(), key=lambda item: len(item[1]))
+    return {"media": "%s%%0%dd%s" % (head, width, tail), "first": min(numbers), "last": max(numbers)}
+
+
+def frames_missing(media):
+    """The frames of a published sequence that aren't on disk or are empty, read where they were published. A hole
+    matters to whatever reads them next: the pipeline's create_daily fills one with a link inside the folder it is
+    given, which here is the published one."""
+    head, _, rest = media["media"].rpartition("%")       # the number media_of put in: the last one, 0<width>d
+    width, tail = int(rest[1:rest.index("d")]), rest[rest.index("d") + 1:]
+    missing = []
+    for number in range(media["first"], media["last"] + 1):
+        try:
+            if os.path.getsize("%s%0*d%s" % (head, width, number, tail)) <= 0:
+                missing.append(number)
+        except OSError:
+            missing.append(number)
+    return missing
+
+
+def published_frames(listing, output, version, notes):
+    """What to tell the farm of the frames just published: {media, first, last, missing, files}, or {} when the
+    publish's listing can't be read as one. The publish is made by now: nothing here fails it."""
+    try:
+        media = media_of(listing, output["ext"])
+        if not media:
+            _say("WARNING: the publish lists no numbered .%s file: %r" % (output["ext"], listing[:3]))
+            return {}
+        missing = frames_missing(media)
+    except Exception as error:  # noqa: BLE001
+        _say("WARNING: the published frames can't be looked at (%s: %s)" % (type(error).__name__, error))
+        return {}
+    if missing:
+        notes.append("%s %s v%s: %d of its published frames are missing or empty (%s%s)."
+                     % (output["flow"], output["name"], version, len(missing),
+                        ", ".join("%d" % n for n in missing[:SHOWN]), ", ..." if len(missing) > SHOWN else ""))
+    return dict(media, missing=missing[:SHOWN * 4], files=media["last"] - media["first"] + 1 - len(missing))
+
+
 def script_name(script):
     """The workfile's publish name, as the pipeline joins it: step.applicationName[.name]."""
     tokens = script.get("tokens") or {}
@@ -291,6 +386,41 @@ def link_frames(folder, frames):
     return out
 
 
+def look_up(work, pipeline, notes):
+    """{key: the published file} for each publish the job was made from that the pipeline finds. One it doesn't
+    find, or can't be asked about, is a note: the publish is made without that link."""
+    found, names = {}, {}
+    for dep in work.get("dependencies") or []:
+        if dep.get("path"):
+            what = "Input %s, %s," % (dep.get("param"), dep["path"])
+        else:
+            what = "Input %s, %s %s v%s in %s," % (dep.get("param"), dep.get("type"), dep.get("name"),
+                                                 dep.get("version"), " ".join(
+                _text((dep.get("context") or {}).get(k)) for k in ("project", "sequence", "shot", "asset")
+                if (dep.get("context") or {}).get(k)))
+        try:
+            if dep.get("path"):
+                published = pipeline.at(dep["path"])
+            else:
+                published = pipeline.find(dep["context"], dep["type"], dep["name"], dep["version"])
+        except Exception as error:  # noqa: BLE001  whatever the pipeline raises: a link less, never a publish less
+            notes.append("%s isn't a publish the pipeline finds (%s: %s): it isn't linked."
+                         % (what, type(error).__name__, error))
+            _say("WARNING: %s" % notes[-1])
+            continue
+        if published is None:
+            notes.append("%s isn't a publish the pipeline finds: it isn't linked." % what)
+            _say("WARNING: %s" % notes[-1])
+            continue
+        found[dep["key"]] = published
+        names[dep["key"]] = "%s (%s)" % (dep.get("param") or dep["key"], pipeline.name(published))
+        _say("linked: %s is %s" % (what.rstrip(","), pipeline.name(published)))
+    if found:       # worded for a dry run too, which finds them and registers nothing
+        notes.append("Dependencies, the publishes the job was made from: %s." % "; ".join(
+            names[key] for key in sorted(names)))
+    return found
+
+
 def run(work, pipeline, claim):
     """Prepare, validate and (unless a dry run) publish what `work` names. `claim()`: asked once everything is
     checked and before anything is registered; False: not this task's to publish. The answer for the farm:
@@ -305,6 +435,7 @@ def run(work, pipeline, claim):
             context = pipeline.context(work["context"])
             description = work.get("description") or "AI Farm"
             metadata = work.get("metadata") or {}
+            linked = look_up(work, pipeline, notes)
             script, script_item = work.get("workfile"), None
             if script:
                 path = os.path.join(temp, os.path.basename(_text(script.get("file"))) or "aifarm.nk")
@@ -332,7 +463,8 @@ def run(work, pipeline, claim):
                     item = pipeline.prepare({layer: one} if layer else one, context, output["flow"], output["tokens"])
                     _say("prepared %s %s: %s%s" % (output["flow"], output["name"], os.path.basename(one),
                                                  " in %s/" % layer if layer else ""))
-                pipeline.describe(item, description, said, {"workfile": script_item} if script_item and wants else {})
+                pipeline.describe(item, description, said,
+                                  dict(linked, workfile=script_item) if script_item and wants else linked)
                 items.append((output, item, said, wants))
             checked = [pipeline.validate(item) for item in ([script_item] if script_item else [])
                        + [item for _, item, _, _ in items]]
@@ -366,13 +498,17 @@ def run(work, pipeline, claim):
                     _say("published the workfile: v%s, %s" % (facts["version"], facts["path"]))
             for output, item, said, wants in items:
                 # The published workfile in place of the one about to be: it isn't published a second time.
-                pipeline.describe(item, description, said, {"workfile": done} if done is not None and wants else {})
+                pipeline.describe(item, description, said,
+                                  dict(linked, workfile=done) if done is not None and wants else linked)
                 made = pipeline.publish(item, context, output["flow"], output["tokens"])
                 facts = pipeline.facts(made)
+                wanted = len(files[output["output"]])
+                if output.get("kind", "frames") == "frames":
+                    # Where the published frames are and whether each is there: what a daily of them is given.
+                    facts.update(published_frames(pipeline.listing(made), output, facts["version"], notes))
                 published.append(dict(facts, output=output["output"], type=output["flow"], name=output["name"]))
                 _say("published %s %s: v%s, %s files, %s" % (output["flow"], output["name"], facts["version"],
                                                            facts["files"], facts["path"]))
-                wanted = len(files[output["output"]])
                 if facts["files"] is not None and facts["files"] != wanted:
                     notes.append("%s %s v%s holds %d files, and the job has %d: look at it before using it."
                                  % (output["flow"], output["name"], facts["version"], facts["files"], wanted))

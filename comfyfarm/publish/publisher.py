@@ -16,7 +16,16 @@ row goes queued, dispatching, dispatched, publishing (the graph's claim, before 
 publish, so a task Tractor runs a second time publishes nothing twice), then published (each
 output's type, name, version and path), dry_run (the pipeline checked it on a blade and nothing
 was published) or failed. A graph that says nothing in publish.graph.wait_minutes is failed,
-saying so."""
+saying so.
+
+A publish by the graph may ask for a raw daily (decision 0314, `daily` on its row): once the graph
+says where the published frames are, the pipeline's create_daily is dispatched on them, and how
+that went is the daily's own record. The publish stays published whatever becomes of it.
+
+And for a template the pipeline has published to be dispatched for the entity, the way Batchquiri dispatches a row
+(decision 0317, `dispatch_template` on its row; Dispatch template to an artist): the pipeline's update_and_render
+graph with the template's step and variant and no workfile, so that Tractor builds the scene from the template and
+its placeholders find what was just published. Its record is its own, and it may be asked for again."""
 
 from __future__ import annotations
 
@@ -33,7 +42,9 @@ from pathlib import Path
 from ..protocol import now
 from ..definitions import ParamError
 from . import dispatch as D
+from . import dispatch_template as DT
 from . import nuke as N
+from . import template_lookup as TL
 from . import work as WK
 from .templates import GLOBAL, TemplateStore, canonical, key_of, label, scope_of, split_key, valid_name
 
@@ -47,6 +58,21 @@ OUTPUT_KEPT = 20000                     # characters of dispatchGraph's output k
 PUBLISHED_MAX = 50                      # publishes a graph may name for one job
 NOT_TWICE = ("Look at its Tractor job{job} and at what {shot} has published before publishing the job again: part of "
              "it may be published.")
+# The raw daily of a publish by the graph (decision 0314), in the row's `daily`: asked (it waits for the publish),
+# queued and dispatching (the manager is sending create_daily), dispatched (its Tractor job) or failed (why).
+DAILY_OPEN = ("queued", "dispatching")
+# "... and this publish is <this>": why a publish that isn't published gets no daily.
+PUBLISH_SAID = {"queued": "still queued", "dispatching": "being dispatched", "dispatched": "not published yet",
+                "publishing": "being published", "dry_run": "a dry run, which published nothing",
+                "failed": "one that failed"}
+DAILY_KEPT = 7 * 86400                  # seconds back that a start looks for a daily its stop interrupted
+DAILY_OFF = "The raw daily isn't switched on in the farm (publish.graph.daily.enabled in the manager's config.yaml)."
+# A published template dispatched after a publish by the graph (decision 0317), in the row's `dispatch_template`: the
+# same states, and dry_run (dispatchGraph read the command and sent nothing); `asked`, the template and what was set
+# on it; `sent`, the ones dispatched before it.
+DISPATCH_OFF = ("Dispatch template isn't switched on in the farm (publish.graph.dispatch_template.enabled in the "
+                "manager's config.yaml).")
+SENT_KEPT = 10                          # earlier dispatches of a publish's template kept on its record
 
 # Show and shot codes as Daiquiri takes them.
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -90,13 +116,30 @@ def summary(rec: dict | None) -> dict | None:
         return None
     keys = ("id", "state", "show", "shot", "step", "template", "description", "frames", "tractor_id", "title",
             "error", "created_at", "finished_at", "workfile", "user", "notes", "road", "published")
-    # `asked`: what the farm's graph was asked to publish, each output's type and name (decision 0311)
-    return dict({k: rec.get(k) for k in keys}, asked=WK.summary(rec.get("work")))
+    # `asked`: what the farm's graph was asked to publish, each output's type and name (decision 0311). `daily`:
+    # the raw daily asked of it, without the command and its output (decision 0314).
+    # `dispatch_template`: the same of the published template dispatched after it, with which one (decision 0317).
+    daily, sent = rec.get("daily") or None, rec.get("dispatch_template") or None
+    said = ("state", "tractor_id", "title", "error", "user")
+    # `kind`: what the publish went to, a shot, an asset or a sequence, as the form said it or the farm found it.
+    kind = rec.get("kind") or ((rec.get("work") or {}).get("context") or {}).get("kind")
+    return dict({k: rec.get(k) for k in keys}, kind=kind, asked=WK.summary(rec.get("work")),
+                daily={k: daily.get(k) for k in said} if daily else None,
+                dispatch_template=dict({k: sent.get(k) for k in said},
+                                       **{k: (sent.get("asked") or {}).get(k) for k in ("graph", "step", "variant")})
+                if sent else None)
 
 
 def _line(value, limit: int) -> str:
     """One line of text from what a graph said, cut to `limit`."""
     return " ".join(str(value if value is not None else "").split())[:limit]
+
+
+def _one_frame(pattern: str, frame: int) -> str:
+    """One frame's file of a published sequence's pattern: its last %0Nd filled in."""
+    head, _, rest = pattern.rpartition("%")
+    found = re.match(r"0?(\d*)d(.*)$", rest, re.S)
+    return f"{head}{frame:0{int(found.group(1) or 1)}d}{found.group(2)}" if found else pattern
 
 
 def _number(value) -> int | None:
@@ -108,7 +151,8 @@ def _number(value) -> int | None:
 
 def said_published(items) -> list[dict]:
     """What a graph says it published, kept as text and numbers only: [{output, type, name, version, path,
-    files}]. Anything else it sent is left out."""
+    files}], and of published frames where they are (decision 0314): `media` (their pattern), `first`, `last`
+    and the `missing` ones. Anything else it sent is left out."""
     out = []
     for item in (items if isinstance(items, list) else [])[:PUBLISHED_MAX]:
         if not isinstance(item, dict):
@@ -116,6 +160,11 @@ def said_published(items) -> list[dict]:
         one = {"output": _line(item.get("output"), 64), "type": _line(item.get("type"), 64),
                "name": _line(item.get("name"), 200), "version": _number(item.get("version")),
                "path": _line(item.get("path"), 1000) or None, "files": _number(item.get("files"))}
+        media, first, last = _line(item.get("media"), 1000), _number(item.get("first")), _number(item.get("last"))
+        if media and first is not None and last is not None:
+            missing = item.get("missing") if isinstance(item.get("missing"), list) else []
+            one.update(media=media, first=first, last=last,
+                       missing=[n for n in (_number(x) for x in missing[:20]) if n is not None])
         if one["type"] and one["name"]:
             out.append(one)
     return out
@@ -213,14 +262,17 @@ class Publisher:
                 f"(publish.graph in the manager's config.yaml).")
 
     def publish_info(self, wf) -> dict | None:
-        """{step, graph} for a workflow whose jobs can be published (the forms' Publish
-        options), else None."""
+        """{step, graph, dispatch} for a workflow whose jobs can be published (the forms' Publish
+        options), else None. `dispatch`: Dispatch template is offered after a publish of it by the farm's own
+        graph (decision 0317), so a finished job that is published shows its button."""
         if not self.cfg.enabled or self.not_published(wf):
             return None
         if self.graph_only(wf) and not self.graph_takes(wf):
             return None
         pub = wf.publish or {}
-        return {"step": pub.get("step") or self.cfg.default_step, "graph": pub.get("graph") or "update_and_render_nuke"}
+        dc = self.cfg.graph.dispatch_template
+        return {"step": pub.get("step") or self.cfg.default_step, "graph": pub.get("graph") or "update_and_render_nuke",
+                "dispatch": bool(self.graph_takes(wf) and dc.enabled and any(dc.graphs.get(g) for g in DT.GRAPHS))}
 
     def options(self, workflow: str) -> dict:
         """What the forms offer for a workflow: whether it publishes, its templates (its
@@ -267,7 +319,13 @@ class Publisher:
             frames = next((o for o in planned["outputs"] if o["kind"] == "frames"), None)
             out["graph"] = {"shows": [x.strip() for x in gc.shows if x.strip()], "flow": gc.flow,
                             "tokens": frames["tokens"] if frames else None, "dry_run": gc.dry_run,
-                            "workfile": gc.workfile and bool(frames), "only": only,
+                            "workfile": gc.workfile and bool(frames), "only": only, "link_inputs": gc.link_inputs,
+                            # a raw daily of the published frames can be asked for (decision 0314)
+                            "daily": bool(gc.daily.enabled and frames),
+                            # and a published template dispatched after it: the graphs offered, none when it is
+                            # off (decision 0317)
+                            "dispatch_template": [g for g in DT.GRAPHS if gc.dispatch_template.graphs.get(g)]
+                            if gc.dispatch_template.enabled else [],
                             "outputs": [{"output": o["output"], "type": o["flow"], "name": o["name"],
                                          "tokens": o["tokens"]} for o in planned["outputs"]],
                             "left": planned["left"]}
@@ -326,7 +384,7 @@ class Publisher:
             asked = WK.asks(req.get("outputs"))
             # ParamError says which token can't be in a name, and which output the workflow doesn't have. What a
             # job really wrote is known when it is published: start_publish asks again with the job.
-            WK.of_definition(wf, self.cfg.graph, step, given, asked)
+            planned = WK.of_definition(wf, self.cfg.graph, step, given, asked)
         elif self.graph_only(wf):
             shows = [x.strip() for x in self.cfg.graph.shows if x.strip()]
             raise ParamError(f"{opts['workflow_label']} is published only by the farm's own publish graph, which "
@@ -337,6 +395,14 @@ class Publisher:
                 raise ParamError(f"A publish's name tokens and its outputs are for one the farm's own publish graph "
                                  f"makes. {opts['workflow_label']} is published to {show_ or 'this show'} through "
                                  f"a Nuke template, which names what it publishes: leave them out.")
+            if req.get("daily"):
+                raise ParamError(f"A raw daily is made of what the farm's own publish graph publishes. "
+                                 f"{opts['workflow_label']} is published to {show_ or 'this show'} through a Nuke "
+                                 f"template, whose render is its daily: leave it out.")
+            if req.get("dispatch_template"):
+                raise ParamError(f"Dispatch template follows a publish by the farm's own publish graph. "
+                                 f"{opts['workflow_label']} is published to {show_ or 'this show'} through a Nuke "
+                                 f"template, which is what is dispatched: leave it out and pick the template.")
             template = canonical(str(req.get("template") or "").strip()) or opts["template"]
             if not opts["templates"]:
                 raise ParamError(opts["no_template"])
@@ -349,6 +415,16 @@ class Publisher:
         kind = (str(req.get("kind") or "").strip().lower() or None) if req.get("shot") else None
         if kind not in KINDS:
             raise ParamError(f"Publish to: {kind!r} isn't a shot, an asset or a sequence.")
+        if by_graph and req.get("daily"):
+            why = self._no_daily(planned["outputs"], kind)
+            if why:
+                raise ParamError(why)
+        dispatch = None
+        if by_graph and req.get("dispatch_template"):
+            why = self._no_dispatch(kind)
+            if why:
+                raise ParamError(why)
+            dispatch, _ = self._dispatch_ask(req["dispatch_template"])
         # The farm's own graph builds a sequence's context itself: it needs no flag of dispatchGraph's.
         if kind == "sequence" and not by_graph and not self.cfg.sequence_flag:
             raise ParamError("Publishing to a sequence isn't switched on in the farm (publish.sequence_flag in the "
@@ -378,6 +454,10 @@ class Publisher:
             # `outputs` as it was asked (a request kept at submit is checked again when its job is done)
             out.update(road=GRAPH, tokens={k: str(v).strip() for k, v in given.items()} if given else None,
                        outputs=req.get("outputs") or None)
+            if req.get("daily"):
+                out["daily"] = True     # the raw daily of the published frames, once they are (decision 0314)
+            if dispatch:
+                out["dispatch_template"] = dispatch     # and this published template dispatched after it (0317)
         return out
 
     # ================================================================ publishing
@@ -395,6 +475,7 @@ class Publisher:
         info = job.get("info") or {}
         r = self.check(job["workflow"], req, show=info.get("show"), shot=info.get("shot"))
         given, asked, by_graph = r.pop("tokens", None), WK.asks(r.pop("outputs", None)), r.pop("road", None) == GRAPH
+        daily, dispatch = bool(r.pop("daily", False)), r.pop("dispatch_template", None)
         # A Nuke template publishes frames; what the graph publishes of this job is worked out below.
         if not by_graph and not (outputs.get("frame_pattern_posix") or outputs.get("frame_pattern")):
             raise PublishError("This job has no output frames to publish.")
@@ -409,10 +490,31 @@ class Publisher:
             wf = self.farm.registry.get(job["workflow"])
             where, found = WK.context(row, info, self.farm.shotgrid)
             work, left = WK.build(job, wf, row, self.cfg, where, self._inputs(job, wf), dry=dry,
-                                  farm_url=self._farm_url(), given=given, asked=asked)
+                                  farm_url=self._farm_url(), given=given, asked=asked, shotgrid=self.farm.shotgrid)
             row.update(road=GRAPH, work=work,
                        notes=(["dry run: the pipeline checks it on a blade, nothing is published"] if dry else [])
                        + found + left)
+            if daily:
+                # Asked again with what the job really wrote and where it really goes.
+                why = self._no_daily(work["outputs"], where.get("kind"))
+                if why:
+                    raise ParamError(why)
+                if dry:
+                    row["notes"].append("A raw daily was asked for: a dry run dispatches none.")
+                else:
+                    row["daily"] = {"state": "asked", "user": user}
+            if dispatch:
+                why = self._no_dispatch(where.get("kind"))
+                if why:
+                    raise ParamError(why)
+                # With what the job really wrote, and where it really goes: a range of `job` needs its
+                # frames, and the pipeline is asked for the entity's templates (decision 0318).
+                dispatch, said = self._dispatch_ask(dispatch, work["outputs"], outputs, where)
+                if dry:
+                    row["notes"].append("Dispatch template was asked for: a dry run of the publish dispatches none.")
+                else:
+                    row["dispatch_template"] = {"state": "asked", "asked": dispatch, "user": user,
+                                                **({"notes": said} if said else {})}
         rec = self.store.insert_publish(row)
         self._changed(job_id)
         if wait:
@@ -590,12 +692,404 @@ class Publisher:
                   "error": None if ok else (str(why or "").strip() or "The graph didn't say why.")[:2000]}
         if self.store.update_publish(pid, only_from=OPEN, **fields) is None:
             return {"ok": True, "recorded": False, "why": f"This publish is {rec['state']} already."}
+        if (rec.get("daily") or {}).get("state") == "asked":
+            # The raw daily the artist asked for with the publish (decision 0314): of what was published, or not
+            # at all. The answer to the graph doesn't wait for its dispatch.
+            if ok:
+                self._queue_daily(self.store.publish(pid), rec["daily"].get("user"))
+            else:
+                self._daily_is(pid, state="failed", error="The publish failed, so no raw daily was made.",
+                               finished_at=now())
+        asked = rec.get("dispatch_template") or {}
+        if asked.get("state") == "asked":
+            # And the published template to dispatch after it (decision 0317): only for what was published.
+            if ok:
+                self._queue_dispatch(self.store.publish(pid), asked.get("asked") or {}, asked.get("user"),
+                                     asked.get("notes"))
+            else:
+                self._dispatch_is(pid, state="failed", finished_at=now(),
+                                  error="The publish failed, so no template was dispatched.")
         self._changed(rec["job_id"])
         if ok:
             log.info("job %s: %s (Tractor job %s)", rec["job_id"][:8], WK.said(items, dry), rec.get("tractor_id"))
         else:
             log.warning("job %s: its publish graph failed: %s", rec["job_id"][:8], fields["error"])
         return {"ok": True, "recorded": True, "state": fields["state"]}
+
+    # ================================================================ the raw daily (0314)
+    def _no_daily(self, outs: list[dict], kind: str | None) -> str | None:
+        """Why a raw daily can't be asked with a publish of these outputs to this kind of entity, or None."""
+        if not self.cfg.graph.daily.enabled:
+            return DAILY_OFF
+        if not any(o.get("kind") == "frames" for o in outs or []):
+            return ("A raw daily is made of pictures, and this publish has none: geometry has nothing to show. "
+                    "Leave the daily out.")
+        if kind == "sequence" and not (self.cfg.sequence_flag and ENTITIES in self.cfg.graph.daily.command):
+            return ("A raw daily of a publish to a sequence isn't switched on in the farm (publish.sequence_flag in "
+                    f"the manager's config.yaml, in place of {ENTITIES} in publish.graph.daily.command). Leave the "
+                    "daily out, or publish to a shot.")
+        return None
+
+    def _daily_frames(self, rec: dict) -> tuple[dict | None, str | None]:
+        """(the published frames a daily of this publish is made of, None), or (None, why none can be)."""
+        frames = next((p for p in rec.get("published") or []
+                       if p.get("output") == WK.PICTURES and p.get("media")), None)
+        if frames is None:
+            return None, ("The publish graph didn't say where the published frames are, so no raw daily was "
+                          "dispatched. Is the graph's copy in the bank folder the farm's latest?")
+        # Where they are is the graph's word, and create_daily writes into the folder it is given: the manager
+        # sends it to the show's published folder and nowhere else.
+        try:
+            root = self.cfg.graph.daily.published_root.format(show=rec["show"]).rstrip("/")
+        except (KeyError, IndexError, ValueError):
+            root = ""
+        media = frames["media"].replace("\\", "/")
+        if WK.PUBLISHED not in media or "/../" in media or (root and not media.startswith(root + "/")):
+            return None, (f"The publish graph said the published frames are at {frames['media']}, which isn't "
+                          f"inside {root or 'a published folder'}: no raw daily was dispatched "
+                          "(publish.graph.daily.published_root in the manager's config.yaml).")
+        missing = frames.get("missing") or []
+        if missing:
+            # create_daily replaces a missing frame by a link to its neighbour INSIDE the folder it is given
+            # (docs/rodeo-publish-pipeline.md), which here is the published one: the farm writes nothing there.
+            return None, (f"{frames['type']} {frames['name']} v{frames['version']} has frames missing or empty "
+                          f"where it was published ({', '.join(str(n) for n in missing[:5])}"
+                          f"{', ...' if len(missing) > 5 else ''}), so no raw daily was dispatched: the pipeline's "
+                          "create_daily would fill the holes with links inside the published folder. Look at the "
+                          "publish, then publish the job again.")
+        return frames, None
+
+    def _daily_is(self, pid: str, **fields) -> dict:
+        """The publish with its raw daily's record changed."""
+        rec = self.store.publish(pid)
+        return self.store.update_publish(pid, daily={**(rec.get("daily") or {}), **fields})
+
+    def _queue_daily(self, rec: dict, user: str | None) -> dict:
+        """Start the dispatch of a published publish's raw daily (in a worker thread), or record why there is none."""
+        _, why = self._daily_frames(rec)
+        if why:
+            log.warning("job %s: no raw daily: %s", rec["job_id"][:8], why)
+            return self._daily_is(rec["id"], state="failed", error=why, user=user, finished_at=now())
+        done = self._daily_is(rec["id"], state="queued", user=user, asked_at=now(), error=None, finished_at=None)
+        self._pool.submit(self._daily, rec["id"])
+        return done
+
+    def ask_daily(self, pid: str, user: str) -> dict:
+        """A raw daily of a publish that is published already (POST /api/v1/publishes/{id}/daily): the artist
+        looked at the publish first, then asked. One daily a publish: a dispatched one isn't dispatched again."""
+        rec = self.store.publish(pid)
+        if not rec or rec.get("road") != GRAPH:
+            raise PublishError("The farm has no such publish by its publish graph.", 404)
+        if rec["state"] != "published":
+            raise PublishError("A raw daily is made of what is published, and this publish is "
+                               f"{PUBLISH_SAID.get(rec['state'], rec['state'])}.", 409)
+        why = self._no_daily((rec.get("work") or {}).get("outputs"), ((rec.get("work") or {}).get("context") or {})
+                             .get("kind"))
+        if why:
+            raise ParamError(why)
+        daily = rec.get("daily") or {}
+        if daily.get("state") in DAILY_OPEN:
+            raise PublishError("The raw daily of this publish is being dispatched already.", 409)
+        if daily.get("state") == "dispatched":
+            raise PublishError(f"A raw daily of this publish was dispatched already (Tractor job "
+                               f"{daily.get('tractor_id')}). Publish the job again for another.", 409)
+        _, why = self._daily_frames(rec)
+        if why:
+            raise PublishError(why, 409)
+        done = self._queue_daily(rec, user)
+        self._changed(rec["job_id"])
+        return done
+
+    def _daily(self, pid: str) -> dict:
+        """Dispatch the pipeline's create_daily on a publish's published frames (in a worker thread). The daily is
+        `dispatched` with its Tractor job or `failed` with why; the publish itself stays published either way."""
+        rec = self.store.publish(pid)
+        try:
+            return self._dispatch_daily(rec)
+        except Exception as e:  # noqa: BLE001  never a daily left queued by a bug here
+            log.exception("job %s: dispatching its raw daily failed", rec["job_id"][:8])
+            done = self._daily_is(pid, state="failed", error=f"The farm couldn't dispatch the raw daily ({e})",
+                                  finished_at=now())
+            self._changed(rec["job_id"])
+            return done
+
+    def _dispatch_daily(self, rec: dict) -> dict:
+        gc, dc, pid, work = self.cfg.graph, self.cfg.graph.daily, rec["id"], rec.get("work") or {}
+        daily = rec.get("daily") or {}
+
+        def over(**fields) -> dict:
+            done = self._daily_is(pid, finished_at=now(), **fields)
+            self._changed(rec["job_id"])
+            if fields.get("error"):
+                log.warning("job %s: its raw daily failed: %s", rec["job_id"][:8], fields["error"])
+            return done
+        frames, why = self._daily_frames(rec)
+        if why:
+            return over(state="failed", error=why)
+        # One picture is given as its file; a sequence as its pattern and its range, the form the pipeline's Media
+        # reads without looking at the folder.
+        media = _one_frame(frames["media"], frames["first"]) if frames["first"] == frames["last"] \
+            else f"{frames['media']} {frames['first']}-{frames['last']}"
+        values = {"graph": dc.graph, "show": rec["show"], "shot": rec["shot"], "step": rec["step"], "media": media,
+                  "description": work.get("description") or rec["description"], "job": rec["job_id"],
+                  "publish": pid, "user": daily.get("user") or rec["user"]}
+        # dispatchGraph finds --entities among shots: an asset and a sequence are told as a publish through a Nuke
+        # template tells them (decisions 0241, 0242). What it is, the publish's own context says.
+        what, command = (work.get("context") or {}).get("kind") or "shot", dc.command
+        if what == "sequence":
+            command = command.replace(ENTITIES, self.cfg.sequence_flag, 1)
+        flags = f" {self.cfg.asset_flag}" if what == "asset" and self.cfg.asset_flag else ""
+        try:
+            argv = D.command(gc.shell, command + flags, values, "publish.graph.daily.command")
+        except ValueError as e:
+            return over(state="failed", error=str(e))
+        self._daily_is(pid, state="dispatching", media=media, command=argv[-1])
+        self._changed(rec["job_id"])
+        log.info("job %s: raw daily of %s %s v%s for %s %s", rec["job_id"][:8], frames["type"], frames["name"],
+                 frames["version"], rec["show"], rec["shot"])
+        code, out = D.run(argv, dc.timeout)
+        found = D.parse(out, gc.job_id_pattern)
+        if code != 0:
+            last = next((line for line in reversed(out.strip().splitlines()) if line.strip()), "")
+            return over(state="failed", output=out[-OUTPUT_KEPT:],
+                        error=f"The raw daily couldn't be dispatched (exit {code}): {last[:300]}")
+        if not found.get("tractor_id"):
+            return over(state="failed", output=out[-OUTPUT_KEPT:],
+                        error=f"The raw daily wasn't sent to Tractor: dispatchGraph ended without an error, but its "
+                              f"output names no Tractor job. It does that when it finds nothing called "
+                              f"{rec['shot']} in {rec['show']}. Its output is in the Publish log.")
+        log.info("job %s: its raw daily is Tractor job %s", rec["job_id"][:8], found["tractor_id"])
+        return over(state="dispatched", output=out[-OUTPUT_KEPT:], tractor_id=found["tractor_id"],
+                    title=found.get("title"), error=None)
+
+    # ================================================================ Dispatch template (0317)
+    def _no_dispatch(self, kind: str | None) -> str | None:
+        """Why no template can be dispatched after a publish to this kind of entity, or None."""
+        dc = self.cfg.graph.dispatch_template
+        if not dc.enabled:
+            return DISPATCH_OFF
+        if kind == "sequence" and not (self.cfg.sequence_flag and ENTITIES in dc.command):
+            return ("Dispatch template after a publish to a sequence isn't switched on in the farm "
+                    f"(publish.sequence_flag in the manager's config.yaml, in place of {ENTITIES} in "
+                    "publish.graph.dispatch_template.command). Leave it out, or publish to a shot.")
+        return None
+
+    def _dispatch_ask(self, value, outs: list[dict] | None = None, job: dict | None = None,
+                      where: dict | None = None) -> tuple[dict, list[str]]:
+        """(what was asked to dispatch, checked and completed; what to tell the artist of it). ParamError says what
+        is wrong with it. `outs` and `job`: what a job's publish holds and the job's own outputs, once there is a
+        job (a request kept at submit has none yet): the frame range is then worked out from its frames, to say now
+        what a dispatch would. `where`: the publish's context, once it is known: the pipeline is then asked whether
+        the entity has the template (decision 0318), its options are checked against the template's own, and a
+        range of start or step-3 is written as numbers from the entity's own range."""
+        dc = self.cfg.graph.dispatch_template
+        try:
+            asked = DT.ask(value)
+        except ValueError as e:
+            raise ParamError(str(e)) from None
+        if not dc.graphs.get(asked["graph"]):
+            raise ParamError(f"Dispatch template: the farm has no {DT.GRAPHS[asked['graph']]} graph to dispatch "
+                             f"(publish.graph.dispatch_template.graphs in the manager's config.yaml).")
+        rng = asked["frame_range"]
+        if DT.needs_range(rng) and not dc.find.enabled:
+            raise ParamError(f"Dispatch template: a frame range of {rng} is worked out from the entity's own range, "
+                             f"which the farm doesn't ask the pipeline for yet "
+                             f"(publish.graph.dispatch_template.find.enabled in the manager's config.yaml). Give "
+                             f"the numbers: 1001-1010x3.")
+        notes = []
+        if where is not None and dc.find.enabled:
+            found = self.farm.dispatch_templates.find(where, asked)
+            entity = where.get("shot") or where.get("asset") or where.get("sequence") or "the entity"
+            if found["ok"]:
+                try:
+                    asked, notes = DT.against(asked, found, entity)
+                except ValueError as e:
+                    raise ParamError(f"Dispatch template: {e}") from None
+            elif not found.get("broken"):
+                raise ParamError(f"Dispatch template: {found['why']}")
+            # A lookup that broke is no word on the template: it is dispatched as it was asked, and the record
+            # says so.
+            elif DT.needs_range(rng):
+                raise ParamError(f"Dispatch template: a frame range of {rng} is worked out from {entity}'s own "
+                                 f"range, and {found['why']} Give the numbers: 1001-1010x3.")
+            else:
+                notes = [f"The farm couldn't check this template with the pipeline: {found['why']}"]
+        if outs is not None:
+            try:
+                DT.frame_range(asked, DT.span(outs, job))
+            except ValueError as e:
+                raise ParamError(f"Dispatch template: {e}") from None
+        return asked, notes
+
+    def dispatch_templates(self, show: str, shot: str, kind: str | None = None, named: dict | None = None,
+                           refresh: bool = False) -> dict:
+        """What Dispatch template can offer for a shot, an asset or a sequence (GET
+        /api/v1/publish/dispatch-templates, decision 0318): the templates the pipeline has published for it, each
+        {graph, step, variant, level}, the entity's frame range, and with a template `named` ({graph, step,
+        variant}) that template's own options. {"ok": false, "why"} when it is switched off or the pipeline
+        can't be asked. ParamError for a name that isn't one."""
+        dc = self.cfg.graph.dispatch_template
+        out = {"enabled": bool(dc.enabled), "find": bool(dc.enabled and dc.find.enabled), "dry_run": bool(dc.dry_run),
+               "graphs": [g for g in DT.GRAPHS if dc.graphs.get(g)] if dc.enabled else []}
+        if not dc.enabled:
+            return {**out, "ok": False, "why": DISPATCH_OFF}
+        if not dc.find.enabled:
+            return {**out, "ok": False, "why": TL.OFF}
+        show, shot = str(show or "").strip(), str(shot or "").strip()
+        kind = str(kind or "").strip().lower() or None
+        if kind not in KINDS:
+            raise ParamError(f"{kind!r:.40} isn't a shot, an asset or a sequence.")
+        if not _CODE.fullmatch(show):
+            raise ParamError(f"Show {show!r:.80} isn't a show code.")
+        if not _CODE.fullmatch(shot):
+            raise ParamError(f"{shot!r:.80} isn't the code of a shot, an asset or a sequence.")
+        if named is not None:
+            try:
+                picked = DT.ask(named)
+            except ValueError as e:
+                raise ParamError(str(e)) from None
+            named = {k: picked[k] for k in ("graph", "step", "variant")}
+        where, notes = WK.context({"show": show, "shot": shot, "kind": kind}, {}, self.farm.shotgrid)
+        found = self.farm.dispatch_templates.find(where, named, refresh=refresh)
+        return {**out, **{k: v for k, v in found.items() if k != "output"}, "entity": where,
+                "notes": notes + list(found.get("notes") or [])}
+
+    def _dispatch_is(self, pid: str, **fields) -> dict:
+        """The publish with the record of its template's dispatch changed."""
+        rec = self.store.publish(pid)
+        return self.store.update_publish(pid, dispatch_template={**(rec.get("dispatch_template") or {}), **fields})
+
+    def _queue_dispatch(self, rec: dict, asked: dict, user: str | None, notes: list[str] | None = None) -> dict:
+        """Start the dispatch of a template for a published publish (in a worker thread). One that was dispatched
+        before is kept in `sent`. `notes`: what the check against the pipeline's templates left to say."""
+        before = rec.get("dispatch_template") or {}
+        sent = list(before.get("sent") or [])
+        if before.get("state") == "dispatched":
+            sent = ([{k: before.get(k) for k in ("asked", "tractor_id", "title", "user", "finished_at")}]
+                    + sent)[:SENT_KEPT]
+        done = self.store.update_publish(rec["id"], dispatch_template={
+            "state": "queued", "asked": asked, "user": user, "asked_at": now(), "sent": sent,
+            **({"notes": list(notes)} if notes else {})})
+        self._pool.submit(self._dispatch, rec["id"])
+        return done
+
+    def ask_dispatch(self, pid: str, user: str, value) -> dict:
+        """Dispatch a template for a publish that is published already (POST
+        /api/v1/publishes/{id}/dispatch-template): the artist looked at the publish first, then asked. It may be
+        asked again, with another template or the same: each is a Tractor job of its own."""
+        rec = self.store.publish(pid)
+        if not rec or rec.get("road") != GRAPH:
+            raise PublishError("The farm has no such publish by its publish graph.", 404)
+        if not self.cfg.graph.dispatch_template.enabled:
+            raise ParamError(DISPATCH_OFF)
+        if rec["state"] != "published":
+            raise PublishError("A template is dispatched for what is published, and this publish is "
+                               f"{PUBLISH_SAID.get(rec['state'], rec['state'])}.", 409)
+        work = rec.get("work") or {}
+        why = self._no_dispatch((work.get("context") or {}).get("kind"))
+        if why:
+            raise ParamError(why)
+        if (rec.get("dispatch_template") or {}).get("state") in DAILY_OPEN:
+            raise PublishError("A template is being dispatched for this publish already.", 409)
+        job = self.store.get(rec["job_id"]) or {}
+        asked, said = self._dispatch_ask(value, work.get("outputs") or [], job.get("outputs"),
+                                         work.get("context") or None)
+        done = self._queue_dispatch(rec, asked, user, said)
+        self._changed(rec["job_id"])
+        return done
+
+    def _dispatch(self, pid: str) -> dict:
+        """Dispatch the pipeline's update_and_render graph with the template asked for (in a worker thread). The
+        record is `dispatched` with its Tractor job, `dry_run`, or `failed` with why; the publish stays published."""
+        rec = self.store.publish(pid)
+        try:
+            return self._dispatch_template(rec)
+        except Exception as e:  # noqa: BLE001  never a dispatch left queued by a bug here
+            log.exception("job %s: dispatching a template after its publish failed", rec["job_id"][:8])
+            done = self._dispatch_is(pid, state="failed", finished_at=now(),
+                                     error=f"The farm couldn't dispatch the template ({e})")
+            self._changed(rec["job_id"])
+            return done
+
+    def _dispatch_template(self, rec: dict) -> dict:
+        gc, dc, pid, work = self.cfg.graph, self.cfg.graph.dispatch_template, rec["id"], rec.get("work") or {}
+        record = rec.get("dispatch_template") or {}
+        asked = record.get("asked") or {}
+
+        def over(**fields) -> dict:
+            done = self._dispatch_is(pid, finished_at=now(), **fields)
+            self._changed(rec["job_id"])
+            if fields.get("error"):
+                log.warning("job %s: its template's dispatch failed: %s", rec["job_id"][:8], fields["error"])
+            return done
+        # The job's own frames, for a range that isn't said: the published ones keep their numbers.
+        job = self.store.get(rec["job_id"]) or {}
+        span = DT.span(work.get("outputs"), job.get("outputs"))
+        graph = dc.graphs.get(asked.get("graph"))
+        if not graph:
+            return over(state="failed", error=f"The farm has no {asked.get('graph')} graph to dispatch "
+                                              "(publish.graph.dispatch_template.graphs in the manager's config.yaml).")
+        try:
+            more, values = DT.flags(asked, span, dc.options_flag)
+        except ValueError as e:
+            return over(state="failed", error=str(e))
+        user = record.get("user") or rec["user"]
+        # The artist's own words get what a publish's description gets: Tractor's job is made by the manager's
+        # account, so it says who asked and for which job. With none, it is the publish's description.
+        description = work.get("description") or rec["description"]
+        if asked.get("description"):
+            description = asked["description"] + self.cfg.description_suffix.format(
+                job=rec["job_id"][:8], user=user, workflow=job.get("workflow") or "")
+        values.update(graph=graph, app=DT.GRAPHS[asked["graph"]], show=rec["show"], shot=rec["shot"],
+                      step=asked["step"], variant=asked["variant"], description=description, user=user,
+                      job=rec["job_id"], publish=pid)
+        # dispatchGraph finds --entities among shots: an asset and a sequence are told as a publish through a Nuke
+        # template tells them (decisions 0241, 0242). What it is, the publish's own context says.
+        what, command = (work.get("context") or {}).get("kind") or "shot", dc.command
+        if what == "sequence":
+            command = command.replace(ENTITIES, self.cfg.sequence_flag, 1)
+        dry = bool(dc.dry_run)
+        tail = (f" {self.cfg.asset_flag}" if what == "asset" and self.cfg.asset_flag else "") + more \
+            + (" --dry-run" if dry else "")
+        try:
+            argv = D.command(gc.shell, command + tail, values, "publish.graph.dispatch_template.command")
+        except (ValueError, IndexError) as e:
+            return over(state="failed", error=str(e))
+        self._dispatch_is(pid, state="dispatching", command=argv[-1], frame_range=values.get("frame_range"),
+                          description=description)
+        self._changed(rec["job_id"])
+        log.info("job %s: dispatching %s for %s %s%s", rec["job_id"][:8], DT.said(asked), rec["show"], rec["shot"],
+                 " (dry run)" if dry else "")
+        code, out = D.run(argv, dc.timeout)
+        found = D.parse(out, gc.job_id_pattern)
+        if code != 0:
+            last = next((line for line in reversed(out.strip().splitlines()) if line.strip()), "")
+            return over(state="failed", output=out[-OUTPUT_KEPT:],
+                        error=f"The template couldn't be dispatched (exit {code}): {last[:300]}")
+        # dispatchGraph ends without an error when it finds no entity of that name (an asset that wasn't told as
+        # one, too), having dispatched nothing. What it found, it names: a dry run prints the job's title, a real
+        # one the Tractor job. Neither is a failure the artist must hear of.
+        nothing = (f"dispatchGraph ended without an error, but its output names no job. It does that when it finds "
+                   f"nothing called {rec['shot']} in {rec['show']}"
+                   + (f" (an asset is told with publish.asset_flag, {self.cfg.asset_flag or 'which is empty'})"
+                      if what == "asset" else "") + ". Its output is in the Publish log.")
+        if dry:
+            if not found.get("title"):
+                return over(state="failed", output=out[-OUTPUT_KEPT:],
+                            error=f"The dry run dispatched nothing: {nothing}")
+            return over(state="dry_run", output=out[-OUTPUT_KEPT:], title=found["title"], error=None)
+        if not found.get("tractor_id"):
+            return over(state="failed", output=out[-OUTPUT_KEPT:],
+                        error=f"The template wasn't sent to Tractor: {nothing}")
+        # A shot's name that two sequences have is two entities to dispatchGraph, and a job for each.
+        sent = re.findall(gc.job_id_pattern, out)
+        notes = list(record.get("notes") or [])
+        if len(sent) > 1:
+            notes.append(f"dispatchGraph sent {len(sent)} Tractor jobs ({', '.join(str(i) for i in sent[:10])}): "
+                         f"{rec['show']} has more than one {rec['shot']}. Look at them in Tractor.")
+        log.info("job %s: %s is Tractor job %s", rec["job_id"][:8], DT.said(asked), found["tractor_id"])
+        return over(state="dispatched", output=out[-OUTPUT_KEPT:], tractor_id=found["tractor_id"],
+                    title=found.get("title"), error=None, **({"notes": notes} if notes else {}))
 
     def give_up_overdue(self) -> None:
         """A graph's publish that hasn't said how it went in publish.graph.wait_minutes is failed, saying so: a
@@ -631,6 +1125,26 @@ class Publisher:
                 continue
             if self.store.update_publish(rec["id"], only_from=(rec["state"],), state="failed", error=why,
                                          finished_at=now()) is not None:
+                log.warning("job %s: %s", rec["job_id"][:8], why)
+        # A raw daily the stop caught before or in the middle of its dispatch (decision 0314): never left so.
+        for rec in self.store.publishes_with_daily(now() - DAILY_KEPT):
+            state = (rec.get("daily") or {}).get("state")
+            if state in DAILY_OPEN:
+                why = ("The farm's manager restarted before it dispatched the raw daily: ask for it again."
+                       if state == "queued" else
+                       "The farm's manager restarted while it dispatched the raw daily, which may have reached "
+                       f"Tractor. Look at {rec['shot']}'s dailies before asking for it again.")
+                self._daily_is(rec["id"], state="failed", error=why, finished_at=now())
+                log.warning("job %s: %s", rec["job_id"][:8], why)
+        # And a published template's dispatch (decision 0317).
+        for rec in self.store.publishes_with_dispatch_template(now() - DAILY_KEPT):
+            state = (rec.get("dispatch_template") or {}).get("state")
+            if state in DAILY_OPEN:
+                why = ("The farm's manager restarted before it dispatched the template: ask for it again."
+                       if state == "queued" else
+                       "The farm's manager restarted while it dispatched the template, which may have reached "
+                       f"Tractor. Look at {rec['shot']}'s Tractor jobs before asking for it again.")
+                self._dispatch_is(rec["id"], state="failed", error=why, finished_at=now())
                 log.warning("job %s: %s", rec["job_id"][:8], why)
 
     # ================================================================ the templates
