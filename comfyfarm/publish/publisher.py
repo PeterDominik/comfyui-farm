@@ -444,7 +444,7 @@ class Publisher:
             why = self._no_dispatch(kind)
             if why:
                 raise ParamError(why)
-            dispatch = self._dispatch_ask(req["dispatch_template"], planned["outputs"])
+            dispatch = self._dispatch_ask(req["dispatch_template"])
         # The farm's own graph builds a sequence's context itself: it needs no flag of dispatchGraph's.
         if kind == "sequence" and not by_graph and not self.cfg.sequence_flag:
             raise ParamError("Publishing to a sequence isn't switched on in the farm (publish.sequence_flag in the "
@@ -538,7 +538,8 @@ class Publisher:
                 why = self._no_dispatch(where.get("kind"))
                 if why:
                     raise ParamError(why)
-                dispatch = self._dispatch_ask(dispatch, work["outputs"])
+                # Asked again with what the job really wrote: a range of `job` needs its frames.
+                dispatch = self._dispatch_ask(dispatch, work["outputs"], outputs)
                 if dry:
                     row["notes"].append("Dispatch template was asked for: a dry run of the publish dispatches none.")
                 else:
@@ -1079,13 +1080,16 @@ class Publisher:
                     "publish.graph.dispatch_template.command). Leave it out, or publish to a shot.")
         return None
 
-    def _dispatch_ask(self, value, outs: list[dict] | None) -> dict:
-        """What was asked to dispatch, checked and completed against a publish of these outputs. ParamError says
-        what is wrong with it."""
+    def _dispatch_ask(self, value, outs: list[dict] | None = None, job: dict | None = None) -> dict:
+        """What was asked to dispatch, checked and completed. ParamError says what is wrong with it. `outs` and
+        `job`: what a job's publish holds and the job's own outputs, once there is a job (a request kept at submit
+        has none yet): the frame range is then worked out from its frames, to say now what a dispatch would."""
         try:
-            asked = DT.ask(value, pictures=any(o.get("kind") == "frames" for o in outs or []))
+            asked = DT.ask(value)
+            if outs is not None:
+                DT.frame_range(asked, DT.span(outs, job))
         except ValueError as e:
-            raise ParamError(str(e)) from None
+            raise ParamError(str(e) if str(e).startswith("Dispatch template") else f"Dispatch template: {e}") from None
         if not self.cfg.graph.dispatch_template.graphs.get(asked["graph"]):
             raise ParamError(f"Dispatch template: the farm has no {DT.GRAPHS[asked['graph']]} graph to dispatch "
                              f"(publish.graph.dispatch_template.graphs in the manager's config.yaml).")
@@ -1125,7 +1129,8 @@ class Publisher:
         why = self._no_dispatch((work.get("context") or {}).get("kind"))
         if why:
             raise ParamError(why)
-        asked = self._dispatch_ask(value, work.get("outputs"))
+        job = self.store.get(rec["job_id"]) or {}
+        asked = self._dispatch_ask(value, work.get("outputs") or [], job.get("outputs"))
         if (rec.get("dispatch_template") or {}).get("state") in DAILY_OPEN:
             raise PublishError("A template is being dispatched for this publish already.", 409)
         done = self._queue_dispatch(rec, asked, user)
@@ -1157,9 +1162,8 @@ class Publisher:
                 log.warning("job %s: its template's dispatch failed: %s", rec["job_id"][:8], fields["error"])
             return done
         # The job's own frames, for a range that isn't said: the published ones keep their numbers.
-        frames = next((o for o in work.get("outputs") or [] if o.get("kind") == "frames"), None)
-        span = (frames["first"], frames["last"]) if frames and None not in (frames.get("first"),
-                                                                            frames.get("last")) else None
+        job = self.store.get(rec["job_id"]) or {}
+        span = DT.span(work.get("outputs"), job.get("outputs"))
         graph = dc.graphs.get(asked.get("graph"))
         if not graph:
             return over(state="failed", error=f"The farm has no {asked.get('graph')} graph to dispatch "
@@ -1173,7 +1177,6 @@ class Publisher:
         # account, so it says who asked and for which job. With none, it is the publish's description.
         description = work.get("description") or rec["description"]
         if asked.get("description"):
-            job = self.store.get(rec["job_id"]) or {}
             description = asked["description"] + self.cfg.description_suffix.format(
                 job=rec["job_id"][:8], user=user, workflow=job.get("workflow") or "")
         values.update(graph=graph, app=DT.GRAPHS[asked["graph"]], show=rec["show"], shot=rec["shot"],
@@ -1202,16 +1205,30 @@ class Publisher:
             last = next((line for line in reversed(out.strip().splitlines()) if line.strip()), "")
             return over(state="failed", output=out[-OUTPUT_KEPT:],
                         error=f"The template couldn't be dispatched (exit {code}): {last[:300]}")
+        # dispatchGraph ends without an error when it finds no entity of that name (an asset that wasn't told as
+        # one, too), having dispatched nothing. What it found, it names: a dry run prints the job's title, a real
+        # one the Tractor job. Neither is a failure the artist must hear of.
+        nothing = (f"dispatchGraph ended without an error, but its output names no job. It does that when it finds "
+                   f"nothing called {rec['shot']} in {rec['show']}"
+                   + (f" (an asset is told with publish.asset_flag, {self.cfg.asset_flag or 'which is empty'})"
+                      if what == "asset" else "") + ". Its output is in the Publish log.")
         if dry:
-            return over(state="dry_run", output=out[-OUTPUT_KEPT:], error=None)
+            if not found.get("title"):
+                return over(state="failed", output=out[-OUTPUT_KEPT:],
+                            error=f"The dry run dispatched nothing: {nothing}")
+            return over(state="dry_run", output=out[-OUTPUT_KEPT:], title=found["title"], error=None)
         if not found.get("tractor_id"):
             return over(state="failed", output=out[-OUTPUT_KEPT:],
-                        error=f"The template wasn't sent to Tractor: dispatchGraph ended without an error, but its "
-                              f"output names no Tractor job. It does that when it finds nothing called "
-                              f"{rec['shot']} in {rec['show']}. Its output is in the Publish log.")
+                        error=f"The template wasn't sent to Tractor: {nothing}")
+        # A shot's name that two sequences have is two entities to dispatchGraph, and a job for each.
+        sent = re.findall(gc.job_id_pattern, out)
+        notes = list(record.get("notes") or [])
+        if len(sent) > 1:
+            notes.append(f"dispatchGraph sent {len(sent)} Tractor jobs ({', '.join(str(i) for i in sent[:10])}): "
+                         f"{rec['show']} has more than one {rec['shot']}. Look at them in Tractor.")
         log.info("job %s: %s is Tractor job %s", rec["job_id"][:8], DT.said(asked), found["tractor_id"])
         return over(state="dispatched", output=out[-OUTPUT_KEPT:], tractor_id=found["tractor_id"],
-                    title=found.get("title"), error=None)
+                    title=found.get("title"), error=None, **({"notes": notes} if notes else {}))
 
     def give_up_overdue(self) -> None:
         """A graph's publish that hasn't said how it went in publish.graph.wait_minutes is failed, saying so: a

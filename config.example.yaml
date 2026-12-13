@@ -375,11 +375,14 @@ publish:
     # option on each publish, off unless asked for, and not offered until enabled here.
     dispatch_template:
       enabled: false
-      dry_run: true          # every dispatch is a dispatchGraph --dry-run: nothing reaches Tractor until this is false
+      dry_run: true          # every dispatch is a dispatchGraph --dry-run: nothing reaches Tractor until this is false.
+      #                        One that names no job (no shot or asset of that name) is failed, saying so
       graphs:                # the pipeline's graph for each kind of template
         nuke: update_and_render_nuke
         houdini: update_and_render_houdini
-      options_flag: "--contextOption"   # the template's options go with it, as name:value,name:value
+      # the template's options go with it, as name:"value",name:"value". Both graphs read --exposeParameters;
+      # --contextOption (Batchquiri's) is the Houdini graph's older name, and the Nuke graph has none
+      options_flag: "--exposeParameters"
       timeout: 300           # seconds dispatchGraph may take
       # {graph} {app} (Nuke | Houdini) {show} {shot} {step} {variant} {description} {user} {job} {publish}, each
       # shell-quoted; the flags of what the artist set follow it (--frameRange, the options, --latest_workfile,

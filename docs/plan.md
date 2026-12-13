@@ -364,9 +364,16 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   /api/v1/publishes/{id}/dispatch-template` on a published one, and again; only the flags the artist set are sent.
   Through the API until the forms offer it. Next: the farm asks the pipeline which templates and options an entity
   has (a lookup in the pipeline's shell, for the forms' menus and to refuse a template that doesn't exist), then
-  the forms. Decision 0315's presentation with the farm's own Nuke templates stays until Peter says whether they
-  are still offered after a publish. Not yet run on Rodeo's network: the two graphs with `--entities`, a step and
-  a variant and no workfile; how each reads its options; a template whose placeholder names a `render.ai` publish.
+  the forms. A workstation's read of the two graphs, every dispatch a dry run (13 December,
+  `docs/rodeo-publish-pipeline.md`), confirmed the command for a shot and an asset and changed three things: the
+  options go as `--exposeParameters` (the Nuke graph has no `--contextOption`), each value between quotes; a tick
+  that is off is never named (dispatchGraph switches one on by its name); and a dispatch that names no job, dry or
+  real, is failed, because an entity that isn't found is no error to dispatchGraph. Peter agreed to the redrawn
+  board the same day: two ticks, the Batchquiri row, only published templates (decision 0315's presentation with
+  the farm's own Nuke templates is to be removed), the job's frames as the range for geometry too, and no
+  parameter passed into a template. Pictures are to be published as `render` with step `ai`, which a Nuke
+  placeholder loads; no loader lists `render.ai`. Not yet done on Rodeo's network: a real dispatch, and a job on
+  Tractor whose template loads what the farm published.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
