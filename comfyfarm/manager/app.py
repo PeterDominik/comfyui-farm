@@ -172,9 +172,24 @@ class PublishRequest(BaseModel):
     step: str | None = None
     template: str | None = None
     description: str | None = None
-    dry_run: bool = False     # dispatchGraph --dry-run: Daiquiri checks it, nothing goes to Tractor
+    # A publish the farm's own graph makes (decision 0311): parts of the publish's name, {variant, name}, over
+    # publish.graph's. Refused where the template publishes.
+    tokens: dict | None = None
+    # dispatchGraph --dry-run: Daiquiri checks it, nothing goes to Tractor. The farm's own publish graph: it runs
+    # on a blade, the pipeline checks every file and name there, and nothing is published.
+    dry_run: bool = False
     wait: bool = False        # answer once it's dispatched (or failed), not as soon as it's queued
     user: str | None = None   # ignored when API keys are configured
+
+
+class PublishReport(BaseModel):
+    """The farm's publish graph's word on a publish (decision 0311)."""
+    stage: str | None = Field(None, max_length=32)      # "publishing": about to publish for real, asked once
+    ok: bool | None = None                              # how it went, when no stage is named
+    # what each output became: [{output, type, name, version, path, files}], kept as text and numbers
+    published: list[dict] | None = Field(None, max_length=50)
+    why: str | None = Field(None, max_length=4000)
+    notes: list[str] | None = Field(None, max_length=20)
 
 
 class ShotGridQuery(BaseModel):
@@ -750,6 +765,22 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def job_publishes(job_id: str, ident: Identity = Depends(identity)):
         """A job's publishes, the latest first, with the command run and its output."""
         return {"publishes": store.publishes(_job_or_404(job_id)["id"])}
+
+    @app.get("/api/v1/publishes/{publish_id}/work")
+    def publish_work(publish_id: str, ident: Identity = Depends(identity)):
+        """What the farm's publish graph publishes for a publish (decision 0311): each output's files, type and
+        name, the context, the workfile's text, and whether the publish still waits for it. Plain `def`: read
+        from the database."""
+        return farm.publisher.work(publish_id)
+
+    @app.post("/api/v1/publishes/{publish_id}/work")
+    def publish_work_report(publish_id: str, req: PublishReport, ident: Identity = Depends(identity)):
+        """The publish graph's word: it is about to publish (asked once), or how it went and what each output
+        became. It runs nothing and moves nothing: the farm keeps what it is told, as text."""
+        if req.stage is None and req.ok is None:
+            raise HTTPException(422, "Say a stage, or how it went (ok).")
+        return farm.publisher.report(publish_id, stage=req.stage, ok=req.ok, published=req.published, why=req.why,
+                                     notes=req.notes)
 
     # ---------------------------------------------------------------- publish templates
     # scope: a workflow's name, or _global (every workflow). Anyone may save; every
