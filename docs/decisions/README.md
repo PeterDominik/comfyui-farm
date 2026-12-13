@@ -195,3 +195,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0315](0315-a-presentation-is-a-nuke-template-on-the-published-frames-when-asked.md) | A presentation is a Nuke template on the published frames, when asked | accepted |
 | [0316](0316-opening-a-published-workfile-builds-the-jobs-ai-farm-node.md) | Opening a published workfile builds the job's AI Farm node | accepted |
 | [0317](0317-dispatch-template-a-published-template-dispatched-after-a-publish-as-batchquiri-does.md) | Dispatch template: a published template dispatched after a publish, as Batchquiri does | accepted |
+| [0318](0318-the-farm-asks-the-pipeline-which-templates-an-entity-has.md) | The farm asks the pipeline which templates an entity has | accepted |

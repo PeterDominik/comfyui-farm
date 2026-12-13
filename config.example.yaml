@@ -385,6 +385,18 @@ publish:
       # shell-quoted; the flags of what the artist set follow it (--frameRange, the options, --latest_workfile,
       # --disable_daily, --chunkSize, --renderNode):
       # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/rodeo/setup/rdo_rez_launcher/current/rdo_rez_launcher.bash -a graph -c dispatchGraph {graph} --step {step} --variant {variant} --description {description} --jobApp {app} --entities {shot} --owner {user}"
+      # Which templates a shot or an asset has, asked of the pipeline (decision 0318): the farm's finder
+      # (comfyfarm/publish/template_finder.py) run in the pipeline's rez environment, in a clean login shell, as a
+      # placeholder's lookup is. With it on, a template that doesn't exist is refused before a publish is made,
+      # its options are checked against the template's own, and a frame range of start or step-3 is written from
+      # the entity's own range. Off: a step and a variant are taken as they are typed.
+      find:
+        enabled: false
+        timeout: 120
+        cache_seconds: 300   # what a lookup found is used again for this long
+        workers: 2           # lookups at once
+        # {tool} {ask} (the entity, and a template, as JSON) {show}, each shell-quoted:
+        # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/software/rez/rez_installations/linux/rocky8/current/bin/rez/rez env rdo_publish_pipeline -- python {tool} --ask {ask}"
     wait_minutes: 120        # a graph that hasn't said how it went by then: the publish is failed, saying so
     timeout: 300             # seconds dispatchGraph may take
     # {graph} {show} {publish} (the farm's id of the publish) {job} {user} {description}, each shell-quoted:

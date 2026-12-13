@@ -2592,6 +2592,7 @@ retention:
 | POST | `/api/v1/publishes/{id}/daily` | A raw daily of a publish by the farm's graph that is published (decision 0314): `{user?}` → the publish, its `daily` `queued`. One a publish; refused, with why, until `publish.graph.daily.enabled`, for a publish with no pictures, and when a published frame is missing |
 | POST | `/api/v1/publishes/{id}/presentation` | A presentation of a publish by the farm's graph that is published (decision 0315): `{template?, user?}` → the publish, its `presentation` `queued`. `template`: the key of one of the workflow's Nuke templates, left out for its default. May be asked again; refused, with why, until `publish.graph.presentation.enabled`, for a publish with no pictures, for a template the workflow doesn't have, and when a published frame is missing |
 | POST | `/api/v1/publishes/{id}/dispatch-template` | Dispatch template for a publish by the farm's graph that is published (decision 0317): `{graph, step, variant?, options?, frame_range?, description?, latest_workfile?, disable_daily?, chunk_size?, render_node?, user?}` → the publish, its `dispatch_template` `queued`, then `dispatched` with `tractor_id`, `dry_run`, or `failed` with `error`. `graph`: `nuke` or `houdini`; `step` and `variant`: the published template's. May be asked again; refused, with why, until `publish.graph.dispatch_template.enabled`, and for a value that isn't a name, a number or a line of text the options' list can carry |
+| GET | `/api/v1/publish/dispatch-templates?show=&shot=&kind=&graph=&step=&variant=&refresh=` | What Dispatch template can offer for a shot, an asset or a sequence (decision 0318), asked of the pipeline: `{ok, templates: [{graph, step, variant, level, name}], range: {start, end}, graphs, entity, notes}`, `level` where each template is published (`shot`, `sequence`, `asset`, `project`, `facility`); with `graph` and `step` (and `variant`, else `main`) also that template's `options` `[{name, value, type, menu_items, hidden}]`. `{ok: false, why}` while `publish.graph.dispatch_template` or its `find` is off, or when the lookup breaks |
 | POST | `/api/v1/publishes/{id}/work` | The publish graph's word: `{stage: "publishing"}` before it registers anything (`ok` once, then refused), or `{ok, published?, why?, notes?}`. The farm records it and runs nothing |
 | GET | `/api/v1/publish/templates` | Every scope's templates (`_global`, then each published workflow): usable or `why`, `saved_by`, `saved_at`, `versions` |
 | GET | `/api/v1/publish/templates/{scope}/{name}/history` | Every version kept: `version`, `time`, `user`, `action` (save, restore, found), `current` |
@@ -2700,7 +2701,7 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0317. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0318. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
@@ -2770,14 +2771,25 @@ Batchquiri does. The forms' own controls for what follows a publish are a later 
   `render_node`. Only what is set is sent; a flag left out is the graph's own default. `frame_range` not said is
   the job's own frames for a publish with pictures and left out for geometry alone; `job`, `none`, `full`, `fml`
   or numbers (`1001`, `1001-1010`, `1001-1010x3`) say it. An option's value is a tick, a number or a line of text
-  without `,` `:` or quotes, which the graph's list of options can't carry. The farm doesn't yet ask the pipeline
-  which templates there are: a step or variant with none fails on Tractor, in the graph's words. The publish
+  without `,` `:` or quotes, which the graph's list of options can't carry. The publish
   shows *template sent to Tractor* with the template and its Tractor job, or *no template dispatched* with why,
   and stays *published* either way. While `publish.graph.dispatch_template.dry_run` is true (the default) each
   dispatch is a `dispatchGraph --dry-run`: Daiquiri reads the command, nothing reaches Tractor, and the Publish log
   has the command and what dispatchGraph said. None is dispatched in a dry run of the publish, or where a Nuke
   template publishes. A publish that is published can get one afterwards, and again:
   `POST /api/v1/publishes/{id}/dispatch-template`. The forms don't offer it yet.
+- **Which templates there are** (decision 0318), once `publish.graph.dispatch_template.find.enabled`: the farm asks
+  the pipeline, as Batchquiri does, for the templates published on the shot or asset and on its sequence, project
+  and facility (the nearest of a name wins), a template's own options, and the entity's frame range. It runs its
+  finder (`comfyfarm/publish/template_finder.py`) in the pipeline's rez environment, in a clean login shell, as a
+  placeholder's lookup is run, and keeps the answer for `cache_seconds`. With it on, a publish that asks for a
+  template the entity doesn't have is refused before anything is published, naming the ones it has; an option must
+  be one of the template's own (a menu's by its value or its label, a tick as true or false), and one left at the
+  template's own value isn't sent; and a frame range may be `start` or `step-3` (any `step-N`), written as numbers
+  from the entity's own range, as Batchquiri writes them. A lookup that breaks doesn't stop a publish: the
+  template is dispatched as asked and its record says it couldn't be checked. With it off, a step and a variant
+  are taken as typed, and one with no template fails on Tractor, in the graph's words. `GET
+  /api/v1/publish/dispatch-templates?show=&shot=` lists them, for the forms' menus.
 - **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
   each publish is prepared and validated under its real name, and nothing is registered. It is what every publish
   by the graph is while `publish.graph.dry_run` is true (the default), and what the forms' *Dry run* asks for. It
@@ -2869,6 +2881,19 @@ To turn it on, on Rodeo's network:
    it reads well, set `dry_run: false`, restart and ask again: *template sent to Tractor* with the Tractor job.
    Then look at what the graph built: the scene from the template, and whether its placeholders found what the
    farm published.
+10. The templates' lookup (decision 0318): set `publish.graph.dispatch_template.find.enabled: true` and restart.
+    Ask for a shot's templates, then for one template's options, and compare with what Batchquiri shows for the
+    same shot (its variant menu with the level marks, the option columns):
+
+    ```bash
+    curl 'http://<manager>:9090/api/v1/publish/dispatch-templates?show=<show>&shot=<shot>'
+    curl 'http://<manager>:9090/api/v1/publish/dispatch-templates?show=<show>&shot=<shot>&graph=nuke&step=<step>&variant=<variant>'
+    ```
+
+    A first answer takes a few seconds (`seconds` says how many), the next is `cached`. `{"ok": false, "why"}`
+    with a `broken` lookup has the finder's output in the manager's log: that is the place to look if a call to
+    the pipeline needs changing. Then ask for a template that doesn't exist with a publish: it is refused, naming
+    the ones the shot has. And `"frame_range": "step-3"` goes to Tractor as numbers.
 
 ### ShotGrid lookups
 

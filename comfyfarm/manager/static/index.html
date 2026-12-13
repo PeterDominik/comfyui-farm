@@ -2543,7 +2543,7 @@ async function openPublishLog(id) {
       ${pathRow("Its script", p.presentation?.workfile)}
       ${p.presentation?.command ? `<div>Its command</div><div><pre>${esc(p.presentation.command)}</pre></div>` : ""}
       ${p.presentation?.output ? `<div>Its output</div><div><pre>${esc(p.presentation.output)}</pre></div>` : ""}
-      ${dispatchLine(p) ? `<div>Dispatch template</div><div>${dispatchLine(p)}${p.dispatch_template.user ? `<br><span class="muted">asked by ${esc(p.dispatch_template.user)}</span>` : ""}${dispatchSet(p.dispatch_template) ? `<br><span class="mono">${esc(dispatchSet(p.dispatch_template))}</span>` : ""}${(p.dispatch_template.sent || []).map(x => `<br><span class="muted">before it: ${esc(dispatchName(x.asked))}, Tractor job ${esc(x.tractor_id || "?")}</span>`).join("")}</div>` : ""}
+      ${dispatchLine(p) ? `<div>Dispatch template</div><div>${dispatchLine(p)}${p.dispatch_template.user ? `<br><span class="muted">asked by ${esc(p.dispatch_template.user)}</span>` : ""}${dispatchSet(p.dispatch_template) ? `<br><span class="mono">${esc(dispatchSet(p.dispatch_template))}</span>` : ""}${(p.dispatch_template.notes || []).map(n => `<br><span class="warn">${esc(n)}</span>`).join("")}${(p.dispatch_template.sent || []).map(x => `<br><span class="muted">before it: ${esc(dispatchName(x.asked))}, Tractor job ${esc(x.tractor_id || "?")}</span>`).join("")}</div>` : ""}
       ${p.dispatch_template?.command ? `<div>Its command</div><div><pre>${esc(p.dispatch_template.command)}</pre></div>` : ""}
       ${p.dispatch_template?.output ? `<div>Its output</div><div><pre>${esc(p.dispatch_template.output)}</pre></div>` : ""}
     </div>`; }).join("<hr>") || '<div class="empty">Not published yet.</div>'}</div>`;

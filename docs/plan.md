@@ -362,11 +362,17 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   The dispatch is built (decision 0317, `publish.graph.dispatch_template`, off by default and a dispatchGraph
   `--dry-run` until said): `dispatch_template` in a publish's request, or `POST
   /api/v1/publishes/{id}/dispatch-template` on a published one, and again; only the flags the artist set are sent.
-  Through the API until the forms offer it. Next: the farm asks the pipeline which templates and options an entity
-  has (a lookup in the pipeline's shell, for the forms' menus and to refuse a template that doesn't exist), then
-  the forms. Decision 0315's presentation with the farm's own Nuke templates stays until Peter says whether they
-  are still offered after a publish. Not yet run on Rodeo's network: the two graphs with `--entities`, a step and
-  a variant and no workfile; how each reads its options; a template whose placeholder names a `render.ai` publish.
+  Through the API until the forms offer it. Decision 0315's presentation with the farm's own Nuke templates stays
+  until Peter says whether they are still offered after a publish. Not yet run on Rodeo's network: the two graphs
+  with `--entities`, a step and a variant and no workfile; how each reads its options; a template whose placeholder
+  names a `render.ai` publish.
+  The templates' lookup is built (decision 0318, `publish.graph.dispatch_template.find`, off by default): the farm's
+  finder, `comfyfarm/publish/template_finder.py`, run in the pipeline's shell as a placeholder's lookup is, lists
+  an entity's published templates with the level each comes from, a template's options and the entity's frame
+  range, as Batchquiri reads them. A template the entity doesn't have is refused before a publish is made, options
+  are checked against the template's own, and `start` and `step-N` are written as numbers. `GET
+  /api/v1/publish/dispatch-templates` is what the forms' menus will read. Not yet run on Rodeo's network: every
+  call the finder makes to the pipeline. Next: the forms, once Peter agrees to the board.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
