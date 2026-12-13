@@ -130,7 +130,8 @@ CREATE TABLE IF NOT EXISTS publishes (
     published TEXT,             -- what each output became, as the graph said it, as JSON (0311)
     dispatched_at REAL,
     daily TEXT,                 -- the raw daily asked of it and how its dispatch went, as JSON (0314)
-    presentation TEXT           -- the presentation asked of it, its template and its dispatch, as JSON (0315)
+    presentation TEXT,          -- the presentation asked of it, its template and its dispatch, as JSON (0315)
+    dispatch_template TEXT      -- the published template dispatched after it, as asked, and its dispatch (0317)
 );
 CREATE INDEX IF NOT EXISTS publishes_job ON publishes(job_id, created_at);
 CREATE TABLE IF NOT EXISTS preps (            -- a job's inputs converted on Tractor before a GPU takes it (0304)
@@ -313,6 +314,8 @@ class JobStore:
                 self._db.execute("ALTER TABLE publishes ADD COLUMN daily TEXT")
             if "presentation" not in publishes:                                             # 0315
                 self._db.execute("ALTER TABLE publishes ADD COLUMN presentation TEXT")
+            if "dispatch_template" not in publishes:                                        # 0317
+                self._db.execute("ALTER TABLE publishes ADD COLUMN dispatch_template TEXT")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
                 self._db.execute("ALTER TABLE rollouts ADD COLUMN gate TEXT")
             self._db.execute("CREATE INDEX IF NOT EXISTS jobs_output_key ON jobs(output_key)")
@@ -1027,7 +1030,8 @@ class JobStore:
                              (r["id"], r["state"], r.get("started_at"), now(), json.dumps(rest)))
 
     # ---------------------------------------------------------------- publishes
-    _PUBLISH_JSON = ("work", "published", "daily", "presentation")  # kept as JSON, None when not said (0311-0315)
+    # kept as JSON, None when not said (0311 to 0317)
+    _PUBLISH_JSON = ("work", "published", "daily", "presentation", "dispatch_template")
 
     @classmethod
     def _publish_row(cls, row) -> dict:
@@ -1086,6 +1090,11 @@ class JobStore:
         """The publishes made since then that a presentation was asked of (0315), for the same."""
         return [self._publish_row(r) for r in
                 self._q("SELECT * FROM publishes WHERE presentation IS NOT NULL AND created_at >= ?", (since,))]
+
+    def publishes_with_dispatch_template(self, since: float) -> list[dict]:
+        """The publishes made since then that a template's dispatch was asked of (0317), for the same."""
+        return [self._publish_row(r) for r in
+                self._q("SELECT * FROM publishes WHERE dispatch_template IS NOT NULL AND created_at >= ?", (since,))]
 
     def publish(self, pid: str) -> dict | None:
         rows = self._q("SELECT * FROM publishes WHERE id=?", (pid,))

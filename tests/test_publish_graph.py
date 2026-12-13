@@ -162,7 +162,7 @@ class WhichRoad(Base):
         names = {"step": "ai", "variant": "main", "name": "i2i"}
         self.assertEqual(options["graph"], {
             "shows": ["bri3"], "flow": "render.ai", "dry_run": False, "workfile": True, "tokens": names, "only": False,
-            "link_inputs": True, "daily": False, "presentation": False,
+            "link_inputs": True, "daily": False, "presentation": False, "dispatch_template": [],
             "outputs": [{"output": "frames", "type": "render.ai", "name": "ai.main.i2i", "tokens": names}],
             "left": []})
         checked = self.pub.check("wan22_i2i", {"template": "whatever"}, show="bri3", shot="305046_0010")

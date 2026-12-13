@@ -368,6 +368,26 @@ publish:
     # for now; frames under daily.published_root only.
     presentation:
       enabled: false
+    # Dispatch template (decision 0317): after a publish, a template the pipeline has published for the shot or
+    # asset (a workfileTemplate publish, found by its step, application and variant) is dispatched with the
+    # pipeline's update_and_render graph, as Batchquiri dispatches a row. No workfile is named: the graph builds the
+    # scene from the template on Tractor, where its placeholders find the entity's latest publishes. An artist's
+    # option on each publish, off unless asked for, and not offered until enabled here.
+    dispatch_template:
+      enabled: false
+      dry_run: true          # every dispatch is a dispatchGraph --dry-run: nothing reaches Tractor until this is false.
+      #                        One that names no job (no shot or asset of that name) is failed, saying so
+      graphs:                # the pipeline's graph for each kind of template
+        nuke: update_and_render_nuke
+        houdini: update_and_render_houdini
+      # the template's options go with it, as name:"value",name:"value". Both graphs read --exposeParameters;
+      # --contextOption (Batchquiri's) is the Houdini graph's older name, and the Nuke graph has none
+      options_flag: "--exposeParameters"
+      timeout: 300           # seconds dispatchGraph may take
+      # {graph} {app} (Nuke | Houdini) {show} {shot} {step} {variant} {description} {user} {job} {publish}, each
+      # shell-quoted; the flags of what the artist set follow it (--frameRange, the options, --latest_workfile,
+      # --disable_daily, --chunkSize, --renderNode):
+      # command: "source /rdo/rodeo/setup/rdo_rez_launcher/current/env/set_context.sh {show} && /rdo/rodeo/setup/rdo_rez_launcher/current/rdo_rez_launcher.bash -a graph -c dispatchGraph {graph} --step {step} --variant {variant} --description {description} --jobApp {app} --entities {shot} --owner {user}"
     wait_minutes: 120        # a graph that hasn't said how it went by then: the publish is failed, saying so
     timeout: 300             # seconds dispatchGraph may take
     # {graph} {show} {publish} (the farm's id of the publish) {job} {user} {description}, each shell-quoted:
