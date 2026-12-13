@@ -1003,8 +1003,9 @@ class TheTable(unittest.TestCase):
 
 
     def test_a_database_that_kept_a_presentation_is_read_without_it(self):
-        """A manager that ran decision 0315's code added the column, and may have filled it: the farm's own
-        presentation is gone, the database is opened as it is, and its publishes are given without the column."""
+        """A manager that ran decision 0315's code added the column, and may have filled it. The farm's own
+        presentation is gone (decision 0320): the database is opened as it is, and its publishes are given without
+        the column."""
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         path = Path(tmp) / "farm.db"
@@ -1025,7 +1026,6 @@ class TheTable(unittest.TestCase):
         self.assertEqual((was["state"], was["daily"]), ("published", {"state": "dispatched"}))
         self.assertEqual([r["id"] for r in store.publishes_with_daily(0)], ["was"])
         self.assertNotIn("presentation", store.update_publish("was", daily={"state": "failed"}))
-        self.assertIsNone(PB.summary(was).get("presentation"))
         self.assertNotIn("presentation", PB.summary(was))
 
 
@@ -1904,8 +1904,8 @@ class OverTheApi(Base):
         self.assertEqual(client.post("/api/v1/publishes/nosuch/daily").status_code, 404)
         asked = client.post(f"/api/v1/jobs/{job['id']}/publish", json={"wait": True, "user": "jdoe", "daily": True})
         self.assertEqual(asked.json()["daily"], {"state": "asked", "user": "jdoe"}, asked.text)
-        # The farm's own presentation (decision 0315) is gone: no such endpoint, and the word in a publish's
-        # request is one the farm doesn't know, passed over as any other is.
+        # The farm's own presentation (decision 0315) is gone (decision 0320): no such endpoint, and the word in a
+        # publish's request is one the farm doesn't know, passed over as any other is.
         self.assertEqual(client.post(f"/api/v1/publishes/{rec['id']}/presentation", json={"user": "jdoe"}).status_code,
                          404)
         asked = client.post(f"/api/v1/jobs/{job['id']}/publish",

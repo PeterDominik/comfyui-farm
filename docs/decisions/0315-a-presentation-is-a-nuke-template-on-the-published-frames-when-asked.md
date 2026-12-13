@@ -1,6 +1,6 @@
 # 0315. A presentation is a Nuke template on the published frames, when asked
 
-Date: 2026-12-13. Status: accepted.
+Date: 2026-12-13. Status: replaced by 0320.
 
 ## Context
 

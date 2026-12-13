@@ -2700,7 +2700,7 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0318. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0320. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a

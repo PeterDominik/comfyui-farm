@@ -95,7 +95,7 @@ have to work out (`start`, `step-N`): that is refused, since there is nothing to
   show their menus after it, and the answer is kept for `cache_seconds`.
 - The finder's calls were run on a workstation one by one and answer as the finder expects (a context with no
   step lists every step's templates; an options file is plain JSON). The finder itself has not run there yet:
-  its first run on the manager's machine is the README's step 10.
+  its first run on the manager's machine is the README's step 9.
 - The forms (the plan's B4 step 5) are built on this endpoint: Peter agreed to the board on 13 December. For a
   Nuke template they have no option fields to show, since the pipeline has no list of them.
 - A template is checked when the publish is asked for. One removed between then and the graph's word is found out

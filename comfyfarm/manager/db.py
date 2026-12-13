@@ -1030,8 +1030,8 @@ class JobStore:
     # kept as JSON, None when not said (0311 to 0317)
     _PUBLISH_JSON = ("work", "published", "daily", "dispatch_template")
     # Columns a manager of an earlier version added to its database and nothing reads now: `presentation`, the
-    # farm's own presentation of a publish (decision 0315), which Dispatch template replaced. A database that has
-    # one keeps it, and its rows are given without it.
+    # farm's own presentation of a publish (decision 0315), removed for Dispatch template (decision 0320). A
+    # database that has one keeps it, and its rows are given without it.
     _PUBLISH_GONE = ("presentation",)
 
     @classmethod
