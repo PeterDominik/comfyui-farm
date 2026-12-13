@@ -2606,7 +2606,7 @@ retention:
 | GET | `/api/v1/shotgrid/published?show=&kind=&entity=&type=&tokens=&name=&refresh=` | A placeholder's menus: the entity's publish `types`; for a `type`, one menu per name token, the `name` and what Latest and Latest approved take (decision 0293) |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`, and `input_param`, the param the node's Input feeds (null: none, decision 0277). Writes nothing |
-| POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`. Writes nothing |
+| POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`, and `publish_road` (`graph` where the farm's own publish graph publishes to its show, then the form's `outputs` and `dispatch_template` are checked and written, decision 0323; `template`; null when nothing is published). Writes nothing |
 | POST | `/api/v1/automates/try` | The same, with `version` (a link or an id): `checks` (`ok` true, false, or null when the farm can't tell), `fires`, and the dry run's `plan`. Queues nothing |
 | GET | `/api/v1/automates?show=` | Every Daiquiri Automate running the farm's graph (or one show's): `automates` `[{id, url, show, name, status, on, held, workflow, owner, mine, spec…}]` (`spec`: the form that wrote it), `can_publish`, `why` |
 | POST | `/api/v1/automates/publish` | The form's Automate written to ShotGrid as Approved, or with `id` that farm Automate changed (its owner or an admin): `{id, url, name, show, action, output}`. 403 while `shotgrid.automate.publish` is off |
@@ -2701,14 +2701,14 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0322. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0323. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
 sequence, geometry, each publish linked to the publishes the job was made from, the raw daily, and Dispatch
 template, a template the pipeline has published dispatched after the publish as Batchquiri does. The dashboard's
-Submit form, its Queue and Batch Submit offer all of it but the raw daily (*In the dashboard* below); Automate, the
-Nuke panel and the Houdini node follow.
+Submit form, its Queue, Batch Submit and the Automate tab offer all of it but the raw daily (*In the dashboard*
+below); the Nuke panel and the Houdini node follow.
 
 - **What is published.** One publish of type `render` (`publish.graph.flow`, decision 0319) named
   `{step}.{variant}.{name}.{part}`: the publish's step, `publish.graph.variant` (`main`), the workflow's tag
@@ -2810,7 +2810,8 @@ Nuke panel and the Houdini node follow.
   **Dispatch template…** in its details, which sends one now, and *Dispatch another template…* after that. One
   *Dry run* tick holds for both. The tick isn't shown while `publish.graph.dispatch_template.enabled` is off.
   **Batch Submit** has the same under *When each job is done* (decision 0322), set once for every job of the
-  batch: see *Batch Submit*, Publishing.
+  batch: see *Batch Submit*, Publishing. The **Automate** tab has it under *Publish the result* (decision 0323),
+  for every job the Automate queues: see *Automates*.
 - **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
   each publish is prepared and validated under its real name, and nothing is registered. It is what every publish
   by the graph is while `publish.graph.dry_run` is true (the default), and what the forms' *Dry run* asks for. It
@@ -3731,6 +3732,17 @@ its title (decision 0202).
    The outputs always go to the shot of the Version that fired, whatever the inputs are. Then its
    settings, *Publish the result* (step, template, description, as on Submit) and *Dry run* (the
    farm checks the job and queues nothing).
+
+   In a show the farm's own publish graph publishes to (decision 0323) *Publish the result* has that
+   graph's fields in place of the Nuke template, as Batch Submit has them: the **outputs** on one line,
+   with *Choose…* to leave one out or give it a name of your own, and **Dispatch template**, off until
+   ticked, the published Nuke or Houdini template dispatched after the publish of each job it queues.
+   Its Step and Variant menus are asked for a shot it fires on (the first picked) and list only the
+   templates published on the project or the facility, which every shot it fires on can reach; a shot
+   that has a template of that name of its own uses its own. Where there is none, type them. The
+   publish sends no daily, so its step may be a trigger step; a Nuke template of a trigger step is
+   refused unless *No daily* is ticked behind *More…*, since the daily it sends could fire the
+   Automate again, and a Houdini template of one is warned about.
 3. **Try it on a Version:** a Version link or id. The farm says whether the Automate would fire
    for it, for what it can read (the step, the shot; the publish type is Daiquiri's to check),
    and does the dry run of the job the graph would ask for, with each input as it would read it
@@ -3755,6 +3767,9 @@ the farm's graph uses the same function:
 --workflow nedo_cloth --params "{'body': 'publish: type=deformedGeometry.usd name=anim.char01.body.A.hi
   version=approved', 'garment': 'publish: project=bri3 asset=prpLanterns type=geometry.usd
   name=model.main.cloth.A.hi version=latest'}" --inputParam none
+--workflow sam3_mask --params "{'prompt': 'people'}" --publish --publishParams "{'step': 'roto', 'outputs':
+  {'frames': {'tokens': {'name': 'mask'}}}, 'dispatch_template': {'graph': 'nuke', 'step': 'comp', 'variant':
+  'Main'}}"
 ```
 
 Each input is in `--params` (decision 0300): `fired` (or `fired middle`, an input of one image) for the
@@ -3768,13 +3783,27 @@ description with `` " ' $ ` \ ; | & < > { } ``, a line break or a tab, or a lett
 ASCII (é: the graph runs Python 2.7 on some shows), is refused with what to change. An
 Automate that would publish to a step it fires on is refused: it would fire on its own result.
 
+Of a publish by the farm's own graph (decision 0323) `--publishParams` holds two dicts besides, each
+only when the form asks something: `outputs` (`{'depth': False, 'frames': {'tokens': {'name': 'mask'}}}`:
+an output left out, or its own name tokens) and `dispatch_template` (its `graph`, `step` and `variant`,
+then only what was set: `options`, `frame_range`, `description`, `latest_workfile`, `disable_daily`,
+`chunk_size`, `render_node`). The manager checks both as it checks a job's (the output exists, the
+template's words, Dispatch template switched on) before it writes them, and every text in them by the same
+rule as a prompt, said by where it is (*Dispatch template's option hdri has ;*). What only an entity can
+say, whether the shot has that template and which options the template published, is asked of the pipeline
+when a job it queued is done and about to be published: a job whose shot doesn't have the template is not
+published, and its publish says why in the Queue. *Try it on a Version* checks the rest on one shot.
+
 In `config.yaml` (`shotgrid.automate`): `graph` (the Automate's process, the farm's graph in
 the bank folder), `publish_types` (offered first), `statuses` (ticked on a new one) and
 `step_field` (the Version's step, for Try). The farm's graph, `comfyfarm_trigger` (in use
 since 8 November; its source is `graphs/comfyfarm_trigger/`, copied to the bank folder), takes
 these options: it queues `--workflow` on the Version (its `input`, or the param `--inputParam`
 names) with `--params` over the defaults, named `daiquiri <Version> <workflow>`, and asks for the
-result to be published with `--publishParams` when the job is done; `--dryRun` only plans it. It
+result to be published with `--publishParams` when the job is done (its `outputs` and
+`dispatch_template` passed to the farm as they are, decision 0323; a copy of the graph from before that
+decision refuses them, *publishParams has outputs*, so copy the folder to the bank before an Automate
+asks for either); `--dryRun` only plans it. It
 reads each of the workflow's inputs that says `fired` or `publish:` (decision 0300): the Version's
 link, with its frame word after it, or the publish looked up with the studio pipeline on the
 Version's shot (Current) or its own context (Custom), by its own copy of the farm's lookup

@@ -200,3 +200,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0320](0320-the-farms-own-presentation-is-removed-only-published-templates-follow-a-publish.md) | The farm's own presentation is removed: only published templates follow a publish | accepted |
 | [0321](0321-the-dashboards-forms-list-each-output-of-a-publish-and-offer-dispatch-template.md) | The dashboard's forms list each output of a publish and offer Dispatch template | accepted |
 | [0322](0322-a-batch-asks-the-same-outputs-and-one-dispatch-template-of-every-job.md) | A batch asks the same outputs and one Dispatch template of every job | accepted |
+| [0323](0323-an-automate-asks-the-outputs-and-a-dispatch-template-of-each-jobs-publish.md) | An Automate asks the outputs and a Dispatch template of each job's publish | accepted |

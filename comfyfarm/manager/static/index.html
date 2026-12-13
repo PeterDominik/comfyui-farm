@@ -748,6 +748,21 @@
   #tab-automate label.field input, #tab-automate label.field select { font: 14px/1.3 var(--font); letter-spacing: 0; text-transform: none; }
   #tab-automate label.field input.mono { font: 13px var(--mono); }
   #tab-automate label .help { font: 12px/1.45 var(--font); letter-spacing: 0; text-transform: none; color: var(--muted); }
+  /* publish.js's fields in the Automate tab (decision 0323): not in a <form>, so labelled as the tab's own fields */
+  #tab-automate .autopg { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .autopg > [data-field] { display: contents; }
+  .autopg label:not(.check) { display: flex; flex-direction: column; gap: 8px; min-width: 0;
+                              font: 600 11px/1.3 var(--font-wide); letter-spacing: .16em; text-transform: uppercase;
+                              color: var(--label); }
+  .autopg label:not(.check) input, .autopg label:not(.check) select { font: 14px/1.3 var(--font); letter-spacing: 0;
+                                                                      text-transform: none; }
+  .autopg label:not(.check) input.mono { font: 13px var(--mono); }
+  .autopg label.check { display: flex; align-items: center; gap: 10px; font: 14px var(--font); letter-spacing: 0;
+                        text-transform: none; color: var(--text); }
+  .autopg .help { font: 12px/1.45 var(--font); letter-spacing: 0; text-transform: none; color: var(--muted);
+                  overflow-wrap: anywhere; }
+  .autopg .pgtoks label.mono { font: 12px/1.3 var(--mono); letter-spacing: 0; text-transform: none; }
+  .autopg .pubbox { margin-top: 0; }
   #tab-automate label.check { display: flex; align-items: center; gap: 12px; min-height: 44px; flex-wrap: wrap; color: var(--text); }
   #tab-automate label.check .help { flex-basis: 100%; padding-left: 30px; }
   #tab-automate label.check .help:empty { display: none; }
@@ -1056,13 +1071,19 @@
           <div class="fields" id="aInputs" role="group" aria-label="The workflow's inputs"></div>
           <div class="fields" id="aParams"></div>
           <div class="fields">
-            <label class="check wide" data-field="publish"><input type="checkbox" id="aPublish"> Publish the result as a daily
+            <label class="check wide" data-field="publish"><input type="checkbox" id="aPublish"> <span id="aPubLbl">Publish the result as a daily</span>
               <span class="help" id="aPubWhy"></span></label>
-            <label class="field" id="aPStepBox" data-field="publish_step" hidden>To the step<select id="aPStep"></select></label>
+            <label class="field" id="aPStepBox" data-field="publish_step" hidden>To the step<select id="au_step"></select></label>
             <label class="field" id="aTplBox" data-field="template" hidden>Nuke template<select id="aTpl"></select></label>
-            <label class="field wide" id="aPDescBox" data-field="publish_description" hidden>The daily's description
+            <label class="field wide" id="aPDescBox" data-field="publish_description" hidden><span id="aPDescLbl">The daily's description</span>
               <input id="aPDesc" autocomplete="off"><span class="help">Left empty, it is Daiquiri's notice of what
               triggered it.</span></label>
+            <!-- Where the farm's own graph publishes (decision 0323): publish.js's fields, as on Submit -->
+            <div class="wide autopg" id="aPgBox" hidden>
+              <span class="help" id="au_road"></span>
+              <div data-field="outputs"><div class="pgouts" id="au_outs" hidden></div></div>
+              <div data-field="dispatch_template"><div class="pgdsp" id="au_dsp" hidden></div></div>
+            </div>
             <label class="check wide"><input type="checkbox" id="aDry"> Dry run: the farm checks each job and queues
               nothing, until you take it off</label>
           </div>

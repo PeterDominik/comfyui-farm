@@ -389,8 +389,12 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   Rodeo's network: the forms against the real lookup.
   Batch Submit has them too (decision 0322), set once for every job of a batch under *When each job is done*: the
   outputs on one line with *Choose…*, and one Dispatch template, offered from the project's and the facility's
-  templates when the rows go to different shots. Still to do, each its own pull request: Automate, the Nuke
-  panel, the Houdini node.
+  templates when the rows go to different shots.
+  The Automate tab has them too (decision 0323), for every job an Automate queues: the form's *Publish the
+  result* holds the outputs and Dispatch template where the graph publishes to the show, the manager checks both
+  as a job's, and they go into the Automate's options as two dicts of `--publishParams`, which Daiquiri's graph
+  `comfyfarm_trigger` passes to the farm as they are (copy the graph's folder to the bank). Still to do, each its
+  own pull request: the Nuke panel, the Houdini node.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

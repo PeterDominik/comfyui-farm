@@ -461,6 +461,49 @@ class Publisher:
         return out
 
     # ================================================================ publishing
+    def asked_of_graph(self, workflow: str, req: dict, show: str) -> dict | None:
+        """What a request asks of a publish by the farm's own graph, where there is no entity to check it against
+        yet (an Automate: its entity is whichever Version fires it, decision 0323): {outputs, dispatch_template,
+        problems: [{field, text}]}, each of the two None when not asked, as check() would keep it. None when the
+        show's publishes go through a Nuke template. The step is the request's, else the workflow's. What only
+        an entity can say (whether it has the template, its own range for `start`) is checked when a job asks."""
+        wf = self.farm.registry.get(workflow)
+        out: dict = {"outputs": None, "dispatch_template": None, "problems": []}
+        if not WK.by_graph(self.cfg, show, wf.name):
+            if not self.graph_only(wf):
+                return None
+            # No Nuke template publishes it (geometry): there is no other road in a show the graph doesn't serve.
+            shows = [x.strip() for x in self.cfg.graph.shows if x.strip()]
+            out["problems"].append({"field": "publish", "text":
+                                    f"{wf.label or wf.name} is published only by the farm's own publish graph, "
+                                    f"which publishes to {', '.join(shows)}: {show or 'no show was given'}"
+                                    f"{' is not one of them' if show else ''}."})
+            return out
+        step = str(req.get("step") or (wf.publish or {}).get("step") or self.cfg.default_step or "").strip()
+        try:
+            asked = WK.asks(req.get("outputs"))
+            if not WK.of_definition(wf, self.cfg.graph, step, None, asked)["outputs"]:
+                # A job says so when it is published; here every job would, each time a Version fires it.
+                off = [name for name, said in asked.items() if said is False]
+                raise ParamError("Its jobs would have nothing to publish: "
+                                 + (f"{', '.join(off)} left out, as asked. Keep an output, or don't publish."
+                                    if off else f"{wf.label or wf.name} has no output the farm's publish graph "
+                                                f"publishes."))
+            # only what differs from the farm's own, as the forms send it: an output left out, or its own tokens
+            out["outputs"] = {name: False if said is False else {"tokens": said}
+                              for name, said in asked.items() if said is False or said} or None
+        except ParamError as e:
+            out["problems"].append({"field": "outputs", "text": str(e)})
+        if req.get("dispatch_template"):
+            try:
+                why = self._no_dispatch(None)
+                if why:
+                    raise ParamError(why)
+                out["dispatch_template"] = DT.brief(self._dispatch_ask(req["dispatch_template"])[0])
+            except ParamError as e:
+                out["problems"].append({"field": "dispatch_template", "text": str(e)})
+        return out
+
     def start_publish(self, job_id: str, req: dict, user: str, dry_run: bool = False, wait: bool = False) -> dict:
         """Check a publish of a finished job and start it: the record, queued (done when
         `wait`). Raises PublishError / ParamError when it can't be done."""

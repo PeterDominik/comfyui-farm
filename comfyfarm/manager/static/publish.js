@@ -326,26 +326,28 @@ function pgTemplates(px) {
 // the outputs before, `on` the Dispatch template tick set from the start, `enabled()` whether Publish is ticked
 // (Submit), `only` "dispatch" for the dialog of a publish that is published already, `entity` that publish's own
 // and `frames` the frames it published. For a batch: `entity` and `levels` as functions (pgWhere, pgTemplates),
-// `compact` the outputs as one line with Choose…, `tick` the line beside the Dispatch template tick, and
-// `changed()` called when what the form asks may have changed.
+// `compact` the outputs as one line with Choose…, `tick` the line beside the Dispatch template tick, `unreached`
+// the line for levels that leave no template, and `changed()` called when what the form asks may have changed.
 function pgWire(px, o, more = {}) {
   const hint = typeof more.hint === "function" ? more.hint : () => more.hint || {};
   const f = pgForms[px] = { o, hint, job: more.job || null, want: { ...(more.want || {}) }, only: more.only,
                             enabled: more.enabled || (() => true), entity: more.entity || null,
                             frames: more.frames || "", levels: more.levels || null, compact: !!more.compact,
                             tick: more.tick || "", changed: more.changed || null, open: false,
+                            unreached: more.unreached || "",
                             rows: pgOutputsSet(pgOutputs(o, more.job ? pgWrote(more.job) : null), more.outputs),
                             edit: null,
                             dsp: { on: !!more.only || !!more.on, values: {}, found: null, options: {}, seq: 0,
                                    more: false, picked: null, range: "", numbers: "" } };
-  const again = () => pgRoad(px);
-  for (const id of ["show", "shot"]) {
+  // A field of the page that outlives its form (the Automate tab's step) is listened to once.
+  const once = (id, events, fn) => {
     const el = $("#" + px + id);
-    if (!el) continue;
-    el.addEventListener("input", again);
-    el.addEventListener("change", again);
-  }
-  $("#" + px + "step")?.addEventListener("change", () => pgDrawOutputs(px));
+    if (!el || el.dataset.pgWired) return;
+    el.dataset.pgWired = "1";
+    for (const e of events) el.addEventListener(e, fn);
+  };
+  for (const id of ["show", "shot"]) once(id, ["input", "change"], () => pgRoad(px));
+  once("step", ["change"], () => pgDrawOutputs(px));
   pgRoad(px, true);
   return f;
 }
@@ -614,8 +616,8 @@ function pgDrawTemplates(px) {
   note.textContent = found.ok
     ? (templates.length ? (found.notes || []).join(" ")
        : (found.templates || []).length
-         ? "No template is published on the project or the facility, which every row can reach. Type the step and "
-           + "the variant of one that each row's own shot or asset has."
+         ? f.unreached || "No template is published on the project or the facility, which every row can reach. Type "
+           + "the step and the variant of one that each row's own shot or asset has."
          : `The pipeline has no template published that ${where.shot} can reach. Publish one from Nuke or Houdini, as for Batchquiri.`)
     : found.find === false
       ? "The farm isn't asking the pipeline which templates are published (publish.graph.dispatch_template.find): "

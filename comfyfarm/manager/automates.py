@@ -23,6 +23,7 @@ from .. import catalog as C
 from ..definitions import ParamError
 from ..fileio.errors import SequenceError
 from ..publish import dispatch
+from ..publish import dispatch_template as DT
 from ..publish import resolver as R
 from ..publish.publisher import PublishError
 from ..shotgrid import automate as AU
@@ -56,7 +57,20 @@ def _require(farm) -> None:
 def _publish(farm, wf) -> dict:
     """What publishing it takes, as the form offers it (Publisher.options)."""
     o = farm.publisher.options(wf.name)
-    return {k: o.get(k) for k in ("why", "steps", "step", "templates", "labels", "template", "dry_run")}
+    # `graph` and `no_template`: what the farm's own publish graph publishes of it, and to which shows, for the
+    # form's outputs and Dispatch template (static/publish.js, decision 0323).
+    return {k: o.get(k) for k in ("why", "steps", "step", "templates", "labels", "template", "dry_run", "graph",
+                                  "no_template")}
+
+
+def _asked(farm, wf, show: str, spec: dict, publish: dict | None) -> dict | None:
+    """What the form asks of a publish by the farm's own graph, checked (Publisher.asked_of_graph): None in a show
+    a Nuke template publishes to, or when nothing is published."""
+    if publish is None or publish.get("why"):
+        return None
+    return farm.publisher.asked_of_graph(wf.name, {"step": str(spec.get("publish_step") or "").strip(),
+                                                   "outputs": spec.get("outputs"),
+                                                   "dispatch_template": spec.get("dispatch_template")}, show)
 
 
 def _spends(farm, wf, show: str) -> dict | None:
@@ -195,7 +209,8 @@ def build(farm, spec: dict, user: str) -> dict:
     out = AU.build(spec, wf, show=sg["show"], graph=a.graph, user=user, statuses=None if sg["statuses"] is None
                    else [s["value"] for s in sg["statuses"]], steps=sg["steps"], seqs=sg["sequences"],
                    publish=publish, why_not=why_not, shots_total=sg["shots"],
-                   spends=_spends(farm, wf, sg["show"]) if wf is not None and not why_not else None)
+                   spends=_spends(farm, wf, sg["show"]) if wf is not None and not why_not else None,
+                   asked=_asked(farm, wf, sg["show"], spec, publish))
     first = []
     if not show:
         first.append({"field": "show", "text": "Pick a show."})
@@ -470,6 +485,10 @@ def try_on(farm, spec: dict, link: str, user: str) -> dict:
                     ok, says = False, f"{says}, but publishing would be refused: {pub['why']}"
                 else:
                     says += f", and publish it to {pub['request'].get('step')} when done"
+                    then = pub["request"].get("dispatch_template")
+                    if then:
+                        says += (f", then dispatch the {DT.GRAPHS.get(then['graph'], then['graph'])} template "
+                                 f"{then['step']}/{then['variant']}")
                 summary["publish"] = pub
             checks.append({"what": "Dry run", "ok": ok, "says": says})
         except (ParamError, SequenceError, FarmError, PublishError, PolicyRefused, R.PublishError) as e:

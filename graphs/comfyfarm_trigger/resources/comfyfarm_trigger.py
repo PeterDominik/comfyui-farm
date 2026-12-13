@@ -15,8 +15,13 @@ so the Daiquiri entity's `sg_options` carries what the graph needs besides the V
     --publishParams "{'step': 'comp', 'template': 'default', 'description': '..', 'dry_run': True}"
                                   changes to that publish, the keys of the farm's `publish` object: show, shot,
                                   step, template, description, dry_run. `dry_run` makes it a dispatchGraph
-                                  --dry-run (checked, nothing sent). Without --publish nothing is published
-                                                                                              (optional)
+                                  --dry-run (checked, nothing sent). Without --publish nothing is published.
+                                  In a show the farm's own publish graph publishes to (decision 0323) also
+                                  `outputs`, a dict of what is asked of each output ({'camera': False,
+                                  'frames': {'tokens': {'name': 'mask'}}}), and `dispatch_template`, a dict
+                                  naming the published template dispatched after the publish ({'graph': 'nuke',
+                                  'step': 'comp', 'variant': 'main'}): passed on as they are, the farm checks
+                                  them                                                        (optional)
     --params "{'prompt': '..'}"   more workflow params, a Python or JSON dict, merged over the
                                   default {'input': <the Version's link>}                      (optional)
     --inputParam <name>           the param the Version feeds when params don't name it, `input` when left out;
@@ -74,6 +79,7 @@ SHARE = os.environ.get("COMFYFARM_SHARE", "/rdo/bank/comfy_farm")   # holds mana
 PLACEHOLDER = "REQUIRED"                                           # the graph's default for what must be given
 TIMEOUT = 30                                                       # seconds, per request
 PUBLISH_KEYS = ("show", "shot", "step", "template", "description", "dry_run")   # the farm's `publish` object
+GRAPH_KEYS = ("outputs", "dispatch_template")      # and, of a publish by the farm's own graph, these two dicts
 DESCRIPTION_LIMIT = 500                                            # the farm refuses a longer publish description
 MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 NO_INPUT = "none"                                                  # --inputParam: params give every input
@@ -206,12 +212,16 @@ def _short(note):
 
 def _publish_request(data):
     """The farm's `publish` object (publish when the job is done), or None. --publish asks for it, with Daiquiri's
-    own description for the daily; publishParams changes it (its description wins)."""
+    own description for the daily; publishParams changes it (its description wins). Of a publish by the farm's own
+    graph it may hold `outputs` and `dispatch_template`, each a dict the farm reads and checks as it is."""
     changes = _dict(data.get("publishParams"), "publishParams")
-    unknown = sorted(set(changes) - set(PUBLISH_KEYS))
+    unknown = sorted(set(changes) - set(PUBLISH_KEYS) - set(GRAPH_KEYS))
     if unknown:
-        raise ValueError("publishParams has %s: the farm's publish takes %s." % (", ".join(unknown),
-                                                                                 ", ".join(PUBLISH_KEYS)))
+        raise ValueError("publishParams has %s: the farm's publish takes %s." % (
+            ", ".join(unknown), ", ".join(PUBLISH_KEYS + GRAPH_KEYS)))
+    for key in GRAPH_KEYS:
+        if key in changes and not isinstance(changes[key], dict):
+            raise ValueError("publishParams' %s must be a dict, got %r." % (key, changes[key]))
     if not data.get("publish"):
         if changes:
             _say("WARNING: publishParams without --publish: nothing will be published.")

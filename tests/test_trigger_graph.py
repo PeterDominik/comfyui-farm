@@ -218,6 +218,38 @@ class Execute(unittest.TestCase):
         self.assertIn("stpe", str(caught.exception))
         self.assertEqual(self.calls, [])
 
+    def test_a_publish_by_the_farms_own_graph_keeps_its_outputs_and_its_template(self):
+        """Decision 0323: publishParams holds two dicts besides, and the farm's `publish` gets them as they are."""
+        said = {"step": "roto", "outputs": {"frames": {"tokens": {"name": "mask"}}, "depth": False},
+                "dispatch_template": {"graph": "houdini", "step": "cfx", "variant": "clothSim", "chunk_size": 5,
+                                      "options": {"hdri": "studio, soft", "sss": "1.0"}, "disable_daily": True}}
+        self.run_graph(workflow="w", publish=True, description="note", publishParams=dict(said))   # dispatchGraph's
+        self.assertEqual(self.calls[-1][1]["publish"], dict(said, description="note"))
+        self.run_graph(workflow="w", publish=True, publishParams=repr(said))                      # or its text
+        self.assertEqual(self.calls[-1][1]["publish"], said)
+        sent = len(self.calls)
+        for bad in ({"outputs": "frames"}, {"outputs": ["frames"]}, {"outputs": "{'frames': False}"},
+                    {"dispatch_template": 3}, {"dispatch_template": None}):
+            with self.assertRaises(ValueError) as caught:
+                self.run_graph(workflow="w", publish=True, publishParams=bad)
+            self.assertIn("publishParams' %s must be a dict" % list(bad)[0], str(caught.exception))
+        self.assertEqual(len(self.calls), sent)                             # the farm was asked nothing
+
+    def test_what_the_farm_writes_for_it_is_what_the_graph_reads(self):
+        """The Automate's options (comfyfarm.shotgrid.automate.graph_options), split as a shell splits them."""
+        from comfyfarm.shotgrid import automate as A
+        self.assertEqual(G.GRAPH_KEYS, A.GRAPH_KEYS)
+        said = {"outputs": {"frames": {"tokens": {"name": "mask", "variant": "v2"}}},
+                "dispatch_template": {"graph": "nuke", "step": "comp", "variant": "Main", "frame_range": "1001-1010",
+                                      "description": "Slap comp (auto), 50%", "latest_workfile": True}}
+        _, words = A.graph_options("w", {"prompt": "people"}, publish=True, publish_params=said)
+        given = dict(A.dispatch_pairs(words))                               # {option: its value, "" for a flag}
+        self.assertEqual(sorted(given), ["params", "publish", "publishParams", "workflow"])
+        self.run_graph(workflow=given["workflow"], params=given["params"], publish=True,
+                       publishParams=given["publishParams"])
+        self.assertEqual(self.calls[-1][1]["publish"], said)
+        self.assertEqual(self.calls[-1][1]["params"], {"input": "shotgrid: version 4898930", "prompt": "people"})
+
     def test_a_long_note_is_cut_to_the_farms_limit(self):
         note = "Daily [made here](https://sg.example/detail/Version/1) " + "x" * 600
         self.run_graph(workflow="w", publish=True, description=note)
