@@ -302,9 +302,9 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   the job may race the graph instead of being held, decision 0306, `convert.prep.hold: false`; an Alembic input
   from Nuke or the dashboard is made one USD by the graph's first lane, decision 0307, `convert.prep.alembic`, and so
   is an `.abc` typed as a path, made again when it changes, decision 0309;
-  movies are not sent to it yet); B4 a post graph and a
-  publish graph of the farm's, in the shape of the pipeline
-  team's `ingest_unreal`. Later: cancelling a job stops its Tractor job too.
+  movies are not sent to it yet); B4 a publish graph of the farm's for every output, in the shape of the pipeline
+  team's `ingest_unreal` (the design and its steps are below; there is no post graph: a workflow writes a format
+  that publishes as it is). Later: cancelling a job stops its Tractor job too.
 - A5 is three pull requests: the farm reads a path's frame named first, middle or last (decision 0296); every
   input on the panel is A path or A placeholder, in Nuke and Houdini (decision 0297); Houdini's node gets a menu
   per token and a path's Frame, and the panel's Create node fills its rows (decision 0298). After Peter's test (11
