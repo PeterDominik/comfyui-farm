@@ -198,3 +198,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0318](0318-the-farm-asks-the-pipeline-which-templates-an-entity-has.md) | The farm asks the pipeline which templates an entity has | accepted |
 | [0319](0319-a-jobs-pictures-are-published-as-render-with-step-ai.md) | A job's pictures are published as render with step ai | accepted |
 | [0320](0320-the-farms-own-presentation-is-removed-only-published-templates-follow-a-publish.md) | The farm's own presentation is removed: only published templates follow a publish | accepted |
+| [0321](0321-the-dashboards-forms-list-each-output-of-a-publish-and-offer-dispatch-template.md) | The dashboard's forms list each output of a publish and offer Dispatch template | accepted |

@@ -719,7 +719,8 @@ class ThePublishing(Tmp):
     def test_the_forms_offer_it(self):
         wf = self.farm.registry.get("ltx_alpha_griptape")
         self.assertIsNone(self.pub.not_published(wf))
-        self.assertEqual(self.pub.publish_info(wf), {"step": "ai", "graph": "update_and_render_nuke"})
+        self.assertEqual(self.pub.publish_info(wf),
+                         {"step": "ai", "graph": "update_and_render_nuke", "dispatch": False})
         o = self.pub.options("ltx_alpha_griptape")
         self.assertEqual((o["why"], o["templates"], o["template"], o["step"]), (None, ["_global/default"],
                                                                              "_global/default", "ai"))

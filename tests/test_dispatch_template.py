@@ -404,6 +404,28 @@ class TheDispatch(DispatchBase):
         self.assertIn("may have reached Tractor", second["dispatch_template"]["error"])
         self.assertEqual([r["state"] for r in (first, second, third)], ["published"] * 3)
 
+    def test_the_forms_are_told_which_workflows_a_template_may_follow(self):
+        # The Queue shows a published job's Dispatch template… button by it, the forms their second tick.
+        wf = self.farm.registry.get("ltx25_alpha_gen")
+        self.assertIs(self.pub.publish_info(wf)["dispatch"], True)
+        self.dc.graphs = {"nuke": "", "houdini": ""}                        # no graph named: nothing to dispatch
+        self.assertIs(self.pub.publish_info(wf)["dispatch"], False)
+        self.dc.graphs = {"houdini": "update_and_render_houdini"}
+        self.assertIs(self.pub.publish_info(wf)["dispatch"], True)
+        self.cfg.publish.graph.workflows = ["another_workflow"]             # a Nuke template publishes this one
+        self.assertIs(self.pub.publish_info(wf)["dispatch"], False)
+        self.cfg.publish.graph.workflows = []
+        self.dc.enabled = False
+        self.assertIs(self.pub.publish_info(wf)["dispatch"], False)
+
+    def test_a_job_list_says_what_a_publish_went_to(self):
+        # Dispatch template… on a published job looks the templates up for that shot, asset or sequence.
+        rec = self.publish()
+        self.assertEqual(PB.summary(self.store.publish(rec["id"]))["kind"], "shot")    # as the farm found it
+        self.assertEqual(PB.summary({"id": "p", "kind": "asset", "work": {"context": {"kind": "shot"}}})["kind"],
+                         "asset")                                                     # as the form said it
+        self.assertIsNone(PB.summary({"id": "p"})["kind"])                            # a Nuke template's publish
+
     def test_the_raw_daily_is_not_touched(self):
         """Each is its own record: a dispatch asked beside a daily leaves the daily as it was."""
         done = self.published(self.publish(dispatch_template=COMP, daily=True))

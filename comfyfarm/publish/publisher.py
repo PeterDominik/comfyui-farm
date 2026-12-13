@@ -121,7 +121,9 @@ def summary(rec: dict | None) -> dict | None:
     # `dispatch_template`: the same of the published template dispatched after it, with which one (decision 0317).
     daily, sent = rec.get("daily") or None, rec.get("dispatch_template") or None
     said = ("state", "tractor_id", "title", "error", "user")
-    return dict({k: rec.get(k) for k in keys}, asked=WK.summary(rec.get("work")),
+    # `kind`: what the publish went to, a shot, an asset or a sequence, as the form said it or the farm found it.
+    kind = rec.get("kind") or ((rec.get("work") or {}).get("context") or {}).get("kind")
+    return dict({k: rec.get(k) for k in keys}, kind=kind, asked=WK.summary(rec.get("work")),
                 daily={k: daily.get(k) for k in said} if daily else None,
                 dispatch_template=dict({k: sent.get(k) for k in said},
                                        **{k: (sent.get("asked") or {}).get(k) for k in ("graph", "step", "variant")})
@@ -260,14 +262,17 @@ class Publisher:
                 f"(publish.graph in the manager's config.yaml).")
 
     def publish_info(self, wf) -> dict | None:
-        """{step, graph} for a workflow whose jobs can be published (the forms' Publish
-        options), else None."""
+        """{step, graph, dispatch} for a workflow whose jobs can be published (the forms' Publish
+        options), else None. `dispatch`: Dispatch template is offered after a publish of it by the farm's own
+        graph (decision 0317), so a finished job that is published shows its button."""
         if not self.cfg.enabled or self.not_published(wf):
             return None
         if self.graph_only(wf) and not self.graph_takes(wf):
             return None
         pub = wf.publish or {}
-        return {"step": pub.get("step") or self.cfg.default_step, "graph": pub.get("graph") or "update_and_render_nuke"}
+        dc = self.cfg.graph.dispatch_template
+        return {"step": pub.get("step") or self.cfg.default_step, "graph": pub.get("graph") or "update_and_render_nuke",
+                "dispatch": bool(self.graph_takes(wf) and dc.enabled and any(dc.graphs.get(g) for g in DT.GRAPHS))}
 
     def options(self, workflow: str) -> dict:
         """What the forms offer for a workflow: whether it publishes, its templates (its

@@ -426,6 +426,12 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """Every input on the Submit form, A path or A placeholder (static/inputs.js)."""
         return FileResponse(HERE / "static" / "inputs.js", media_type="text/javascript", headers=FRESH)
 
+    @app.get("/publish.js", include_in_schema=False)
+    def publish_js():
+        """What follows a job on the Submit form and in the Queue: Publish when done by the farm's own publish
+        graph, each output with its tick and its name, and Dispatch template (static/publish.js)."""
+        return FileResponse(HERE / "static" / "publish.js", media_type="text/javascript", headers=FRESH)
+
     @app.get("/catalog.js", include_in_schema=False)
     def catalog_js():
         """The Submit tab's pickers, Provider > Task > Workflow (static/catalog.js)."""
