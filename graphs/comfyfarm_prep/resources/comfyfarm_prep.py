@@ -205,7 +205,8 @@ def flatten(items):
             return {"ok": False, "why": "The farm asked for an Alembic made one USD without its file or show: %r"
                                         % (item,)}
         try:
-            made = resolver.flatten((source, None, None), show, label)[0]
+            # stamped: an Alembic typed as a path, made again when it changes (decision 0309)
+            made = resolver.flatten((source, None, None), show, label, stamped=bool(item.get("stamped")))[0]
         except resolver.PublishError as error:
             return {"ok": False, "why": "%s" % (error,)}
         if made != _text(item.get("to")):

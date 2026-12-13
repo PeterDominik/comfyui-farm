@@ -27,7 +27,8 @@ REPO = Path(__file__).resolve().parent.parent
 HERE = REPO / "graphs" / "comfyfarm_prep"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_prep_graph import FRAMES, LABEL, PLATE, STUDIO, USDC, AlembicBase, Base  # noqa: E402
+from test_prep_graph import (FRAMES, LABEL, PLATE, STUDIO, TYPED, TYPED_USDC, USDC, AlembicBase, Base,  # noqa: E402
+                             TypedBase)
 from test_textures import FAKE_OIIOTOOL  # noqa: E402
 
 from comfyfarm.fileio import cache as K  # noqa: E402
@@ -380,9 +381,8 @@ class Lanes(LaneBase):
 
 
 
-class AlembicLanes(LaneBase, AlembicBase):
-    """A job whose input is a USD over an Alembic (decision 0307): the graph's first lane makes it one USD with the
-    resolver's flatten, from the graph's own copy of the resolver; usdcat is a stand-in that writes the file."""
+class Usdcat:
+    """The graph's own copy of the resolver, whose usdcat is a stand-in that writes the file."""
 
     def setUp(self):
         super().setUp()
@@ -400,6 +400,11 @@ class AlembicLanes(LaneBase, AlembicBase):
         words = shlex.split(argv[-1])
         Path(words[words.index("-o") + 1]).write_bytes(b"PXR-USDC flattened")
         return 0, ""
+
+
+class AlembicLanes(Usdcat, LaneBase, AlembicBase):
+    """A job whose input is a USD over an Alembic (decision 0307): the graph's first lane makes it one USD with the
+    resolver's flatten, from the graph's own copy of the resolver."""
 
     def test_the_first_lane_makes_the_usd_and_the_job_joins_the_queue(self):
         job = self.submit()
@@ -454,6 +459,53 @@ class AlembicLanes(LaneBase, AlembicBase):
                       "graphs/comfyfarm_prep folder there again.", str(e.exception))
         self.assertEqual(self.farm.store.get(job["id"])["status"], "failed")
 
+
+
+class TypedLanes(Usdcat, LaneBase, TypedBase):
+    """An Alembic typed as a path (decision 0309): the first lane makes its USD stamped with the Alembic's time, and
+    makes it again once the Alembic is written again."""
+
+    def test_the_first_lane_makes_it_with_the_alembics_time(self):
+        job = self.submit()
+        self.round()
+        result, log = self.lane(job, 0)
+        self.assertEqual(Path(self.made_at).read_bytes(), b"PXR-USDC flattened")
+        self.assertAlmostEqual(os.path.getmtime(self.made_at), os.path.getmtime(self.abc), delta=0.001)
+        [command] = self.usdcats
+        self.assertIn("set_context.sh xyz && ", command)
+        self.assertIn(f"usdcat --flatten {shlex.quote(self.abc)} -o ", command)
+        self.assertIn("Geometry: one USD in ", log)
+        for i in range(1, 8):
+            self.lane(job, i)
+        job = self.farm.store.get(job["id"])
+        self.assertEqual((job["status"], job["waits_for"], job["params"]["geometry"]), ("queued", None, TYPED_USDC))
+        self.assertIsNone(self.submit()["waits_for"])                       # the next job reads it as it is
+
+    def test_written_again_it_is_made_again(self):
+        job = self.submit()
+        self.round()
+        for i in range(8):
+            self.lane(job, i)
+        later = os.path.getmtime(self.abc) + 60
+        Path(self.abc).write_bytes(b"Ogawa, exported again")
+        os.utime(self.abc, (later, later))
+        job = self.submit()
+        self.assertEqual(job["waits_for"], "prep")
+        self.round()
+        for i in range(8):
+            self.lane(job, i)
+        self.assertEqual(len(self.usdcats), 2)
+        self.assertAlmostEqual(os.path.getmtime(self.made_at), later, delta=0.001)
+        self.assertEqual(self.farm.store.get(job["id"])["waits_for"], None)
+
+    def test_made_by_hand_isnt_taken_for_it(self):
+        job = self.submit()
+        self.round()
+        self.make_usd(stamped=False)
+        os.utime(self.made_at, (1.0, 1.0))
+        result, log = self.lane(job, 0)
+        self.assertEqual(len(self.usdcats), 1)
+        self.assertNotIn("made into one USD before", log)
 
 
 if __name__ == "__main__":
