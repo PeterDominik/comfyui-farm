@@ -230,8 +230,13 @@ def dispatch_node(farm, spec: dict) -> dict:
     dispatch_graph_rdo that runs the farm's Houdini graph after the renders (comfyfarm_houdini,
     decisions 0092 and 0198; comfyfarm_trigger stays Daiquiri's). The same
     rules and writer as an Automate's (shotgrid.automate), without the Automate's own fields:
-    {graph, workflow, options, words, pairs, params, publish_params, problems, ok}. The node
-    adds the input itself, as it is when it is submitted."""
+    {graph, workflow, options, words, pairs, params, publish_params, publish_road, publish_options, problems,
+    ok}. The node adds the input itself, as it is when it is submitted.
+
+    Where the farm's own publish graph publishes the node's destination (decision 0328), `publish_params` may
+    hold `outputs` and `dispatch_template`, checked as a job's (Publisher.asked_of_graph) and written into the
+    options as an Automate's are (decision 0323); the workflow's Nuke template isn't. `publish_road` says which
+    road it is, graph or template, and `publish_options` what the node's form needs of the graph."""
     _require(farm)
     show = str(spec.get("show") or "").strip()[:64] or None
     wf = farm.registry.workflows.get(str(spec.get("workflow") or ""))
@@ -248,7 +253,8 @@ def dispatch_node(farm, spec: dict) -> dict:
         problems.append({"field": "workflow", "text": f"{spec.get('workflow') or 'That workflow'} can't run from "
                                                       f"the farm's graph: {why_not or 'there is no such workflow'}."})
         return {"graph": farm.cfg.shotgrid.automate.houdini_graph, "workflow": None, "options": "", "words": [],
-                "pairs": [], "params": {}, "publish_params": None, "problems": problems, "ok": False}
+                "pairs": [], "params": {}, "publish_params": None, "publish_road": None, "publish_options": None,
+                "problems": problems, "ok": False}
     main = AU.input_param(wf)
     raw_params = spec.get("params") or {}
     given = {k: v for k, v in raw_params.items() if k not in wf.ports and k != main}
@@ -268,21 +274,47 @@ def dispatch_node(farm, spec: dict) -> dict:
             params[name] = value
     publishes = bool(spec.get("publish"))
     pp: dict = {}
+    road = None
+    o = _publish(farm, wf)
+    # What the node's form needs of the farm's own publish graph, as it is now: the node keeps it.
+    offered = None if o.get("why") else {k: o.get(k) for k in ("graph", "no_template", "dry_run")}
     if publishes:
-        o = _publish(farm, wf)
         if o.get("why"):
             problems.append({"field": "publish", "text": f"{wf.label or wf.name} can't be published from the farm: "
                                                          f"{o['why']}"})
         raw = spec.get("publish_params") or {}
-        for key in sorted(set(raw) - set(AU.PUBLISH_KEYS)):
+        for key in sorted(set(raw) - set(AU.PUBLISH_KEYS) - set(AU.GRAPH_KEYS)):
             problems.append({"field": f"publish.{key}", "text": f"The farm's publish takes {', '.join(AU.PUBLISH_KEYS)}"
                                                                 f", not {key}."})
+        asked = None if o.get("why") else _node_asked(farm, wf, raw, spec.get("context"), show)
+        road = None if o.get("why") else "graph" if asked is not None else "template"
+        after: dict = {}                      # the two dicts, written after the publish's own keys
+        if asked is not None:
+            # The farm's own graph publishes there (decision 0328): each output as it is, and a published template
+            # after it when one is asked, both checked as a job's submit would check them.
+            problems += [{"field": f"publish.{x['field']}", "text": x["text"]} for x in asked.get("problems") or []]
+            for key in AU.GRAPH_KEYS:
+                value = asked.get(key)
+                why = AU.unsafe_within(value, AU.GRAPH_SAYS[key]) if value else None
+                if why:
+                    problems.append({"field": f"publish.{key}", "text": why})
+                elif value:
+                    after[key] = value
+        else:
+            for key in AU.GRAPH_KEYS:
+                if raw.get(key):
+                    are, them = ("Its outputs are", "them") if key == "outputs" else ("Dispatch template is", "it")
+                    problems.append({"field": f"publish.{key}", "text":
+                                     f"{are} for a publish by the farm's own publish graph, which doesn't publish "
+                                     f"to this node's show: a Nuke template does. Leave {them} out."})
         for key in AU.PUBLISH_KEYS:
             value = raw.get(key)
             if key == "dry_run":
                 if value:
                     pp[key] = True
                 continue
+            if key == "template" and asked is not None:
+                continue                      # no Nuke template on the graph's road: what the node has isn't sent
             value = str(value or "").strip()
             if not value:
                 continue
@@ -310,6 +342,7 @@ def dispatch_node(farm, spec: dict) -> dict:
                                                                          "characters, the farm's limit."})
             elif (key, value) not in (("step", o.get("step")), ("template", o.get("template"))):
                 pp[key] = value               # the workflow's own step and template go without saying
+        pp.update(after)
     if publishes and not problems:
         problems += _destination_problems(farm, wf, pp, spec.get("context"))
     options, words, pairs = "", [], []
@@ -324,7 +357,20 @@ def dispatch_node(farm, spec: dict) -> dict:
     return {"graph": farm.cfg.shotgrid.automate.houdini_graph, "input_param": main,
             "workflow": {"name": wf.name, "label": wf.label or wf.name},
             "options": options, "words": words, "pairs": pairs, "params": params,
-            "publish_params": pp if publishes else None, "problems": problems, "ok": not problems}
+            "publish_params": pp if publishes else None, "publish_road": road, "publish_options": offered,
+            "problems": problems, "ok": not problems}
+
+
+def _node_asked(farm, wf, raw: dict, context, show: str | None) -> dict | None:
+    """What the node asks of a publish by the farm's own graph, checked without its entity
+    (Publisher.asked_of_graph): None where a Nuke template publishes. The show is the one the graph's job will
+    publish to: Publish to's when it names something, else the node's Context's, else the session's."""
+    where = destination({k: raw.get(k) for k in ("show", "shot", "kind") if raw.get(k)}, context) or {}
+    ctx = context if isinstance(context, dict) else {}
+    to = str(where.get("show") or ctx.get("show") or show or "").strip()
+    return farm.publisher.asked_of_graph(wf.name, {"step": str(raw.get("step") or "").strip(),
+                                                   "outputs": raw.get("outputs"),
+                                                   "dispatch_template": raw.get("dispatch_template")}, to)
 
 
 def _other_inputs(wf, given: dict, problems: list) -> dict:

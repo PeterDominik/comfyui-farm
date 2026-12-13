@@ -206,6 +206,18 @@ class Execute(unittest.TestCase):
                        publishParams="{'show': 'zoo', 'kind': 'asset', 'step': 'comp'}")
         self.assertEqual(self.calls[-1][1]["publish"], {"show": "bri3", "shot": "301011_0070", "step": "comp"})
 
+    def test_a_publish_by_the_farms_graph_carries_its_outputs_and_template(self):
+        """Decision 0328: the two dicts go to the farm as they are, which reads and checks them."""
+        asks = {"outputs": {"mesh": False, "frames": {"tokens": {"name": "mask"}}},
+                "dispatch_template": {"graph": "nuke", "step": "comp", "variant": "Main", "options": {"hdri": "soft"}}}
+        self.run_graph(workflow="w", input="/r/x.exr", publish=True, project="bri3", entity="301011_0070",
+                       publishParams=repr(dict(asks, step="ai")))
+        self.assertEqual(self.calls[-1][1]["publish"], dict(asks, show="bri3", shot="301011_0070", step="ai"))
+        for bad in ({"outputs": "frames"}, {"dispatch_template": ["nuke", "comp"]}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError) as e:
+                self.run_graph(workflow="w", input="/r/x.exr", publish=True, publishParams=bad)
+            self.assertIn("must be a dict", str(e.exception))
+
     def test_dry_run_only_plans(self):
         result, log = self.run_graph(workflow="w", input="/r/x.exr", dryRun=True, publish=True)
         self.assertEqual([c[0] for c in self.calls], ["/api/v1/plan"])

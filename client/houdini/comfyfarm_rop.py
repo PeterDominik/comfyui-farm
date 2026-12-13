@@ -38,6 +38,12 @@ off the nodes above it any more: not the slapcomp's Previous Renders (the Auto i
 names what the artist last looked at), not a render node's image path (The render ROP's frames
 did, and Rodeo's USD render nodes carry none). A wire only says which jobs run first.
 
+Where the farm's own publish graph publishes the node's destination (decision 0328), Publish when done
+has no Nuke template: the outputs in a line, Dispatch template as a tick of its own, and "Outputs and
+template…", which opens the panel's own fields for both (comfyfarm_panel.publish_more_dialog), as
+Nuke's AI Farm node does (decision 0327). What they ask is kept in the node's user data and goes into
+the rows the farm writes; the rules are comfyfarm_publish's, the panel's own.
+
 The ROP network's right-click menu (the Tab menu) has AI Farm > Provider > Task > Workflow, as
 Nuke's node graph has it (decision 0232): shelf tools the client writes from the farm's menus
 into the artist's Houdini preferences. A ROP's own right-click menu has one entry (OPmenu.xml
@@ -64,6 +70,7 @@ from functools import partial
 import comfyfarm_client as farm
 import comfyfarm_houdini as H
 import comfyfarm_inputs as CI
+import comfyfarm_publish as CP    # a publish by the farm's own graph: its outputs, Dispatch template (decision 0328)
 from comfyfarm_panel import PanelModel
 
 GRAPH_TYPE = "rdo::dispatch_graph_rdo"
@@ -116,6 +123,13 @@ PUB_PARMS = {"show": "cf_pub_show", "shot": "cf_pub_shot", "kind": "cf_pub_kind"
 # Publish to, when it isn't the node's Context: the Type menu, as Rodeo's own nodes order it (decision 0246).
 PUB_KINDS = (("asset", "Asset"), ("sequence", "Sequence"), ("shot", "Shot"))
 HERE_PARM = "cf_pub_here"         # Publish to the node's Context: the one context, the Context folder's
+# A publish by the farm's own graph (decision 0328). Two hidden toggles the node sets, which the rows' conditions
+# read: the destination's show is one the graph publishes to, and the farm dispatches templates.
+GRAPH_PARM, OFFERED_PARM = "cf_pub_graph", "cf_dsp_offered"
+ROAD_CALL = "import comfyfarm_rop; comfyfarm_rop.pub_road(kwargs['node'])"
+MORE_CALL = "import comfyfarm_rop; comfyfarm_rop.publish_more(kwargs['node'])"
+NO_TEMPLATE = "none picked: press Outputs and template…"
+_host = None                      # what asks the farm for the node's dialog (the panel's Host), once made
 ENTITY_KEEP = 60                  # seconds a show's ShotGrid entities are kept for the Name menu
 _entities: dict = {}
 # tractorSubmit runs this user data's Python on each node before it submits (its locals: node, errors), and
@@ -1193,7 +1207,14 @@ def form_values(node, state: dict | None = None) -> tuple[dict, bool, dict]:
         if value:
             pub[key] = value
     here = node.parm(HERE_PARM)
-    return params, True, publish_params(pub, here=here is not None and bool(here.eval()))
+    out = publish_params(pub, here=here is not None and bool(here.eval()))
+    if by_graph(node, state):
+        # The farm's own graph publishes there (decision 0328): no Nuke template, and what the node holds of the
+        # outputs and of the template dispatched after. What can't be sent, the submit's check says.
+        out.pop("template", None)
+        asks = graph_asks(node, state)
+        out.update({k: asks[k] for k in CP_KEYS if asks.get(k)})
+    return params, True, out
 
 
 def publish_params(values: dict, here: bool = False) -> dict:
@@ -1205,6 +1226,186 @@ def publish_params(values: dict, here: bool = False) -> dict:
         for key in ("show", "shot", "kind"):
             out.pop(key, None)
     return out
+
+
+# ---- a publish by the farm's own graph (decision 0328)
+CP_KEYS = ("outputs", "dispatch_template")      # what the node adds to the farm's publish keys on that road
+
+
+def graph_options(state: dict) -> dict:
+    """What the farm said of its own publish graph for the node's workflow, as it last answered."""
+    kept = state.get("publish_options")
+    return kept if isinstance(kept, dict) else {}
+
+
+def _named(node) -> str:
+    """Publish to's name, when the node publishes elsewhere than its Context."""
+    here = node.parm(HERE_PARM)
+    return "" if here is not None and here.eval() else _eval(node, "cf_pub_shot")
+
+
+def pub_show(node) -> str:
+    """The show the node publishes to: Publish to's when it names something, else its Context's, else the
+    session's. A show goes only with a name (publish_params)."""
+    if _named(node) and _eval(node, "cf_pub_show"):
+        return _eval(node, "cf_pub_show")
+    return ((node_destination(node) or {}).get("show") or _eval(node, "cf_pub_show")
+            or PanelModel.rdo_context().get("show") or "")
+
+
+def by_graph(node, state: dict | None = None) -> bool:
+    """Whether the farm's own graph publishes this node's jobs: by the show it publishes to, as every form."""
+    if node.parm(GRAPH_PARM) is None:
+        return False                    # a node made before the road, a workflow the graph has nothing for
+    return CP.by_graph(graph_options(_state(node) if state is None else state), pub_show(node))
+
+
+def node_entity(node) -> dict:
+    """The shot, asset or sequence the node publishes to, as the templates' lookup takes it: {show, shot, kind}.
+    Publish to's, else the node's Context."""
+    name = _named(node)
+    if name:
+        return CP.where({"show": pub_show(node), "shot": name, "kind": _eval(node, "cf_pub_kind") or "shot"})
+    try:
+        pipe = pipeline()
+        where = pipe.words(pipe.context(node))
+    except Exception:  # noqa: BLE001  no pipeline here: the dialog's Step and Variant are typed
+        where = {}
+    kind = next((k for k in ("shot", "asset", "sequence") if where.get(k)), "")
+    return CP.where({"show": where.get("project") or pub_show(node), "shot": where.get(kind) if kind else "",
+                     "kind": kind})
+
+
+def output_rows(state: dict) -> list[dict]:
+    """The outputs as the node has them: the workflow's, with what was left out or named."""
+    return CP.outputs_set(CP.outputs(graph_options(state)), state.get("outputs"))
+
+
+def dispatch_on(node, state: dict) -> bool:
+    """Dispatch template is ticked, where the farm dispatches templates."""
+    parm = node.parm("cf_dsp")
+    offered = (graph_options(state).get("graph") or {}).get("dispatch_template")
+    return bool(offered and parm is not None and parm.eval())
+
+
+def graph_asks(node, state: dict | None = None) -> dict:
+    """What the node adds to a publish's request on the graph's road: {outputs?, dispatch_template?}, or {"why"}
+    for the artist to read. A tick without a template picked is refused: nothing would follow the publish."""
+    state = _state(node) if state is None else state
+    dispatch = None
+    if dispatch_on(node, state):
+        ask = state.get("dispatch")
+        dispatch = {"ask": ask} if ask else {"why": "Dispatch template is ticked and no template is picked: pick "
+                                                    "one with Outputs and template…, or untick it."}
+    return CP.form_ask(output_rows(state), dispatch)
+
+
+def outputs_line(node, state: dict) -> str:
+    """The outputs in a line, for the node: how many are published and under which names, or what is wrong."""
+    rows = output_rows(state)
+    step = _eval(node, "cf_pub_step")
+    names = ", ".join(f"{r['type']} {CP.name(r['tokens'], step, r['own'])}" for r in rows if r["on"] and not r["why"])
+    return CP.outputs_problem(rows) or f"{CP.outputs_said(rows)} {names}".strip()
+
+
+def template_line(node, state: dict) -> str:
+    """The template picked for Dispatch template, in a line; what to do when it is ticked with none."""
+    ask, on = state.get("dispatch"), dispatch_on(node, state)
+    if not ask:
+        return NO_TEMPLATE if on else ""
+    return CP.dispatch_said(ask) + ("" if on else " (not ticked: not dispatched)")
+
+
+def _set(node, name: str, value) -> None:
+    parm = node.parm(name)
+    if parm is None:
+        return
+    try:
+        parm.set(value)
+    except Exception:  # noqa: BLE001  a row the node can't write is a line not said, never a failed callback
+        pass
+
+
+def pub_road(node) -> None:
+    """The road the node's destination takes, said above the publish fields, and that road's rows: where the
+    farm's own graph publishes, no Nuke template, the outputs in a line and Dispatch template with the template
+    picked for it. Called when the node is made, when the farm answers, and by the fields that decide it."""
+    if node.parm(GRAPH_PARM) is None:
+        return
+    state = _state(node)
+    options, show = graph_options(state), pub_show(node)
+    graph = CP.by_graph(options, show)
+    _set(node, GRAPH_PARM, int(graph))
+    _set(node, OFFERED_PARM, int(bool((options.get("graph") or {}).get("dispatch_template"))))
+    _set(node, "cf_pub_road", "\n".join(textwrap.wrap(CP.road_note(options, graph, show), WRAP)))
+    _set(node, "cf_pub_outs_said", outputs_line(node, state) if graph else "")
+    _set(node, "cf_dsp_said", template_line(node, state) if graph else "")
+
+
+def _ui():
+    """The panel's Qt half, for the node's dialog, or None where there is no Qt or no window (hython)."""
+    try:
+        if not H._hou().isUIAvailable():
+            return None
+    except Exception:  # noqa: BLE001  a Houdini that doesn't say: Qt decides
+        pass
+    import comfyfarm_panel as ui
+    return ui if getattr(ui, "QtWidgets", None) is not None and hasattr(ui, "publish_more_dialog") else None
+
+
+def _ui_host(ui):
+    """What asks the farm for the dialog's fields: one for the session."""
+    global _host
+    if _host is None:
+        _host = ui.Host(PanelModel(client=farm))
+    return _host
+
+
+def set_publish_more(node, outputs: dict | None, on: bool | None, dispatch: dict | None) -> None:
+    """Outputs and template…'s answer onto the node: what the request says of the outputs, the tick, and the
+    template picked. A template stays picked while its tick is off, so ticking it again brings it back.
+    `on` None: the tick couldn't be set there (no Publish when done), so the node's stays as it is."""
+    state = _state(node)
+    state.pop("outputs", None)
+    if outputs:
+        state["outputs"] = outputs
+    if dispatch:
+        state["dispatch"] = dispatch
+    _save(node, state)
+    if on is not None:
+        _set(node, "cf_dsp", int(bool(on and dispatch)))
+    pub_road(node)
+
+
+def publish_more(node):
+    """Outputs and template…: the panel's own fields for a publish by the farm's graph (decision 0326), for the
+    shot or asset the node publishes to; OK keeps what they ask on the node. Returns the dialog, or None."""
+    hou = H._hou()
+    state = _state(node)
+    if not by_graph(node, state):
+        hou.ui.displayMessage(CP.road_note(graph_options(state), False, pub_show(node))
+                              or "The farm's own publish graph doesn't publish this workflow.", title="AI Farm")
+        return None
+    ui = _ui()
+    if ui is None:
+        hou.ui.displayMessage("Outputs and template… needs Houdini's window, which this session doesn't have.",
+                              title="AI Farm")
+        return None
+    path = node.path()
+
+    def done(got):
+        n = hou.node(path)
+        if n is not None:
+            set_publish_more(n, got.get("outputs"), got.get("dispatch_on"), got.get("dispatch_template"))
+    try:
+        window = hou.qt.mainWindow()
+    except Exception:  # noqa: BLE001  the dialog is then a window of its own
+        window = None
+    ticked = node.parm("cf_dsp")
+    return ui.publish_more_dialog(
+        _ui_host(ui), dict(graph_options(state), workflow=state.get("workflow")), node_entity(node),
+        _eval(node, "cf_pub_step"), asked=state.get("outputs"), want=state.get("dispatch"),
+        on=bool(ticked is not None and ticked.eval()), publishing=_on(node, "cf_publish"), parent=window, done=done)
 
 
 def write_rows(node, pairs: list) -> None:
@@ -1230,24 +1431,33 @@ def refresh(node, said: set | frozenset = frozenset()) -> list[str]:
     refuses in it, in sentences. With the farm away, rows that still match the form stand.
     `said`: the farm's problems of these fields are left out of what is returned (said already)."""
     state = _state(node)
-    params, publish_on, pub = form_values(node, state)
-    asked = {"params": params, "publish": publish_on, "publish_params": pub}
     plan_only = plans_only(node)
-    if plan_only:              # only when on: a node asked before this field existed still matches its form
-        asked["dry_run"] = True
-    context = node_destination(node) if publish_on else None
-    if context:                # only with one: a node asked before this existed still matches its form
-        asked["context"] = context
-    try:
-        got = farm.dispatch_options(state["workflow"], params, publish=publish_on, publish_params=pub,
-                                    dry_run=plan_only, show=pub.get("show") or _eval(node, "cf_pub_show")
-                                    or PanelModel.rdo_context().get("show"),
-                                    **({"context": context} if context else {}))
-    except farm.FarmError as e:
-        if state.get("asked") == asked and not state.get("problems"):
-            return []
-        return [f"{node.path()}: the farm can't be reached ({e}), and this node's form changed since the farm "
-                f"last wrote its options. Submit again once the farm answers."]
+    for first in (True, False):
+        params, publish_on, pub = form_values(node, state)
+        asked = {"params": params, "publish": publish_on, "publish_params": pub}
+        if plan_only:          # only when on: a node asked before this field existed still matches its form
+            asked["dry_run"] = True
+        context = node_destination(node) if publish_on else None
+        if context:            # only with one: a node asked before this existed still matches its form
+            asked["context"] = context
+        try:
+            got = farm.dispatch_options(state["workflow"], params, publish=publish_on, publish_params=pub,
+                                        dry_run=plan_only, show=pub.get("show") or _eval(node, "cf_pub_show")
+                                        or PanelModel.rdo_context().get("show"),
+                                        **({"context": context} if context else {}))
+        except farm.FarmError as e:
+            if state.get("asked") == asked and not state.get("problems"):
+                return []
+            return [f"{node.path()}: the farm can't be reached ({e}), and this node's form changed since the farm "
+                    f"last wrote its options. Submit again once the farm answers."]
+        offered = got.get("publish_options")
+        if not first or not isinstance(offered, dict) or offered == state.get("publish_options") \
+                or node.parm(GRAPH_PARM) is None:
+            break
+        # The farm's publish graph isn't what the node last heard (a show added, Dispatch template switched off):
+        # what the form sends follows it, so it is asked once more, as the graph is now (decision 0328).
+        state["publish_options"] = offered
+        _save(node, state)
     problems = [p["text"] for p in got.get("problems") or []]
     if not got.get("ok") and not problems:
         problems = ["The farm refused this node's options."]
@@ -1256,6 +1466,7 @@ def refresh(node, said: set | frozenset = frozenset()) -> list[str]:
     write_rows(node, (got.get("pairs") or []) if not problems else [["workflow", state["workflow"]]])
     state.update(asked=asked, problems=problems, options=got.get("options") or "")
     _save(node, state)
+    pub_road(node)
     return [p["text"] for p in got.get("problems") or [] if p.get("field") not in said] if said else problems
 
 
@@ -1321,6 +1532,10 @@ def submit_problems(node) -> list[str]:
             own.append(str(e) if isinstance(e, InputError) else
                        f"{_at(node, slot)}its placeholder couldn't be worked out ({type(e).__name__}: {e}).")
             said.add(f"params.{slot['param']}")
+    if _on(node, "cf_publish") and by_graph(node, state):
+        why = graph_asks(node, state).get("why")         # no output left to publish, a tick without its template
+        if why:
+            own.append(f"{node.path()}: {why}")
     problems = [text for _, text in empty] + own + refresh(node, said=said)
     publish = reads.get(None, [])
     try:
@@ -1413,30 +1628,44 @@ def names_elsewhere(values: dict, context: dict) -> bool:
     return name not in (context.get("shot"), context.get("asset")) or bool(show and show != context.get("show"))
 
 
-def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool, here: bool = True) -> list:
+def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool, here: bool = True,
+                    dispatch: bool = False) -> list:
     """Publish when done and its fields, as the panel's form has them (the farm's publish keys).
     Where it publishes: the node's Context (ticked, the Context folder's one context), else a Type
     (asset, sequence, shot) and a name of a show (decision 0246). A workflow the farm can't publish
-    says so in their place."""
+    says so in their place.
+
+    A workflow the farm's own publish graph publishes (`options` has its `graph`, decision 0328) has that
+    road's rows too, shown where the node's destination is a show the graph publishes to (pub_road sets the two
+    hidden toggles their conditions read): a line saying the road, the outputs in a line, Dispatch template
+    (`dispatch`: ticked from the start) with its template in a line, and Outputs and template…; the Nuke
+    template is hidden there. The fields that decide the road call pub_road."""
     why = options.get("why") if wf.get("publish") else "the farm has no publish for this workflow's result"
     if why:
         return [hou.LabelParmTemplate("cf_pub_why", "Publish when done", column_labels=(f"Not available: {why}",))]
-    toggle = hou.ToggleParmTemplate("cf_publish", "Publish when done", default_value=bool(on),
-                                    help="A Nuke template rendered with the frames on Tractor (Daiquiri), with a "
-                                         "daily in Artist Review, once the AI job is done.")
+    graph = bool(options.get("graph"))
+    python = hou.scriptLanguage.Python
+    follow = {"script_callback": ROAD_CALL, "script_callback_language": python} if graph else {}
+    toggle = hou.ToggleParmTemplate(
+        "cf_publish", "Publish when done", default_value=bool(on),
+        help=("Once the AI job is done. In a show the farm's own publish graph publishes to: each output its own "
+              "publish, registered in ShotGrid. In any other: a Nuke template rendered with the frames on Tractor "
+              "(Daiquiri), with a daily in Artist Review." if graph else
+              "A Nuke template rendered with the frames on Tractor (Daiquiri), with a daily in Artist Review, "
+              "once the AI job is done."))
     steps = [str(s) for s in options.get("steps") or []]
     keys = [str(k) for k in options.get("templates") or []]
     labels = [(options.get("labels") or {}).get(k) or PanelModel.template_label(k) for k in keys]
     want = values.get("template") if values.get("template") in keys else options.get("template")
     kinds = [k for k, _ in PUB_KINDS]
     kind = str(values.get("kind") or "shot")
-    python = hou.scriptLanguage.Python
     where = [
         hou.ToggleParmTemplate(HERE_PARM, "Publish to the node's Context", default_value=bool(here),
                                help="The asset or shot of the Context folder above this node's form, the one "
-                                    "the job runs in. Untick to publish to another asset, sequence or shot."),
+                                    "the job runs in. Untick to publish to another asset, sequence or shot.",
+                               **follow),
         hou.StringParmTemplate("cf_pub_show", "Show", 1, default_value=(str(values.get("show") or ""),),
-                               help="The show of the name below. Empty: the show of this node's Context."),
+                               help="The show of the name below. Empty: the show of this node's Context.", **follow),
         hou.MenuParmTemplate("cf_pub_kind", "Type", kinds, [label for _, label in PUB_KINDS],
                              default_value=kinds.index(kind) if kind in kinds else kinds.index("shot"),
                              help="What the name below is: a sequence gets one Version, linked to the sequence."),
@@ -1444,7 +1673,7 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool, here: 
                                item_generator_script=MENU_SCRIPT.format("entity_menu"),
                                item_generator_script_language=python, menu_type=hou.menuType.StringReplace,
                                help="The asset, sequence or shot the result is published to, of the type above. "
-                                    "Empty: this node's Context."),
+                                    "Empty: this node's Context.", **follow),
     ]
     where[0].setConditional(hou.parmCondType.HideWhen, "{ cf_publish == 0 }")
     for t in where[1:]:
@@ -1452,7 +1681,7 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool, here: 
     fields = [
         hou.StringParmTemplate("cf_pub_step", "Step", 1, default_value=(str(values.get("step") or ""),),
                                menu_items=steps, menu_labels=steps, menu_type=hou.menuType.StringReplace,
-                               help="Empty: the workflow's own step."),
+                               help="Empty: the workflow's own step.", **follow),
         (hou.MenuParmTemplate("cf_pub_template", "Nuke template", keys, labels,
                               default_value=keys.index(want) if want in keys else 0) if keys else
          hou.StringParmTemplate("cf_pub_template", "Nuke template", 1, default_value=("",),
@@ -1465,7 +1694,43 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool, here: 
     ]
     for t in fields:
         t.setConditional(hou.parmCondType.HideWhen, "{ cf_publish == 0 }")
-    return [toggle] + where + fields
+    if not graph:
+        return [toggle] + where + fields
+    hide, grey = hou.parmCondType.HideWhen, hou.parmCondType.DisableWhen
+    off, other = "{ cf_publish == 0 }", "{ %s == 0 }" % GRAPH_PARM
+    never = "{ %s != 2 }" % GRAPH_PARM              # always: a line is the node's to write, as an input's Reads
+    marks = [hou.ToggleParmTemplate(name, name, default_value=False, is_hidden=True)
+             for name in (GRAPH_PARM, OFFERED_PARM)]
+    road = hou.LabelParmTemplate("cf_pub_road", "", column_labels=("",))
+    try:
+        road.setLabelParmType(hou.labelParmType.Message)
+    except Exception:  # noqa: BLE001  an older Houdini: a plain label row
+        pass
+    road.setConditional(hide, off)
+    fields[1].setConditional(hide, "%s { %s == 1 }" % (off, GRAPH_PARM))      # no Nuke template on the graph's road
+    outs = hou.StringParmTemplate("cf_pub_outs_said", "Outputs", 1, default_value=("",),
+                                  help="What is published, each output a publish of its own, and under which "
+                                       "names. Outputs and template… changes it.")
+    outs.setConditional(hide, f"{off} {other}")
+    tick = hou.ToggleParmTemplate(
+        "cf_dsp", "Dispatch template", default_value=bool(dispatch),
+        help="After the publish, as Batchquiri does: a template the pipeline has published for Nuke or Houdini is "
+             "dispatched on Tractor, reads what was just published and sends its own daily. Needs Publish when "
+             "done.", **follow)
+    # In sight on the graph's road and greyed until Publish when done is ticked (Peter, 13 December).
+    tick.setConditional(hide, "%s { %s == 0 }" % (other, OFFERED_PARM))
+    tick.setConditional(grey, off)
+    said = hou.StringParmTemplate("cf_dsp_said", "Template", 1, default_value=("",),
+                                  help="The template dispatched after the publish. Outputs and template… picks it.")
+    said.setConditional(hide, "%s %s { %s == 0 }" % (off, other, OFFERED_PARM))
+    for line in (outs, said):
+        line.setConditional(grey, never)
+    more = hou.ButtonParmTemplate(
+        "cf_pub_more", "Outputs and template…", script_callback=MORE_CALL, script_callback_language=python,
+        help="Which outputs are published and under which names, and the template dispatched after: the panel's "
+             "own fields, for the shot or asset this node publishes to.")
+    more.setConditional(hide, f"{off} {other}")
+    return [toggle, road] + marks + where + fields[:-1] + [outs, tick, said, more] + fields[-1:]
 
 
 def _entity_data(show: str) -> dict:
@@ -1786,6 +2051,10 @@ def summary(node) -> str:
     if publish_on:
         dry = " (dry run: nothing goes to Tractor)" if pub.get("dry_run") else ""
         lines.append("Publish when done: yes" + (f", step {pub['step']}" if pub.get("step") else "") + dry)
+        if by_graph(node, state):
+            lines.append(f"Outputs: {outputs_line(node, state)}")
+            if dispatch_on(node, state):
+                lines.append(f"Dispatch template: {template_line(node, state)}")
     elif node.parm("cf_publish") is not None:
         lines.append("Publish when done: no")
     return "\n".join(lines)
@@ -1854,6 +2123,11 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     hou = H._hou()
     raw = dict(raw or {})
     pub = dict(pub_values or {})
+    # What the panel's form asked of a publish by the farm's own graph (decision 0326): kept on the node, not
+    # fields of its own. `road` and `why` are the form's words about itself.
+    asks = {k: pub.pop(k, None) for k in CP_KEYS}
+    for k in ("road", "why"):
+        pub.pop(k, None)
     # The param the node's Input feeds (decision 0277): the farm says; the panel's form has it under its name.
     guess = main_input(wf)
     params = {k: v for k, v in raw.items() if k not in (input_param, guess)}
@@ -1888,15 +2162,21 @@ def create(wf: dict, raw: dict | None = None, publish_on: bool = False, pub_valu
     group = node.parmTemplateGroup()
     _arrange(group, _folder(hou, label, mode or "publish", path,
                             settings=tuple(_field(hou, s, raw.get(s["param"])) for s in specs if not s.get("input")),
-                            publish=tuple(_publish_fields(hou, wf, options, pub, publish_on, here=here)),
+                            publish=tuple(_publish_fields(hou, wf, options, pub, publish_on, here=here,
+                                                          dispatch=bool(asks["dispatch_template"]))),
                             one_image=one, description=description, has_input=main is not None,
                             inputs=tuple(_input_section(hou, s, raw.get(s["param"]), partial(_section, hou))
                                          for s in specs if s.get("input")), input_file=files))
     node.setParmTemplateGroup(group)
     _fill_header(node, label, description)
     keep = ("param", "parm", "kind", "label", "required", "input", "takes", "file_takes")
+    graph = {}
+    if options.get("graph") and not options.get("why"):
+        graph = {"publish_options": {k: options.get(k) for k in ("graph", "no_template", "dry_run")},
+                 **({"outputs": asks["outputs"]} if asks["outputs"] else {}),
+                 **({"dispatch": asks["dispatch_template"]} if asks["dispatch_template"] else {})}
     _save(node, {"workflow": wf["name"], "label": label, "input": main, **({"input_file": files} if files else {}),
-                 "form": [{k: s[k] for k in keep if k in s} for s in specs]})
+                 "form": [{k: s[k] for k in keep if k in s} for s in specs], **graph})
     node.setUserData(HOOK_DATA, HOOK)
     write_rows(node, [["workflow", wf["name"]]])
     node.parm("graphOptionValue_0").setExpression(INPUT_EXPR, hou.exprLanguage.Python)

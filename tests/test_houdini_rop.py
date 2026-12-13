@@ -272,6 +272,8 @@ class Node:
                 self._parms[p.name] = Parm(default)
             elif p.kind in ("StringParmTemplate", "IntParmTemplate", "FloatParmTemplate"):
                 self._parms[p.name] = Parm(default[0])
+            elif p.kind == "LabelParmTemplate":           # a label is a parm too: a Message shows its value
+                self._parms[p.name] = Parm("")
 
     def setUserData(self, k, v):  # noqa: N802
         self.data[k] = v
@@ -985,6 +987,213 @@ class Form(FormBase):
         group = Group()                                                      # no Context, no Graph
         R._arrange(group, self.h.FolderParmTemplate("comfyfarm", "AI Farm"))
         self.assertEqual(group.names(), ["comfyfarm"])
+
+
+# What the farm says of its own publish graph for SAM3 (GET /api/v1/workflows/{name}/publish, `graph`).
+GRAPH_OFFERS = {"shows": ["bri3"], "only": False, "left": [], "dispatch_template": ["nuke", "houdini"], "outputs": [
+    {"output": "frames", "type": "render", "name": "comp.main.sam3mask.main",
+     "tokens": {"step": "comp", "variant": "main", "name": "sam3mask", "part": "main"}},
+    {"output": "mattes", "type": "render", "name": "comp.main.sam3mask.mattes",
+     "tokens": {"step": "comp", "variant": "main", "name": "sam3mask", "part": "mattes"}}]}
+AI_REVIEW = {"graph": "nuke", "step": "comp", "variant": "aiReview", "frame_range": "fml"}
+
+
+class ByTheFarmsGraph(FormBase):
+    """Publish when done where the farm's own publish graph publishes (decision 0328): no Nuke template, the
+    outputs and Dispatch template, each tick a parm, what they hold set in the panel's own fields."""
+
+    def setUp(self):
+        super().setUp()
+        self.offers = {"graph": json.loads(json.dumps(GRAPH_OFFERS)), "no_template": "", "dry_run": False}
+        answer = farm.dispatch_options
+
+        def with_the_graph(*a, **kw):                  # the farm says what its graph offers with every answer
+            return dict(answer(*a, **kw), publish_options=self.offers)
+        for name, value in (("dispatch_options", with_the_graph),
+                            ("publish_options", lambda name: dict(PUBLISHES, **self.offers))):
+            patch = mock.patch.object(farm, name, side_effect=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def node(self, **kw):
+        return self.make(publish_on=True, **kw)[0]
+
+    def when(self, node, name):
+        return next(t.when for t in walk(node.group.entries) if t.name == name)
+
+    def sent(self):
+        return self.asked[-1][1]["publish_params"]
+
+    def test_the_graphs_road_has_no_nuke_template(self):
+        node = self.node()                             # its Context is bri3's, a show the graph publishes to
+        self.assertEqual((node.parm("cf_pub_graph").eval(), node.parm("cf_dsp_offered").eval()), (1, 1))
+        self.assertIn("The farm's own publish graph publishes each output", node.parm("cf_pub_road").eval())
+        self.assertEqual(node.parm("cf_pub_outs_said").eval(),
+                         "Every output is published, under the farm's own names. render comp.main.sam3mask.main, "
+                         "render comp.main.sam3mask.mattes")
+        self.assertEqual(R.form_values(node)[2], {"step": "comp"})                    # no template
+        self.assertNotIn("template", self.sent())
+        hide, grey = 1, 2
+        self.assertEqual(self.when(node, "cf_pub_template"), {hide: "{ cf_publish == 0 } { cf_pub_graph == 1 }"})
+        self.assertEqual(self.when(node, "cf_pub_outs_said")[hide], "{ cf_publish == 0 } { cf_pub_graph == 0 }")
+        self.assertEqual(self.when(node, "cf_pub_more"), {hide: "{ cf_publish == 0 } { cf_pub_graph == 0 }"})
+        # The second tick: in sight on this road, greyed until Publish when done is ticked.
+        self.assertEqual(self.when(node, "cf_dsp"), {hide: "{ cf_pub_graph == 0 } { cf_dsp_offered == 0 }",
+                                                     grey: "{ cf_publish == 0 }"})
+        self.assertFalse(node.parm("cf_dsp").eval())
+        hidden = [t.name for t in walk(node.group.entries) if t.kw.get("is_hidden")]
+        self.assertEqual(hidden[-2:], ["cf_pub_graph", "cf_dsp_offered"])
+        # The step is part of every name: its field says the lines again.
+        node.parm("cf_pub_step").set("paint")
+        R.pub_road(node)
+        self.assertIn("render paint.main.sam3mask.main", node.parm("cf_pub_outs_said").eval())
+        self.assertIn("pub_road", next(t.kw["script_callback"] for t in walk(node.group.entries)
+                                       if t.name == "cf_pub_step"))
+
+    def test_another_show_takes_the_nuke_template(self):
+        node = self.node()
+        node.parm("cf_pub_here").set(0)
+        node.parm("cf_pub_show").set("zoo")
+        node.parm("cf_pub_shot").set("zoo_0010")
+        R.pub_road(node)                               # the fields' callback
+        self.assertEqual(node.parm("cf_pub_graph").eval(), 0)
+        self.assertIn("zoo isn't a show the farm's own publish graph publishes to (bri3)",
+                      node.parm("cf_pub_road").eval().replace("\n", " "))
+        self.assertEqual(node.parm("cf_pub_outs_said").eval(), "")
+        R.set_publish_more(node, {"mattes": False}, True, dict(AI_REVIEW))             # held, and not sent there
+        R.on_submit(node, [])
+        self.assertEqual(self.sent(), {"show": "zoo", "shot": "zoo_0010", "kind": "shot", "step": "comp",
+                                       "template": "comp/ai_slap"})
+        node.parm("cf_pub_here").set(1)                # back to its Context
+        R.on_submit(node, [])
+        self.assertEqual((node.parm("cf_pub_graph").eval(), self.sent()["outputs"]), (1, {"mattes": False}))
+
+    def test_a_workflow_the_graph_has_nothing_for_keeps_its_fields(self):
+        self.offers = {"graph": None, "no_template": "", "dry_run": False}
+        node = self.node()
+        self.assertIsNone(node.parm("cf_pub_graph"))
+        self.assertIsNone(node.parm("cf_dsp"))
+        R.pub_road(node)
+        self.assertEqual(R.form_values(node)[2], {"step": "comp", "template": "comp/ai_slap"})
+        self.assertEqual(self.when(node, "cf_pub_template"), {1: "{ cf_publish == 0 }"})
+
+    def test_the_outputs_and_the_template_go_into_the_rows(self):
+        node = self.node()
+        outputs = {"mattes": False, "frames": {"tokens": {"name": "mask"}}}
+        R.set_publish_more(node, outputs, True, dict(AI_REVIEW))
+        self.assertTrue(node.parm("cf_dsp").eval())
+        self.assertEqual(node.parm("cf_pub_outs_said").eval(),
+                         "1 of 2 published, 1 under a name of your own. render comp.main.mask.main")
+        self.assertEqual(node.parm("cf_dsp_said").eval(), "Nuke · comp · aiReview · fml")
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(self.sent(), {"step": "comp", "outputs": outputs, "dispatch_template": AI_REVIEW})
+        self.assertEqual(self.rows(node)[-1], ["publishParams", repr(self.sent())])
+        # Unticked, the template stays picked: the tick brings it back.
+        node.parm("cf_dsp").set(0)
+        R.on_submit(node, [])
+        self.assertNotIn("dispatch_template", self.sent())
+        self.assertEqual(node.parm("cf_dsp_said").eval(),
+                         "Nuke · comp · aiReview · fml (not ticked: not dispatched)")
+        node.parm("cf_dsp").set(1)
+        R.on_submit(node, [])
+        self.assertEqual(self.sent()["dispatch_template"], AI_REVIEW)
+        # Without Publish when done nothing of it is asked.
+        node.parm("cf_publish").set(0)
+        R.on_submit(node, [])
+        self.assertEqual(self.asked[-1][1], {"publish": False, "publish_params": {}})
+
+    def test_what_cant_be_sent_is_said_by_the_node(self):
+        node = self.node()
+        node.parm("cf_dsp").set(1)                     # ticked, and no template picked
+        R.pub_road(node)
+        self.assertEqual(node.parm("cf_dsp_said").eval(), R.NO_TEMPLATE)
+        self.assertEqual(R.on_submit(node, []), [
+            "/out/aifarm_sam3_mask: Dispatch template is ticked and no template is picked: pick one with Outputs and "
+            "template…, or untick it."])
+        node.parm("cf_dsp").set(0)
+        R.set_publish_more(node, {"frames": False, "mattes": False}, None, None)
+        self.assertIn("No output is ticked", node.parm("cf_pub_outs_said").eval())
+        self.assertIn("No output is ticked: nothing would be published.", R.on_submit(node, [])[0])
+        R.set_publish_more(node, None, None, None)
+        self.assertEqual(R.on_submit(node, []), [])
+
+    def test_a_node_from_the_panels_form(self):
+        outputs = {"mattes": False}
+        node = self.node(pub_values={"show": "bri3", "shot": "", "step": "paint", "template": "comp/ai_slap",
+                                     "road": "graph", "outputs": outputs, "dispatch_template": dict(AI_REVIEW)})
+        first = self.asked[0][1]["publish_params"]     # the form's words about itself are not the farm's keys
+        self.assertFalse({"road", "outputs", "dispatch_template", "why"} & set(first))
+        self.assertTrue(node.parm("cf_dsp").eval())
+        self.assertEqual(self.sent(), {"step": "paint", "outputs": outputs, "dispatch_template": AI_REVIEW})
+        state = json.loads(node.userData(R.USER_DATA))
+        self.assertEqual((state["outputs"], state["dispatch"]), (outputs, AI_REVIEW))
+
+    def test_the_farm_says_what_its_graph_offers_now(self):
+        node = self.node()
+        R.set_publish_more(node, None, True, dict(AI_REVIEW))
+        self.offers = json.loads(json.dumps(self.offers))
+        self.offers["graph"]["dispatch_template"] = []           # switched off in the farm since the node was made
+        asks = len(self.asked)
+        self.assertEqual(R.on_submit(node, []), [])
+        self.assertEqual(len(self.asked), asks + 2)              # asked once more, as the graph is now
+        self.assertEqual(node.parm("cf_dsp_offered").eval(), 0)
+        self.assertNotIn("dispatch_template", self.sent())
+        R.on_submit(node, [])
+        self.assertEqual(len(self.asked), asks + 3)              # nothing changed since: once
+        self.offers = json.loads(json.dumps(self.offers))
+        self.offers["graph"]["shows"] = ["abc"]                 # and the show taken off the graph
+        R.on_submit(node, [])
+        self.assertEqual((node.parm("cf_pub_graph").eval(), self.sent()), (0, {"step": "comp",
+                                                                               "template": "comp/ai_slap"}))
+
+    def test_outputs_and_template_opens_the_panels_fields(self):
+        opened = []
+        ui = types.SimpleNamespace(Host=lambda model: ("host", model),
+                                   publish_more_dialog=lambda host, *a, **kw: opened.append((a, kw)) or "the dialog")
+        self.h.qt = types.SimpleNamespace(mainWindow=lambda: "houdini's window")
+        node = self.node()
+        R.set_publish_more(node, {"mattes": False}, True, dict(AI_REVIEW))
+        with mock.patch.object(R, "_ui", lambda: ui):
+            self.assertEqual(R.publish_more(node), "the dialog")
+            (options, entity, step), given = opened[-1]
+            self.assertEqual(entity, {"show": "bri3", "shot": "envBriarcliffSchool", "kind": "asset"})   # its Context
+            self.assertEqual((step, options["workflow"], options["graph"]["shows"]), ("comp", "sam3_mask", ["bri3"]))
+            self.assertEqual((given["asked"], given["want"], given["on"], given["publishing"], given["parent"]),
+                             ({"mattes": False}, AI_REVIEW, True, True, "houdini's window"))
+            other = {"graph": "houdini", "step": "lig", "variant": "turntable", "options": {"samples": 256}}
+            given["done"]({"outputs": None, "dispatch_template": other, "dispatch_on": True})
+            state = json.loads(node.userData(R.USER_DATA))
+            self.assertEqual((state.get("outputs"), state["dispatch"]), (None, other))
+            self.assertEqual(node.parm("cf_dsp_said").eval(), "Houdini · lig · turntable · the job's frames")
+            # No Publish when done: the dialog's tick can't be set, and the node's own is left as it is.
+            node.parm("cf_publish").set(0)
+            R.publish_more(node)
+            self.assertFalse(opened[-1][1]["publishing"])
+            opened[-1][1]["done"]({"outputs": {"mattes": False}, "dispatch_template": None, "dispatch_on": None})
+            self.assertTrue(node.parm("cf_dsp").eval())
+            # Publish to another shot: its templates are the ones offered.
+            node.parm("cf_pub_here").set(0)
+            node.parm("cf_pub_shot").set("301011_0070")
+            R.publish_more(node)
+            self.assertEqual(opened[-1][0][1], {"show": "bri3", "shot": "301011_0070", "kind": "shot"})
+            # A show the graph doesn't publish to has nothing to set there.
+            node.parm("cf_pub_show").set("zoo")
+            n = len(opened)
+            self.assertIsNone(R.publish_more(node))
+            self.assertEqual(len(opened), n)
+            self.assertIn("zoo isn't a show the farm's own publish graph publishes to", self.said[-1])
+        node.parm("cf_pub_here").set(1)
+        with mock.patch.object(R, "_ui", lambda: None):          # hython, or a Houdini without Qt
+            self.assertIsNone(R.publish_more(node))
+        self.assertIn("needs Houdini's window", self.said[-1])
+
+    def test_check_says_what_is_published_and_what_follows(self):
+        node = self.node()
+        R.set_publish_more(node, {"mattes": False}, True, dict(AI_REVIEW))
+        self.assertEqual(R.check_node(node), [])
+        self.assertIn("Outputs: 1 of 2 published, under the farm's own names. render comp.main.sam3mask.main",
+                      self.said[-1])
+        self.assertIn("Dispatch template: Nuke · comp · aiReview · fml", self.said[-1])
 
 
 class FakePipeline:
