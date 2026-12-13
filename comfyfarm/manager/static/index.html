@@ -2135,7 +2135,7 @@ function graphNote(o) {
   const where = g.shows.length ? `In ${g.shows.join(", ")}` : "In every show";
   const outs = (g.outputs || []).map(x => `${esc(x.output === "frames" ? "the frames" : `the ${x.output}`)} as <code>${esc(x.type)}</code> ${esc(x.name)}${x.output === "frames" && g.workfile ? ", with a Nuke script that recreates the job as their workfile" : ""}`);
   const left = (g.left || []).map(x => esc(x.why)).join(" ");
-  return `<div class="help" style="grid-column:1/-1">${esc(where)} the farm's own publish graph publishes ${outs.length ? `each output as it is: ${outs.join("; ")}` : "nothing of this workflow"}. ${g.only ? "No Nuke template publishes this workflow." : "The Nuke template isn't used there."}${left ? ` ${left}` : ""}${g.dry_run ? " For now every such publish is a dry run: the pipeline checks it on a blade and nothing is published (publish.graph.dry_run)." : ""}</div>`;
+  return `<div class="help" style="grid-column:1/-1">${esc(where)} the farm's own publish graph publishes ${outs.length ? `each output as it is: ${outs.join("; ")}` : "nothing of this workflow"}. ${g.only ? "No Nuke template publishes this workflow." : "The Nuke template isn't used there."}${left ? ` ${left}` : ""}${g.link_inputs && outs.length ? " Each is linked to the publishes among the job's inputs." : ""}${g.dry_run ? " For now every such publish is a dry run: the pipeline checks it on a blade and nothing is published (publish.graph.dry_run)." : ""}</div>`;
 }
 
 // ShotGrid, through the manager (it alone has the script): the active shows, and what each show's

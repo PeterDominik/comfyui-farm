@@ -75,7 +75,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/catalog.py`, `providers/` | The menus, Provider > Task > Workflow: one file per provider in `providers/`, the tasks in `workflows/tasks.yaml`, and each definition's place checked against them (see *Menus: providers and tasks*) |
 | `comfyfarm/protocol.py` | Job states, and the messages between agents and the manager |
 | `comfyfarm/shotgrid/` | The manager's read-only ShotGrid lookups: active shows, their sequences and shots, cached, for the publish fields; the publish check; Versions and Playlists as inputs and Batch Submit rows; Batch Submit's ShotGrid query; where ShotGrid's right-click goes |
-| `graphs/comfyfarm_publish/` | The farm's own publish graph (decisions 0310, 0311): its one script publishes a job's frames as they are through the pipeline's publish manager and tells the farm what each became (see *The farm's own publish graph*) |
+| `graphs/comfyfarm_publish/` | The farm's own publish graph (decisions 0310 to 0313): its one script publishes a job's frames and geometry as they are through the pipeline's publish manager and tells the farm what each became (see *The farm's own publish graph*) |
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
@@ -2579,7 +2579,7 @@ retention:
 | GET | `/api/v1/workflows/{name}/publish` | What it can be published with: `templates` (and `unusable` ones, with why), `steps`, the default `step` and `description`; `why` when it can't be; `graph` where the farm's own publish graph publishes it (`shows`, `flow`, the name's `tokens`, `dry_run`), and then no template is needed there |
 | POST | `/api/v1/jobs/{id}/publish` | Publish a finished job `{step?, show?, shot?, template?, description?, tokens?, dry_run?, wait?}` → the publish (`state`: `queued`, `dispatching`, `dispatched` with `tractor_id`, `dry_run`, `failed` with `error`; by the farm's publish graph, `road` `graph`, also `publishing` and `published`, with `published` `[{output, type, name, version, path, files}]`). `tokens`: parts of the name of a publish by the graph, `{variant, name}` |
 | GET | `/api/v1/jobs/{id}/publishes` | Its publishes, the latest first, with the command run and dispatchGraph's output |
-| GET | `/api/v1/publishes/{id}/work` | What the farm's publish graph publishes for a publish (decision 0311): `{ok, state, open, work}`, `work` the context, the description, each output's flow, name tokens and frames, the metadata and the workfile's text; `open`: the publish still waits for the graph |
+| GET | `/api/v1/publishes/{id}/work` | What the farm's publish graph publishes for a publish (decision 0311): `{ok, state, open, work}`, `work` the context, the description, each output's flow, name tokens and frames, the metadata, the inputs' publishes to link (`dependencies`) and the workfile's text; `open`: the publish still waits for the graph |
 | POST | `/api/v1/publishes/{id}/work` | The publish graph's word: `{stage: "publishing"}` before it registers anything (`ok` once, then refused), or `{ok, published?, why?, notes?}`. The farm records it and runs nothing |
 | GET | `/api/v1/publish/templates` | Every scope's templates (`_global`, then each published workflow): usable or `why`, `saved_by`, `saved_at`, `versions` |
 | GET | `/api/v1/publish/templates/{scope}/{name}/history` | Every version kept: `version`, `time`, `user`, `action` (save, restore, found), `current` |
@@ -2688,12 +2688,12 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 and 0311. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0313. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
-Everywhere else a publish goes through its Nuke template as above. These are the first two steps of the plan's
-B4: an image or a sequence, and geometry. The inputs' publishes as dependencies, the raw daily and the
-presentation are later steps.
+Everywhere else a publish goes through its Nuke template as above. These are the first three steps of the plan's
+B4: an image or a sequence, geometry, and each publish linked to the publishes the job was made from. The raw daily
+and the presentation are later steps.
 
 - **What is published.** One publish of type `render.ai` (`publish.graph.flow`) named `{step}.{variant}.{name}`: the
   publish's step, `publish.graph.variant` (`main`) and the workflow's tag (`publish.graph.name`, `{tag}`), for
@@ -2715,6 +2715,13 @@ presentation are later steps.
 - **What a request may ask of each output**: `outputs: {"cloud": false, "mesh": {"tokens": {"lod": "lo"}}}`
   leaves one out and names another; `tokens` beside it go to every output whose name has them. The forms don't
   offer this yet: from them every publishable output is published under the default names.
+- **What it was made from** (decision 0313). Every publish depends on each input of the job that is itself a
+  publish, under the key `input_<the input's name>`, so ShotGrid lists them among its upstream files: an input given
+  as a placeholder, by the type, name and version the job read; one typed as a path inside `.published`, when the
+  pipeline says which publish holds it (the Alembic, when the farm made a USD of it for the job). The graph looks
+  them up on the blade. One it can't find is a note on the publish, which is made without that link, and what was
+  found is said too: *Dependencies, the publishes the job was made from: garment (...hi_v3)*. An input typed
+  anywhere else is no publish. `publish.graph.link_inputs: false` links none.
 - **The record goes with the publish** as its metadata (`user/aiFarm`): the job, the workflow, the parameters and
   the inputs' publishes. Past 16,000 characters the parameters are left to the provenance file it names.
 - **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
@@ -2756,6 +2763,10 @@ To turn it on, on Rodeo's network:
    `deformedGeometry.usd`, and says the PLY cloud isn't published. Published for real, compare one with a
    department's publish of the same type: the folder its USD is in (`publish.graph.geometry.layer`) and whether
    Houdini's loaders list it.
+6. Dependencies: publish a job whose input was *A placeholder* (and one whose plate was typed as a path inside
+   `.published`). The dry run's notes name each as *Dependencies, the publishes the job was made from*, or say why
+   one isn't linked; published for real, the publish in ShotGrid lists them among its upstream published files,
+   and its *Work File* is still the Nuke script.
 
 ### ShotGrid lookups
 

@@ -344,6 +344,7 @@ publish:
     variant: main            # {step}.{variant}.{name}: the step is the publish's own
     name: "{tag}"            # the workflow's tag
     workfile: true           # the Nuke script that recreates the job, published and linked to the frames
+    link_inputs: true        # each publish depends on the job's inputs that are publishes (decision 0313)
     # A job's geometry (decision 0312): each USD file its own publish, a mesh as geometry.usd, a cache as
     # deformedGeometry.usd, a point cloud as particles.usd, a camera as camera.usd, with no workfile. Their names
     # are {step}.{instanceName}.{part}.{variant}.{lod} (a camera's has no lod); the step is the publish's own.

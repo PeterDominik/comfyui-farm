@@ -333,6 +333,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   workfile, `publish.graph.geometry` for the names, `publish: {template: false}` in the six geometry definitions,
   and a request's `outputs` to leave one out or name it. Not yet run on Rodeo's network either; a PLY point cloud
   is not published until its workflow writes USD.
+  Step 3 is built (decision 0313): every publish depends on the job's inputs that are themselves publishes, a
+  placeholder's by what the job read and a typed path's inside `.published` by the path, looked up by the graph;
+  one it can't find is a note, `publish.graph.link_inputs: false` links none. Not yet run on Rodeo's network: a
+  dependency in another entity, and `fromPath` on a frame of a sequence.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

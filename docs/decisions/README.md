@@ -190,3 +190,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0310](0310-the-farm-publishes-every-output-itself-through-one-graph.md) | The farm publishes every output itself, through one graph | accepted |
 | [0311](0311-a-publish-by-the-farms-graph-is-asked-for-by-id-claimed-once-and-answered.md) | A publish by the farm's graph is asked for by id, claimed once, and answered | accepted |
 | [0312](0312-a-jobs-geometry-is-published-by-the-graph-one-usd-a-publish.md) | A job's geometry is published by the graph, one USD a publish | accepted |
+| [0313](0313-a-publish-depends-on-the-publishes-the-job-was-made-from.md) | A publish depends on the publishes the job was made from | accepted |

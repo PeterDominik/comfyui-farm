@@ -162,6 +162,7 @@ class WhichRoad(Base):
         names = {"step": "ai", "variant": "main", "name": "i2i"}
         self.assertEqual(options["graph"], {
             "shows": ["bri3"], "flow": "render.ai", "dry_run": False, "workfile": True, "tokens": names, "only": False,
+            "link_inputs": True,
             "outputs": [{"output": "frames", "type": "render.ai", "name": "ai.main.i2i", "tokens": names}],
             "left": []})
         checked = self.pub.check("wan22_i2i", {"template": "whatever"}, show="bri3", shot="305046_0010")
@@ -462,8 +463,8 @@ class GeoBase(Base):
         return out
 
     def geo_job(self, workflow="geo_adapt_test", names=("mesh", "cloud", "camera", "cache"), frames=False,
-                **kw) -> dict:
-        job = self.done_job(workflow)
+                info=None, **kw) -> dict:
+        job = self.done_job(workflow, **(info or {}))
         records = self.geo_records(*names, **kw)
         outputs = {"geometry": {"files": [r["file"] for r in records], "files_posix": [r["file"] for r in records],
                                 "outputs": records},
@@ -638,6 +639,119 @@ class Geometry(GeoBase):
         with self.assertRaises(PB.PublishError) as e:
             self.publish(job, show="xyz", shot="abc_0010")
         self.assertIn("no output frames to publish", str(e.exception))
+
+
+COAT = "mod.prpCoat.defPart.defVariant.hi"
+COAT_REF = f"publish: project=bri3 asset=prpCoat type=geometry.usd name={COAT} version=latest"
+BODY = "/rdo/shows/bri3/.published/305046/305046_0010/deformedGeometry.usd/ani.hero.defPart.defVariant.hi/v7"
+
+
+class WhatItWasMadeFrom(unittest.TestCase):
+    """Decision 0313: the job's inputs that are themselves publishes, as the graph is asked to look them up."""
+
+    def setUp(self):
+        self.cloth = definitions(DefinitionRegistry).get("nedo_cloth")
+        self.sg = SaysWhich(**{"305046": "neither", "prpCoat": "asset"})
+
+    def deps(self, wf=None, **info):
+        return WK.dependencies({"info": info}, wf or self.cloth, self.sg)
+
+    def test_a_placeholders_publish_is_named_by_what_the_job_read(self):
+        deps, notes = self.deps(published_inputs={
+            # the manager's lookup keeps the placeholder's words: where it is is read from them, and the version is
+            # the one the job read, not the rule
+            "garment": {"type": "geometry.usd", "name": COAT, "version": 3, "status": "apr", "where": "bri3 prpCoat",
+                        "reference": COAT_REF},
+            # a client's own lookup (the Houdini graph's) leaves where alone
+            "body": {"type": "deformedGeometry.usd", "name": "ani.hero.defPart.defVariant.hi", "version": 7,
+                     "where": "bri3 305046 305046_0010"}})
+        self.assertEqual(notes, [])
+        self.assertEqual(deps, [
+            {"key": "input_body", "param": "body", "context": {"project": "bri3", "sequence": "305046",
+                                                               "shot": "305046_0010"},
+             "type": "deformedGeometry.usd", "name": "ani.hero.defPart.defVariant.hi", "version": 7},
+            {"key": "input_garment", "param": "garment", "context": {"project": "bri3", "asset": "prpCoat"},
+             "type": "geometry.usd", "name": COAT, "version": 3}])
+        self.assertEqual(self.sg.asked, [])                             # neither left anything to ask
+
+    def test_two_words_are_an_asset_unless_shotgrid_knows_neither(self):
+        one = {"type": "camera.usd", "name": "lay.cam.defPart.defVariant", "version": 2}
+        where = lambda text: self.deps(published_inputs={"body": dict(one, where=text)})[0][0]["context"]  # noqa: E731
+        self.assertEqual(where("bri3 prpCoat"), {"project": "bri3", "asset": "prpCoat"})
+        self.assertEqual(where("bri3 305046"), {"project": "bri3", "sequence": "305046"})
+        self.assertEqual(where("bri3 somethingElse"), {"project": "bri3", "asset": "somethingElse"})  # ShotGrid away
+        self.assertEqual(where("bri3"), {"project": "bri3"})
+        self.assertEqual(self.sg.asked, [("bri3", "prpCoat"), ("bri3", "305046"), ("bri3", "somethingElse")])
+
+    def test_a_record_that_does_not_place_the_publish_is_said_and_left(self):
+        deps, notes = self.deps(published_inputs={
+            "garment": {"type": "geometry.usd", "name": COAT, "version": 3},                  # an older job: no where
+            "body": {"type": "deformedGeometry.usd", "name": "", "version": 7, "where": "bri3 prpCoat"}})
+        self.assertEqual(deps, [])
+        self.assertEqual(len(notes), 2)
+        self.assertIn("Input garment was read from a publish the job's record doesn't place", notes[1])
+        self.assertIn("it isn't linked", notes[1])
+
+    def test_a_typed_path_inside_published_goes_by_its_first_file(self):
+        plate = definitions(DefinitionRegistry).get("ltx25_alpha_gen")
+        cloud = "/rdo/shows/bri3/305046/305046_0010/work/scan/cloud.usd"
+        deps, notes = self.deps(
+            plate,
+            input={"farm_path": "X:/mapped/plate.%04d.exr", "first": 1001, "last": 1005, "kind": "exr"},
+            input_posix=PLATE,
+            inputs={"mask": {"farm_path": "/rdo/shows/bri3/work/mask.%04d.png", "first": 1001, "last": 1005},
+                    "empty": None},
+            inputs_posix={"mask": "/rdo/shows/bri3/work/mask.%04d.png"},
+            files={"body": {"farm_path": f"{BODY}/hero.usd"}, "garment": {"farm_path": cloud}},
+            files_posix={"body": f"{BODY}/hero.usd", "garment": cloud})
+        self.assertEqual(notes, [])
+        # the sequence by one frame's file, as the blades see it; what is outside .published is no publish
+        self.assertEqual(deps, [{"key": "input_body", "param": "body", "path": f"{BODY}/hero.usd"},
+                                {"key": "input_input", "param": "input", "path": PLATE % 1001}])
+
+    def test_a_usd_the_farm_made_of_an_alembic_is_linked_by_the_alembic(self):
+        abc = f"{BODY}/hero.abc"
+        made = f"{BODY}/ai_preprocess/hero.usdc"
+        deps, _ = self.deps(files={"body": {"farm_path": made}}, files_posix={"body": made},
+                            flatten={"body": {"from": abc, "to": made, "show": "bri3", "label": "hero.abc"}})
+        self.assertEqual(deps, [{"key": "input_body", "param": "body", "path": abc}])
+
+    def test_no_inputs_key_ends_in_workfile(self):
+        # the pipeline fills ShotGrid's Work File from the first key that does: it stays the Nuke script
+        path = f"{BODY}/scene.usd"
+        deps, _ = self.deps(files={"cloth_workfile": {"farm_path": path}}, files_posix={"cloth_workfile": path})
+        self.assertEqual([(d["key"], d["param"]) for d in deps], [("input_cloth_workfile_in", "cloth_workfile")])
+
+    def test_a_placeholder_is_linked_once_by_what_it_named(self):
+        deps, _ = self.deps(
+            published_inputs={"body": {"type": "deformedGeometry.usd", "name": "ani.hero.defPart.defVariant.hi",
+                                       "version": 7, "where": "bri3 305046 305046_0010"}},
+            files={"body": {"farm_path": f"{BODY}/hero.usd"}}, files_posix={"body": f"{BODY}/hero.usd"})
+        self.assertEqual([(d["key"], "path" in d) for d in deps], [("input_body", False)])
+
+
+@unittest.skipUnless(POSIX, "the manager dispatches from Linux")
+class TheWorkNamesThem(GeoBase):
+    """Decision 0313, in the work the graph reads."""
+
+    def test_the_work_carries_them_and_says_what_it_could_not_place(self):
+        job = self.geo_job("nedo_cloth", names=("cloth",), info={"input": None, "published_inputs": {
+            "garment": {"type": "geometry.usd", "name": COAT, "version": 3, "reference": COAT_REF},
+            "body": {"type": "deformedGeometry.usd", "name": "ani.hero.defPart.defVariant.hi", "version": 7}}})
+        rec = self.publish(job)
+        work = self.pub.work(rec["id"])["work"]
+        self.assertEqual(work["version"], 3)
+        self.assertEqual(work["dependencies"], [
+            {"key": "input_garment", "param": "garment", "context": {"project": "bri3", "asset": "prpCoat"},
+             "type": "geometry.usd", "name": COAT, "version": 3}])
+        self.assertIn("Input body was read from a publish the job's record doesn't place",
+                      " ".join(self.store.publish(rec["id"])["notes"]))
+
+    def test_link_inputs_off_asks_for_none(self):
+        self.cfg.publish.graph.link_inputs = False
+        rec = self.publish(self.done_job(published_inputs={"input": {"type": "plate", "name": "main", "version": 3,
+                                                                     "where": "bri3 305046 305046_0010"}}))
+        self.assertEqual(self.pub.work(rec["id"])["work"]["dependencies"], [])
 
 
 class TheTable(unittest.TestCase):
@@ -839,7 +953,7 @@ class FakeItem:
             if not os.path.exists(path):
                 raise IOError(f"{path} does not exist")
         for value in self.metadata.dependencies.values():
-            if not isinstance(value, (FakeItem, FakePublished)):
+            if not isinstance(value, (FakeItem, FakePublished, FakeExisting)):
                 raise ValueError("a dependency is a publish")
         if self.flow == "render" and "workfile" not in [d.flow for d in self.metadata.dependencies.values()]:
             raise ValueError("render needs a workfile")
@@ -871,24 +985,65 @@ class FakePublished:
         self.path.rootDirectory = root
 
 
+class FakeExisting:
+    """A published file the pipeline already holds, one a job was made from: `<publish name>_v<N>`."""
+
+    def __init__(self, context, kind, name, number, root=""):
+        self.context, self.flow, self.stream = context, kind, name
+        self.name = f"{name}_v{number}"
+        self.versionNumber = FakeVersion(number)
+        self.path = FakePath([])
+        self.path.rootDirectory = root
+
+
+class FakePublish:
+    """A publish as manager.find answers it: its name, and its versions by number."""
+
+    def __init__(self, name, files):
+        self.name, self.files = name, files
+
+    def version(self, rule):
+        return self.files.get(rule)
+
+
 class FakePipeline:
     """rdo_context and rdo_publish_pipeline.manager, as far as the graph's script calls them. publish() copies as
     the real one does: each file into a version folder, one alone renamed to the publish's name, a file added
-    under a template named by it."""
+    under a template named by it. `have()`: a publish it already holds, for find() and fromPath() to answer."""
 
     def __init__(self, root: Path, fail: tuple = ()):
         self.root, self.fail = root, fail
-        self.prepared, self.published, self.links = [], [], []
+        self.prepared, self.published, self.links, self.existing, self.asked = [], [], [], [], []
         self.contexts = types.SimpleNamespace(
             Shot=lambda project, sequence, shot: ("Shot", project, sequence, shot),
             Asset=lambda project, asset: ("Asset", project, asset),
-            Sequence=lambda project, sequence: ("Sequence", project, sequence))
-        self.manager = types.SimpleNamespace(prepare=self.prepare, publish=self.publish)
+            Sequence=lambda project, sequence: ("Sequence", project, sequence),
+            Project=lambda project: ("Project", project))
+        self.manager = types.SimpleNamespace(prepare=self.prepare, publish=self.publish, find=self.find,
+                                             PublishedFile=types.SimpleNamespace(fromPath=self.from_path))
 
     def modules(self) -> dict:
         package = types.ModuleType("rdo_publish_pipeline")
         package.manager = self.manager
         return {"rdo_context": self.contexts, "rdo_publish_pipeline": package}
+
+    def have(self, context, kind, name, number, root=""):
+        self.existing.append(FakeExisting(context, kind, name, number, root))
+        return self.existing[-1]
+
+    def find(self, context, name=None, publishType=None):
+        """As manager.find: the context's publishes of a type, and name, each holding its versions."""
+        self.asked.append((context, publishType, name))
+        mine = [p for p in self.existing if (p.context, p.flow) == (context, publishType) and name in (None, p.stream)]
+        return [FakePublish(stream, {int(p.versionNumber): p for p in mine if p.stream == stream})
+                for stream in sorted({p.stream for p in mine})]
+
+    def from_path(self, path):
+        """As PublishedFile.fromPath: the publish whose version folder holds the path, else ValueError."""
+        for one in self.existing:
+            if one.path.rootDirectory and path.startswith(one.path.rootDirectory + "/"):
+                return one
+        raise ValueError(f"{path} is not a published file")
 
     def prepare(self, releaseItems, context, flowName, **flowTokens):
         item = FakeItem(self, releaseItems, context, flowName, flowTokens)
@@ -1204,6 +1359,112 @@ class TheScriptOnGeometry(Scripted, GeoBase):
         self.assertEqual((done["state"], [p["type"] for p in done["published"]]),
                          ("failed", ["geometry.usd", "camera.usd"]))
         self.assertIn("No space left on device (deformedGeometry.usd)", done["error"])
+
+
+@unittest.skipUnless(POSIX, "Tractor's blades are Linux: the script links the frames")
+class TheScriptLinksTheInputs(Scripted, GeoBase):
+    """Decision 0313: every output's publish depends on the publishes the job was made from."""
+
+    SHOT = ("Shot", "bri3", "305046", "305046_0010")
+    HERO = "ani.hero.defPart.defVariant.hi"
+
+    def cloth_job(self, **more):
+        return self.geo_job("nedo_cloth", names=("cloth",), info={"input": None, "published_inputs": {
+            "garment": {"type": "geometry.usd", "name": COAT, "version": 3, "reference": COAT_REF},
+            "body": {"type": "deformedGeometry.usd", "name": self.HERO, "version": 7,
+                     "where": "bri3 305046 305046_0010"}}, **more})
+
+    def test_a_placeholders_publish_is_found_as_the_job_read_it(self):
+        coat = self.pipeline.have(("Asset", "bri3", "prpCoat"), "geometry.usd", COAT, 3)
+        self.pipeline.have(("Asset", "bri3", "prpCoat"), "geometry.usd", COAT, 4)           # published since
+        self.pipeline.have(("Asset", "bri3", "prpCoat"), "geometry.usd", "mod.prpCoat.defPart.defVariant.lo", 3)
+        hero = self.pipeline.have(self.SHOT, "deformedGeometry.usd", self.HERO, 7)
+        rec = self.publish(self.cloth_job())
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual(done["state"], "published", done.get("error"))
+        cloth, = self.pipeline.published
+        self.assertEqual(cloth.item.metadata.dependencies, {"input_garment": coat, "input_body": hero})
+        self.assertTrue(cloth.item.validated)
+        # asked as the farm's placeholder lookup asks: the context, the type and the name, then the version's number
+        self.assertEqual(self.pipeline.asked, [(self.SHOT, "deformedGeometry.usd", self.HERO),
+                                               (("Asset", "bri3", "prpCoat"), "geometry.usd", COAT)])
+        self.assertIn(f"Dependencies, the publishes the job was made from: body ({self.HERO}_v7); "
+                      f"garment ({COAT}_v3).", done["notes"])
+        self.assertIn(f"linked: Input garment, geometry.usd {COAT} v3 in bri3 prpCoat is {COAT}_v3", self.log)
+
+    def test_frames_keep_their_workfile_beside_them_and_every_output_gets_them(self):
+        plate = self.pipeline.have(self.SHOT, "plate", "main", 3, root=os.path.dirname(PLATE))
+        job = self.geo_job("da3_shot_camera", names=("camera", "cloud", "mesh"), frames=True)
+        rec = self.publish(job)
+        self.execute(rec)
+        self.assertEqual(self.store.publish(rec["id"])["state"], "published")
+        script, frames, camera, mesh = self.pipeline.published
+        # the plate typed as a path inside .published: the pipeline said which publish holds its first frame
+        self.assertEqual(frames.item.metadata.dependencies, {"workfile": script, "input_input": plate})
+        self.assertEqual(camera.item.metadata.dependencies, {"input_input": plate})
+        self.assertEqual(mesh.item.metadata.dependencies, {"input_input": plate})
+        self.assertEqual(script.item.metadata.dependencies, {})
+
+    def test_a_sequence_and_a_show_are_places_too(self):
+        seq = self.pipeline.have(("Sequence", "bri3", "305046"), "camera.usd", "lay.cam.defPart.defVariant", 2)
+        show = self.pipeline.have(("Project", "bri3"), "geometry.usd", COAT, 1)
+        self.farm.shotgrid = SaysWhich(**{"305046": "neither"})
+        job = self.geo_job("nedo_cloth", names=("cloth",), info={"input": None, "published_inputs": {
+            "body": {"type": "camera.usd", "name": "lay.cam.defPart.defVariant", "version": 2, "where": "bri3 305046"},
+            "garment": {"type": "geometry.usd", "name": COAT, "version": 1, "where": "bri3"}}})
+        self.execute(self.publish(job))
+        cloth, = self.pipeline.published
+        self.assertEqual(cloth.item.metadata.dependencies, {"input_body": seq, "input_garment": show})
+
+    def test_one_the_pipeline_does_not_find_is_a_note_and_never_a_publish_less(self):
+        # the garment's version is gone, the body's publish was never there, and the path is no publish's
+        self.pipeline.have(("Asset", "bri3", "prpCoat"), "geometry.usd", COAT, 4)
+        job = self.cloth_job()
+        info = dict(job["info"], files={"cage": {"farm_path": f"{BODY}/cage.usd"}},
+                    files_posix={"cage": f"{BODY}/cage.usd"})
+        self.store.update(job["id"], info=info)
+        rec = self.publish(self.store.get(job["id"]))
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual(done["state"], "published", done.get("error"))
+        cloth, = self.pipeline.published
+        self.assertEqual(cloth.item.metadata.dependencies, {})
+        notes = [n for n in done["notes"] if "isn't a publish the pipeline finds" in n]
+        self.assertEqual(len(notes), 3, done["notes"])
+        self.assertIn(f"Input garment, geometry.usd {COAT} v3 in bri3 prpCoat, isn't a publish the pipeline finds: "
+                      "it isn't linked.", notes)
+        self.assertTrue(any(n.startswith(f"Input cage, {BODY}/cage.usd, isn't a publish the pipeline finds "
+                                         "(ValueError: ") for n in notes), notes)
+        self.assertFalse(any(n.startswith("Dependencies") for n in done["notes"]))
+
+    def test_a_pipeline_that_cannot_be_asked_is_a_note_too(self):
+        def down(*a, **kw):
+            raise RuntimeError("ShotGrid didn't answer")
+        self.pipeline.manager.find = down
+        rec = self.publish(self.cloth_job())
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], len(self.pipeline.published)), ("published", 1), done.get("error"))
+        self.assertIn("(RuntimeError: ShotGrid didn't answer): it isn't linked.", " ".join(done["notes"]))
+
+    def test_a_dry_run_finds_them_and_registers_nothing(self):
+        coat = self.pipeline.have(("Asset", "bri3", "prpCoat"), "geometry.usd", COAT, 3)
+        rec = self.publish(self.cloth_job(), dry_run=True)
+        self.execute(rec)
+        done = self.store.publish(rec["id"])
+        self.assertEqual((done["state"], self.pipeline.published), ("dry_run", []), done.get("error"))
+        cloth, = self.pipeline.prepared
+        self.assertEqual(cloth.metadata.dependencies, {"input_garment": coat})
+        self.assertTrue(cloth.validated)
+        self.assertIn(f"Dependencies, the publishes the job was made from: garment ({COAT}_v3).", done["notes"])
+
+    def test_no_dependencies_in_the_work_asks_the_pipeline_nothing(self):
+        self.cfg.publish.graph.link_inputs = False
+        self.pipeline.have(("Asset", "bri3", "prpCoat"), "geometry.usd", COAT, 3)
+        self.execute(self.publish(self.cloth_job()))
+        cloth, = self.pipeline.published
+        self.assertEqual((cloth.item.metadata.dependencies, self.pipeline.asked), ({}, []))
 
 
 @unittest.skipUnless(POSIX, "the manager dispatches from Linux")
