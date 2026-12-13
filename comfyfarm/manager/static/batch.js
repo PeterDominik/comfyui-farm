@@ -10,7 +10,9 @@
 // fields, then (for a workflow that publishes) Publish and its Description, each with a fill
 // cell under its header (sets the column for the ticked rows); any cell is editable per row
 // (changed ones are outlined). "When each job is done", under the workflow, sets Publish for
-// the ticked rows and the step, template and dry run for all of them. The manager checks every
+// the ticked rows and the step, template and dry run for all of them; where the farm's own publish
+// graph publishes, also which outputs are published and under which names, and one template to
+// dispatch after every row's publish (publish.js's fields, decision 0322). The manager checks every
 // row as the Submit form's "Will write" line does, its publish included (POST /api/v1/plan), a
 // few at a time.
 //
@@ -23,7 +25,8 @@
 // nobody else sees them.
 //
 // Loaded after the dashboard's own script, whose helpers it uses ($, esc, api, store,
-// state, showTab, upsert, render, pubOptions, pubMark, tplLabel). Its entry points:
+// state, showTab, upsert, render, pubOptions, pubMark, tplLabel) and publish.js's (pgWire, pgRoad,
+// pgValues, pgByGraph). Its entry points:
 // batchInit() once the workflows are loaded, batchShown() when the tab opens,
 // batchDeepLink() for /#batch?playlist=…&workflow=… or ?versions=<id>,<id>…, batchJobs()
 // when jobs change. The Variations' arithmetic (bVaryable, bVarParse, bVarSpread, bVarLines,
@@ -79,7 +82,7 @@ function bPubAll(wf) {
   if (!wf.publish || !o || o.why) return [];
   return [
     { name: "$publish", type: "bool", label: "Publish", default: false, table: true,
-      help: "Publish it when it's done: a Nuke template rendered with the frames on Tractor (Daiquiri), to the row's own asset or shot, or the one picked under the workflow" },
+      help: "Publish it when it's done, through the pipeline on Tractor, to the row's own asset or shot, or the one picked under the workflow" },
     { name: "$step", type: "choice", label: "Step", choices: o.steps, default: o.step },
     { name: "$template", type: "choice", label: "Nuke template", choices: o.templates, default: o.template,
       labels: Object.fromEntries(o.templates.map(k => [k, (o.labels || {})[k] || tplLabel(k, wf.name)])) },
@@ -92,13 +95,70 @@ const bPubCols = wf => bPubAll(wf).filter(c => c.table);
 const bCols = wf => [...wf.params, ...bPubCols(wf)];           // the table's columns
 const bAllCols = wf => [...wf.params, ...bPubAll(wf)];         // what the fill holds
 // The row's publish request, or null. A variation's is described by its variation unless it has
-// a description of its own (or the fill's).
+// a description of its own (or the fill's). Where the farm's own graph publishes the row's show, no
+// Nuke template is named, and what "When each job is done" asks of the outputs and the template to
+// dispatch afterwards goes with it: the same for every such row.
 function bPublish(row) {
   const v = row.values, f = batch.fill;
   if (!v.$publish) return null;
-  const own = String(v.$description || "").trim();
-  return { ...bDest(row), step: f.$step || null, template: f.$template || null,
-           description: own || (row.vals && row.label) || null, dry_run: !!f.$dry };
+  const own = String(v.$description || "").trim(), graph = bByGraph(row);
+  return { ...bDest(row), step: f.$step || null, template: graph ? null : f.$template || null,
+           description: own || (row.vals && row.label) || null, dry_run: !!f.$dry, ...(graph ? bGraphAsk() : {}) };
+}
+// The show and the entity a row's publish goes to, as far as the page knows them: the one picked for
+// all, else its Version's, else what the manager's check read from the input path.
+function bRowDest(row) {
+  const d = bDest(row), v = row.version || {}, pr = row.plan?.publish?.request || {}, plan = row.plan || {};
+  return { show: d.show || v.show || pr.show || plan.show || batch.playlist?.show || "",
+           shot: d.shot || pr.shot || plan.shot || plan.asset || "", kind: d.kind || pr.kind || null };
+}
+// Whether anything of the batch is to be published: ticked under the workflow, or on a row of its own.
+const bAnyPublish = () => !!batch.fill.$publish || batch.rows.some(r => r.values.$publish);
+// Whether the farm's own publish graph publishes a row: by its show (publish.js's pgByGraph).
+const bByGraph = row => pgByGraph(batch.pub[batch.workflow], bRowDest(row).show);
+// What the fields under the workflow ask of a graph's publish, {outputs?, dispatch_template?}, and why
+// they can't be sent as they stand. Before the fields are drawn (a table kept in this browser,
+// checked as the page loads), what they asked last.
+function bGraphAsk() {
+  if (!pgForms.bq_) {
+    const f = batch.fill;
+    return { ...(f.$outputs ? { outputs: f.$outputs } : {}), ...(f.$dispatch ? { dispatch_template: f.$dispatch } : {}) };
+  }
+  const more = pgValues("bq_");
+  return more.why ? {} : more;
+}
+const bGraphWhy = () => (pgForms.bq_ && pgValues("bq_").why) || "";
+// The entity the templates are asked for: the one every row goes to, else the first row the graph
+// publishes that names one. And the levels offered: rows that go to different entities can all
+// reach the project's and the facility's templates, so those; one entity, all of its own.
+function bPgEntity() {
+  const o = batch.pub[batch.workflow], dests = batch.rows.map(bRowDest);
+  return dests.find(d => d.shot && pgByGraph(o, d.show)) || dests.find(d => pgByGraph(o, d.show)) || dests[0]
+    || { show: batch.playlist?.show || "", shot: "", kind: null };
+}
+function bPgLevels() {
+  const to = new Set(batch.rows.map(r => { const d = bRowDest(r); return `${d.show}|${d.shot}`.toLowerCase(); }));
+  return to.size <= 1 ? null : ["project", "facility"];
+}
+// The fields changed: kept with the table, and every row that publishes is checked again with what they ask
+// now. While they can't be sent as they stand (the templates still being asked for, a frame range that ends
+// before it starts) each such row says so, and nothing is checked until they can.
+function bPgChanged() {
+  const f = pgForms.bq_;
+  if (!f) return;
+  const more = pgValues("bq_"), on = !!f.dsp.on, key = JSON.stringify([more, on]);
+  if (key === batch.pgKey) return;
+  const first = batch.pgKey === undefined;
+  batch.pgKey = key;
+  batch.fill.$dispatchOn = on;
+  if (more.why) { batchSave(); if (!first) bRenderRows(); return; }
+  const ask = JSON.stringify([more.outputs || null, more.dispatch_template || null]), same = ask === batch.pgAsk;
+  batch.pgAsk = ask;                            // what the rows were last checked with
+  Object.assign(batch.fill, { $outputs: more.outputs || null, $dispatch: more.dispatch_template || null });
+  batchSave();
+  if (first) return;                            // as it was drawn: nothing was changed yet
+  if (!same) batch.rows.filter(r => r.values.$publish).forEach(bCheckSoon);
+  bRenderRows();
 }
 // Where a row publishes to (decision 0242): its own Version's asset, sequence or shot, else the
 // input path's; or, with "Publish all of them to one", the one picked under the workflow.
@@ -978,7 +1038,8 @@ function bParams(wf, row) {                     // as the Submit form sends them
   }
   return params;
 }
-const bProblem = row => row.error || (row.plan?.publish?.why ? `Publish: ${row.plan.publish.why}` : "");
+const bProblem = row => row.error || (row.plan?.publish?.why ? `Publish: ${row.plan.publish.why}` : "")
+  || (row.values.$publish && bByGraph(row) && bGraphWhy() ? `Publish: ${bGraphWhy()}` : "");
 const bReady = row => !!row.plan && !bProblem(row) && !row.checking;
 function bCheck(row) {
   row.gen += 1; row.checking = true;
@@ -994,9 +1055,16 @@ function bPump() {
     const row = batch.queue.shift(), gen = row.gen, wf = bWf();
     if (!wf || !batch.rows.includes(row)) continue;
     batch.running += 1;
-    const body = { workflow: wf.name, params: bParams(wf, row), publish: bPublish(row) };
+    const body = { workflow: wf.name, params: bParams(wf, row), publish: bPublish(row) }, road = bByGraph(row);
+    let again = false;
     api("/api/v1/plan", { method: "POST", body: JSON.stringify(body) })
-      .then(plan => { if (gen === row.gen) { row.plan = plan; row.error = null; } })
+      .then(plan => {
+        if (gen !== row.gen) return;
+        row.plan = plan; row.error = null;
+        // The plan said which show a typed path is in, and so who publishes it: the publish it was checked with
+        // was the other road's. Checked once more, with the outputs and the template the graph's road asks.
+        again = !!row.values.$publish && bByGraph(row) !== road;
+      })
       .catch(err => { if (gen === row.gen) { row.plan = null; row.error = err.message; } })
       .finally(() => {
         batch.running -= 1;
@@ -1005,6 +1073,7 @@ function bPump() {
           if (row.firstCheck && !row.touched) row.ticked = !bProblem(row);   // a row that can't run starts unticked
           row.firstCheck = false;
           batchSave();
+          if (again) { bRenderPub(); bCheck(row); }
         }
         bRenderRows(); bPump(); bMaybeSend();
       });
@@ -1040,7 +1109,8 @@ async function bSend(rows) {
       bCheck(row);                              // its Writes: the version after the one just taken
       const pr = job.info?.publish_request;
       bLog(shot, `job ${job.short_id} queued → ${bTail(job.info?.output_dir_posix || job.info?.output_dir)}/ ${bVer(job.info?.version)}`
-        + (pr ? `, publishes when done (${[pr.step, tplLabel(pr.template || "", wf.name)].filter(Boolean).join(" · ")}${pr.dry_run ? ", dry run" : ""})` : ""),
+        + (pr ? `, publishes when done (${[pr.step, pr.road === "graph" ? "the farm's publish graph" : tplLabel(pr.template || "", wf.name),
+                                          pr.dispatch_template ? `then ${dispatchName(pr.dispatch_template)}` : ""].filter(Boolean).join(" · ")}${pr.dry_run ? ", dry run" : ""})` : ""),
         "ok", job.id);
     } catch (err) {
       row.error = err.message;                  // stays ticked, says why
@@ -1156,21 +1226,25 @@ function bGroups() {                            // ticked rows going into the sa
 }
 // "When each job is done", under the workflow on every source: Publish for the ticked rows, as the
 // fill row sets it, and the step, template and dry run of every row's publish; or why the
-// workflow can't publish (decision 0215).
+// workflow can't publish (decision 0215). Where the farm's own publish graph publishes (decision
+// 0322), publish.js's fields are between them: the outputs on one line (Choose… opens their ticks
+// and names) and Dispatch template, one for every job of the batch. They are drawn once and kept
+// while the rest is redrawn around them.
 function bRenderPub() {
   const el = $("#bPub"), wf = bWf();
   if (!el || el.contains(document.activeElement)) return;
   const o = wf && batch.pub[wf.name], f = batch.fill;
   const head = '<span class="lbl">When each job is done</span>';
+  const plain = html => { el.innerHTML = html; delete pgForms.bq_; batch.pgFor = null; };
   el.hidden = !wf;
-  if (!wf) { el.innerHTML = ""; return; }
+  if (!wf) { plain(""); return; }
   if (!o) {
-    el.innerHTML = `${head}<span class="help">Asking the farm whether ${esc(wf.label)} can be published…</span>`;
+    plain(`${head}<span class="help">Asking the farm whether ${esc(wf.label)} can be published…</span>`);
     return;
   }
   if (o.why || !wf.publish) {
     const why = o.why || `${wf.label} isn't published by the farm.`;
-    el.innerHTML = `${head}<span class="help">Not published: ${esc(why)}</span>`;
+    plain(`${head}<span class="help">Not published: ${esc(why)}</span>`);
     return;
   }
   const on = !!f.$publish, varied = bVaried(batch.link) && batch.src === "variations";
@@ -1179,10 +1253,17 @@ function bRenderPub() {
   const tpl = k => (o.labels || {})[k] || tplLabel(k, wf.name);
   const desc = varied ? `Empty = the row's variation, e.g. ${batch.rows[0]?.label || "seed 2 · prompt 1"}`
     : o.description || "";
+  // Which road the rows take: the graph's by a row's show, a Nuke template's for the others.
+  const rows = batch.rows, byGraph = rows.filter(bByGraph).length, block = pgByGraph(o, bPgEntity().show);
+  const other = rows.length - byGraph;
   const dry = o.dry_run ? "publish.dry_run is on in the manager's config"
+    : block ? "The pipeline checks every file and name on a blade: nothing is published and no template is dispatched"
     : "Daiquiri checks it, nothing goes to Tractor";
   const one = f.$where === "one";
-  el.innerHTML = `<div class="bpubon">${head}<label class="check flat">
+  if (!$("#bPubTop"))                // the parts redrawn each time, around publish.js's, which keep what was set
+    el.innerHTML = `<div class="bpubpart" id="bPubTop"></div><div class="help bpubwide" id="bq_road"></div>
+      ${pgOutputsSlot("bq_")}${pgDispatchSlot("bq_")}<div class="bpubpart" id="bPubEnd"></div>`;
+  $("#bPubTop").innerHTML = `<div class="bpubon">${head}<label class="check flat">
       <input type="checkbox" data-pub="$publish" ${on ? "checked" : ""}> Publish when done</label></div>`
     + (!on ? "" : `<div class="bpubwhere" role="radiogroup" aria-label="Publish to">
         <label class="check flat"><input type="radio" name="bWhere" data-pub="$where" value="own" ${one ? "" : "checked"}>
@@ -1190,16 +1271,18 @@ function bRenderPub() {
         <label class="check flat"><input type="radio" name="bWhere" data-pub="$where" value="one" ${one ? "checked" : ""}>
           Publish all of them to one</label></div>`
       + (one ? `<div class="bpubto">${destFields("bp_", { show: f.$toShow || "", shot: f.$to || "", kind: f.$toKind || "" })}</div>` : "")
-      + `<label class="field">Step<select data-pub="$step">${opt(o.steps, f.$step)}</select></label>
-      <label class="field">Nuke template<select data-pub="$template">${opt(o.templates, f.$template, tpl)}</select>
+      + `<label class="field">Step<select id="bq_step" data-pub="$step">${opt(o.steps, f.$step)}</select></label>
+      <label class="field" id="bq_tplRow">Nuke template<select data-pub="$template">${opt(o.templates, f.$template, tpl)}</select>
       </label>
       <label class="field bpubdesc">Description<input data-pub="$description" value="${esc(f.$description || "")}"
-        placeholder="${esc(desc)}" maxlength="500" autocomplete="off"></label>
-      <label class="check flat" title="${esc(dry)}">
+        placeholder="${esc(desc)}" maxlength="500" autocomplete="off"></label>`);
+  $("#bPubEnd").innerHTML = (!on ? "" : `<label class="check flat" title="${esc(dry)}">
         <input type="checkbox" data-pub="$dry" ${f.$dry ? "checked" : ""} ${o.dry_run ? "disabled" : ""}>
         Dry run</label>`)
-    + `<span class="help">${on ? "A Nuke template rendered with the frames on Tractor (Daiquiri), to "
+    + `<span class="help">${on ? (block ? "Published to " : "A Nuke template rendered with the frames on Tractor (Daiquiri), to ")
                                  + (one ? "the one picked above. " : "each row's own asset or shot (its Version's, else its input path's). ")
+                                 + (block && other ? `${other} row${other === 1 ? " is" : "s are"} in a show the farm's graph doesn't publish to: `
+                                   + `a Nuke template publishes ${other === 1 ? "it" : "those"}, and no template is dispatched after ${other === 1 ? "it" : "them"}. ` : "")
                                : "Publishing can also be ticked row by row in the table. "}
       Publish and Description are set here for the ticked rows, as the fill row sets them; a row can still differ in
       the table.</span>`;
@@ -1212,9 +1295,25 @@ function bRenderPub() {
       batch.fillSet.$to = true;
       batchSave();
       batch.rows.filter(r => r.values.$publish).forEach(bCheckSoon);
+      pgRoad("bq_");               // another entity: its own templates
     };
     for (const id of ["bp_show", "bp_shot"]) { $("#" + id).addEventListener("change", keep); $("#" + id).addEventListener("blur", keep); }
   }
+  // publish.js's fields, wired once for the workflow's options, then shown as the rows' road says.
+  if (batch.pgFor !== o) {
+    batch.pgFor = o; batch.pgKey = undefined;
+    batch.pgAsk = JSON.stringify([f.$outputs || null, (f.$dispatchOn && f.$dispatch) || null]);
+    pgWire("bq_", o, { entity: bPgEntity, levels: bPgLevels, enabled: bAnyPublish, compact: true,
+                       outputs: f.$outputs || null, want: f.$dispatch || {}, on: !!f.$dispatchOn && !!f.$dispatch,
+                       changed: bPgChanged,
+                       tick: "after each publish, as Batchquiri does: one graph, step, variant and set of options "
+                           + "for every job of the batch" });
+  } else pgRoad("bq_", true);
+  const any = bAnyPublish();       // ticked here, or row by row in the table
+  $("#bq_road").hidden = !any || !o.graph;
+  if (!any) $("#bq_outs").hidden = $("#bq_dsp").hidden = true;
+  const row = $("#bq_tplRow");     // rows in a show the graph doesn't publish to still need their Nuke template
+  if (row && rows.length && other) row.hidden = false;
 }
 function batchRender() {
   const wf = bWf(), pl = batch.playlist, sg = batch.sg;
@@ -1356,6 +1455,7 @@ function bindPub() {
     if (!name || !bWf()) return;
     bFillSet(name, e.target.type === "checkbox" ? e.target.checked : e.target.value);
     if (e.target.type === "checkbox" || e.target.type === "radio") { e.target.blur(); bRenderPub(); }
+    if (name === "$step") pgDrawOutputs("bq_");          // the outputs' names follow the step
   });
 }
 function bindTable() {

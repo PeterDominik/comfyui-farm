@@ -2701,13 +2701,13 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0321. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0322. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
 sequence, geometry, each publish linked to the publishes the job was made from, the raw daily, and Dispatch
 template, a template the pipeline has published dispatched after the publish as Batchquiri does. The dashboard's
-Submit form and its Queue offer all of it but the raw daily (*In the dashboard* below); Batch Submit, Automate, the
+Submit form, its Queue and Batch Submit offer all of it but the raw daily (*In the dashboard* below); Automate, the
 Nuke panel and the Houdini node follow.
 
 - **What is published.** One publish of type `render` (`publish.graph.flow`, decision 0319) named
@@ -2809,6 +2809,8 @@ Nuke panel and the Houdini node follow.
   picked. A form starts on the template dispatched last from that browser. A job that is published has
   **Dispatch template…** in its details, which sends one now, and *Dispatch another template…* after that. One
   *Dry run* tick holds for both. The tick isn't shown while `publish.graph.dispatch_template.enabled` is off.
+  **Batch Submit** has the same under *When each job is done* (decision 0322), set once for every job of the
+  batch: see *Batch Submit*, Publishing.
 - **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
   each publish is prepared and validated under its real name, and nothing is registered. It is what every publish
   by the graph is while `publish.graph.dry_run` is true (the default), and what the forms' *Dry run* asks for. It
@@ -2910,6 +2912,9 @@ To turn it on, on Rodeo's network:
     the job's details say what will be published and which template follows, and once the job is done *Publish
     log* has the names and the command. Then in the Queue: *Publish…* on a finished job, and *Dispatch template…*
     on one that is published. In a show the graph doesn't publish to, the form is the Nuke template's.
+    Then Batch Submit, with a playlist of a few shots: *When each job is done* lists the outputs on one line and,
+    under *Dispatch template*, only the templates on the project or the facility; each row's State says where
+    it publishes, and a sent row's log line names the template that follows.
 
 ### ShotGrid lookups
 
@@ -3453,7 +3458,13 @@ each ShotGrid Version a row with its link as the input (see *ShotGrid Version li
   the Nuke template, the description and *Dry run* (decision 0215). The step, template and dry
   run are every row's; Publish and Description are the table's columns too, so a row can
   differ. Each row publishes to its own Version's show and shot. When the workflow can't be
-  published, it says why.
+  published, it says why. Where the farm's own publish graph publishes (decision 0322, see *The farm's own
+  publish graph*), the block also has the **outputs** on one line (*Choose…* opens their ticks and names) and
+  **Dispatch template**, one graph, step, variant and set of options for every job of the batch. Rows that go
+  to different shots are offered the templates published on the project or the facility, which each of them
+  can reach (a shot's own template of that name wins); rows that all go to one are offered all of its own. A
+  row in a show the graph doesn't publish to keeps the Nuke template, and nothing is dispatched after it. What
+  is set there is kept with the table.
 - **Submit:** *Submit N jobs* sends the ticked ready rows, one ordinary job each, one at a
   time in the table's order; each row also has its own *Submit*. It asks first when that's
   more than 20 jobs. A

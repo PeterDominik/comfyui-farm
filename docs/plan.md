@@ -385,9 +385,12 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   the graph publishes, *Publish when done* lists each output with a tick, its type and its name (*Name…* opens the
   tokens), and a second tick, *Dispatch template*, greyed until the first is set, holds a row of Batchquiri whose
   Step and Variant menus and options come from the lookup; a job that is published has *Dispatch template…* of
-  its own. In a show the graph doesn't publish to the form is the Nuke template's, as it was. Still to do, each
-  its own pull request: Batch Submit and Automate, the Nuke panel, the Houdini node. Not yet tried on Rodeo's
-  network: the forms against the real lookup.
+  its own. In a show the graph doesn't publish to the form is the Nuke template's, as it was. Not yet tried on
+  Rodeo's network: the forms against the real lookup.
+  Batch Submit has them too (decision 0322), set once for every job of a batch under *When each job is done*: the
+  outputs on one line with *Choose…*, and one Dispatch template, offered from the project's and the facility's
+  templates when the rows go to different shots. Still to do, each its own pull request: Automate, the Nuke
+  panel, the Houdini node.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's
