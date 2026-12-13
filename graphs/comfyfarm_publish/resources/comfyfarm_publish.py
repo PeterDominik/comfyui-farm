@@ -1,0 +1,428 @@
+"""The farm's publish graph (decisions 0310 and 0311): a finished AI Farm job's outputs published as they are, each a
+pipeline publish of its own registered in ShotGrid, with the Nuke script that recreates the job as their workfile.
+
+The farm's manager dispatches this graph when an artist asks for a job to be published, in a show and for a workflow
+that publish.graph names:
+
+    dispatchGraph <the bank's graphs/comfyfarm_publish/comfyfarm_publish> --publish <the farm's id of the publish>
+
+The graph is one PythonProcess that runs this script, which
+
+1. asks the farm what to publish: GET /api/v1/publishes/<publish>/work. The answer (`work`) holds where it goes
+   (project, and shot with its sequence, asset or sequence), the description, each output (its flow, the tokens of
+   its name, its filename template, its frames at studio paths), the job's record as metadata, and the workfile's
+   text;
+2. checks every file before the pipeline is asked anything: each frame is there and not empty. A publish that fails
+   part of the way leaves a void entry in ShotGrid and uses up a version number, so what can be known first is;
+3. builds the pipeline's context, writes the workfile into a temporary folder and prepares its publish (flow
+   `workfile`), then prepares each output's: its frames through symbolic links in the temporary folder, each added
+   with the flow's filename template so the published names follow it, the metadata, the workfile as its
+   dependency, the description. Then validates every one of them;
+4. a dry run (`dry_run` in the answer) stops there: everything was checked under its real name, nothing registered;
+5. else tells the farm it is about to publish (POST {"stage": "publishing"}), which the farm lets one task do,
+   once: a task Tractor runs a second time is told no, and publishes nothing twice. Then publishes the workfile and
+   each output;
+6. tells the farm how it went: POST /api/v1/publishes/<publish>/work {ok, published: [{output, type, name, version,
+   path, files}], why, notes}. A failure fails the task too, so Tractor shows it; the farm was told first.
+
+The pipeline copies what it publishes and leaves the sources alone (docs/rodeo-publish-pipeline.md). The links are
+there because the pipeline's own ingest graph publishes from links, with a note that a failed graph's input may be
+cleaned up: until a failed publish on a test show has shown the farm's files stay, a clean-up finds links. The only
+folder this script removes is the temporary one it made.
+
+Every call to the pipeline is in the class Pipeline: a change in its API is a change there. It uses the publish
+manager (rdo_publish_pipeline.manager: prepare, FileToPublish.addFile, validate, publish) rather than the graph
+nodes Prepare and Publish, so one graph publishes any flow; decision 0310 keeps a graph per publish type as the
+fallback.
+
+Standard library only, Python 2.7 as well as 3: it runs in the graph job's own process, in the show's Python. It
+speaks the manager's REST API itself: the address from COMFYFARM_URL, else the "url" in manager.json
+(COMFYFARM_ADDRESS_FILE, else the share's, COMFYFARM_SHARE, /rdo/bank/comfy_farm), and COMFYFARM_API_KEY if one is
+set.
+"""
+from __future__ import print_function
+
+import getpass
+import json
+import os
+import re
+import shutil
+import socket
+import sys
+import tempfile
+
+try:  # Python 3
+    from urllib.error import HTTPError, URLError
+    from urllib.request import ProxyHandler, Request, build_opener
+except ImportError:  # Python 2.7
+    from urllib2 import HTTPError, ProxyHandler, Request, URLError, build_opener
+
+try:
+    STRING_TYPES = (basestring,)  # noqa: F821  Python 2: str and unicode
+    TEXT = unicode  # noqa: F821
+except NameError:
+    STRING_TYPES = (str,)
+    TEXT = None
+
+VERSION = 1                                                        # of `work` and of the answer: the farm's is checked
+SHARE = os.environ.get("COMFYFARM_SHARE", "/rdo/bank/comfy_farm")   # holds manager.json
+PLACEHOLDER = "REQUIRED"                                           # the graph's default for what must be given
+TIMEOUT = 30                                                       # seconds, per request
+NUMBER = re.compile(r"%0?(\d*)d")                                  # a frame's number in the farm's patterns
+SHOWN = 5                                                          # missing files named in an error
+COPY_AGAIN = "Copy the whole graphs/comfyfarm_publish folder from the farm's repo to the bank again."
+PIPELINE_HELP = ("The graph must run in the show's pipeline environment, as dispatchGraph starts it; tell the "
+                 "farm's admins.")
+
+
+class FarmError(RuntimeError):
+    """The farm refused the request or can't be reached; the message says why."""
+
+
+class PublishFailed(RuntimeError):
+    """The publish can't be made, or failed; the farm is told, and the message says why."""
+
+
+class NotAgain(RuntimeError):
+    """The farm says this publish isn't waiting for this task (it is over, or another task has it)."""
+
+
+# ================================================================ the farm
+def _base_url():
+    """The manager's address: COMFYFARM_URL, else the url in manager.json."""
+    url = os.environ.get("COMFYFARM_URL", "").strip().rstrip("/")
+    if url:
+        return url
+    path = os.environ.get("COMFYFARM_ADDRESS_FILE") or os.path.join(SHARE, "manager.json")
+    try:
+        with open(path) as handle:
+            url = (json.load(handle).get("url") or "").strip().rstrip("/")
+    except (IOError, OSError, ValueError) as error:
+        raise FarmError("Can't read the farm's address from %s: %s" % (path, error))
+    if not url:
+        raise FarmError("There is no url in %s." % path)
+    return url
+
+
+def _call(path, body=None):
+    """The farm's JSON answer to GET `path`, or to POST `body` (a dict) to it."""
+    headers = {"Accept": "application/json", "X-User": getpass.getuser()}
+    key = os.environ.get("COMFYFARM_API_KEY")
+    if key:
+        headers["X-API-Key"] = key
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    base = _base_url()
+    opener = build_opener(ProxyHandler({}))      # straight to the manager, whatever http_proxy says
+    try:
+        reply = opener.open(Request(base + path, data=data, headers=headers), timeout=TIMEOUT)
+        return json.loads(reply.read().decode("utf-8", "replace") or "{}")
+    except HTTPError as error:
+        try:
+            detail = json.loads(error.read().decode("utf-8", "replace")).get("detail")
+        except Exception:  # noqa: BLE001  the body isn't ours: keep the status line
+            detail = None
+        raise FarmError(detail if isinstance(detail, STRING_TYPES)
+                        else "HTTP %s from %s%s: %s" % (error.code, base, path, detail or error.reason))
+    except URLError as error:
+        raise FarmError("Can't reach the farm at %s from %s: %s" % (base, socket.gethostname(), error.reason))
+    except (socket.timeout, socket.error) as error:
+        raise FarmError("The farm at %s didn't answer from %s: %s" % (base, socket.gethostname(), error))
+
+
+def _say(text):
+    try:
+        print("[comfyfarm_publish] %s" % text)
+    except UnicodeError:
+        print("[comfyfarm_publish] %s" % text.encode("ascii", "replace"))
+    sys.stdout.flush()
+
+
+def _text(value):
+    return "" if value is None else ("%s" % (value,)).strip()
+
+
+def _native(value):
+    """JSON's values as the pipeline takes them: Python 2's own str where JSON gave unicode."""
+    if TEXT is not None and isinstance(value, TEXT):
+        return value.encode("utf-8")
+    if isinstance(value, dict):
+        return dict((_native(k), _native(v)) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return [_native(v) for v in value]
+    return value
+
+
+# ================================================================ the pipeline
+class Pipeline(object):
+    """Rodeo's publish pipeline, as docs/rodeo-publish-pipeline.md describes it (rdo_publish_pipeline 6.11.1).
+    Every call to it is here."""
+
+    def __init__(self):
+        try:
+            import rdo_context
+            from rdo_publish_pipeline import manager
+        except Exception as error:  # noqa: BLE001  whatever the packages raise as they load, nothing can be published
+            raise PublishFailed("This task's Python (%s on %s) can't load the pipeline's publish manager: %s: %s. %s"
+                                % (sys.version.split()[0], socket.gethostname(), type(error).__name__, error,
+                                   PIPELINE_HELP))
+        self.contexts, self.manager = rdo_context, manager
+
+    def context(self, where):
+        """The pipeline's context for {project, and sequence + shot, or asset, or sequence}."""
+        if where.get("asset"):
+            return self.contexts.Asset(where["project"], where["asset"])
+        if where.get("shot"):
+            return self.contexts.Shot(where["project"], where["sequence"], where["shot"])
+        return self.contexts.Sequence(where["project"], where["sequence"])
+
+    def prepare(self, files, context, flow, tokens):
+        """A publish about to be made (a FileToPublish) of these files: a path, or [] to add each with add()."""
+        return self.manager.prepare(files, context, flow, **tokens)
+
+    def add(self, item, path, template, frame, ext):
+        """One frame, to be published under the flow's filename template."""
+        item.addFile(path, template, tokens={"frame": frame, "ext": ext})
+
+    def describe(self, item, description, metadata, dependencies):
+        """What the publish says of itself. The description is always given: without it, metadata and
+        dependencies, the pipeline publishes a list of files one publish each."""
+        for key, value in sorted((metadata or {}).items()):
+            item.metadata[key] = value
+        item.metadata.dependencies = dict(dependencies or {})
+        item.description = description
+
+    def validate(self, item):
+        """The pipeline's own checks before a publish (the files are there, the context is ShotGrid's, the flow's
+        mandatory dependencies). False when this pipeline's publish has no such check to ask."""
+        check = getattr(item, "validate", None)
+        if check is None:
+            return False
+        check()
+        return True
+
+    def publish(self, item, context, flow, tokens):
+        """Publish it: the published file. The pipeline answers with a list, of which its own scripts take the
+        first; a dependency is always published before, by run(), so the list is this publish alone."""
+        made = list(self.manager.publish(item, context=context, flowName=flow, **tokens) or [])
+        if not made:
+            raise PublishFailed("The pipeline's publish answered with nothing for %s." % flow)
+        return made[0]
+
+    def facts(self, published):
+        """{version, path, files} of a published file, as far as it says."""
+        out = {"version": None, "path": None, "files": None}
+        try:
+            out["version"] = int(published.versionNumber)
+        except Exception:  # noqa: BLE001  a pipeline whose version isn't a number says so in the log
+            _say("WARNING: the publish's version isn't a number: %r" % (getattr(published, "versionNumber", None),))
+        try:
+            out["path"] = "%s" % (published.path.rootDirectory,)
+            out["files"] = len(tuple(published.path))
+        except Exception as error:  # noqa: BLE001
+            _say("WARNING: the publish's path can't be read: %s" % (error,))
+        return out
+
+
+# ================================================================ what is published
+def frame_files(output):
+    """[(the frame's number as its file has it, the file)] of an output: its pattern (name.%04d.png) from first to
+    last, numbered on with no gap as the farm writes them. A pattern with no number is one file."""
+    pattern, first, last = _text(output.get("pattern")), int(output["first"]), int(output["last"])
+    found = NUMBER.search(pattern)
+    if not found:
+        return [("%04d" % first, pattern)]
+    width = int(found.group(1) or 1)
+    return [("%0*d" % (width, n), NUMBER.sub(lambda m, n=n: "%0*d" % (int(m.group(1) or 1), n), pattern, count=1))
+            for n in range(first, last + 1)]
+
+
+def check_files(work):
+    """{output: its frames} once every file is there and not empty; PublishFailed names the first that aren't."""
+    files, bad, total = {}, [], 0
+    for output in work.get("outputs") or []:
+        frames = frame_files(output)
+        files[output["output"]] = frames
+        total += len(frames)
+        for _, path in frames:
+            try:
+                if os.path.getsize(path) <= 0:
+                    bad.append("%s (empty)" % path)
+            except OSError:
+                bad.append("%s (missing)" % path)
+    if not total:
+        raise PublishFailed("The farm named no file to publish.")
+    if bad:
+        more = " and %d more" % (len(bad) - SHOWN) if len(bad) > SHOWN else ""
+        raise PublishFailed("%d of the job's %d files can't be published from %s: %s%s. Nothing was published. If "
+                            "the farm's retention removed them, run the job again."
+                            % (len(bad), total, socket.gethostname(), ", ".join(bad[:SHOWN]), more))
+    return files
+
+
+def script_name(script):
+    """The workfile's publish name, as the pipeline joins it: step.applicationName[.name]."""
+    tokens = script.get("tokens") or {}
+    return ".".join(_text(tokens.get(k)) for k in ("step", "applicationName", "name") if tokens.get(k))
+
+
+def link_frames(folder, frames):
+    """Each frame as a symbolic link in `folder`, under its own name: [(number, link)]. The pipeline copies what
+    the links point at; whatever cleans up after a failed publish finds the links."""
+    os.makedirs(folder)
+    out = []
+    for number, path in frames:
+        link = os.path.join(folder, os.path.basename(path))
+        os.symlink(path, link)
+        out.append((number, link))
+    return out
+
+
+def run(work, pipeline, claim):
+    """Prepare, validate and (unless a dry run) publish what `work` names. `claim()`: asked once everything is
+    checked and before anything is registered; False: not this task's to publish. The answer for the farm:
+    {"published": [...], "notes": [...]}. PublishFailed carries what was published before it failed (`.published`,
+    `.notes`)."""
+    published, notes = [], []
+    dry = bool(work.get("dry_run"))
+    files = check_files(work)
+    temp = tempfile.mkdtemp(prefix="comfyfarm_publish_")
+    try:
+        try:
+            context = pipeline.context(work["context"])
+            description = work.get("description") or "AI Farm"
+            metadata = work.get("metadata") or {}
+            script, script_item = work.get("workfile"), None
+            if script:
+                path = os.path.join(temp, os.path.basename(_text(script.get("file"))) or "aifarm.nk")
+                text = script.get("text") or ""
+                with open(path, "wb") as handle:
+                    handle.write(text if isinstance(text, bytes) else text.encode("utf-8"))
+                script_item = pipeline.prepare(path, context, script["flow"], script["tokens"])
+                pipeline.describe(script_item, description, metadata, {})
+                _say("prepared the workfile: %s %s" % (script["flow"], script_name(script)))
+            items = []
+            for output in work.get("outputs") or []:
+                links = link_frames(os.path.join(temp, output["output"]), files[output["output"]])
+                item = pipeline.prepare([], context, output["flow"], output["tokens"])
+                for number, link in links:
+                    pipeline.add(item, link, output["template"], number, output["ext"])
+                pipeline.describe(item, description, metadata, {"workfile": script_item} if script_item else {})
+                items.append((output, item))
+                _say("prepared %s %s: %d files, named by the template %s" % (output["flow"], output["name"],
+                                                                           len(links), output["template"]))
+            checked = [pipeline.validate(item) for item in ([script_item] if script_item else [])
+                       + [item for _, item in items]]
+            if not all(checked):
+                notes.append("This pipeline's publish has no validate() to ask: its own checks weren't run "
+                             "before publishing.")
+            if dry:
+                if script:
+                    published.append({"output": "workfile", "type": script["flow"], "files": 1, "version": None,
+                                      "name": script_name(script)})
+                for output, _ in items:
+                    published.append({"output": output["output"], "type": output["flow"], "name": output["name"],
+                                      "version": None, "files": len(files[output["output"]])})
+                return {"published": published, "notes": notes}
+            if not claim():
+                raise NotAgain("The farm says this publish isn't waiting to be published (a task published it, or "
+                               "it was given up on): nothing is published by this one.")
+            done = None
+            if script_item:
+                try:
+                    done = pipeline.publish(script_item, context, script["flow"], script["tokens"])
+                except Exception as error:  # noqa: BLE001  whatever the pipeline raises
+                    if script.get("required"):
+                        raise
+                    notes.append("The workfile couldn't be published (%s: %s): the output is published without "
+                                 "it." % (type(error).__name__, error))
+                    _say("WARNING: %s" % notes[-1])
+                else:
+                    facts = pipeline.facts(done)
+                    published.append(dict(facts, output="workfile", type=script["flow"], name=script_name(script)))
+                    _say("published the workfile: v%s, %s" % (facts["version"], facts["path"]))
+            for output, item in items:
+                # The published workfile in place of the one about to be: it isn't published a second time.
+                pipeline.describe(item, description, metadata, {"workfile": done} if done is not None else {})
+                made = pipeline.publish(item, context, output["flow"], output["tokens"])
+                facts = pipeline.facts(made)
+                published.append(dict(facts, output=output["output"], type=output["flow"], name=output["name"]))
+                _say("published %s %s: v%s, %s files, %s" % (output["flow"], output["name"], facts["version"],
+                                                           facts["files"], facts["path"]))
+                wanted = len(files[output["output"]])
+                if facts["files"] is not None and facts["files"] != wanted:
+                    notes.append("%s %s v%s holds %d files, and the job has %d: look at it before using it."
+                                 % (output["flow"], output["name"], facts["version"], facts["files"], wanted))
+            return {"published": published, "notes": notes}
+        except NotAgain:
+            raise
+        except PublishFailed as error:
+            error.published, error.notes = published, notes
+            raise
+        except Exception as error:  # noqa: BLE001  the pipeline's own errors, told to the artist as they are
+            failed = PublishFailed("%s: %s" % (type(error).__name__, error))
+            failed.published, failed.notes = published, notes
+            raise failed
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)      # this task's own folder: links and the workfile's text
+
+
+def execute(processInput, processArguments=None):
+    """Publish a finished AI Farm job's outputs as the farm asks, and tell the farm what each became.
+
+    Args:
+        processInput (:class:`GenericContainer`): publish (the farm's id of the publish).
+        processArguments (None): Not used.
+
+    Returns:
+        dict: The publish, and what was published.
+
+    Raises:
+        ValueError: When the publish is missing.
+        FarmError: When the farm can't be reached.
+        NotAgain: When the publish is over already, or another task has it.
+        PublishFailed: When it couldn't be published (the farm was told).
+    """
+    publish = _text(dict(processInput).get("publish"))
+    if not publish or publish == PLACEHOLDER:
+        raise ValueError("No publish: the farm dispatches this graph with --publish <the farm's id of the publish>.")
+    path = "/api/v1/publishes/%s/work" % publish
+    _say("publish %s: python %s on %s as %s, farm at %s" % (publish, sys.version.split()[0], socket.gethostname(),
+                                                           getpass.getuser(), _base_url()))
+    answer = _call(path)
+    if not answer.get("ok"):
+        raise FarmError(answer.get("why") or "The farm has no such publish.")
+    if not answer.get("open"):
+        raise NotAgain("The farm says this publish is %s already: nothing is published by this task. To publish the "
+                       "job again, ask for it in the farm." % answer.get("state"))
+    work = _native(answer.get("work") or {})
+
+    def tell(body):
+        said = _call(path, body)
+        _say("told the farm: %s" % json.dumps(said, sort_keys=True))
+        return said
+
+    try:
+        if work.get("version") != VERSION:
+            raise PublishFailed("The farm speaks version %r of the publish graph's work, and this graph version %d. "
+                                "%s" % (work.get("version"), VERSION, COPY_AGAIN))
+        _say("%s%s to %s" % ("DRY RUN, nothing is published: " if work.get("dry_run") else "", "; ".join(
+            "%s %s (%s files)" % (o.get("flow"), o.get("name"), o.get("count")) for o in work.get("outputs") or []),
+            json.dumps(work.get("context"), sort_keys=True)))
+        result = run(work, Pipeline(), lambda: bool(tell({"stage": "publishing"}).get("ok")))
+    except PublishFailed as error:
+        tell({"ok": False, "why": ("%s" % (error,))[:4000], "published": getattr(error, "published", []),
+              "notes": [n[:500] for n in getattr(error, "notes", [])]})
+        raise
+    tell({"ok": True, "published": result["published"], "notes": [n[:500] for n in result["notes"]]})
+    return {"publish": publish, "dry_run": bool(work.get("dry_run")), "published": result["published"]}
+
+
+if __name__ == "__main__":
+    # The script alone, for a test on a workstation in the show's context: python comfyfarm_publish.py <publish>
+    if len(sys.argv) < 2:
+        print(__doc__)
+        sys.exit(2)
+    print(json.dumps(execute({"publish": sys.argv[1]}), indent=1, sort_keys=True))

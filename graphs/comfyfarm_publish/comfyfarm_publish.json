@@ -1,0 +1,70 @@
+{
+ "_id": 1,
+ "_type": "rodeofx.com:rdo_graph_core/Graph",
+ "description": "Publish a finished AI Farm job's outputs as they are: each one a pipeline publish of its own, registered in ShotGrid under its publish type, with the Nuke script that recreates the job as its workfile. The farm's manager dispatches it: --publish <the farm's id of the publish>. Its one task asks the farm what to publish, checks every file, publishes, and tells the farm what each output became.",
+ "name": "comfyfarm_publish",
+ "parameters": {
+  "publish": [
+   {
+    "_id": 2,
+    "_type": "rodeofx.com:python_built_in/tuple",
+    "_value": [
+     {
+      "_id": 3,
+      "_type": "rodeofx.com:rdo_graph_core/Node",
+      "classDefinition": "Data",
+      "inputParameters": {},
+      "label": "publish",
+      "name": "Data1",
+      "parameters": {
+       "name": "publish",
+       "value": "REQUIRED"
+      }
+     },
+     "value"
+    ]
+   }
+  ]
+ },
+ "topLevelNodes": [
+  {
+   "_id": 3,
+   "_type": "rodeofx.com:rdo_graph_core/Node"
+  },
+  {
+   "_id": 4,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "ResourceFile",
+   "inputParameters": {},
+   "label": "Script",
+   "name": "ResourceFile1",
+   "parameters": {
+    "exists": true,
+    "filePath": "resources/comfyfarm_publish.py"
+   }
+  },
+  {
+   "_id": 5,
+   "_type": "rodeofx.com:rdo_graph_core/Node",
+   "classDefinition": "PythonProcess",
+   "inputParameters": {
+    "processInput": {
+     "_id": 3,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    },
+    "processScript": {
+     "_id": 4,
+     "_type": "rodeofx.com:rdo_graph_core/Node"
+    }
+   },
+   "label": "Publish the job's outputs",
+   "name": "PythonProcess1",
+   "parameters": {
+    "clusterable": false,
+    "processArguments": null,
+    "pythonRequires": null,
+    "rezPackages": null
+   }
+  }
+ ]
+}
