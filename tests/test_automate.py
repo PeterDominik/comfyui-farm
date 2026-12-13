@@ -880,6 +880,11 @@ class Endpoints(unittest.TestCase):
         b = c.post("/api/v1/automates/build", json=spec(), headers={"X-User": "jdoe"}).json()
         self.assertEqual((b["ok"], b["fields"]["sg_job_owner"]), (True, "jdoe"))
         self.assertEqual(c.post("/api/v1/automates/build", json={**spec(), "scope": "everything"}).status_code, 422)
+        # What the form picked for an input reaches the builder (decision 0300): the API's model keeps it.
+        current = "publish: type=plate name=mp01.acescg.undistorted.main version=approved"
+        b = c.post("/api/v1/automates/build", json=spec(inputs={"input": current})).json()
+        self.assertEqual((b["ok"], b["inputs"]), (True, {"input": current}))
+        self.assertIn(f"'input': '{current}'", b["options"])
         t = c.post("/api/v1/automates/try", json={**spec(), "version": f"{SITE}/detail/Version/4865327"}).json()
         self.assertEqual(t["checks"][-1]["what"], "Dry run")
         self.assertFalse(t["checks"][-1]["ok"])                               # its frames aren't on disk here
