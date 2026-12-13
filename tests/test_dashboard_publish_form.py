@@ -1,5 +1,5 @@
-"""What follows a job on the dashboard's Submit form and on a finished job in its Queue (static/publish.js, decision
-0321): Publish when done by the farm's own publish graph, each output with its tick, its type and its name, and
+"""What follows a job on the dashboard's Submit form and on a finished job in its Queue (static/publish.js, decisions
+0321 and 0322): Publish when done by the farm's own publish graph, each output with its tick, its type and its name, and
 Dispatch template, a row of Batchquiri. Which road a show takes, the outputs' rows and what they ask, the template a
 form starts on, a template's own options and the ones sent, the frame range's menu, and the request the fields
 make, which the farm's own reader of it takes as it is (comfyfarm/publish/dispatch_template.py); and the page using
@@ -153,7 +153,44 @@ class Fields(unittest.TestCase):
         twice[1]["on"] = False                                   # left out, it clashes with nothing
         self.assertEqual(self.one("pgOutputsProblem", twice), "")
 
+    def test_a_table_is_set_as_a_request_left_it(self):
+        # A batch kept in the browser: what its fields asked before is what they show again.
+        ask = {"camera": False, "mesh": {"tokens": {"lod": "lo", "step": "comp", "nosuch": "x"}}, "cloud": False,
+               "frames": None}
+        rows = self.one("pgOutputsSet", self.one("pgOutputs", options()), ask)
+        self.assertEqual([(r["output"], r["on"], r["own"]) for r in rows], [
+            ("frames", True, {}), ("camera", False, {}), ("mesh", True, {"lod": "lo"}), ("cloud", False, {})])
+        self.assertEqual(self.one("pgOutputsAsk", rows), {"camera": False, "mesh": {"tokens": {"lod": "lo"}}})
+        untouched = self.one("pgOutputs", options())
+        self.assertEqual(self.run_js(["pgOutputsSet", [untouched, None]], ["pgOutputsSet", [untouched, {}]]),
+                         [untouched, untouched])
+
+    def test_the_table_in_one_line(self):
+        rows = self.one("pgOutputs", options())
+        said = [self.one("pgOutputsSaidLine", rows)]
+        rows[1]["on"] = False
+        said.append(self.one("pgOutputsSaidLine", rows))
+        rows[2]["own"] = {"lod": "lo"}
+        said.append(self.one("pgOutputsSaidLine", rows))
+        rows[0]["own"] = {"name": "hero"}
+        said.append(self.one("pgOutputsSaidLine", rows))
+        for r in rows:
+            r["on"] = False
+        said.append(self.one("pgOutputsSaidLine", rows))
+        self.assertEqual(said, ["Every output is published, under the farm's own names.",
+                                "2 of 3 published, under the farm's own names.",
+                                "2 of 3 published, 1 under a name of your own.",
+                                "2 of 3 published, each under a name of your own.", "0 of 3 published."])
+        self.assertEqual(self.one("pgOutputsSaidLine", [rows[3]]), "")           # nothing the graph can publish
+
     # ---- the template
+    def test_only_the_levels_every_row_can_reach_are_offered_to_a_batch(self):
+        some = self.one("pgLevels", TEMPLATES, ["project", "facility"])
+        self.assertEqual([t["name"] for t in some], ["comp.nuke.aiReview", "comp.nuke.Main"])
+        self.assertEqual(self.run_js(["pgLevels", [TEMPLATES, None]], ["pgLevels", [TEMPLATES]],
+                                     ["pgLevels", [None, ["project"]]], ["pgLevels", [None]]),
+                         [TEMPLATES, TEMPLATES, [], []])
+
     def test_the_steps_and_the_variants_a_graph_has_with_where_each_lives(self):
         self.assertEqual(self.run_js(["pgSteps", [TEMPLATES, "nuke"]], ["pgSteps", [TEMPLATES, "houdini"]],
                                      ["pgSteps", [TEMPLATES, "maya"]], ["pgSteps", [None, "nuke"]]),

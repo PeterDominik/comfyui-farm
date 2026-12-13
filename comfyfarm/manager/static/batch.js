@@ -140,20 +140,24 @@ function bPgLevels() {
   const to = new Set(batch.rows.map(r => { const d = bRowDest(r); return `${d.show}|${d.shot}`.toLowerCase(); }));
   return to.size <= 1 ? null : ["project", "facility"];
 }
-// The fields changed: kept with the table, and every row that publishes is checked again.
+// The fields changed: kept with the table, and every row that publishes is checked again with what they ask
+// now. While they can't be sent as they stand (the templates still being asked for, a frame range that ends
+// before it starts) each such row says so, and nothing is checked until they can.
 function bPgChanged() {
   const f = pgForms.bq_;
   if (!f) return;
-  const more = pgValues("bq_"), on = !!f.dsp.on;
-  const key = JSON.stringify([more, on]);
+  const more = pgValues("bq_"), on = !!f.dsp.on, key = JSON.stringify([more, on]);
   if (key === batch.pgKey) return;
   const first = batch.pgKey === undefined;
   batch.pgKey = key;
-  if (!more.why) Object.assign(batch.fill, { $outputs: more.outputs || null, $dispatch: more.dispatch_template || null });
   batch.fill.$dispatchOn = on;
+  if (more.why) { batchSave(); if (!first) bRenderRows(); return; }
+  const ask = JSON.stringify([more.outputs || null, more.dispatch_template || null]), same = ask === batch.pgAsk;
+  batch.pgAsk = ask;                            // what the rows were last checked with
+  Object.assign(batch.fill, { $outputs: more.outputs || null, $dispatch: more.dispatch_template || null });
   batchSave();
-  if (first) return;                           // as it was drawn: nothing was changed yet
-  batch.rows.filter(r => r.values.$publish).forEach(bCheckSoon);
+  if (first) return;                            // as it was drawn: nothing was changed yet
+  if (!same) batch.rows.filter(r => r.values.$publish).forEach(bCheckSoon);
   bRenderRows();
 }
 // Where a row publishes to (decision 0242): its own Version's asset, sequence or shot, else the
@@ -1298,6 +1302,7 @@ function bRenderPub() {
   // publish.js's fields, wired once for the workflow's options, then shown as the rows' road says.
   if (batch.pgFor !== o) {
     batch.pgFor = o; batch.pgKey = undefined;
+    batch.pgAsk = JSON.stringify([f.$outputs || null, (f.$dispatchOn && f.$dispatch) || null]);
     pgWire("bq_", o, { entity: bPgEntity, levels: bPgLevels, enabled: bAnyPublish, compact: true,
                        outputs: f.$outputs || null, want: f.$dispatch || {}, on: !!f.$dispatchOn && !!f.$dispatch,
                        changed: bPgChanged,

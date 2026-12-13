@@ -563,6 +563,7 @@ function pgDrawDispatch(px, moved = false) {
     f.dsp.found = null;                 // another show or entity: its own templates
     clearTimeout(f.dsp.timer);
     if (!$("#" + px + "dspBox").hidden) f.dsp.timer = setTimeout(() => pgLoadTemplates(px), 700);
+    pgTold(px);                         // until they are here the form can't be sent
   }
   pgDispatchCan(px);
 }
