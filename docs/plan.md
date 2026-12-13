@@ -350,6 +350,9 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   asked afterwards, and again, with `POST /api/v1/publishes/{id}/presentation`. Through the API until the forms
   offer it. Not yet run on Rodeo's network: `update_and_render_nuke` reading a `render.ai` publish. Its Houdini
   half, a template for geometry, is to be designed with Peter first: the farm has none.
+  The workfile's other half is built too (decision 0316): the Nuke client reads the record a published workfile
+  carries and builds the job's AI Farm node when the script is opened, or from *AI Farm > Build the node of a
+  published job*. Not yet run in a real Nuke.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

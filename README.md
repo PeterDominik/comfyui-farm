@@ -1489,6 +1489,15 @@ its image inputs as input arrows, and its result as its output (decision 0051).
   updates the knobs and inputs and keeps the values, connections and versions.
 - **Cancel** stops the picked version. **Publish when done** and **Publish version** use
   the same fields as the panel.
+- **From a published job** (decision 0316). The workfile the farm's own publish graph publishes with a job's
+  pictures (ShotGrid's *Work File* of the publish) carries the job's record on a plain node, `AIFarm_job_<id>`.
+  Open it and the job's AI Farm node is built under that node: the workflow, every setting as the job was
+  submitted, each input arrow on the workfile's Read of that input and the path the job read in its *path*
+  knob. *AI Farm ▸ Build the node of a published job* does the same by hand. Nothing is submitted by opening a
+  script, and *Publish when done* is off: Submit makes a new version. One node a job, so a script saved with
+  its node gets no second one. The script editor says what was built, or why not: the farm can't be reached,
+  it no longer has the workflow, or the client is older than the record (restart Nuke for the bank's client).
+  A workflow that changed since the job takes the farm's defaults for what is new.
 - With the retention sweeper on, the status says when a version's frames are deleted, and
   *Expired* after. Publish what you keep.
 
@@ -2690,7 +2699,7 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0315. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0316. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
@@ -2706,7 +2715,9 @@ steps.
   the result, and one node, `AIFarm_job_<id>`, that carries the job's record (the workflow, every parameter, each
   input, the provenance file). It is published as a `workfile` (`{step}.nuke.{name}`) and linked to the frames, so
   ShotGrid's *Work File* names it. `render.ai` needs no workfile: if it can't be published, the frames are
-  published without it and the publish says so. `publish.graph.workfile: false` publishes none.
+  published without it and the publish says so. `publish.graph.workfile: false` publishes none. Opened in a Nuke
+  that has the farm's client, it gets the job's AI Farm node again (decision 0316, *From a published job* under
+  the Nuke node above).
 - **Geometry** (decision 0312). Each USD file a job's definition names under `writes.geometry` is a publish of its
   own, of the type its role names: a mesh `geometry.usd`, a cache `deformedGeometry.usd`, a point cloud
   `particles.usd`, a camera `camera.usd`. Its name is `{step}.{instanceName}.{part}.{variant}.{lod}` (a camera's

@@ -5,8 +5,10 @@ there inside Nuke; these pin what the node does with it.
     python -m unittest tests.test_nuke_node -v
 """
 
+import base64
 import importlib
 import json
+import re
 import sys
 import types
 import unittest
@@ -18,6 +20,7 @@ for sub in ("client", "client/nuke"):
     if str(REPO / sub) not in sys.path:
         sys.path.insert(0, str(REPO / sub))
 farm = importlib.import_module("comfyfarm_client")
+from comfyfarm.publish import workfile as WF  # noqa: E402  the farm's half of a published job's record
 
 SEQ = "/rdo/shows/xyz/work/abc_0010/abc_0010.pre.v1.%04d.png"
 REF = "/rdo/shows/xyz/work/abc_0010/ref.%04d.png"
@@ -244,7 +247,10 @@ def make_nuke():
         return make
     n.nodes = types.SimpleNamespace(**{c: maker(c) for c in
                                        ("Group", "Input", "Output", "Read", "Write", "Switch", "Constant", "Dot",
-                                        "Blur")})
+                                        "Blur", "NoOp")})
+    n.printed, n.loaded = [], []
+    n.tprint = n.printed.append
+    n.addOnScriptLoad = n.loaded.append
     n.Tab_Knob = lambda name, label: Knob(name, label)
     n.Text_Knob = lambda name, label="", text="": Knob(name, label, text)
     n.String_Knob = lambda name, label="", value="": Knob(name, label, value)
@@ -836,6 +842,175 @@ class TheNode(Base):
         node["cf_map"].setValue("normal")
         self.m.knob_changed(node, node["cf_map"])
         self.assertEqual(read["file"].value(), "/o/t.normal_v001.%04d.exr")
+
+
+class FromAPublishedRecord(Base):
+    """Decision 0316: the workfile the farm's publish graph publishes carries its job's record on a plain node;
+    opening it in a Nuke that has the client builds the job's AI Farm node again."""
+
+    def setUp(self):
+        self.m = self.load()
+
+    def record(self, **more) -> dict:
+        job = {"id": "7d6d548b-1111-2222-3333-444455556666", "name": "abc_0010 layout", "user": "jdoe",
+               "finished_at": 1000.0, "info": {"show": "xyz", "shot": "abc_0010"}, "outputs": {},
+               "params": {"input": f"{SEQ} 1001-1010", "reference": f"{REF} 1020", "steps": 20, "cfg": 4.5,
+                          "prompt": "a [red] {door} $HOME", "mode": "best", "loop": True, "output_path": "",
+                          **more}}
+        wf = types.SimpleNamespace(name="ltx25_layout_render", label="LTX layout render")
+        return WF.record_of(job, wf, "http://farm:9090")
+
+    def workfile(self, record=None, reads=("input", "reference")):
+        """The script as the farm writes it, opened: its Reads and its record's node, in the stand-in Nuke."""
+        record = record or self.record()
+        inputs = {"input": {"path": SEQ, "first": 1001, "last": 1010}, "reference": {"path": REF, "first": 1020,
+                                                                                     "last": 1020}}
+        text = WF.nuke_script(record, inputs={k: inputs[k] for k in reads})
+        for i, name in enumerate(reads):
+            self.assertIn(f" name AIFarm_input_{name}\n", text)
+            self.read(f"AIFarm_input_{name}", inputs[name]["path"]).x = i * 140
+        name = re.search(r"^ name (AIFarm_job_\w+)$", text, re.M).group(1)
+        knob = re.search(r"^ cf_record (\S+)$", text, re.M).group(1)
+        node = self.nuke.nodes.NoOp(name=name, cf_record=knob)
+        node.x = 280
+        return node
+
+    def test_the_client_reads_the_record_the_farm_writes(self):
+        self.assertEqual((self.m.RECORD_NODE, self.m.RECORD_KNOB, self.m.RECORD_FORMAT, self.m.RECORD_INPUT),
+                         (WF.NODE, WF.RECORD_KNOB, WF.FORMAT, "AIFarm_input_"))
+        record = self.record()
+        rec_node = self.workfile(record)
+        self.assertEqual(rec_node.name(), "AIFarm_job_7d6d548b")
+        self.assertEqual(self.m.read_record(rec_node["cf_record"].value()), record)
+        self.assertEqual(self.m.record_nodes(), [rec_node])
+
+    def test_what_is_not_a_record_this_client_reads(self):
+        def text(obj):
+            return base64.b64encode(json.dumps(obj).encode()).decode()
+        for bad in ("", "not base64!", text([1, 2]), text({"comfyfarm_workfile": 1, "job": "j"}),
+                    text({"comfyfarm_workfile": 2, "job": "j", "workflow": "w"}),      # a newer farm's
+                    text({"job": "j", "workflow": "w"}),
+                    text({"comfyfarm_workfile": True, "job": "j", "workflow": "w"})):
+            self.assertIsNone(self.m.read_record(bad), bad)
+        self.assertEqual(self.m.read_record(text({"comfyfarm_workfile": 1, "job": "j", "workflow": "w"}))["job"], "j")
+
+    def test_opening_the_workfile_builds_the_jobs_node(self):
+        rec_node = self.workfile()
+        self.m.on_script_load()
+        node, = self.groups()
+        self.assertEqual(node.name(), "AIFarm_ltx25_layout_render_1")
+        # every setting as the job was submitted, the prompt's brackets and dollars as text
+        self.assertEqual((node["p_prompt"].value(), node["p_steps"].value(), node["p_cfg"].value()),
+                         ("a [red] {door} $HOME", 20, 4.5))
+        self.assertEqual((node["p_mode"].value(), node["p_loop"].value()), ("best", True))
+        self.assertEqual(node["cf_job_name"].value(), "abc_0010 layout")
+        # each input arrow on the workfile's Read of it, and the path as typed kept: a Submit reads what the job read
+        self.assertEqual((node.input(0).name(), node.input(1).name()), ("AIFarm_input_input", "AIFarm_input_reference"))
+        self.assertEqual((node["p_input_path"].value(), node["p_reference_path"].value()),
+                         (f"{SEQ} 1001-1010", f"{REF} 1020"))
+        self.assertEqual(node["cf_from_job"].value(), "7d6d548b-1111-2222-3333-444455556666")
+        self.assertIn(self.nuke.INVISIBLE, node["cf_from_job"].flags)
+        self.assertEqual((node.xpos(), node.ypos()), (rec_node.xpos(), rec_node.ypos() + 90))
+        self.assertIn("Built from the record of job 7d6d548b, by jdoe", node["cf_note"].value())
+        self.assertFalse(node["cf_publish"].value())            # nothing is published unless asked again
+        self.assertEqual(self.farm.submitted, [])               # and nothing is submitted by opening a script
+        self.assertEqual(self.nuke.messages, [])                # no dialog on opening
+        self.assertEqual(self.nuke.printed, ["AI Farm: AIFarm_ltx25_layout_render_1 is the node of job 7d6d548b, "
+                                             "as it was submitted."])
+        # the node survives a Rebuild as the job's
+        self.m.rebuild(node)
+        self.assertEqual(node["cf_from_job"].value(), "7d6d548b-1111-2222-3333-444455556666")
+
+    def test_opening_looks_at_the_script_once_nuke_has_loaded_it(self):
+        """Nuke runs the callback with the Root's own, maybe before the script's other nodes are there: the look
+        waits in the main thread's queue."""
+        self.workfile()
+        held = []
+        with mock.patch.object(self.m, "_in_background", lambda work, done: held.append((work, done))):
+            self.m.on_script_load()
+            self.assertEqual((self.groups(), len(held)), ([], 1))       # nothing looked at inside the callback
+        work, done = held[0]
+        done(work(), None)                                              # Nuke's main thread, idle again
+        self.assertEqual(len(self.groups()), 1)
+
+    def test_opening_it_again_builds_no_second_node(self):
+        self.workfile()
+        self.m.on_script_load()
+        self.m.on_script_load()             # saved with its node, opened again
+        self.assertEqual(len(self.groups()), 1)
+        self.assertIn("is the node of job 7d6d548b already", self.nuke.printed[-1])
+        self.m.build_from_records()         # and by hand: said in a dialog
+        self.assertEqual(len(self.groups()), 1)
+        self.assertIn("is the node of job 7d6d548b already", self.nuke.messages[-1])
+
+    def test_a_script_without_a_record_is_left_alone(self):
+        self.read("Plate", SEQ)
+        self.nuke.nodes.NoOp(name="AIFarm_job_notone")             # the name alone is no record
+        asked = []
+        with mock.patch.object(farm, "workflows", lambda: asked.append(1) or [LAYOUT]):
+            self.m.on_script_load()
+        self.assertEqual((self.groups(), self.nuke.messages, self.nuke.printed, asked), ([], [], [], []))
+        self.m.build_from_records()         # by hand, it says what it looked for
+        self.assertIn("carries no published job's record", self.nuke.messages[-1])
+
+    def test_a_workflow_the_farm_no_longer_has_and_a_farm_not_reached(self):
+        self.workfile()
+        self.farm.workflow_list = [CHORD]
+        self.m.on_script_load()
+        self.assertEqual((self.groups(), self.nuke.messages), ([], []))
+        self.assertIn("The farm has no workflow LTX layout render (ltx25_layout_render) any more",
+                      self.nuke.printed[-1])
+
+        def down():
+            raise farm.FarmError("Can't reach the farm at http://farm:9090")
+        with mock.patch.object(farm, "workflows", down):
+            self.m.on_script_load()
+            self.assertEqual((self.groups(), self.nuke.messages), ([], []))
+            self.assertIn("Can't reach the farm", self.nuke.printed[-1])
+            self.m.build_from_records()
+            self.assertIn("Can't reach the farm", self.nuke.messages[-1])
+
+    def test_the_workflow_as_the_farm_has_it_now(self):
+        """A parameter the workflow lost is left out, one it gained takes the farm's default, a value that no longer
+        fits falls back to it, and an input the job didn't have stays free."""
+        record = self.record(gone="x", mode="draft")
+        del record["params"]["cfg"]
+        del record["params"]["reference"]
+        self.workfile(record, reads=("input",))
+        self.m.on_script_load()
+        node, = self.groups()
+        self.assertEqual((node["p_cfg"].value(), node["p_mode"].value()), (3.0, "fast"))
+        self.assertNotIn("p_gone", node.knobs())
+        self.assertEqual((node.input(0).name(), node.input(1), node["p_reference_path"].value()),
+                         ("AIFarm_input_input", None, ""))
+
+    def test_a_record_changed_by_hand_and_a_fault_never_stop_a_script_from_opening(self):
+        rec_node = self.workfile()
+        rec_node["cf_record"].setValue("[python os.system('x')]")
+        self.m.on_script_load()
+        self.assertEqual(self.groups(), [])
+        self.assertIn("carries no record this AI Farm client reads", self.nuke.printed[-1])
+        self.workfile(self.record()).setName("AIFarm_job_second")
+        with mock.patch.object(self.m, "create_node", side_effect=RuntimeError("boom")):
+            self.m.on_script_load()                                 # one node's fault is said, and that is all
+        self.assertIn("AIFarm_job_second: boom", self.nuke.printed[-1])
+        with mock.patch.object(self.m, "record_nodes", side_effect=RuntimeError("boom")):
+            self.m.on_script_load()
+        self.assertEqual((self.groups(), self.nuke.messages), ([], []))
+
+    def test_the_menu_adds_the_command_and_the_callback(self):
+        added = []
+        bar = types.SimpleNamespace(addCommand=lambda label, fn=None: added.append((label, fn)),
+                                    addSeparator=lambda: None, clearMenu=lambda: None)
+        bar.addMenu = lambda name: bar
+        self.nuke.menu = lambda name: bar
+        nk_mod = importlib.import_module("comfyfarm_nuke")
+        with mock.patch.object(nk_mod, "register_panel", lambda: None):
+            sys.modules.pop("menu", None)
+            self.addCleanup(sys.modules.pop, "menu", None)
+            importlib.import_module("menu")
+        self.assertIn(("Build the node of a published job", self.m.build_from_records), added)
+        self.assertEqual(self.nuke.loaded, [self.m.on_script_load])
 
 
 if __name__ == "__main__":
