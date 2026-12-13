@@ -439,6 +439,22 @@ class PublishGeometryConfig(BaseModel):
     layer: str = ""
 
 
+class PublishDailyConfig(BaseModel):
+    """The raw daily of what the farm's own publish graph published: the pipeline's `create_daily` on the published
+    frames, dispatched by the manager once the graph says they are published. An artist's option on a publish, off
+    unless asked for, and not offered at all until enabled here. Pictures only: geometry has none."""
+    enabled: bool = False
+    graph: str = "create_daily"         # the pipeline's own graph, by name
+    # {graph} {show} {shot} {step} {media} (the published frames: "<pattern> <first>-<last>", or one file)
+    # {description} {user} {job} {publish}, each shell-quoted. Run in publish.graph.shell. An asset gets
+    # publish.asset_flag added, and a sequence publish.sequence_flag in place of --entities, as a publish through a
+    # Nuke template does. No sg_version_type is given: most Versions leave it empty (Peter, 13 December).
+    command: str = (f"source {_LAUNCHER}/env/set_context.sh {{show}} && {_LAUNCHER}/rdo_rez_launcher.bash -a graph "
+                    f"-c dispatchGraph {{graph}} --input_media {{media}} --description {{description}} "
+                    f"--step {{step}} --entities {{shot}} --owner {{user}}")
+    timeout: float = 300.0              # seconds dispatchGraph may take
+
+
 class PublishGraphConfig(BaseModel):
     """The farm's own publish graph (comfyfarm.publish.work, decisions 0310 and 0311): each output of a job is
     published as it is, a pipeline publish of its own registered in ShotGrid, by graphs/comfyfarm_publish on Tractor,
@@ -482,6 +498,8 @@ class PublishGraphConfig(BaseModel):
     link_inputs: bool = True
     # A job's meshes, caches, cameras and point clouds: the names they are published under (decision 0312).
     geometry: PublishGeometryConfig = Field(default_factory=PublishGeometryConfig)
+    # The raw daily of the published frames, when the artist asks for one.
+    daily: PublishDailyConfig = Field(default_factory=PublishDailyConfig)
 
 
 class PublishConfig(BaseModel):
