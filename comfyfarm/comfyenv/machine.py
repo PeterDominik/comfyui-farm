@@ -12,6 +12,8 @@ comfyui verify` compares it right away):
              packages its requirements.txt names
   model_paths  extra_model_paths.yaml as ComfyUI reads it
   models     where ComfyUI finds each model the farm's workflows use, and its size
+  isolated_envs  the node packs' own Pythons that comfy-env built (SAM3's), and their versions
+             of the packages ComfyUI's code imports in them (ISOLATED_PACKAGES)
 
 Model folders are searched the way ComfyUI's folder_paths does: its own models/ folders
 first, then extra_model_paths.yaml's in file order (is_default ones first), so a local
@@ -241,6 +243,51 @@ def python_packages(python: str, names) -> dict:
         return json.loads(r.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
         return {"error": f"{python} gave no package list: {(r.stderr or r.stdout).strip()[-300:]}"}
+
+
+# ================================================================ node packs' own Pythons (comfy-env)
+# A pack that uses comfy-env (SAM3) runs in its own Python, which pixi builds once in comfy-env's workspace, and still
+# imports ComfyUI's code there (comfy_api, comfy.utils). ComfyUI imports these packages unguarded (comfy/storage.py:
+# comfy_aimdo.storage), so each such Python needs ComfyUI's version of them. Nothing rebuilds it when ComfyUI is
+# upgraded: comfy-env only reinstalls when its own version or the pack's comfy-env.toml changes (decision 0334).
+ISOLATED_PACKAGES = ("comfy-aimdo", "comfy-kitchen")
+
+
+def comfy_env_root() -> Path:
+    """comfy-env's workspace, found as comfy-env finds it: $COMFY_ENV_ROOT, else per user
+    (%LOCALAPPDATA%\\Programs\\comfy-env on Windows, ~/.ce on Linux)."""
+    override = os.environ.get("COMFY_ENV_ROOT")
+    if override:
+        return Path(override)
+    if OS == "windows":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Programs" / "comfy-env"
+    return Path.home() / ".ce"
+
+
+def env_python(env_dir: str | os.PathLike) -> str | None:
+    """A pixi environment's Python (bin/python on Linux, python.exe on Windows)."""
+    d = Path(env_dir)
+    for p in (d / "bin" / "python", d / "python.exe", d / "Scripts" / "python.exe"):
+        if p.is_file():
+            return str(p)
+    return None
+
+
+def isolated_envs(root: str | os.PathLike | None = None) -> dict:
+    """{name: {python, packages}} for each environment in comfy-env's workspace ({} without one)."""
+    envs_dir = Path(root or comfy_env_root()) / ".pixi" / "envs"
+    out: dict = {}
+    if not envs_dir.is_dir():
+        return out
+    for d in sorted(envs_dir.iterdir(), key=lambda p: p.name):
+        py = env_python(d) if d.is_dir() else None
+        if not py:
+            continue
+        r = python_packages(py, ISOLATED_PACKAGES)
+        out[d.name] = {"python": py, "packages": r.get("packages") or {}}
+        if r.get("error"):
+            out[d.name]["error"] = r["error"]
+    return out
 
 
 def nvidia() -> tuple[str | None, int | None]:
@@ -490,10 +537,11 @@ def pack_info(where: dict, with_hash: bool) -> dict:
 # ================================================================ everything
 def collect(comfyui_dir: str, python: str = "", stats: dict | None = None, argv: list[str] | None = None,
             libraries: list[dict] | None = None, packs: list[str] | None = None,
-            models: dict[str, str | None] | None = None, packages=None) -> dict:
+            models: dict[str, str | None] | None = None, packages=None,
+            comfy_env: str | os.PathLike | None = None) -> dict:
     """This machine's ComfyUI. `packs`: the node packs to hash (None: all); `models`:
     {name: folder name or None}; `packages`: the Python packages to read, besides those the
-    hashed packs' requirements.txt name. `stats`: ComfyUI's /system_stats when it runs (its
+    hashed packs' requirements.txt name. `comfy_env`: comfy-env's workspace (None: where comfy-env puts it). `stats`: ComfyUI's /system_stats when it runs (its
     version and launch arguments); `argv`: its launch command otherwise."""
     libraries = libraries or []
     state: dict = {"os": OS, "collected_at": now(), "notes": []}
@@ -516,12 +564,16 @@ def collect(comfyui_dir: str, python: str = "", stats: dict | None = None, argv:
                       for name, where in found.items() if name != FARM_PACK}
     # The packs' own requirements are read with torch & co., so a snapshot can pin them.
     asked = {n for where in state["packs"].values() for w in where for n in w.get("requirements") or {}}
-    py = python_packages(python, sorted(set(packages or KEY_PACKAGES) | asked))
+    py = python_packages(python, sorted(set(packages or KEY_PACKAGES) | asked | set(ISOLATED_PACKAGES)))
     if py.get("error"):
         state["notes"].append(py["error"])
         if system.get("pytorch_version"):           # ComfyUI says which torch it runs
             py = {"packages": {"torch": system["pytorch_version"]}}
     state["python"] = py
+    state["isolated_envs"] = isolated_envs(comfy_env)
+    for name, e in state["isolated_envs"].items():
+        if e.get("error"):
+            state["notes"].append(f"comfy-env's environment {name}: {e['error']}")
     state["driver"], state["gpu_memory"] = nvidia()
     state["models"] = {}
     for name, key in (models or {}).items():

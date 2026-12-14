@@ -436,6 +436,11 @@ the pipeline's Python settings kept out.
   machine: sync never touches the shared packs themselves.
 - `extra_model_paths.yaml` becomes the farm's, with the libraries as this OS sees them; the
   old one is kept as `extra_model_paths.yaml.<date>.bak`.
+- A node pack's own Python, which comfy-env builds for SAM3 in its workspace (`~/.ce` on Linux,
+  `%LOCALAPPDATA%\Programs\comfy-env` on Windows, `$COMFY_ENV_ROOT` if set, for the user that
+  runs ComfyUI), gets ComfyUI's version of `comfy-aimdo` and `comfy-kitchen`
+  (`pip install --no-deps`). ComfyUI's code runs in it and imports both, and nothing rebuilds it
+  when ComfyUI is upgraded: an old one fails with `No module named 'comfy_aimdo.storage'`.
 - Never done, only explained (with the command where there is one): torch & co., the NVIDIA
   driver, launch flags (`comfyui_launch` in agent.yaml), Python's version, models (they live
   in the libraries), and the shared packs of the farm library (every machine's).

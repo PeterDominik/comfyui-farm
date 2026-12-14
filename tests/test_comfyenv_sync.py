@@ -416,5 +416,86 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(Y.pip_install("py", [Path("/none/requirements.txt")], [], {}, None), "nothing to install")
 
 
+class IsolatedEnvTests(unittest.TestCase):
+    """A node pack's own Python (comfy-env's, SAM3's) gets ComfyUI's comfy-aimdo and comfy-kitchen
+    (decision 0334): ComfyUI 0.46 imports comfy_aimdo.storage there, which an older comfy-aimdo lacks."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = self.tmp / "ce" / ".pixi" / "envs" / "sam3-nodes"
+        python = self.env / ("python.exe" if os.name == "nt" else "bin/python")
+        write(python, "")
+        self.python = str(python)
+        write(self.tmp / "ce" / ".pixi" / "envs" / "no-python" / "readme.txt", "")
+
+    def state(self, env_pk, host_pk=None, error=None):
+        e = {"python": self.python, "packages": env_pk}
+        if error:
+            e["error"] = error
+        return {"os": M.OS, "python": {"python": "3.12.9", "packages": host_pk or {"comfy-aimdo": "0.6.0",
+                                                                                    "comfy-kitchen": "0.2.41"}},
+                "isolated_envs": {"sam3-nodes": e}}
+
+    def test_comfy_env_root(self):
+        with mock.patch.dict(os.environ, {"COMFY_ENV_ROOT": str(self.tmp / "ce")}):
+            self.assertEqual(M.comfy_env_root(), self.tmp / "ce")
+        with mock.patch.dict(os.environ, {"COMFY_ENV_ROOT": "", "LOCALAPPDATA": str(self.tmp)}), \
+                mock.patch.object(M, "OS", "windows"):
+            self.assertEqual(M.comfy_env_root(), self.tmp / "Programs" / "comfy-env")
+        with mock.patch.dict(os.environ, {"COMFY_ENV_ROOT": ""}), mock.patch.object(M, "OS", "linux"):
+            self.assertEqual(M.comfy_env_root(), Path.home() / ".ce")
+
+    def test_each_environment_is_read(self):
+        asked = []
+
+        def packages(python, names):
+            asked.append((python, tuple(names)))
+            return {"python": "3.12.9", "packages": {"comfy-aimdo": "0.5.3", "comfy-kitchen": None}}
+        with mock.patch.object(M, "python_packages", packages):
+            envs = M.isolated_envs(self.tmp / "ce")
+        self.assertEqual(envs, {"sam3-nodes": {"python": self.python,
+                                               "packages": {"comfy-aimdo": "0.5.3", "comfy-kitchen": None}}})
+        self.assertEqual(asked, [(self.python, M.ISOLATED_PACKAGES)])     # the folder without a Python is skipped
+        self.assertEqual(M.isolated_envs(self.tmp / "nowhere"), {})
+
+    def test_compare(self):
+        differs = S.compare({"packages": {}}, self.state({"comfy-aimdo": "0.5.3", "comfy-kitchen": None}))["differs"]
+        self.assertEqual([(d["what"], d["item"], d["message"]) for d in differs], [
+            ("isolated_env", "sam3-nodes comfy-aimdo", "comfy-env's environment sam3-nodes has comfy-aimdo 0.5.3; "
+                                                       "ComfyUI's is 0.6.0"),
+            ("isolated_env", "sam3-nodes comfy-kitchen", "comfy-env's environment sam3-nodes hasn't comfy-kitchen; "
+                                                         "ComfyUI's is 0.2.41")])
+        same = self.state({"comfy-aimdo": "0.6.0", "comfy-kitchen": "0.2.41"})
+        self.assertEqual(S.compare({"packages": {}}, same)["differs"], [])
+        # The environment file's pin wins over ComfyUI's Python
+        self.assertEqual(S.isolated_differ({"packages": {"comfy-aimdo": "0.6.2"}}, same),
+                         {"sam3-nodes": {"comfy-aimdo": ("0.6.0", "0.6.2")}})
+        # An environment that couldn't be read isn't called different
+        self.assertEqual(S.isolated_differ({}, self.state({}, error="no Python")), {})
+
+    def test_sync_installs_comfyuis_version_without_deps(self):
+        st = self.state({"comfy-aimdo": "0.5.3", "comfy-kitchen": "0.2.41"})
+        p = Y.plan({"packages": {}}, st, [], comfyui_dir=str(self.tmp), python="host-python", stamp="T")
+        self.assertEqual([s.title for s in p.steps],
+                         ["comfy-env's environment sam3-nodes: comfy-aimdo 0.5.3 → ComfyUI's (pip install --no-deps)"])
+        seen = {}
+
+        def run(cmd, cwd=None, env=None, timeout=0):
+            seen["cmd"], seen["env"] = cmd, env
+            return "Successfully installed comfy-aimdo-0.6.1\n"
+        # Read when the step runs: a ComfyUI upgraded earlier in the same sync has 0.6.1 by then
+        host = {"python": "3.12.9", "packages": {"comfy-aimdo": "0.6.1"}}
+        with mock.patch.object(Y, "run", run), mock.patch.object(M, "python_packages", lambda py, names: host), \
+                mock.patch.dict(os.environ, {"PYTHONPATH": "/rez/stuff"}):
+            self.assertEqual(p.steps[0].run(), "Successfully installed comfy-aimdo-0.6.1")
+        self.assertEqual(seen["cmd"], [self.python, "-I", "-m", "pip", "install", "--disable-pip-version-check",
+                                       "--no-deps", "--index-url", Y.PYPI, "comfy-aimdo==0.6.1"])
+        self.assertNotIn("PYTHONPATH", seen["env"])
+        with mock.patch.object(M, "python_packages", lambda py, names: {"packages": {}}):
+            with self.assertRaises(Y.SyncError):
+                p.steps[0].run()
+
+
 if __name__ == "__main__":
     unittest.main()
