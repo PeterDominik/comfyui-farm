@@ -129,6 +129,11 @@ GRAPH_PARM, OFFERED_PARM = "cf_pub_graph", "cf_dsp_offered"
 ROAD_CALL = "import comfyfarm_rop; comfyfarm_rop.pub_road(kwargs['node'])"
 MORE_CALL = "import comfyfarm_rop; comfyfarm_rop.publish_more(kwargs['node'])"
 NO_TEMPLATE = "none picked: press Outputs and template…"
+# Said in Outputs and template… where the node names no shot or asset (decision 0333): Show and Publish to are the
+# node's own parameters, not that window's. {why}: what its input, which the farm reads one from then, gave.
+NOWHERE = ("This node names no shot or asset to publish to: neither its Publish to nor its Context does, and {why}. "
+           "Name one on the node, or give it its input, and open this window again: the templates offered are the "
+           "ones that shot or asset can reach.")
 _host = None                      # what asks the farm for the node's dialog (the panel's Host), once made
 ENTITY_KEEP = 60                  # seconds a show's ShotGrid entities are kept for the Name menu
 _entities: dict = {}
@@ -1377,9 +1382,22 @@ def set_publish_more(node, outputs: dict | None, on: bool | None, dispatch: dict
     pub_road(node)
 
 
+def plan_params(node, state: dict) -> dict:
+    """The node's settings and inputs as a job's params, for the farm's plan of it: its form's, and its Input
+    under the param it feeds. InputError for an Input that names nothing yet."""
+    params, _on, _pub = form_values(node, state)
+    main = state.get("input", GRAPH_INPUT)
+    return dict(params, **{main: input_value(node)}) if main else params
+
+
 def publish_more(node):
     """Outputs and template…: the panel's own fields for a publish by the farm's graph (decision 0326), for the
-    shot or asset the node publishes to; OK keeps what they ask on the node. Returns the dialog, or None."""
+    shot or asset the node publishes to; OK keeps what they ask on the node. Returns the dialog; None where there
+    is none, or none yet.
+
+    A node whose Publish to and Context name no shot or asset (a session on the show alone) publishes where its
+    input's path says: the graph leaves it to the farm. The farm is asked which that is, as it reads it at submit
+    (its plan of the job), and the window opens for that one once it answers (decision 0333)."""
     hou = H._hou()
     state = _state(node)
     if not by_graph(node, state):
@@ -1391,6 +1409,50 @@ def publish_more(node):
         hou.ui.displayMessage("Outputs and template… needs Houdini's window, which this session doesn't have.",
                               title="AI Farm")
         return None
+    entity = node_entity(node)
+    if entity["shot"]:
+        return _open_more(ui, node, entity)
+    try:
+        params = plan_params(node, state)
+    except Exception:  # noqa: BLE001  an Input that names nothing yet, a placeholder only a submit works out
+        return _open_more(ui, node, entity, NOWHERE.format(why="its input names none the farm can read yet"))
+    path = node.path()
+
+    def planned(plan, error):
+        n = hou.node(path)
+        if n is None:
+            return
+        target = PanelModel.plan_target(plan) if plan else {}
+        name = target.get("shot") or target.get("asset") or ""
+        if not name:
+            why = f"the farm couldn't read one from its input ({error})" if error else "its input's path names none"
+            _open_more(ui, n, entity, NOWHERE.format(why=why))
+            return
+        # The show as the graph sends it: the Context's when it names one, else the path's.
+        _open_more(ui, n, CP.where({"show": entity["show"] or target.get("show"), "shot": name,
+                                    "kind": "shot" if target.get("shot") else "asset"}))
+    _status(hou, "AI Farm: asking the farm which shot or asset the node's input names…")
+    _in_background(ui, lambda: farm.plan(state["workflow"], params, show=entity["show"] or None), planned)
+    return None
+
+
+def _in_background(ui, work, done) -> None:
+    """Ask the farm without holding Houdini's window, as the panel does: `done(result, error)` in the UI thread."""
+    _ui_host(ui)._async(work, done)
+
+
+def _status(hou, text: str) -> None:
+    try:
+        hou.ui.setStatusMessage(text)
+    except Exception:  # noqa: BLE001  a session without a status line: the window opens all the same
+        pass
+
+
+def _open_more(ui, node, entity: dict, nowhere: str = ""):
+    """Outputs and template… as the node stands, for `entity`: {show, shot, kind}. `nowhere`: what its fields say
+    where that names no shot or asset. Returns the dialog."""
+    hou = H._hou()
+    state = _state(node)
     path = node.path()
 
     def done(got):
@@ -1403,9 +1465,10 @@ def publish_more(node):
         window = None
     ticked = node.parm("cf_dsp")
     return ui.publish_more_dialog(
-        _ui_host(ui), dict(graph_options(state), workflow=state.get("workflow")), node_entity(node),
+        _ui_host(ui), dict(graph_options(state), workflow=state.get("workflow")), entity,
         _eval(node, "cf_pub_step"), asked=state.get("outputs"), want=state.get("dispatch"),
-        on=bool(ticked is not None and ticked.eval()), publishing=_on(node, "cf_publish"), parent=window, done=done)
+        on=bool(ticked is not None and ticked.eval()), publishing=_on(node, "cf_publish"), parent=window, done=done,
+        nowhere=nowhere)
 
 
 def write_rows(node, pairs: list) -> None:

@@ -6,6 +6,7 @@ the farm's doesn't have. It reads and changes nothing.
     python template_finder.py --ask '{"project": "bri3", "kind": "shot", "sequence": "305046",
                                       "shot": "305046_0010"}'
     python template_finder.py --ask '{..., "template": {"graph": "nuke", "step": "comp", "variant": "main"}}'
+    python template_finder.py --ask '{..., "of": {"graph": "nuke", "step": "comp"}}'
 
 What it finds, as Batchquiri does:
 
@@ -19,10 +20,19 @@ What it finds, as Batchquiri does:
   parameters in its script, and has none (docs/rodeo-publish-pipeline.md, "The update_and_render graphs").
 - The entity's frame range (ShotGrid's, through the pipeline), which `start` and `step-3` are worked out from.
 
+One step's templates (`of`: a graph and a step, decision 0333) are a smaller question than every template of the
+entity, some hundreds of them: the pipeline is asked with those two tokens, as it is for a template's options. What
+Batchquiri never asks isn't taken on trust: when the pipeline refuses the tokens, or finds nothing with them, every
+template is read as before, and `narrow` says which it was ("narrow"; "checked", nothing either way; "missed",
+only the whole read found the step's; "refused: ...") and `steps` then lists the steps of that graph that do have
+a template. With them come the options of the template a form starts on (`options_of`: the variant asked, else
+`main`, else the first), so a form asks once.
+
 Its last line is MARK and JSON: {"ok": true, "templates": [{graph, step, variant, level, name}], "range": {start,
-end} or null, "options": [...] or null, "unread": bool, "notes": [...]}, `options` only when a template was named
-and has some, `unread` when it has some and their file couldn't be read; or {"ok": false, "why": <what the artist
-reads>}. Exit 0 either way; another code is a lookup that broke.
+end} or null, "options": [...] or null, "unread": bool, "notes": [...], "timings": {load, templates, range,
+options: seconds}}, `options` only when a template was named and has some, `unread` when it has some and their file
+couldn't be read; or {"ok": false, "why": <what the artist reads>}. Exit 0 either way; another code is a lookup
+that broke.
 
 Standard library only, and it parses as Python 2.7: an older show's pipeline runs it. Every call to the pipeline is
 in the class Pipeline: a change in its API is a change there."""
@@ -32,8 +42,9 @@ from __future__ import print_function
 import json
 import socket
 import sys
+import time
 
-__all__ = ["MARK", "TEMPLATES", "OPTIONS", "LEVELS", "Pipeline", "find", "main"]
+__all__ = ["MARK", "TEMPLATES", "OPTIONS", "LEVELS", "Pipeline", "find", "main", "starts_on"]
 
 MARK = "COMFYFARM_TEMPLATES"            # main()'s answer: the last line that starts with it, then JSON
 TEMPLATES = "workfileTemplate"          # the publish type of a template
@@ -79,8 +90,12 @@ class Pipeline(object):
             context = getattr(context, "parent", None)
         return seen
 
-    def templates(self, context):
-        """The valid template publishes on this one context: manager.find, one ShotGrid query."""
+    def templates(self, context, graph=None, step=None):
+        """The valid template publishes on this one context: manager.find, one ShotGrid query. With a graph and a
+        step, only theirs: the two tokens narrow the query, given as they are for a template's options."""
+        if graph and step:
+            return list(self.manager.find(context, publishType=TEMPLATES, status=self.manager.status.valid,
+                                          step=step, applicationName=graph) or [])
         return list(self.manager.find(context, publishType=TEMPLATES, status=self.manager.status.valid) or [])
 
     def tokens(self, publish):
@@ -148,16 +163,26 @@ def _ask(ask):
         if not isinstance(template, dict) or not all(template.get(k) for k in ("graph", "step", "variant")):
             raise FindError("A template is named by its graph, step and variant.")
         out["template"] = dict((k, _text(template[k], 64)) for k in ("graph", "step", "variant"))
+    of = ask.get("of")
+    if of is not None:
+        if template is not None:
+            raise FindError("The lookup lists one step's templates or reads one template's options, not both.")
+        if not isinstance(of, dict) or not all(of.get(k) for k in ("graph", "step")):
+            raise FindError("A step's templates are asked by their graph and step.")
+        out["of"] = dict((k, _text(of[k], 64)) for k in ("graph", "step", "variant") if of.get(k))
     return out
 
 
-def templates(pipeline, context):
-    """Every template of the entity: [{graph, step, variant, level, name}], the nearest of each name, sorted."""
+def templates(pipeline, context, graph=None, step=None):
+    """Every template of the entity: [{graph, step, variant, level, name}], the nearest of each name, sorted. With a
+    graph and a step, the pipeline is asked for theirs alone, and nothing else it may answer is kept."""
     nearest = {}
     for context_ in pipeline.lineage(context):
-        for publish in pipeline.templates(context_):
+        for publish in pipeline.templates(context_, graph, step):
             tokens = pipeline.tokens(publish)
             if not all(tokens.get(k) for k in ("step", "applicationName", "variant")):
+                continue
+            if graph and step and (_text(tokens["applicationName"], 64), _text(tokens["step"], 64)) != (graph, step):
                 continue
             level = pipeline.level(publish)
             rank = LEVELS.index(level) if level in LEVELS else len(LEVELS)
@@ -168,6 +193,34 @@ def templates(pipeline, context):
                                         "step": _text(tokens["step"], 64), "variant": _text(tokens["variant"], 64),
                                         "level": level, "name": _text(name, 200)})
     return sorted((found for _, found in nearest.values()), key=lambda t: (t["graph"], t["step"], t["variant"]))
+
+
+def step_templates(pipeline, context, of):
+    """One step's templates of one graph -> (the templates, `narrow`, the graph's steps that have one or None).
+    The pipeline is asked with the two tokens first. Batchquiri never asks that way, so an answer of nothing isn't
+    taken on trust: every template is read then, as Batchquiri reads them, which says whether the step has none
+    ("checked") or the tokens didn't narrow as thought ("missed"), and which steps do have one."""
+    graph, step = of["graph"], of["step"]
+    refused = None
+    try:
+        found = templates(pipeline, context, graph, step)
+    except Exception as error:  # noqa: BLE001  whatever the pipeline raises at tokens it was never asked with here
+        found, refused = [], "refused: %s: %s" % (type(error).__name__, _text(error, 200))
+    if found:
+        return found, "narrow", None
+    whole = [t for t in templates(pipeline, context) if t["graph"] == graph]
+    mine = [t for t in whole if t["step"] == step]
+    return mine, refused or ("missed" if mine else "checked"), sorted(set(t["step"] for t in whole))
+
+
+def starts_on(found, of):
+    """The template a form starts on among a step's: the variant it asked for, else `main`, else the first. The
+    dashboard picks the same one (pgPick, static/publish.js), so its options are the ones worth reading now."""
+    variants = [t["variant"] for t in found]
+    for variant in [of.get("variant")] + [v for v in variants if v.lower() == "main"] + variants[:1]:
+        if variant and variant in variants:
+            return {"graph": of["graph"], "step": of["step"], "variant": variant}
+    return None
 
 
 def options(pipeline, context, template, read=None):
@@ -216,34 +269,57 @@ def frame_range(pipeline, context):
         return None, "The pipeline's frame range of the entity has no start and end (%s)." % _text(found, 200)
 
 
-def find(ask, pipeline, read=None):
+def find(ask, pipeline, read=None, clock=time.time):
     """What the manager asked for: the entity's templates and frame range, and the options of the template it
-    named."""
+    named; or one step's templates (`of`), and the options of the one a form starts on. `timings`: the seconds each
+    part took, which is how the farm's admins see what a lookup's wait is made of."""
     ask = _ask(ask)
     context = pipeline.context(ask)
-    result = {"templates": templates(pipeline, context), "options": None, "unread": False, "notes": []}
+    result = {"options": None, "unread": False, "notes": [], "timings": {}}
+    template, of, began = ask.get("template"), ask.get("of"), clock()
+    if of:
+        result["templates"], result["narrow"], steps = step_templates(pipeline, context, of)
+        if steps is not None:
+            result["steps"] = steps
+        template = result["options_of"] = starts_on(result["templates"], of)
+    else:
+        result["templates"] = templates(pipeline, context)
+    began = _timed(result, "templates", began, clock)
     result["range"], note = frame_range(pipeline, context)
     if note:
         result["notes"].append(note)
-    if ask.get("template"):
-        result["options"], note = options(pipeline, context, ask["template"], read)
+    began = _timed(result, "range", began, clock)
+    if template:
+        result["options"], note = options(pipeline, context, template, read)
         if note:
             result["unread"] = True
             result["notes"].append(note)
+        _timed(result, "options", began, clock)
     return result
+
+
+def _timed(result, part, began, clock):
+    now = clock()
+    result["timings"][part] = round(max(0.0, now - began), 2)
+    return now
 
 
 def main(argv=None):
     import argparse
     parser = argparse.ArgumentParser(description="List an entity's published templates with the studio pipeline.")
-    parser.add_argument("--ask", required=True, help="JSON: {project, kind, sequence, shot | asset[, template]}")
+    parser.add_argument("--ask", required=True,
+                        help="JSON: {project, kind, sequence, shot | asset[, template | of]}")
     args = parser.parse_args(argv)
     try:
         ask = json.loads(args.ask)
     except ValueError as error:
         parser.error("--ask is JSON: %s" % error)
     try:
-        result = dict(find(ask, Pipeline()), ok=True)
+        began = time.time()
+        pipeline = Pipeline()
+        loaded = round(max(0.0, time.time() - began), 2)
+        result = dict(find(ask, pipeline), ok=True)
+        result["timings"]["load"] = loaded
     except FindError as error:
         result = {"ok": False, "why": "%s" % (error,)}
     print("%s %s" % (MARK, json.dumps(result, sort_keys=True)))

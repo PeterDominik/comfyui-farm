@@ -329,12 +329,16 @@ def publish(job_id: str, step: str | None = None, show: str | None = None, shot:
 
 
 def dispatch_templates(show: str, shot: str, kind: str | None = None, graph: str | None = None,
-                       step: str | None = None, variant: str | None = None, refresh: bool = False) -> dict:
+                       step: str | None = None, variant: str | None = None, refresh: bool = False,
+                       of_step: bool = False) -> dict:
     """What Dispatch template can offer for a shot, an asset or a sequence (decision 0318): `templates`, each
     {graph, step, variant, level, name}, the entity's frame `range`, and with a graph and a step named that
-    template's own `options`. {"ok": False, "why"} while it is switched off or the pipeline can't be asked. The
-    first answer takes about twelve seconds: the manager asks the pipeline in its own shell."""
-    asked = {"show": show, "shot": shot, "kind": kind, "graph": graph, "step": step, "variant": variant}
+    template's own `options`. With `of_step`, only the templates of that graph and step, a smaller question to
+    the pipeline, with the `options` of `options_of`, the template a form starts on (`variant` when it is
+    published, else main, else the first; decision 0333). {"ok": False, "why"} while it is switched off or the
+    pipeline can't be asked. A first answer takes some seconds: the manager asks the pipeline in its own shell."""
+    asked = {"show": show, "shot": shot, "kind": kind, "graph": graph, "step": step, "variant": variant,
+             "of_step": "true" if of_step else None}
     query = urllib.parse.urlencode({k: v for k, v in asked.items() if v})
     return _request("GET", f"/api/v1/publish/dispatch-templates?{query}" + ("&refresh=true" if refresh else ""),
                     timeout=180)

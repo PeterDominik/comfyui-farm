@@ -579,8 +579,8 @@ function automateDrawGraph(pub) {
     changed: automatePgChanged,
     tick: "after the publish of each job it queues, as Batchquiri does: a template published on the project or the "
         + "facility, which every shot it fires on can reach",
-    unreached: "No template is published on the project or the facility, which every shot it fires on can reach. "
-             + "Type the step and the variant of one that each of those shots has." });
+    unreached: "No template of this step is published on the project or the facility, which every shot it fires "
+             + "on can reach. Type the variant of one that each of those shots has." });
 }
 
 // What the fields ask may have changed. The form takes it when it can be sent as it stands; a field that can't

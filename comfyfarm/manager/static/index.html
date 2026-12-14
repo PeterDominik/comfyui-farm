@@ -522,6 +522,14 @@
   .pgf { display: flex; flex-direction: column; gap: 8px; min-width: 0; align-items: flex-start; }
   .pggrow { flex: 1; min-width: 0; display: flex; }
   .pggrow > select, .pggrow > input { flex: 1; width: 0; min-width: 0; }
+  /* A turning ring beside a line that says what the farm is waiting on: the pipeline being asked for a step's
+     templates takes some seconds (decision 0333). Slower where motion is to be reduced, never still: it says
+     the wait is alive. */
+  .spin { display: inline-block; width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px; box-sizing: border-box;
+    border: 2px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+  .pubbox select[aria-busy="true"] { color: var(--faint); }
   .pgopts { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .pgopts:empty, #pubForm .help:empty, .pubbox .help:empty { display: none; }
   .pgoptgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 12px; }

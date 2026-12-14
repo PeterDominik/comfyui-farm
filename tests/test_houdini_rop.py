@@ -1187,6 +1187,71 @@ class ByTheFarmsGraph(FormBase):
             self.assertIsNone(R.publish_more(node))
         self.assertIn("needs Houdini's window", self.said[-1])
 
+    def test_a_context_that_names_no_shot_opens_for_the_one_the_input_names(self):
+        """Peter, 14 December: "the pop up window in houdini for outputs and template have the same issue with the
+        fields for step and template not filling up". A session on the show alone: the node's Context names no
+        shot or asset, so the graph leaves the destination to the farm, which reads it from the input's path. The
+        farm is asked which one that is, as at submit, and the window opens for it."""
+        opened, plans, answer = [], [], [{"show": "bri3", "shot": "301011_0060", "frames": 10}]
+        ui = types.SimpleNamespace(Host=lambda model: ("host", model),
+                                   publish_more_dialog=lambda host, *a, **kw: opened.append((a, kw)) or "the dialog")
+        self.h.qt = types.SimpleNamespace(mainWindow=lambda: "houdini's window")
+        self.h.ui.setStatusMessage = lambda text, **kw: self.said.append(text)
+
+        def plan(workflow, params, show=None, **more):
+            plans.append((workflow, params, show))
+            if isinstance(answer[0], Exception):
+                raise answer[0]
+            return answer[0]
+
+        def now(ui, work, done):                       # the farm answers at once
+            try:
+                result, error = work(), None
+            except Exception as e:  # noqa: BLE001
+                result, error = None, e
+            done(result, error)
+        for patch in (mock.patch.object(R, "_ui", lambda: ui), mock.patch.object(R, "_in_background", now),
+                      mock.patch.object(farm, "plan", plan)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        plate = "/rdo/shows/bri3/301011/301011_0060/plate.%04d.exr 1001-1010"
+        node = self.node(raw={"input": plate, "prompt": "people", "threshold": "0.25"},
+                         pub_values={"show": "bri3", "shot": "", "step": "comp"})
+        self.pipe.where = {"project": "bri3"}          # the session's context: the show, no shot or asset
+        self.assertEqual(R.node_entity(node), {"show": "bri3", "shot": "", "kind": None})
+        self.assertIsNone(R.publish_more(node))        # opened once the farm has answered
+        self.assertIn("asking the farm which shot or asset the node's input names", self.said[-1])
+        workflow, params, show = plans[0]
+        self.assertEqual((workflow, params["input"], params["prompt"], show), ("sam3_mask", plate, "people", "bri3"))
+        (options, entity, step), given = opened[-1]
+        self.assertEqual((entity, given["nowhere"], given["parent"]),
+                         ({"show": "bri3", "shot": "301011_0060", "kind": "shot"}, "", "houdini's window"))
+        # A ShotGrid Version of an asset as the input: the asset is the one.
+        answer[0] = {"show": "bri3", "shot": None, "sources": {"input": {"asset": "prpLantern"}}}
+        R.publish_more(node)
+        self.assertEqual(opened[-1][0][1], {"show": "bri3", "shot": "prpLantern", "kind": "asset"})
+        # An input that names none, a farm that can't read it: the window says what to do on the node, where the
+        # Context and Publish to are.
+        answer[0] = {"show": "bri3", "shot": None}
+        R.publish_more(node)
+        self.assertEqual(opened[-1][0][1], {"show": "bri3", "shot": "", "kind": None})
+        self.assertIn("neither its Publish to nor its Context does, and its input's path names none. Name one on the "
+                      "node", opened[-1][1]["nowhere"])
+        answer[0] = farm.FarmError("No such file")
+        R.publish_more(node)
+        self.assertIn("the farm couldn't read one from its input (No such file)", opened[-1][1]["nowhere"])
+        # An Input that names nothing yet: nothing to ask the farm about, and the window opens at once.
+        asked = len(plans)
+        node.parm("cf_path").set("")
+        self.assertEqual(R.publish_more(node), "the dialog")
+        self.assertEqual(len(plans), asked)
+        self.assertIn("its input names none the farm can read yet", opened[-1][1]["nowhere"])
+        # A Context that names one is the one, and the farm isn't asked.
+        self.pipe.where = dict(ASSET)
+        self.assertEqual(R.publish_more(node), "the dialog")
+        self.assertEqual((len(plans), opened[-1][0][1]["shot"], opened[-1][1]["nowhere"]),
+                         (asked, "envBriarcliffSchool", ""))
+
     def test_check_says_what_is_published_and_what_follows(self):
         node = self.node()
         R.set_publish_more(node, {"mattes": False}, True, dict(AI_REVIEW))
