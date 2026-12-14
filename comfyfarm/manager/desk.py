@@ -1059,6 +1059,8 @@ class Desk:
         if collect is None:             # queued before agents collected outputs
             collect = wf.collect() if wf else {}
         expected = self.store.stats(j["workflow"]).get("node_count") or a.expected.get(j["workflow"]) or 20
+        # What each picture of the job is to carry (decision 0331). Text, so no path in it is rewritten on the way.
+        record = self.farm.picture_record(j)
         return W.portable({
             "job": j["id"], "attempt": j["prompt_id"], "status": j["status"], "workflow": j["workflow"],
             "user": j["user"], "kind": j["kind"], "name": j["name"], "attempts": j["attempts"],
@@ -1066,6 +1068,7 @@ class Desk:
             "info": info,
             "output_dir": j["output_dir"], "warnings": j["warnings"], "collect": collect or {},
             "expected_nodes": expected, "dispatched_at": j["dispatched_at"], "started_at": j["started_at"],
+            **({"record": record} if record else {}),
         }, self.view)
 
     def report(self, msg: dict) -> dict:

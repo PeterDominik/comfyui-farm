@@ -34,6 +34,7 @@ from ..protocol import ACTIVE, FINISHED, HELD, ON_WORKER, batch, now
 from ..definitions import DefinitionRegistry, ParamError
 from ..publish import lookup as PL
 from ..publish import template_lookup as TL
+from ..publish import workfile as WF
 from ..publish.publisher import Publisher, PublishError, show_folder, summary as publish_summary
 from ..shotgrid import ShotGrid
 from ..shotgrid import menu as SM
@@ -48,6 +49,7 @@ from .db import PREEMPTED, JobStore
 from .events import EventBus
 from .policy import Policy, policy_path
 from .policy import Refused as PolicyRefused
+from .share import manager_url
 from .sweeper import Sweeper
 
 if TYPE_CHECKING:
@@ -245,6 +247,21 @@ class Farm:
                             "a job builds it." if job["kind"] != "set" else
                             "A set has no API JSON of its own: each of its batches has one.", 409)
         return job["prompt"]
+
+    def picture_record(self, job: dict) -> str | None:
+        """The job's record as each picture it writes is to carry it (provenance.pictures, decision 0331): the one
+        a published workfile's node carries (publish/workfile.py), as text, for the machine that runs the job to
+        hand its save nodes. None: the farm isn't asked to, the definition is gone, or the record is too long to
+        sit in every frame. The record is made before the run, so it names no finish time and no provenance file."""
+        wf = self.registry.workflows.get(job["workflow"]) if self.cfg.provenance.pictures else None
+        if wf is None:
+            return None
+        text = WF.record_text(WF.record_of(job, wf, manager_url(self.cfg)))
+        if len(text) > WF.PICTURE_MAX:
+            log.info("job %s: its record is %d characters, so its pictures carry none (at most %d)",
+                     job["id"][:8], len(text), WF.PICTURE_MAX)
+            return None
+        return text
 
     def timeline(self, job_id: str) -> dict:
         """What happened to a job and when, oldest first, with how long each step lasted

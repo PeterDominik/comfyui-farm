@@ -119,6 +119,23 @@ def fit_to_options(prompt: dict, object_info: dict | None) -> dict:
     return prompt
 
 
+RECORD_INPUT = "comfyfarm_record"       # the input of the farm's save nodes that takes a job's record
+
+
+def with_record(prompt: dict, object_info: dict | None, record: str | None) -> int:
+    """Hand the job's record to each node of a prompt that takes one (decision 0331): the farm's save nodes write
+    it into every picture. Only a node whose class this ComfyUI says has the input gets it, so a ComfyUI still
+    running the nodes from before is asked nothing it would refuse. Changes the prompt in place; how many nodes
+    took it."""
+    took = 0
+    for node in prompt.values() if record else ():
+        info = (object_info or {}).get(node.get("class_type")) or {}
+        if RECORD_INPUT in ((info.get("input") or {}).get("optional") or {}):
+            node.setdefault("inputs", {})[RECORD_INPUT] = record
+            took += 1
+    return took
+
+
 @dataclass
 class Port(_Port):
     """An input, and the loader node that fills it (loaders.py)."""

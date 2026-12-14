@@ -31,7 +31,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 FILEIO = ["errors", "paths", "tools", "media", "ocio", "inputs", "naming", "textures", "convert", "outputs", "scratch",
-          "farmnodes", "wire"]
+          "farmnodes", "wire", "stamp"]
 WEB = ["fastapi", "starlette", "uvicorn", "httpx", "websockets"]
 
 

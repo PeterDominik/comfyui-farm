@@ -340,8 +340,14 @@ class ProvenanceConfig(BaseModel):
     """A provenance file beside each job's outputs (decision 0038): what ran, where, on what
     and for whom, and which files are the farm's. Written by the agent that ran it; frozen
     into each job at submit. Each texture map's EXR then carries the job and the file's
-    name in its header (0039)."""
+    name in its header (0039).
+
+    pictures: each PNG and EXR a job's save node writes carries the job's record, the one a published workfile's
+    node carries (decision 0331): the farm's Nuke client builds the job's AI Farm node from a Read of the picture,
+    or of its published copy. Read as each job is given to a machine, and on its own: no provenance file is
+    needed. Anyone handed such a picture can read the job's settings, its prompt and its inputs' paths in it."""
     enabled: bool = False
+    pictures: bool = False
 
 
 class GeometryConfig(BaseModel):

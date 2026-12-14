@@ -9,7 +9,12 @@ has no client, and the node its client builds is always the one the artist's cli
 The record is base64 of its JSON: a .nk is Tcl, where a prompt's brackets, braces and dollars would otherwise be
 run as code. The node's label says the same in words, escaped as nuke.nk_value escapes any knob.
 
-Written by the manager, not by the graph: it has the job. No Nuke runs for it."""
+Written by the manager, not by the graph: it has the job. No Nuke runs for it.
+
+The same record goes into each picture the job writes, where the farm is asked to (provenance.pictures, decision
+0331): the text the node's knob holds, in a PNG's text chunk or an EXR's header (fileio/stamp.py has its name). A
+published picture is a copy of the farm's, byte for byte, so it carries it too, and the client builds the node from
+a Read of either."""
 
 from __future__ import annotations
 
@@ -19,11 +24,13 @@ import re
 
 from .nuke import FILE_TYPES, nk_value
 
-__all__ = ["FORMAT", "RECORD_KNOB", "NODE", "nuke_script", "record_of", "read_record", "file_name"]
+__all__ = ["FORMAT", "RECORD_KNOB", "NODE", "PICTURE_MAX", "nuke_script", "record_of", "record_text",
+           "read_record", "file_name"]
 
 FORMAT = 1                       # the record's format (comfyfarm_workfile): a reader checks it
 RECORD_KNOB = "cf_record"        # base64 of the record's JSON, on the record's node
 NODE = "AIFarm_job_"             # the record's node is NODE + the job's first eight characters
+PICTURE_MAX = 64000              # a record longer than this as text stays out of the pictures: every frame holds it
 _NAME = re.compile(r"[^A-Za-z0-9_]")
 _SPACING = 140                   # between nodes in the node graph
 
@@ -40,6 +47,12 @@ def record_of(job: dict, wf, farm_url: str = "") -> dict:
             "show": info.get("show"), "shot": info.get("shot"), "finished_at": job.get("finished_at"),
             "params": job.get("params") or {}, "published_inputs": info.get("published_inputs") or {},
             "provenance": outputs.get("provenance_posix") or outputs.get("provenance"), "farm": farm_url or None}
+
+
+def record_text(record: dict) -> str:
+    """A record as its node's knob and a picture hold it: base64 of its JSON, so nothing in a prompt is read as
+    Tcl in a script, and a picture's text stays plain ASCII."""
+    return base64.b64encode(json.dumps(record, sort_keys=True).encode("utf-8")).decode("ascii")
 
 
 def file_name(job: dict, wf) -> str:
@@ -85,7 +98,7 @@ def nuke_script(record: dict, *, inputs: dict[str, dict | None], output: dict | 
         lines += _read("AIFarm_result", str(output["path"]), first, last,
                        f"AI Farm {job[:8]}\nthe result, the farm's own copy", x)
         x += _SPACING
-    encoded = base64.b64encode(json.dumps(record, sort_keys=True).encode("utf-8")).decode("ascii")
+    encoded = record_text(record)
     label = "\n".join(filter(None, [
         f"AI Farm job {job[:8]}", str(record.get("workflow_label") or record.get("workflow") or ""),
         f"by {record['user']}" if record.get("user") else "",

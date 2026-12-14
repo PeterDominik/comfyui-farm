@@ -38,7 +38,7 @@ from ..fileio import wire as W
 from ..fileio.ocio import REPO
 from ..protocol import ON_WORKER, duration, now
 from ..definitions import ParamError
-from .comfyui_workflow import WorkflowRegistry, fit_to_options
+from .comfyui_workflow import WorkflowRegistry, fit_to_options, with_record
 from .base import Host, RunRejected
 from .comfy import ComfyClient, ComfyRejected, describe_rejection
 
@@ -212,6 +212,7 @@ class ComfyUIRunner:
     async def submit(self, h) -> None:
         """Put the run's prompt in ComfyUI's queue. Sets h.pid and h.rt."""
         prompt = fit_to_options(self._prompt(h), self.object_info)   # LTX\\x vs LTX/x on this OS
+        with_record(prompt, self.object_info, h.job.get("record"))  # each picture carries the job's record (0331)
         titles = _titles(prompt)
         extra = {"comfyfarm_job": h.id, "comfyfarm_user": h.job.get("user")}
         while True:
