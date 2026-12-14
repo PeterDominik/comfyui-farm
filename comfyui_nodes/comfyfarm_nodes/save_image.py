@@ -35,7 +35,7 @@ import zlib
 import numpy as np
 from PIL import Image, PngImagePlugin
 
-RECORD = "comfyfarm:record"     # the name a job's record has in a file (the farm's publish/workfile.py PICTURE)
+RECORD = "comfyfarm:record"     # the name a job's record has in a file (the farm's fileio/stamp.py RECORD)
 
 
 def to_uint8(image) -> np.ndarray:

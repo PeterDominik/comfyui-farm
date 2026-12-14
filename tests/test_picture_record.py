@@ -189,7 +189,7 @@ class AnotherWritersPng(Base):
         gone = os.path.join(self.dir, "gone.png")
         self.assertEqual(S.stamp_frames(mine + theirs + exr, TEXT), (2, None))
         self.assertEqual([PIC.text_of(f) for f in mine + theirs + exr], [TEXT] * 4 + [None])
-        self.assertEqual(S.stamp_frames(mine + theirs, TEXT), (0, None))                # a second attempt: nothing to do
+        self.assertEqual(S.stamp_frames(mine + theirs, TEXT), (0, None))        # a second attempt: nothing to do
         wrote, problem = S.stamp_frames([bad, gone, self.png("late.png")], TEXT)
         self.assertEqual((wrote, problem), (1, "bad.png: bad.png isn't a PNG"))
 
