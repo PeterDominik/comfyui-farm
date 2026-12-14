@@ -19,6 +19,7 @@ from ..fileio import naming as N
 from ..fileio import outputs as O
 from ..fileio import paths as P
 from ..fileio import preview as PV
+from ..fileio import stamp as S
 from .base import PlanContext, PlanError, RunContext, base_name
 
 log = logging.getLogger("comfyfarm")
@@ -124,6 +125,14 @@ class Frames:
             res = await asyncio.to_thread(O.rename_frames, info, fr.get("ext", "png"), _DEFAULT_PATHS.frame_name,
                                           mappings)
             outputs.update(res)
+            # Each picture carries the job's record (decision 0331). The farm's save node wrote it into its own;
+            # a PNG from another writer gets it now. Never a reason to fail the job.
+            record = ctx.job.get("record")
+            if record and str(fr.get("ext", "png")).lower() == "png":
+                _, problem = await asyncio.to_thread(S.stamp_frames, self.written(info, res), str(record))
+                if problem:
+                    warnings.append("Not every frame carries the job's record, which Nuke builds the job's node "
+                                    f"from: {problem}")
             exp = info.get("expected_frames")
             if exp and res["frames"] != exp:
                 warnings.append(f"Got {res['frames']} output frames from {exp} input frames; "

@@ -29,6 +29,10 @@ publishes with a job's pictures carries the job's record on a plain node, AIFarm
 Opening that script builds the AI Farm node again, with the workflow, every setting and the
 inputs the job had (AI Farm > Build the node of a published job does the same by hand).
 
+And from a picture (decision 0331): each PNG and EXR a job writes carries the same record, where the farm
+is asked to, and so does its published copy. With Read nodes selected, that menu entry reads the record
+from each one's file (comfyfarm_picture) and builds the job's node above the Read.
+
 Where the farm's own publish graph publishes the node's show (decision 0327), the Publish knobs have
 no Nuke template: the outputs in a line, Dispatch template as a tick of its own, and "Outputs and
 template…", which opens the panel's own fields for both (comfyfarm_panel.publish_more_dialog) and keeps
@@ -52,6 +56,7 @@ import threading
 import time
 
 import comfyfarm_client as farm
+import comfyfarm_picture as PIC   # the job's record a picture carries, read from the file (decision 0331)
 import comfyfarm_publish as CP    # a publish by the farm's own graph: its outputs, Dispatch template (decision 0327)
 from comfyfarm_panel import PanelModel
 
@@ -1458,14 +1463,10 @@ def build_from_record(rec_node, workflows: list[dict]):
     if record is None:
         return None, (f"{rec_node.name()} carries no record this AI Farm client reads: update the client, or the "
                       "node was changed by hand.")
-    job = str(record["job"])
-    have = built_from(job)
-    if have is not None:
-        return None, f"{have.name()} is the node of job {job[:8]} already."
-    wf = next((w for w in workflows if w["name"] == record["workflow"]), None)
+    wf, why = _recorded(record, workflows)
     if wf is None:
-        return None, (f"The farm has no workflow {record.get('workflow_label') or record['workflow']} "
-                      f"({record['workflow']}) any more, so the node of job {job[:8]} can't be built.")
+        return None, why
+    job = str(record["job"])
     connect = {}
     for p in image_params(wf):
         src = nuke.toNode(RECORD_INPUT + re.sub(r"[^A-Za-z0-9_]", "_", p["name"]))
@@ -1479,14 +1480,119 @@ def build_from_record(rec_node, workflows: list[dict]):
     return node, f"{node.name()} is the node of job {job[:8]}, as it was submitted."
 
 
+def _recorded(record: dict, workflows: list[dict]):
+    """(the workflow a record names, as the farm has it now, None), or (None, why its node isn't built): the script
+    has the job's node already, or the farm has the workflow no more."""
+    job = str(record["job"])
+    have = built_from(job)
+    if have is not None:
+        return None, f"{have.name()} is the node of job {job[:8]} already."
+    wf = next((w for w in workflows if w["name"] == record["workflow"]), None)
+    if wf is None:
+        return None, (f"The farm has no workflow {record.get('workflow_label') or record['workflow']} "
+                      f"({record['workflow']}) any more, so the node of job {job[:8]} can't be built.")
+    return wf, None
+
+
+def _wanted(workflows_named: set) -> list[dict]:
+    """The farm's workflows, asked for only when a record names one this session doesn't know yet."""
+    return _workflows if workflows_named <= {w["name"] for w in _workflows} else load_workflows()
+
+
+# ------------------------------------------------------------ and from a picture (decision 0331)
+def selected_reads() -> list:
+    """The selected Read nodes, top of the DAG first: the pictures a node is asked for."""
+    return sorted((n for n in nuke.selectedNodes() if n.Class() == "Read" and "file" in n.knobs()),
+                  key=lambda n: (n.ypos(), n.xpos()))
+
+
+def record_files(read) -> list[str]:
+    """The files of a Read a record is looked for in: the frame on screen where the Read has it, then its first
+    and its last (a still or a movie: the file itself)."""
+    path = (nuke.filename(read) or "").replace("\\", "/")
+    if not path:
+        return []
+
+    def frame(knob):
+        try:
+            return int(read[knob].value())
+        except (KeyError, TypeError, ValueError):
+            return None
+    return PIC.files_to_try(path, frame("first"), frame("last"), int(nuke.frame()))
+
+
+def build_from_read(read, text: str | None, path: str | None, workflows: list[dict]):
+    """(the AI Farm node built from the record a Read's picture carries, what was done), or (None, why none was).
+    As from a workfile's record: the workflow as the farm has it now and the settings the job was submitted with.
+    An input is wired to the node of this script that reads the same file, and its path stays typed where no node
+    does, so a new Submit reads what the job read. The node sits above the Read: it is what made the picture."""
+    if path is None:
+        return None, f"{read.name()}: its file isn't there, so no record could be read from it."
+    name = os.path.basename(path)
+    if not text:
+        return None, (f"{read.name()}: {name} carries no AI Farm job's record. The farm writes it into the PNGs "
+                      "and EXRs of its jobs once it is asked to (provenance.pictures), and not into what was "
+                      "made before, a JPEG, a movie or a picture another program has written again.")
+    record = read_record(text)
+    if record is None:
+        return None, f"{read.name()}: {name} carries a record this AI Farm client doesn't read: update the client."
+    wf, why = _recorded(record, workflows)
+    if wf is None:
+        return None, why
+    job = str(record["job"])
+    for n in nuke.selectedNodes():      # nothing selected: the picture is the job's result, never one of its inputs
+        n.setSelected(False)
+    node = create_node(wf, raw=record_raw(wf, record), job_name=str(record.get("name") or ""))
+    node.addKnob(_hidden(FROM_JOB, job))
+    node.setXYpos(read.xpos(), read.ypos() - 90)
+    _note(node, f"Built from the record in {name}, job {job[:8]}"
+                + (f", by {record['user']}" if record.get("user") else "") + ". Submit makes a new version.")
+    return node, f"{node.name()} is the node of job {job[:8]}, as it was submitted ({read.name()})."
+
+
+def build_from_reads(reads: list) -> None:
+    """For each of these Reads, the AI Farm node of the job that made its picture. The files are read and the
+    farm asked without holding Nuke; what was built and what wasn't is said in one dialog."""
+    files = [(r, record_files(r)) for r in reads]             # the knobs, read in the main thread
+
+    def work():
+        found = [(r, *PIC.read(paths)) for r, paths in files]
+        records = (read_record(text) for _, text, _ in found if text)
+        return found, _wanted({r["workflow"] for r in records if r})
+
+    def done(result, error):
+        said = [str(error)] if error else []
+        found, workflows = result or ([], [])
+        built = []
+        for read, text, path in found:
+            try:
+                node, what = build_from_read(read, text, path, workflows)
+            except Exception as e:  # noqa: BLE001 - one picture never stops the next
+                node, what = None, f"{read.name()}: {e}"
+            said.append(what)
+            built += [node] if node is not None else []
+        for n in built[:-1]:            # each one made is left selected, not only the last
+            n.setSelected(True)
+        if said:
+            nuke.message("AI Farm: " + "\n".join(said))
+    _in_background(work, done)
+
+
 def build_from_records(quiet: bool = False) -> None:
-    """AI Farm > Build the node of a published job: for each record this script carries, the AI Farm node that
-    recreates the job. `quiet` is what opening a script does: a script with no record is left alone without a
-    word, and what couldn't be built is said in the script editor, never in a dialog."""
+    """AI Farm > Build the node of a published job. With Read nodes selected: for each, the AI Farm node of the
+    job that made its picture, from the record the picture carries (decision 0331). With none: for each record
+    this script carries, the AI Farm node that recreates the job (decision 0316). `quiet` is what opening a script
+    does: only the script's records are looked at, a script with none is left alone without a word, and what
+    couldn't be built is said in the script editor, never in a dialog."""
+    reads = [] if quiet else selected_reads()
+    if reads:
+        build_from_reads(reads)
+        return
     if not record_nodes():
         if not quiet:
-            nuke.message("AI Farm: this script carries no published job's record (a node named "
-                         f"{RECORD_NODE}...). Open the workfile of a publish made by the AI Farm.")
+            nuke.message("AI Farm: select the Read of a picture an AI Farm job wrote, or open the workfile of a "
+                         "publish made by the AI Farm. This script carries no published job's record (a node named "
+                         f"{RECORD_NODE}...) and no Read is selected.")
         return
 
     # The farm is asked only for a workflow this session doesn't know yet: a record no client reads asks nothing.
@@ -1494,7 +1600,7 @@ def build_from_records(quiet: bool = False) -> None:
     wanted = {r["workflow"] for r in records if r}
 
     def work():
-        return _workflows if wanted <= {w["name"] for w in _workflows} else load_workflows()
+        return _wanted(wanted)
 
     def done(workflows, error):
         said = [str(error)] if error else []

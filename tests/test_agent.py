@@ -10,14 +10,17 @@ against tools/mock_comfyui.py.
 """
 
 import asyncio
+import base64
 import json
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import time
 import types
 import unittest
+import zlib
 from unittest import mock
 from pathlib import Path
 
@@ -37,6 +40,7 @@ from comfyfarm.comfyenv import spec as ES
 from comfyfarm.config import AgentConfig, Config
 from comfyfarm.fileio import farmnodes
 from comfyfarm.fileio import inputs as I
+from comfyfarm.fileio import stamp as ST
 from comfyfarm.fileio import wire as W
 from comfyfarm.fileio.errors import SequenceError
 from comfyfarm.fileio.media import read_movie_info
@@ -45,8 +49,10 @@ from comfyfarm.manager.desk import STEAL_SECONDS, Desk
 from comfyfarm.manager import policy as PO
 from comfyfarm.manager.events import EventBus
 from comfyfarm.manager.farm import Farm, FarmError
+from comfyfarm.manager.share import manager_url
 from comfyfarm.protocol import LinkError, build, file_digest
 from comfyfarm.definitions import Definition, ParamError
+from comfyfarm.publish import workfile as WF
 from comfyfarm.runners.comfyui_workflow import Workflow, WorkflowRegistry
 
 try:   # the agent talks to ComfyUI with httpx and websockets
@@ -69,6 +75,15 @@ for _wf in REGISTRY.workflows.values():
                 _have[_key][0].extend(o for o in _val[0] if o not in _have[_key][0])
             else:
                 _have.setdefault(_key, _val)
+
+
+PNG = png(4, 3)         # a real picture, where a test reads what a frame carries
+
+
+def _text_chunk(text: str, name: str = ST.RECORD) -> bytes:
+    """A PNG's tEXt chunk, as the farm writes the job's record."""
+    body = name.encode() + b"\0" + text.encode()
+    return struct.pack(">I", len(body)) + b"tEXt" + body + struct.pack(">I", zlib.crc32(b"tEXt" + body) & 0xFFFFFFFF)
 
 
 class FakeComfy:
@@ -583,6 +598,98 @@ class AgentTests(unittest.TestCase):
         done = self.finish(a, on["id"], self.dispatched(a, on))
         doc = json.loads(Path(done["outputs"]["provenance"]).read_text(encoding="utf-8"))
         self.assertEqual(doc["ran"]["gpu"], {"name": "NVIDIA RTX A6000", "driver": "570.86"})
+
+    # ---------------------------------------------------------------- the job's record in its pictures (0331)
+    def taking_a_record(self):
+        """A ComfyUI whose save node says it takes the job's record, as the farm's own does."""
+        oi = {k: dict(v) for k, v in INSTALLED.items()}
+        oi["Image Save"] = dict(oi["Image Save"], input={**oi["Image Save"]["input"],
+                                                         "optional": {"comfyfarm_record": ["STRING", {}]}})
+        return oi
+
+    def test_no_record_goes_with_a_job_unless_the_farm_is_asked(self):
+        a = self.gpu("gpu1", 32, self.taking_a_record())
+        job = self.submit()
+        self.assertNotIn("record", self.desk._payload(self.store.get(job["id"]), self.desk.agents["gpu1"]))
+        self.assertIsNone(self.farm.picture_record(self.store.get(job["id"])))
+        done = self.finish(a, job["id"], self.dispatched(a, job), frame=PNG)
+        (sent,) = a.runner.client.prompts.values()
+        self.assertFalse([n for n in sent.values() if "comfyfarm_record" in n["inputs"]])
+        frame = done["outputs"]["frame_pattern"] % 1001
+        self.assertEqual((Path(frame).read_bytes(), ST.png_text(frame)), (PNG, None))           # as the node wrote it
+
+    def test_the_save_node_is_handed_the_jobs_record(self):
+        """provenance.pictures: the record a published workfile's node carries goes to the machine as text, and to
+        each node of the prompt that says it takes one. Read as the job is given out, so a job queued before is
+        covered too."""
+        job = self.farm.submit("ltx25_alpha_gen", {"input": f"{SEQ} 1001-1003"}, "ann", name="a [red] {door}, façade")
+        self.cfg.provenance.pictures = True
+        a = self.gpu("gpu1", 32, self.taking_a_record())
+        pid = self.dispatched(a, job)
+        stored = self.store.get(job["id"], with_prompt=True)
+        text = a.held[job["id"]].job["record"]                  # as the machine was given it
+        wf = REGISTRY.workflows["ltx25_alpha_gen"]
+        record = WF.record_of(stored, wf, manager_url(self.cfg))
+        self.assertEqual((text, self.farm.picture_record(stored)), (WF.record_text(record),) * 2)
+        self.assertEqual((record["job"], record["workflow"], record["name"], record["fingerprint"]),
+                         (job["id"], "ltx25_alpha_gen", "a [red] {door}, façade", wf.digest))
+        self.assertEqual((record["params"]["input"], record["user"], record["finished_at"], record["provenance"]),
+                         (f"{SEQ} 1001-1003", "ann", None, None))       # made before the run: neither is known
+        self.assertTrue(text.isascii())
+        self.assertEqual(json.loads(base64.b64decode(text)), record)
+        sent = a.runner.client.prompts[pid]
+        took = [n for n in sent.values() if "comfyfarm_record" in n["inputs"]]
+        self.assertEqual([(n["class_type"], n["inputs"]["comfyfarm_record"]) for n in took], [("Image Save", text)])
+        # what the dashboard hands out as the job's API JSON is what was queued, the record with it
+        self.until(lambda: self.job(job["id"])["status"] == "dispatched", what="the run reported")
+        self.assertEqual(self.farm.submitted(self.store.get(job["id"], with_prompt=True)), sent)
+        # the node wrote it, so the frames are left as they are
+        stamped = Path(self.root, "stamped.png")
+        stamped.write_bytes(PNG)
+        ST.png_stamp(str(stamped), text)
+        done = self.finish(a, job["id"], pid, frame=stamped.read_bytes())
+        self.assertEqual((done["status"], done["warnings"]), ("done", []))
+        for n in range(1001, 1004):
+            self.assertEqual(Path(done["outputs"]["frame_pattern"] % n).read_bytes(), stamped.read_bytes())
+
+    def test_a_png_another_node_wrote_gets_the_record_when_it_is_collected(self):
+        """A save node that takes no record (WAS Image Save, an older farm node): its prompt is left as it was,
+        and each PNG gets the record once the frames are renamed, its picture untouched."""
+        self.cfg.provenance.pictures = True
+        a = self.ready(self.agent())
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        self.assertFalse([n for n in a.runner.client.prompts[pid].values() if "comfyfarm_record" in n["inputs"]])
+        text = a.held[job["id"]].job["record"]
+        done = self.finish(a, job["id"], pid, frame=PNG)
+        self.assertEqual((done["status"], done["warnings"]), ("done", []))
+        folder = Path(done["output_dir"])
+        for n in range(1001, 1004):
+            frame = done["outputs"]["frame_pattern"] % n
+            self.assertEqual(ST.png_text(frame), text)
+            self.assertEqual(Path(frame).read_bytes().replace(_text_chunk(text), b""), PNG)
+        self.assertEqual(json.loads(base64.b64decode(text))["job"], job["id"])
+        self.assertEqual(sorted(p.name for p in folder.iterdir() if p.name.startswith(".")), [])   # nothing left over
+
+    def test_a_frame_that_cant_take_the_record_is_only_a_warning(self):
+        self.cfg.provenance.pictures = True
+        a = self.ready(self.agent())
+        job = self.submit()
+        done = self.finish(a, job["id"], self.dispatched(a, job), frame=b"not a png")
+        self.assertEqual((done["status"], done["outputs"]["frames"]), ("done", 3))
+        self.assertEqual(done["warnings"], ["Not every frame carries the job's record, which Nuke builds the job's "
+                                            "node from: abc_0010.pre.v1.alpha_v001.1001.png: abc_0010.pre.v1.alpha_"
+                                            "v001.1001.png isn't a PNG"])
+        self.assertEqual(Path(done["outputs"]["frame_pattern"] % 1001).read_bytes(), b"not a png")
+
+    def test_a_record_too_long_for_every_frame_stays_out(self):
+        self.cfg.provenance.pictures = True
+        job = self.submit()
+        self.gpu("gpu1", 32)
+        self.assertIn("record", self.desk._payload(self.store.get(job["id"]), self.desk.agents["gpu1"]))
+        with mock.patch.object(WF, "PICTURE_MAX", 200):
+            self.assertIsNone(self.farm.picture_record(self.store.get(job["id"])))
+            self.assertNotIn("record", self.desk._payload(self.store.get(job["id"]), self.desk.agents["gpu1"]))
 
     def test_a_provenance_file_that_cant_be_written_is_only_a_warning(self):
         self.cfg.provenance.enabled = True

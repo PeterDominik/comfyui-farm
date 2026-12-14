@@ -408,6 +408,11 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   outputs, shown only while `publish.graph.daily.enabled` is on, in the dashboard's Submit, *Publish…* and Batch
   Submit, the panel and Nuke's AI Farm node. Still to do: the Automate tab and Houdini's node, whose asks travel
   through a graph in the bank, and an Automate's loop check, which counts on a publish that sends no daily.
+  The job's node from a picture (Peter, 14 December; decision 0331): with `provenance.pictures` on, each PNG and
+  EXR a job writes carries the record the workfile's node carries, written by the farm's save node as it saves (by
+  the agent into a PNG another node wrote), and its published copy with it. In Nuke, *AI Farm > Build the node of
+  a published job* with the picture's Read selected builds the job's node. Not yet tried in a real Nuke or on a
+  GPU. Not built: the same in Houdini, Reads of the job's inputs beside the node, JPEGs.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

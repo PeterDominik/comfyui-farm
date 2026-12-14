@@ -22,6 +22,10 @@ Nothing is clipped or converted. An image whose channels are the same is written
 channel, which Nuke reads into red, green and blue; others as R, G, B. ComfyUI's Python has
 no EXR writer of its own (no OpenEXR or OpenImageIO module), so these are encoded here too:
 scanlines, ZIP-compressed 16 lines a block, as OpenEXR writes them.
+
+comfyfarm_record is the job's record, which the farm fills in per job where it is asked to (decision 0331): text,
+written into each file as it is encoded, under the name comfyfarm:record: a PNG's text chunk, an EXR's string
+attribute. The farm's Nuke client reads it from the file and builds the job's AI Farm node again. Empty: none.
 """
 import os
 import re
@@ -29,7 +33,9 @@ import struct
 import zlib
 
 import numpy as np
-from PIL import Image
+from PIL import Image, PngImagePlugin
+
+RECORD = "comfyfarm:record"     # the name a job's record has in a file (the farm's fileio/stamp.py RECORD)
 
 
 def to_uint8(image) -> np.ndarray:
@@ -73,9 +79,10 @@ def _exr_zip(raw: bytes, level: int) -> bytes:
     return packed if len(packed) < len(raw) else raw
 
 
-def write_exr(path: str, px: np.ndarray, compress_level: int = 1) -> None:
+def write_exr(path: str, px: np.ndarray, compress_level: int = 1, record: str = "") -> None:
     """A 32-bit float scanline EXR: one Y channel for (H, W), R, G, B (and A) for (H, W, 3|4),
-    ZIP-compressed at zlib level compress_level (at least 1: 0 would only make it bigger)."""
+    ZIP-compressed at zlib level compress_level (at least 1: 0 would only make it bigger).
+    `record`: the job's record, a string attribute of the header."""
     px = np.asarray(px, dtype=np.float32)
     h, w = px.shape[:2]
     names = ["Y"] if px.ndim == 2 else {3: ["R", "G", "B"], 4: ["R", "G", "B", "A"]}.get(px.shape[2])
@@ -90,7 +97,9 @@ def write_exr(path: str, px: np.ndarray, compress_level: int = 1) -> None:
     chlist = b"".join(names[i].encode() + b"\0" + struct.pack("<iB3xii", 2, 0, 1, 1) for i in order) + b"\0"
     box = struct.pack("<iiii", 0, 0, w - 1, h - 1)
     header = (struct.pack("<ii", 20000630, 2)
-              + attr("channels", "chlist", chlist) + attr("compression", "compression", bytes([EXR_ZIP]))
+              + attr("channels", "chlist", chlist)
+              + (attr(RECORD, "string", record.encode("utf-8")) if record else b"")
+              + attr("compression", "compression", bytes([EXR_ZIP]))
               + attr("dataWindow", "box2i", box) + attr("displayWindow", "box2i", box)
               + attr("lineOrder", "lineOrder", b"\0") + attr("pixelAspectRatio", "float", struct.pack("<f", 1))
               + attr("screenWindowCenter", "v2f", struct.pack("<ff", 0, 0))
@@ -110,9 +119,9 @@ def write_exr(path: str, px: np.ndarray, compress_level: int = 1) -> None:
         f.write(header + struct.pack(f"<{len(offsets)}Q", *offsets) + b"".join(blocks))
 
 
-def write_png16(path: str, px: np.ndarray, compress_level: int = 0) -> None:
+def write_png16(path: str, px: np.ndarray, compress_level: int = 0, record: str = "") -> None:
     """A 16-bit PNG: grey for (H, W), RGB for (H, W, 3). PNG stores samples big-endian,
-    each row after a filter byte (0: none)."""
+    each row after a filter byte (0: none). `record`: the job's record, a text chunk before the image."""
     h, w = px.shape[:2]
     channels = 1 if px.ndim == 2 else px.shape[2]
     if channels not in (1, 3):
@@ -126,6 +135,7 @@ def write_png16(path: str, px: np.ndarray, compress_level: int = 0) -> None:
     header = struct.pack(">IIBBBBB", w, h, 16, 0 if channels == 1 else 2, 0, 0, 0)
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                + (chunk(b"tEXt", RECORD.encode("latin-1") + b"\0" + record.encode("latin-1")) if record else b"")
                 + chunk(b"IDAT", zlib.compress(rows.tobytes(), int(compress_level))) + chunk(b"IEND", b""))
 
 
@@ -136,25 +146,38 @@ def next_number(folder: str, prefix: str, delimiter: str = "_") -> int:
     return max(nums) + 1 if nums else 1
 
 
+def record_text(record) -> str:
+    """The record as a file can hold it, or none: the farm sends base64, which is ASCII. Anything else (typed
+    into the node by hand, say) is left out rather than written as text a reader would trip over."""
+    text = record.strip() if isinstance(record, str) else ""
+    return text if text and text.isascii() and text.isprintable() else ""
+
+
 def save_images(images, output_path: str, filename_prefix: str, compress_level: int = 0,
-                padding: int = 4, bit_depth: int = 8) -> list[str]:
+                padding: int = 4, bit_depth: int = 8, record: str = "") -> list[str]:
     """Write each image of the batch as <output_path>/<prefix>_NNNN.png (.exr for bit_depth
-    32); the paths written."""
+    32); the paths written. `record`: the job's record, written into each file."""
     os.makedirs(output_path, exist_ok=True)
+    record = record_text(record)
+    text = None
+    if record and int(bit_depth) not in (16, 32):
+        text = PngImagePlugin.PngInfo()
+        text.add_text(RECORD, record)
     first = next_number(output_path, filename_prefix)
     ext = "exr" if int(bit_depth) == 32 else "png"
     files = []
     for i in range(len(images)):
         path = os.path.join(output_path, f"{filename_prefix}_{first + i:0{padding}d}.{ext}")
         if int(bit_depth) == 32:
-            write_exr(path, to_float32(images[i]), compress_level)
+            write_exr(path, to_float32(images[i]), compress_level, record)
         elif int(bit_depth) == 16:
-            write_png16(path, to_uint16(images[i]), compress_level)
+            write_png16(path, to_uint16(images[i]), compress_level, record)
         else:
             px = to_uint8(images[i])
             if px.ndim == 3 and px.shape[2] == 1:
                 px = px[..., 0]
-            Image.fromarray(np.ascontiguousarray(px)).save(path, format="PNG", compress_level=int(compress_level))
+            Image.fromarray(np.ascontiguousarray(px)).save(path, format="PNG", compress_level=int(compress_level),
+                                                           pnginfo=text)
         files.append(path)
     return files
 
@@ -183,6 +206,10 @@ class ComfyFarmSaveImage:
                     "default": "8",
                     "tooltip": "16: 16-bit PNGs, for mattes (an image with three equal channels is saved grey). "
                                "32: 32-bit float EXRs, nothing clipped, for raw values such as depth."}),
+                "comfyfarm_record": ("STRING", {
+                    "default": "",
+                    "tooltip": "The job's record: the farm fills it in per job, and each file carries it, so the "
+                               "farm's Nuke client can build the job's node again from the picture. Leave empty."}),
             },
         }
 
@@ -193,10 +220,11 @@ class ComfyFarmSaveImage:
     CATEGORY = "AI Farm"
     DESCRIPTION = __doc__
 
-    def save(self, images, output_path, filename_prefix, compress_level=0, bit_depth="8"):
+    def save(self, images, output_path, filename_prefix, compress_level=0, bit_depth="8", comfyfarm_record=""):
         folder = (output_path or "").strip()
         if not folder:
             import folder_paths
             folder = folder_paths.get_output_directory()
-        files = save_images(images, folder, filename_prefix or "map", compress_level, bit_depth=int(bit_depth))
+        files = save_images(images, folder, filename_prefix or "map", compress_level, bit_depth=int(bit_depth),
+                            record=comfyfarm_record)
         return (images, "\n".join(files))
