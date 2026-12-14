@@ -18,7 +18,7 @@ from comfyfarm_nodes import pro_alpha as P  # noqa: E402
 from comfyfarm_nodes.load_images import ComfyFarmLoadImages  # noqa: E402
 from comfyfarm_nodes.save_image import ComfyFarmSaveImage  # noqa: E402
 
-from comfyfarm.runners.comfyui_workflow import Workflow  # noqa: E402
+from comfyfarm.runners.comfyui_workflow import RECORD_INPUT, Workflow  # noqa: E402
 
 # The Comfy Pro Alpha Generator's inputs at the pinned commit (v0.6.0, 74e4368): the ones
 # without a default in its execute() must all be given, since added nodes aren't filled in.
@@ -251,7 +251,8 @@ class Workflow_(unittest.TestCase):
         numbers = ComfyFarmLoadImages.RETURN_NAMES.index("frame_numbers")
         self.assertEqual(t["4"]["inputs"]["frame_numbers"], ["1", numbers])
         save = ComfyFarmSaveImage.INPUT_TYPES()
-        self.assertEqual(set(t["6"]["inputs"]), set(save["required"]) | set(save["optional"]))
+        # every input but the job's record: the farm fills that one as it queues the prompt (decision 0331)
+        self.assertEqual(set(t["6"]["inputs"]), (set(save["required"]) | set(save["optional"])) - {RECORD_INPUT})
         self.assertEqual(t["6"]["inputs"]["bit_depth"], "16")
         self.assertEqual((t["5"]["class_type"], t["5"]["inputs"]["mask"]), ("MaskToImage", ["4", 0]))
 
