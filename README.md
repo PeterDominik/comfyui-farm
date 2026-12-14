@@ -2663,7 +2663,7 @@ retention:
 | GET | `/api/v1/shotgrid/projects?refresh=` | The active shows `[{code, name}]`; `refresh=true` reloads them from ShotGrid |
 | GET | `/api/v1/shotgrid/projects/{show}/shots?refresh=` | A show's `shots` `[{code, sequence, status}]` and `sequences` |
 | GET | `/api/v1/shotgrid/projects/{show}/entities?refresh=` | What a publish can go to: the shots, `sequences` (ShotGrid's and the shots') and `assets` `[{code, type, status}]` |
-| GET | `/api/v1/shotgrid/published?show=&kind=&entity=&type=&tokens=&name=&refresh=` | A placeholder's menus: the entity's publish `types`; for a `type`, one menu per name token, the `name` and what Latest and Latest approved take (decision 0293) |
+| GET | `/api/v1/shotgrid/published?show=&kind=&entity=&type=&tokens=&name=&refresh=` | A placeholder's menus: the entity's publish `types`, and `flows`, every type the pipeline has a flow for (decision 0332); for a `type`, one menu per name token, the `name` and what Latest and Latest approved take (decision 0293) |
 | GET | `/api/v1/automates/options?show=&refresh=` | What the Automate tab offers for a show: its statuses, steps, sequences (`[{code, shots, names}]`), publish types, and the workflows a flip can run (then the others, with `why`); `{enabled: false, why}` while Automates are off |
 | POST | `/api/v1/automates/dispatch` | Houdini's AI Farm node: the graph's options for a workflow, as `options` and Graph Options rows (`pairs`), with `problems` and `ok`, and `input_param`, the param the node's Input feeds (null: none, decision 0277). `publish_params` may hold `outputs` and `dispatch_template` where the farm's own graph publishes the node's destination; the answer says which road that is (`publish_road`) and what the graph offers for the workflow (`publish_options`, decision 0328). Writes nothing |
 | POST | `/api/v1/automates/build` | The Automate the form describes: its ShotGrid `fields`, `options`, `command`, `problems` (each with its `field`), `warnings`, `ok`, and `publish_road` (`graph` where the farm's own publish graph publishes to its show, then the form's `outputs` and `dispatch_template` are checked and written, decision 0323; `template`; null when nothing is published). Writes nothing |
@@ -3830,6 +3830,13 @@ its title (decision 0202).
      it fires on (the first picked), and its Version is Latest or Latest approved (a number would
      be the same on every shot). Or on a **Custom** context, a show and an asset, a sequence or a
      shot: the same publish for every Version. Geometry and caches start as a Current placeholder.
+     The other shots of a sequence or a show publish what the listed one doesn't, so here the
+     Type and each token are typed or picked (decision 0332): each token is a field that takes
+     what you type, with the listed shot's values under it, and *Another type* names a type that
+     shot hasn't published, from every type the pipeline has a flow for. What is typed is
+     checked against nothing when the Automate is saved; Try on a Version says what it reads on
+     that shot. Only a mandatory token left empty, or a token that isn't one word (letters,
+     digits, `_` and `-`, no dot), stops the save.
    - **A path**: the same file on every shot.
 
    The outputs always go to the shot of the Version that fired, whatever the inputs are. Then its

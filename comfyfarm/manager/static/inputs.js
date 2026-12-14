@@ -572,8 +572,12 @@ function inputSlot(wf, p, changed, o = {}) {
     if (!o.typed || fillEmpty)
       for (const [t, v] of Object.entries(r.picked || {})) if (!s.tokens[t]) s.tokens[t] = v;   // only one fits
     if (!r.why) fillEmpty = false;
-    if (o.typed && r.template) s.name = joinName(r.template, s.tokens);
+    keepName();
     drawFlow(); save(); update();
+  }
+  // Typed tokens keep the whole name in step with them, for an answer that later can't be had (ShotGrid away).
+  function keepName() {
+    if (o.typed && flow?.template && Object.values(s.tokens).some(Boolean)) s.name = joinName(flow.template, s.tokens);
   }
   // Another type picked: its tokens start empty, and those only one value fits are filled.
   function pickType(type) {
@@ -767,7 +771,7 @@ function inputSlot(wf, p, changed, o = {}) {
       el(k)?.addEventListener("input", e => { s[k] = e.target.value.trim(); save(); update(); });
     const said = field => {
       if (field.dataset.token) s.tokens[field.dataset.token] = field.value.trim(); else s.name = field.value.trim();
-      if (o.typed && flow?.template) s.name = joinName(flow.template, s.tokens);
+      keepName();
     };
     el("toks").addEventListener("change", e => {
       const sel = e.target.closest("select, input");
@@ -777,8 +781,10 @@ function inputSlot(wf, p, changed, o = {}) {
     // A typed field (decision 0332) says its value as it is typed; its lists are asked again once it is left.
     el("toks").addEventListener("input", e => {
       const field = e.target.closest("input");
-      if (!field || !flow || flow.why) return;
-      said(field); typedHelp(); save(); update();
+      if (!field) return;
+      said(field); save();
+      if (flow && !flow.why) typedHelp();
+      update();
     });
     if (el("otype")) {
       typeCombo = inCombo(el("otype"), el("otypeList"),

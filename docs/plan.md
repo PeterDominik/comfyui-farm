@@ -314,7 +314,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
 - A7: an Automate's inputs (decision 0300): each The Version that fired (inputs that take images), A placeholder
   on the Current context (the shot of the Version that fired) or a Custom one, or A path; the trigger graph reads
   them with its own copy of the resolver, and the outputs go to the shot of the Version that fired (`outputs_at`).
-  Not yet run on Tractor with the pipeline, nor against Rodeo's ShotGrid.
+  Peter's test on Rodeo's network (14 December): The Version that fired runs end to end, the job submitted,
+  published by the farm's graph and its template dispatched. A placeholder on a sequence couldn't be saved, since
+  its menus list one shot's publishes: on the Automate tab the Type and each token are now typed or picked
+  (decision 0332). A placeholder input is not yet run there.
 - B4, the farm's publish graph (decision 0310; Peter confirmed the design on 13 December, after a read of the
   pipeline on his workstation, `docs/rodeo-publish-pipeline.md`): every output its own pipeline publish, of the type
   its definition names, through one graph, `graphs/comfyfarm_publish`, whose one script calls the pipeline's publish
