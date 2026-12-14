@@ -6,7 +6,7 @@ own publish, so the form lists them, each with a tick, the type it is published 
 name's tokens. Where a Nuke template publishes (a show the graph isn't switched on for), the form is the one it
 always was.
 
-A raw daily (decision 0314), with the outputs: the pipeline's create_daily on the frames once they are published,
+A raw daily (decisions 0314, 0330), with the outputs: the pipeline's create_daily on the frames once they are published,
 the pictures as they are with no template. Shown only where the farm has it switched on
 (publish.graph.daily.enabled) and the publish has frames.
 
@@ -197,7 +197,7 @@ def outputs_said(rows: list[dict]) -> str:
 
 
 def daily(options: dict | None, rows: list[dict] | None) -> dict:
-    """The raw daily's tick (decision 0314): the pipeline's create_daily on the frames, once they are published.
+    """The raw daily's tick (decision 0330): the pipeline's create_daily on the frames, once they are published.
     {offered, why}: offered only where the farm has it switched on and the workflow writes pictures (the options'
     graph.daily) and the frames are among the rows; `why` it can't be set as the table stands, "" when it can."""
     frames = next((r for r in rows or [] if r["output"] == "frames" and not r["why"]), None)

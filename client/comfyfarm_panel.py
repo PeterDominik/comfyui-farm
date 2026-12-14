@@ -997,7 +997,7 @@ if QtWidgets is not None:
         tokens. An output unticked is left out of the publish. The rules are comfyfarm_publish's, the dashboard's
         own (decision 0326).
 
-        Under the table, Raw daily (decision 0314): the pipeline's create_daily on the frames once they are
+        Under the table, Raw daily (decision 0330): the pipeline's create_daily on the frames once they are
         published. Its tick is there only where the farm offers one and the frames are among the rows, off until
         an artist sets it and greyed while the frames are left out. `daily`: the tick as it starts; None for a
         form that can't ask for one, which has no tick."""

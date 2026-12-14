@@ -6,8 +6,8 @@
 // opens the name's tokens. Where a Nuke template publishes (a show the graph isn't switched on for), the form is
 // the one it always was.
 //
-// A raw daily (decision 0314), a third tick, with the outputs: the pipeline's create_daily on the frames once they
-// are published, the pictures as they are with no template. Shown only where the farm has it switched on
+// A raw daily (decisions 0314, 0330), a third tick, with the outputs: the pipeline's create_daily on the frames once
+// they are published, the pictures as they are with no template. Shown only where the farm has it switched on
 // (publish.graph.daily.enabled) and the publish has frames; off until an artist ticks it.
 //
 // Dispatch template (decisions 0317, 0318): after the publish, a template the pipeline has published for the shot
@@ -123,7 +123,7 @@ function pgOutputsSet(rows, ask) {
   return rows;
 }
 
-// The raw daily's tick (decision 0314): the pipeline's create_daily on the frames, once they are published. Offered
+// The raw daily's tick (decision 0330): the pipeline's create_daily on the frames, once they are published. Offered
 // only where the farm has it switched on and the workflow writes pictures (the options' graph.daily) and the frames
 // are among the rows; `why` it can't be set as the table stands, "" when it can.
 function pgDaily(o, rows) {

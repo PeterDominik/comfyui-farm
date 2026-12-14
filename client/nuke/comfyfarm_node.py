@@ -33,7 +33,7 @@ Where the farm's own publish graph publishes the node's show (decision 0327), th
 no Nuke template: the outputs in a line, Dispatch template as a tick of its own, and "Outputs and
 template…", which opens the panel's own fields for both (comfyfarm_panel.publish_more_dialog) and keeps
 what they ask on the node. A version the graph has published gets "Dispatch template…". Where the farm
-offers a raw daily (publish.graph.daily.enabled, decision 0314), Raw daily is one more tick, between
+offers a raw daily (publish.graph.daily.enabled, decision 0330), Raw daily is one more tick, between
 the two. The rules are comfyfarm_publish's, the panel's own.
 
 Layout of this file:
@@ -658,7 +658,7 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
             add(_hidden("cf_dsp_ask", keep.get("cf_dsp_ask", json.dumps(asked) if asked else "")))
             add(nuke.Text_Knob("cf_pub_outs_said", "Outputs", ""))
             if graph.get("daily"):
-                # A raw daily of the frames (decision 0314), only where the farm has it switched on: off until
+                # A raw daily of the frames (decision 0330), only where the farm has it switched on: off until
                 # the artist ticks it, greyed while the frames are left out of the publish.
                 daily = add(nuke.Boolean_Knob("cf_daily", "Raw daily"))
                 daily.setFlag(nuke.STARTLINE)

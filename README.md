@@ -1506,8 +1506,11 @@ its image inputs as input arrows, and its result as its output (decision 0051).
   or asset and the Step the node has: each output's tick and *Name…*, and the template's Graph, Step, Variant,
   options and Frame range. OK keeps them on the node, saved with the script. Ticked with no template picked,
   Submit says so and sends nothing. A version the graph has published has **Dispatch template…** beside
-  *Publish version*: the Queue's dialog, for that version. The road is the farm's as it was when the node was
-  built: after a change of `publish.graph.shows`, *Rebuild*. Both dialogs need Nuke's Qt.
+  *Publish version*: the Queue's dialog, for that version. Where the farm offers a raw daily, **Raw daily** is a
+  tick between *Outputs* and *Dispatch template* (decision 0330), greyed until *Publish when done* is ticked and
+  while the frames are left out; *Outputs and template…* has the same tick under its table. The road, and whether
+  a raw daily is offered, are the farm's as they were when the node was built: after a change of
+  `publish.graph.shows` or `publish.graph.daily.enabled`, *Rebuild*. Both dialogs need Nuke's Qt.
 - **From a published job** (decision 0316). The workfile the farm's own publish graph publishes with a job's
   pictures (ShotGrid's *Work File* of the publish) carries the job's record on a plain node, `AIFarm_job_<id>`.
   Open it and the job's AI Farm node is built under that node: the workflow, every setting as the job was
@@ -2719,15 +2722,15 @@ sequence is refused with why until it is set; it has not been seen working on Ro
 
 ### The farm's own publish graph
 
-Decisions 0310 to 0328. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
+Decisions 0310 to 0330. Off until `publish.graph.enabled`, and then only for the shows and workflows it names:
 there a publish is not a Nuke template's precomp. The job's frames are published as they are, PNG or EXR, as a
 pipeline publish of their own registered in ShotGrid, by the farm's graph `graphs/comfyfarm_publish` on Tractor.
 Everywhere else a publish goes through its Nuke template as above. These are steps of the plan's B4: an image or a
 sequence, geometry, each publish linked to the publishes the job was made from, the raw daily, and Dispatch
 template, a template the pipeline has published dispatched after the publish as Batchquiri does. The dashboard's
-Submit form, its Queue, Batch Submit and the Automate tab offer all of it but the raw daily (*In the dashboard*
-below), and so do the panel in Nuke and Houdini (*In the panel*), the AI Farm node in Nuke (*AI Farm node* above)
-and Houdini's (*The AI Farm dispatch node* above).
+Submit form, its Queue and Batch Submit offer all of it (*In the dashboard* below), and so do the panel in Nuke and
+Houdini (*In the panel*) and the AI Farm node in Nuke (*AI Farm node* above). The Automate tab and Houdini's node
+(*The AI Farm dispatch node* above) offer all of it but the raw daily.
 
 - **What is published.** One publish of type `render` (`publish.graph.flow`, decision 0319) named
   `{step}.{variant}.{name}.{part}`: the publish's step, `publish.graph.variant` (`main`), the workflow's tag
@@ -2767,7 +2770,9 @@ and Houdini's (*The AI Farm dispatch node* above).
   the inputs' publishes. Past 16,000 characters the parameters are left to the provenance file it names.
 - **A raw daily** (decision 0314), only when asked for and only once `publish.graph.daily.enabled`: the pipeline's
   `create_daily` on the published frames, as they are, with the publish's description and no Version type. A
-  request says `daily: true`; no form offers it, by choice. The graph tells the farm where the published frames
+  request says `daily: true`, which is what the forms' **Raw daily** tick sends (decision 0330): under the
+  outputs, shown only while the switch is on and the publish has frames, off until an artist ticks it, and greyed
+  while the frames are left out. The graph tells the farm where the published frames
   are, and the manager then dispatches `create_daily` (`publish.graph.daily.command`). The publish shows *raw daily
   sent to Tractor* with its Tractor job, or *no raw daily* with why, and stays *published* either way. There is
   none for geometry (it has no picture), in a dry run, or when a published frame is missing or empty:
@@ -2828,9 +2833,12 @@ and Houdini's (*The AI Farm dispatch node* above).
   picked. A form starts on the template dispatched last from that browser. A job that is published has
   **Dispatch template…** in its details, which sends one now, and *Dispatch another template…* after that. One
   *Dry run* tick holds for both. The tick isn't shown while `publish.graph.dispatch_template.enabled` is off.
+  Between the outputs and *Dispatch template* is **Raw daily** (decision 0330), only while
+  `publish.graph.daily.enabled` is on and the frames are among the outputs: off until ticked, greyed with why
+  while the frames are unticked. A job's details say *raw daily once it is published*, then what became of it.
   **Batch Submit** has the same under *When each job is done* (decision 0322), set once for every job of the
   batch: see *Batch Submit*, Publishing. The **Automate** tab has it under *Publish the result* (decision 0323),
-  for every job the Automate queues: see *Automates*.
+  for every job the Automate queues, without the raw daily: see *Automates*.
 - **In the panel**, in Nuke and in Houdini (decision 0326): the same fields under *Publish when done* on the
   Submit tab and in *Publish…* on a finished job (right-click it in the Queue), by the same rules, which a test
   holds to the dashboard's. *Dispatch template* stays in sight under the folded publish fields, greyed, with why
@@ -2839,8 +2847,9 @@ and Houdini's (*The AI Farm dispatch node* above).
   from its published value has its name in another colour, and the heading counts them. A job the graph has
   published has **Dispatch template…** in the right-click menu, and *Dispatch another template…* once one was
   sent; the *Publish* column's tip and *Publish log* say what became of it. The panel starts on the template
-  dispatched last from that panel (its own settings, not the browser's). From the client:
-  `publish(job_id, outputs={"mesh": False}, dispatch_template={"graph": "nuke", "step": "comp"})`,
+  dispatched last from that panel (its own settings, not the browser's). **Raw daily** is under the outputs, as
+  on the dashboard (decision 0330). From the client:
+  `publish(job_id, outputs={"mesh": False}, dispatch_template={"graph": "nuke", "step": "comp"}, daily=True)`,
   `dispatch_templates(show, shot)` and `dispatch_template(publish_id, {...})`.
 - **A dry run** runs the graph on a blade: every frame is checked to be there, the pipeline's context is built,
   each publish is prepared and validated under its real name, and nothing is registered. It is what every publish
@@ -2885,18 +2894,19 @@ To turn it on, on Rodeo's network:
    `.published`). The dry run's notes name each as *Dependencies, the publishes the job was made from*, or say why
    one isn't linked; published for real, the publish in ShotGrid lists them among its upstream published files,
    and its *Work File* is still the Nuke script.
-7. The raw daily: set `publish.graph.daily.enabled: true` and restart. No form offers it: ask through the
-   API, with the publish or of one that is published already:
+7. The raw daily (decisions 0314, 0330): set `publish.graph.daily.enabled: true`, restart and reload the dashboard.
+   On a finished job whose frames aren't published yet, *Publish…* now has a **Raw daily** tick under the outputs,
+   unticked; so has the Submit form under *Publish when done*, Batch Submit, the panel in Nuke and Houdini, and
+   the AI Farm node in Nuke after *Rebuild*. Untick the frames: the tick greys and says why. Tick both and
+   publish. The job's details show *raw daily once it is published*, then *raw daily sent to Tractor* and the
+   Tractor job; *Publish log* has the command and `dispatchGraph`'s output. Look at the Version it makes: a PNG's
+   picture as it is, an EXR's read as `rdo`. With the switch off again, and in a show a Nuke template publishes,
+   no form shows the tick. A publish that is published already has no button yet: ask through the API, once:
 
    ```bash
-   curl -X POST http://<manager>:9090/api/v1/jobs/<job id>/publish -H 'Content-Type: application/json' \
-        -d '{"shot": "<shot>", "description": "raw daily test", "daily": true, "user": "<you>"}'
    curl -X POST http://<manager>:9090/api/v1/publishes/<publish id>/daily -H 'Content-Type: application/json' \
         -d '{"user": "<you>"}'
    ```
-
-   The job's details show *raw daily sent to Tractor* and the Tractor job; *Publish log* has the command and
-   `dispatchGraph`'s output. Look at the Version it makes: a PNG's picture as it is, an EXR's read as `rdo`.
 8. Dispatch template (decision 0317): set `publish.graph.dispatch_template.enabled: true` and restart, leaving its
    `dry_run: true`. It needs a show that has shots or assets and published templates, which `rnd` hasn't: add
    that show to `publish.graph.shows`. Pick a shot that has a published template (Batchquiri lists them: a step
