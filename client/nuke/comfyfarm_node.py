@@ -36,8 +36,9 @@ from each one's file (comfyfarm_picture) and builds the job's node above the Rea
 Where the farm's own publish graph publishes the node's show (decision 0327), the Publish knobs have
 no Nuke template: the outputs in a line, Dispatch template as a tick of its own, and "Outputs and
 template…", which opens the panel's own fields for both (comfyfarm_panel.publish_more_dialog) and keeps
-what they ask on the node. A version the graph has published gets "Dispatch template…". The rules are
-comfyfarm_publish's, the panel's own.
+what they ask on the node. A version the graph has published gets "Dispatch template…". Where the farm
+offers a raw daily (publish.graph.daily.enabled, decision 0330), Raw daily is one more tick, between
+the two. The rules are comfyfarm_publish's, the panel's own.
 
 Layout of this file:
   the core     everything that doesn't need Nuke: knob specs from a workflow, knob values
@@ -661,6 +662,16 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
             add(_hidden("cf_pub_outs", keep.get("cf_pub_outs", json.dumps(pv["outputs"]) if pv.get("outputs") else "")))
             add(_hidden("cf_dsp_ask", keep.get("cf_dsp_ask", json.dumps(asked) if asked else "")))
             add(nuke.Text_Knob("cf_pub_outs_said", "Outputs", ""))
+            if graph.get("daily"):
+                # A raw daily of the frames (decision 0330), only where the farm has it switched on: off until
+                # the artist ticks it, greyed while the frames are left out of the publish.
+                daily = add(nuke.Boolean_Knob("cf_daily", "Raw daily"))
+                daily.setFlag(nuke.STARTLINE)
+                daily.setValue(bool(keep.get("cf_daily", bool(pv.get("daily")))))
+                daily.setTooltip(f"{CP.DAILY[:1].upper()}{CP.DAILY[1:]}. Needs Publish when done, with the frames "
+                                 f"among its outputs.")
+                said = add(nuke.Text_Knob("cf_daily_said", "", ""))
+                said.clearFlag(nuke.STARTLINE)
             dsp = add(nuke.Boolean_Knob("cf_dsp", "Dispatch template"))
             dsp.setFlag(nuke.STARTLINE)
             dsp.setValue(bool(keep.get("cf_dsp", bool(asked))))
@@ -924,14 +935,17 @@ def output_rows(node) -> list[dict]:
 
 
 def graph_values(node) -> dict:
-    """What the node adds to a publish's request on the graph's road: {outputs?, dispatch_template?}, or {"why"}
-    for the artist to read. A tick without a template picked is refused: nothing would follow the publish."""
+    """What the node adds to a publish's request on the graph's road: {outputs?, daily?, dispatch_template?}, or
+    {"why"} for the artist to read. A tick without a template picked is refused: nothing would follow the publish.
+    A raw daily is asked only while its tick is set and the frames it is made of are published."""
     dispatch = None
     if "cf_dsp" in node.knobs() and node["cf_dsp"].value():
         ask = _json(node, "cf_dsp_ask")
         dispatch = {"ask": ask} if ask else {"why": f"Dispatch template is ticked and no template is picked: "
                                                     f"{NO_TEMPLATE}, or untick it."}
-    return CP.form_ask(output_rows(node), dispatch)
+    rows = output_rows(node)
+    daily = "cf_daily" in node.knobs() and CP.daily_on(graph_options(node), rows, node["cf_daily"].value())
+    return CP.form_ask(rows, dispatch, daily)
 
 
 def _picked(node, records: list[dict] | None = None) -> dict | None:
@@ -997,7 +1011,7 @@ def knob_changed(node, knob) -> None:
     elif name in ("cf_pub_kind", "cf_pub_show"):
         fill_pick(node, kind_changed=name == "cf_pub_kind")
         pub_visible(node, bool(node["cf_publish"].value()))
-    elif name in ("cf_pub_step", "cf_dsp"):
+    elif name in ("cf_pub_step", "cf_dsp", "cf_daily"):
         pub_road(node)                     # the outputs' names follow the step; the tick's line
     elif name == "showPanel" and "cf_pub_pick" in node.knobs():
         fill_pick(node)                    # ShotGrid's lists as they are now (one may have been added)
@@ -1088,9 +1102,17 @@ def pub_road(node) -> None:
     node["cf_dsp"].setVisible(graph and offered)
     node["cf_dsp"].setEnabled(on)
     node["cf_dsp_said"].setVisible(on and graph and offered)
+    rows = output_rows(node) if graph else []
+    if "cf_daily" in node.knobs():
+        # The raw daily's tick, as Dispatch template's: in sight on the graph's road, greyed until Publish when
+        # done is ticked, and while the frames it is made of are left out, with why beside it.
+        said = CP.daily(options, rows)
+        node["cf_daily"].setVisible(graph and said["offered"])
+        node["cf_daily"].setEnabled(on and not said["why"])
+        node["cf_daily_said"].setVisible(on and graph and said["offered"])
+        node["cf_daily_said"].setValue(f"<font color='#e0a24a'>{_html(said['why'])}</font>" if said["why"] else "")
     if not graph:
         return
-    rows = output_rows(node)
     step = node["cf_pub_step"].value()
     names = ", ".join(f"{r['type']} {CP.name(r['tokens'], step, r['own'])}" for r in rows if r["on"] and not r["why"])
     problem = CP.outputs_problem(rows)
@@ -1293,11 +1315,15 @@ def _ui_host(ui):
     return _host
 
 
-def set_publish_more(node, outputs: dict | None, dispatch_on: bool | None, dispatch: dict | None) -> None:
+def set_publish_more(node, outputs: dict | None, dispatch_on: bool | None, dispatch: dict | None,
+                     daily: bool | None = None) -> None:
     """Outputs and template…'s answer onto the node: what the request says of the outputs, the tick, and the
     template picked. A template stays picked while its tick is off, so ticking it again brings it back.
-    `dispatch_on` None: the tick couldn't be set there (no Publish when done), so the node's stays as it is."""
+    `dispatch_on` None: the tick couldn't be set there (no Publish when done), so the node's stays as it is.
+    `daily`: the Raw daily tick as the dialog left it; None leaves the node's as it is."""
     node["cf_pub_outs"].setValue(json.dumps(outputs) if outputs else "")
+    if daily is not None and "cf_daily" in node.knobs():
+        node["cf_daily"].setValue(bool(daily))
     if dispatch:
         node["cf_dsp_ask"].setValue(json.dumps(dispatch))
     if dispatch_on is not None:
@@ -1323,12 +1349,15 @@ def publish_more(node) -> None:
     def done(got):
         n = _by_name(full)
         if n is not None:
-            set_publish_more(n, got.get("outputs"), got.get("dispatch_on"), got.get("dispatch_template"))
+            set_publish_more(n, got.get("outputs"), got.get("dispatch_on"), got.get("dispatch_template"),
+                             got.get("daily"))
             _note(n, "")
+    # The node's Raw daily tick is the dialog's too, under the outputs; a node without the knob has none there.
+    daily = bool(node["cf_daily"].value()) if "cf_daily" in node.knobs() else None
     ui.publish_more_dialog(_ui_host(ui), dict(graph_options(node), workflow=node["cf_name"].value()), entity,
                            node["cf_pub_step"].value(), asked=_json(node, "cf_pub_outs"),
                            want=_json(node, "cf_dsp_ask"), on=bool(node["cf_dsp"].value()),
-                           publishing=bool(node["cf_publish"].value()), done=done)
+                           publishing=bool(node["cf_publish"].value()), done=done, daily=daily)
 
 
 def can_dispatch(node, rec: dict | None) -> bool:
@@ -1386,7 +1415,7 @@ def rebuild(node) -> None:
     pub_on = bool(node["cf_publish"].value()) if "cf_publish" in node.knobs() else False
     pub = publish_values(node)
     keep = {"cf_jobs": node["cf_jobs"].value()}
-    for k in ("cf_pub_outs", "cf_dsp_ask", "cf_dsp"):      # what was set for a publish by the graph (decision 0327)
+    for k in ("cf_pub_outs", "cf_dsp_ask", "cf_dsp", "cf_daily"):   # what was set for a publish by the graph (0327)
         if k in node.knobs():
             keep[k] = node[k].value()
     provider = PanelModel.provider_of(_catalog, name) or \

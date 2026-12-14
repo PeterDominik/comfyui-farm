@@ -40,7 +40,8 @@ SCRIPT = STATIC / "publish.js"
 # Each of publish.js's functions that touch no page, and the panel's own of the same rule.
 SAME = {"pgByGraph": CP.by_graph, "pgName": CP.name, "pgWrote": CP.wrote, "pgOutputs": CP.outputs,
         "pgOutputsProblem": CP.outputs_problem, "pgOutputsAsk": CP.outputs_ask, "pgOutputsSet": CP.outputs_set,
-        "pgOutputsSaidLine": CP.outputs_said, "pgLevels": CP.levels, "pgSteps": CP.steps, "pgVariants": CP.variants,
+        "pgOutputsSaidLine": CP.outputs_said, "pgDaily": CP.daily, "pgLevels": CP.levels, "pgSteps": CP.steps,
+        "pgVariants": CP.variants,
         "pgVariantSaid": CP.variant_said, "pgPick": CP.pick, "pgTicked": CP.ticked, "pgOptions": CP.options,
         "pgOptionsAsk": CP.options_ask, "pgRanges": CP.ranges, "pgDispatchAsk": CP.dispatch_ask,
         "pgDispatchSaid": CP.dispatch_said, "pgRemember": CP.remember}
@@ -91,6 +92,10 @@ def cases() -> list:
         ["pgOutputsSaidLine", [rows(frames={"own": {"name": "a"}}, camera={"own": {"part": "b"}},
                                     mesh={"own": {"lod": "lo"}})]],
         ["pgOutputsSaidLine", [[r for r in rows() if r["why"]]]],
+        ["pgDaily", [options(daily=True), rows()]], ["pgDaily", [options(daily=True), rows(frames={"on": False})]],
+        ["pgDaily", [o, rows()]], ["pgDaily", [options(daily=True), CP.outputs(options(), ["camera"])]],
+        ["pgDaily", [options(daily=True), [dict(r, why="can't") for r in rows()[:1]]]], ["pgDaily", [{}, rows()]],
+        ["pgDaily", [None, None]],
         ["pgLevels", [TEMPLATES, ["project", "facility"]]], ["pgLevels", [TEMPLATES, None]], ["pgLevels", [None]],
         ["pgSteps", [TEMPLATES, "nuke"]], ["pgSteps", [TEMPLATES, "houdini"]], ["pgSteps", [TEMPLATES, "maya"]],
         ["pgVariants", [TEMPLATES, "nuke", "comp"]], ["pgVariants", [TEMPLATES, "nuke", "lig"]],
@@ -194,6 +199,19 @@ class TheOutputs(unittest.TestCase):
         self.assertEqual(CP.outputs_said(rows()), "Every output is published, under the farm's own names.")
         again = CP.outputs_set(rows(), CP.outputs_ask(typed))               # a job's earlier publish, a node's knob
         self.assertEqual(CP.outputs_ask(again), CP.outputs_ask(typed))
+
+    def test_a_raw_daily_of_the_frames(self):
+        on = options(daily=True)                                            # publish.graph.daily.enabled
+        self.assertEqual(CP.daily(on, rows()), {"offered": True, "why": ""})
+        self.assertFalse(CP.daily(options(), rows())["offered"])            # off in the farm: no tick
+        left = CP.daily(on, rows(frames={"on": False}))                     # made of the frames
+        self.assertEqual((left["offered"], left["why"]),
+                         (True, "Tick the frames above: a raw daily is made of the published frames."))
+        self.assertFalse(CP.daily(on, CP.outputs(on, ["camera", "mesh"]))["offered"])   # a job that wrote none
+        self.assertTrue(CP.daily_on(on, rows(), True))
+        self.assertFalse(CP.daily_on(on, rows(), False))                    # off until an artist ticks it
+        self.assertFalse(CP.daily_on(on, rows(frames={"on": False}), True))
+        self.assertFalse(CP.daily_on(options(), rows(), True))
 
     def test_what_is_wrong_with_them(self):
         self.assertEqual(CP.outputs_problem(rows()), "")
@@ -468,6 +486,10 @@ class TheBlock(unittest.TestCase):
                          {"why": "Dispatch template: pick the step of the template."})
         none = rows(frames={"on": False}, camera={"on": False}, mesh={"on": False})
         self.assertIn("No output is ticked", CP.form_ask(none, ask)["why"])         # the outputs' problem first
+        self.assertEqual(CP.form_ask(rows(), None, True), {"daily": True})          # a raw daily, only when asked
+        self.assertEqual(list(CP.form_ask(rows(mesh={"on": False}), ask, True)),
+                         ["outputs", "daily", "dispatch_template"])
+        self.assertNotIn("daily", CP.form_ask(rows(), ask, False))
 
 
 def published_job(**publish) -> dict:
@@ -510,6 +532,12 @@ class ThePanelAsks(unittest.TestCase):
             kind="shot", outputs={"mesh": False}, dispatch_template={"graph": "nuke", "step": "comp"}))
         self.m.publish("j1", dict(values, road=None))
         self.assertNotIn("outputs", self.client.publish.call_args.kwargs)
+        # A raw daily is asked only when the form says so, and only of a publish by the graph.
+        self.assertNotIn("daily", req)
+        self.assertIs(self.panel.PanelModel.publish_request(dict(values, daily=True))["daily"], True)
+        self.assertNotIn("daily", self.panel.PanelModel.publish_request(dict(values, daily=True, road=None)))
+        self.m.publish("j1", dict(values, daily=True))
+        self.assertIs(self.client.publish.call_args.kwargs["daily"], True)
 
     def test_the_templates_are_kept_for_the_session(self):
         self.client.dispatch_templates.return_value = dict(FOUND)
@@ -592,6 +620,9 @@ class ThePanelAsks(unittest.TestCase):
                 body = req.call_args[0][2]
                 self.assertEqual((body["outputs"], body["dispatch_template"], body["template"]),
                                  ({"mesh": False}, {"graph": "nuke", "step": "comp"}, None))
+                self.assertNotIn("daily", body)                                     # never unless asked
+                farm.publish("j1", step="ai", daily=True)
+                self.assertIs(req.call_args[0][2]["daily"], True)
                 farm.publish("j1", step="comp", template="flux/main")               # a Nuke template's road: as before
                 self.assertEqual(sorted(req.call_args[0][2]), ["description", "dry_run", "kind", "shot", "show", "step",
                                                                "template", "user", "wait"])
@@ -617,6 +648,7 @@ class FakeFarm:
 
     def __init__(self):
         self.asked, self.sent, self.queue, self.found = [], [], [], dict(FOUND, dry_run=True)
+        self.daily = False             # publish.graph.daily.enabled
 
     def workflows(self):
         return [WF]
@@ -637,7 +669,8 @@ class FakeFarm:
         return {"frames": 84, "first_file": "a.png", "show": "rnd", "shot": "306025_0410"}
 
     def publish_options(self, workflow):
-        return dict(options(workfile=True, link_inputs=True), workflow=workflow, steps=["ai", "comp"], step="ai",
+        return dict(options(workfile=True, link_inputs=True, daily=self.daily), workflow=workflow,
+                    steps=["ai", "comp"], step="ai",
                     templates=["da3/main"], template="da3/main", description="Auto Publish")
 
     def dispatch_templates(self, show, shot, kind=None, graph=None, step=None, variant=None, refresh=False):
@@ -724,6 +757,7 @@ class TheFields(unittest.TestCase):
         p.pub_check.setChecked(True)
         self.spin(0.2)
         self.assertTrue(f.outs.isVisible() and f.dry_check.isVisible() and d.tick.isEnabled())
+        self.assertFalse(f.outs.daily_box.isVisible())                             # the farm offers no raw daily
         self.assertFalse(d.tick.isChecked())                                       # off until an artist sets it
         self.assertEqual(f.outs.names["frames"].text(), "ai.main.da3cam.main")
         self.assertEqual(self.fake.asked, [])                                      # nothing asked of the pipeline yet
@@ -777,6 +811,46 @@ class TheFields(unittest.TestCase):
         # the next form starts on the template dispatched last
         self.assertEqual(self.panel_mod.DispatchFields.last(),
                          {"graph": "houdini", "houdini": {"step": "lig", "variant": "turntable"}})
+
+    def test_a_raw_daily_where_the_farm_offers_one(self):
+        self.fake.daily = True                                                     # publish.graph.daily.enabled
+        p = self.panel()
+        f = p.pub_fields
+        p.pub_check.setChecked(True)
+        self.spin(0.2)
+        tick = f.outs.daily_tick
+        self.assertTrue(tick.isVisible() and tick.isEnabled())
+        self.assertFalse(tick.isChecked())                                         # off until an artist sets it
+        self.assertIn("pipeline's create_daily", self.said(f.outs.daily_help))
+        self.assertNotIn("daily", f.values())
+        tick.setChecked(True)
+        self.assertIs(f.values()["daily"], True)
+        f.outs.ticks["frames"].setChecked(False)                                   # it is made of the frames
+        self.assertFalse(tick.isEnabled())
+        self.assertIn("Tick the frames above", self.said(f.outs.daily_help))
+        self.assertNotIn("daily", f.values())
+        f.outs.ticks["frames"].setChecked(True)
+        self.assertTrue(tick.isEnabled() and tick.isChecked())                     # as the artist left it
+        p._submit()
+        self.spin(0.6)
+        what, publish = self.fake.sent[-1]
+        self.assertEqual((what, publish["daily"], publish["template"]), ("submit", True, None))
+        self.assertNotIn("outputs", publish)
+        # A show the graph doesn't publish to: a Nuke template's render is the daily there, so no tick and no ask.
+        f.show_box.setEditText("bri3")
+        f.show_box.lineEdit().textEdited.emit("bri3")
+        self.spin(0.2)
+        self.assertFalse(f.graph)
+        self.assertFalse(tick.isVisible())
+        self.assertNotIn("daily", f.values())
+        # A finished job that wrote no frames has none to show.
+        job = published_job()
+        job.pop("publish")
+        job["outputs"] = {"geometry": JOB["outputs"]["geometry"]}
+        p._publish_dialog(job)
+        again = self.dialog(p, "Publish j1").findChild(self.panel_mod.PublishFields)
+        self.assertEqual(sorted(again.outs.ticks), ["camera", "mesh"])
+        self.assertFalse(again.outs.daily_box.isVisible())
 
     def test_a_form_that_cant_be_sent_says_why(self):
         p = self.panel()
@@ -913,15 +987,35 @@ class TheFields(unittest.TestCase):
         self.assertEqual(self.fake.asked[0], ("rnd", "306025_0410", "shot", None, None, None))
         self.assertEqual(d.state.picked, {"graph": "houdini", "step": "lig", "variant": "turntable"})
         table.ticks["camera"].setChecked(False)
+        self.assertTrue(table.daily_box.isHidden())                                # the farm offers no raw daily
         ok(dlg)
         self.assertFalse(dlg.isVisible())
         self.assertEqual(got[-1]["outputs"], {"camera": False, "mesh": False})
+        self.assertFalse(got[-1]["daily"])
         self.assertTrue(got[-1]["dispatch_on"])
         sent = got[-1]["dispatch_template"]
         self.assertEqual({k: sent[k] for k in ("graph", "step", "variant", "frame_range", "render_node")},
                          {k: EARLIER[k] for k in ("graph", "step", "variant", "frame_range", "render_node")})
         self.assertEqual(sent["options"], {"samples": 256})
         self.assertEqual(DT.ask(sent)["options"], {"samples": "256"})               # the farm takes it
+
+        # Where the farm offers a raw daily, the node's tick is under the outputs; a node that has none (Houdini's,
+        # whose graph can't carry it yet) gets no tick there.
+        self.fake.daily = True
+        offered = self.fake.publish_options("da3")
+        dlg = m.publish_more_dialog(host, offered, dict(SHOT), "ai", done=got.append, daily=True)
+        self.addCleanup(dlg.close)
+        self.spin(0.3)
+        table = dlg.findChild(m.OutputsTable)
+        self.assertTrue(table.daily_tick.isVisible() and table.daily_tick.isChecked())
+        ok(dlg)
+        self.assertIs(got[-1]["daily"], True)
+        dlg = m.publish_more_dialog(host, offered, dict(SHOT), "ai", done=got.append)
+        self.addCleanup(dlg.close)
+        self.spin(0.3)
+        self.assertTrue(dlg.findChild(m.OutputsTable).daily_box.isHidden())
+        ok(dlg)
+        self.assertFalse(got[-1]["daily"])
 
         # Nothing ticked can't be kept: the dialog says why and stays open.
         dlg = m.publish_more_dialog(host, options, dict(SHOT), "ai", done=got.append)
@@ -944,7 +1038,7 @@ class TheFields(unittest.TestCase):
         self.assertFalse(d.tick.isEnabled())
         self.assertIn("Needs Publish when done", self.said(d.tick_help))
         ok(dlg)
-        self.assertEqual(got[-1], {"outputs": None, "dispatch_template": None, "dispatch_on": None})
+        self.assertEqual(got[-1], {"outputs": None, "dispatch_template": None, "daily": False, "dispatch_on": None})
 
 
 if __name__ == "__main__":

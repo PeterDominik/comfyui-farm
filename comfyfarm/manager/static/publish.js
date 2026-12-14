@@ -6,6 +6,10 @@
 // opens the name's tokens. Where a Nuke template publishes (a show the graph isn't switched on for), the form is
 // the one it always was.
 //
+// A raw daily (decisions 0314, 0330), a third tick, with the outputs: the pipeline's create_daily on the frames once
+// they are published, the pictures as they are with no template. Shown only where the farm has it switched on
+// (publish.graph.daily.enabled) and the publish has frames; off until an artist ticks it.
+//
 // Dispatch template (decisions 0317, 0318): after the publish, a template the pipeline has published for the shot
 // or asset is dispatched on Tractor, as a row of Batchquiri is. Its fields are that row's: the graph (Nuke or
 // Houdini), the template's step and its variant, the template's own options, a frame range and a description;
@@ -117,6 +121,16 @@ function pgOutputsSet(rows, ask) {
     }
   }
   return rows;
+}
+
+// The raw daily's tick (decision 0330): the pipeline's create_daily on the frames, once they are published. Offered
+// only where the farm has it switched on and the workflow writes pictures (the options' graph.daily) and the frames
+// are among the rows; `why` it can't be set as the table stands, "" when it can.
+function pgDaily(o, rows) {
+  const frames = (rows || []).find(r => r.output === "frames" && !r.why);
+  if (!o || !o.graph || !o.graph.daily || !frames) return { offered: false, why: "" };
+  return { offered: true,
+           why: frames.on ? "" : "Tick the frames above: a raw daily is made of the published frames." };
 }
 
 // The templates a form offers: all the lookup found, or only the ones published on some levels. A batch whose rows
@@ -298,7 +312,10 @@ const pgForms = {};
 const pgLast = () => { try { return JSON.parse(store.get(PG_LAST) || "{}") || {}; } catch { return {}; } };
 
 // The outputs table's place among a publish's fields, and the Dispatch template block's after them.
-function pgOutputsSlot(px) { return `<div class="pgouts" id="${px}outs" hidden></div>`; }
+// The raw daily's tick goes with the outputs: it is made of one of them.
+function pgOutputsSlot(px) {
+  return `<div class="pgouts" id="${px}outs" hidden></div><div class="pgdaily" id="${px}daily" hidden></div>`;
+}
 function pgDispatchSlot(px) { return `<div class="pgdsp" id="${px}dsp" hidden></div>`; }
 
 // The show and the entity a form publishes to: its fields, else what the input path names.
@@ -328,6 +345,7 @@ function pgTemplates(px) {
 // and `frames` the frames it published. For a batch: `entity` and `levels` as functions (pgWhere, pgTemplates),
 // `compact` the outputs as one line with Choose…, `tick` the line beside the Dispatch template tick, `unreached`
 // the line for levels that leave no template, and `changed()` called when what the form asks may have changed.
+// `daily`: the raw daily's tick as a form kept it (a batch).
 function pgWire(px, o, more = {}) {
   const hint = typeof more.hint === "function" ? more.hint : () => more.hint || {};
   const f = pgForms[px] = { o, hint, job: more.job || null, want: { ...(more.want || {}) }, only: more.only,
@@ -336,7 +354,7 @@ function pgWire(px, o, more = {}) {
                             tick: more.tick || "", changed: more.changed || null, open: false,
                             unreached: more.unreached || "",
                             rows: pgOutputsSet(pgOutputs(o, more.job ? pgWrote(more.job) : null), more.outputs),
-                            edit: null,
+                            edit: null, daily: !!more.daily,
                             dsp: { on: !!more.only || !!more.on, values: {}, found: null, options: {}, seq: 0,
                                    more: false, picked: null, range: "", numbers: "" } };
   // A field of the page that outlives its form (the Automate tab's step) is listened to once.
@@ -348,6 +366,9 @@ function pgWire(px, o, more = {}) {
   };
   for (const id of ["show", "shot"]) once(id, ["input", "change"], () => pgRoad(px));
   once("step", ["change"], () => pgDrawOutputs(px));
+  // Wired again over the fields another workflow left (a batch keeps its block while the workflow changes): the
+  // two ticks are drawn afresh, so each shows and sets this form's own.
+  for (const id of ["daily", "dsp"]) { const el = $("#" + px + id); if (el) el.innerHTML = ""; }
   pgRoad(px, true);
   return f;
 }
@@ -381,6 +402,7 @@ function pgRoad(px, first = false) {
       : "Daiquiri checks it, nothing goes to Tractor";
   }
   if (graph) pgDrawOutputs(px);
+  pgDrawDaily(px);
   pgDrawDispatch(px, moved);
 }
 
@@ -475,7 +497,35 @@ function pgDrawOutputs(px) {
 function pgOutputsSaid(px) {
   const f = pgForms[px], why = $("#" + px + "outsWhy");
   if (why) why.textContent = pgOutputsProblem(f.rows);
+  pgDrawDaily(px);                  // made of the frames: greyed while they are left out
   pgTold(px);
+}
+
+// ---- the raw daily
+const PG_DAILY = "the frames as they are, sent to dailies once they are published: the pipeline's create_daily on "
+  + "Tractor, with no template";
+function pgDrawDaily(px) {
+  const f = pgForms[px], slot = $("#" + px + "daily");
+  if (!f || !slot) return;
+  const d = pgDaily(f.o, f.rows);
+  slot.hidden = !f.graph || !d.offered;
+  if (slot.hidden) return;
+  if (!$("#" + px + "dailyOn")) {
+    slot.innerHTML = `<label class="check flat"><input type="checkbox" id="${px}dailyOn"${f.daily ? " checked" : ""}> <span class="pgtick">Raw daily</span>
+      <span class="help" id="${px}dailyHelp"></span></label>`;
+    $("#" + px + "dailyOn").onchange = e => { f.daily = e.target.checked; pgTold(px); };
+  }
+  const tick = $("#" + px + "dailyOn");
+  tick.disabled = !!d.why;
+  tick.closest("label").classList.toggle("off", !!d.why);
+  $("#" + px + "dailyHelp").textContent = d.why || PG_DAILY;
+}
+// Whether the form asks for one now: ticked, and the frames it is made of are published.
+function pgDailyOn(px) {
+  const f = pgForms[px];
+  if (!f || !f.graph || !f.daily || !$("#" + px + "dailyOn")) return false;
+  const d = pgDaily(f.o, f.rows);
+  return d.offered && !d.why;
 }
 // What the form asks may have changed: a form that keeps it (a batch, for its rows) is told.
 function pgTold(px) { const f = pgForms[px]; if (f && f.changed) f.changed(); }
@@ -805,7 +855,7 @@ function pgSaid(px) {
                                   + "(publish.graph.dispatch_template.dry_run)." : ", on Tractor.");
 }
 
-// What a form adds to a publish's request on the graph's road: {outputs?, dispatch_template?}, or {why}.
+// What a form adds to a publish's request on the graph's road: {outputs?, daily?, dispatch_template?}, or {why}.
 function pgValues(px) {
   const f = pgForms[px];
   if (!f || !f.graph) return {};
@@ -813,6 +863,7 @@ function pgValues(px) {
   if (why) return { why };
   const out = {}, outputs = pgOutputsAsk(f.rows), dsp = pgDispatchValues(px);
   if (outputs) out.outputs = outputs;
+  if (pgDailyOn(px)) out.daily = true;
   if (dsp && dsp.why) return { why: dsp.why };
   if (dsp) out.dispatch_template = dsp.ask;
   return out;

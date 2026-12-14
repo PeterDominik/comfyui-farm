@@ -404,6 +404,10 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   Houdini's node has them too (decision 0328), built as Nuke's: the manager's dispatch options check both asks
   and write them into the graph's `--publishParams`, and `comfyfarm_houdini` passes them on (copy the graph's
   folder to the bank). Not yet tried inside Houdini. Every form of step 5 is in.
+  The raw daily is back in the forms as a tick (Peter, 14 December; decision 0330): **Raw daily**, under the
+  outputs, shown only while `publish.graph.daily.enabled` is on, in the dashboard's Submit, *Publish…* and Batch
+  Submit, the panel and Nuke's AI Farm node. Still to do: the Automate tab and Houdini's node, whose asks travel
+  through a graph in the bank, and an Automate's loop check, which counts on a publish that sends no daily.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

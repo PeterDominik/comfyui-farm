@@ -1,10 +1,14 @@
 """What follows a job on the panel's form and on a finished job in its Queue, as on the dashboard's (decision 0321):
-two options, each off until an artist ticks it.
+options, each off until an artist ticks it.
 
 Publish when done, where the farm's own publish graph publishes (decisions 0311, 0312): each output of the job its
 own publish, so the form lists them, each with a tick, the type it is published as and its name; Name… opens the
 name's tokens. Where a Nuke template publishes (a show the graph isn't switched on for), the form is the one it
 always was.
+
+A raw daily (decisions 0314, 0330), with the outputs: the pipeline's create_daily on the frames once they are published,
+the pictures as they are with no template. Shown only where the farm has it switched on
+(publish.graph.daily.enabled) and the publish has frames.
 
 Dispatch template (decisions 0317, 0318): after the publish, a template the pipeline has published for the shot or
 asset is dispatched on Tractor, as a row of Batchquiri is. Its fields are that row's: the graph (Nuke or Houdini),
@@ -31,6 +35,9 @@ NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")              # a token of
 NUMBERS = re.compile(r"^(\d{1,7})(?:-(\d{1,7})(?:x(\d{1,4}))?)?$")   # 1001, 1001-1010, 1001-1010x3
 NODE = re.compile(r"^/?[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$")        # a Houdini render node: its name or its path
 # What a publish is, in the line beside Publish when done: by the farm's own graph, or by a Nuke template.
+# What a raw daily is, in the line beside its tick.
+DAILY = ("the frames as they are, sent to dailies once they are published: the pipeline's create_daily on Tractor, "
+         "with no template")
 ROAD = {"graph": "each output its own publish, registered in ShotGrid, by the farm's publish graph on Tractor",
         "template": "a Nuke template rendered with the frames on Tractor (Daiquiri), with a daily in Artist Review"}
 RANGE_STEPS = {3: "third", 5: "fifth", 10: "tenth"}
@@ -187,6 +194,23 @@ def outputs_said(rows: list[dict]) -> str:
     return ("Every output is published" if len(on) == len(can) else f"{len(on)} of {len(can)} published") \
         + (f", {'each' if named == len(on) and named > 1 else named} under a name of your own." if named
            else ", under the farm's own names." if on else ".")
+
+
+def daily(options: dict | None, rows: list[dict] | None) -> dict:
+    """The raw daily's tick (decision 0330): the pipeline's create_daily on the frames, once they are published.
+    {offered, why}: offered only where the farm has it switched on and the workflow writes pictures (the options'
+    graph.daily) and the frames are among the rows; `why` it can't be set as the table stands, "" when it can."""
+    frames = next((r for r in rows or [] if r["output"] == "frames" and not r["why"]), None)
+    if not ((options or {}).get("graph") or {}).get("daily") or frames is None:
+        return {"offered": False, "why": ""}
+    return {"offered": True,
+            "why": "" if frames["on"] else "Tick the frames above: a raw daily is made of the published frames."}
+
+
+def daily_on(options: dict | None, rows: list[dict] | None, ticked) -> bool:
+    """Whether a form asks for a raw daily now: its tick is set, and the frames it is made of are published."""
+    said = daily(options, rows)
+    return bool(ticked and said["offered"] and not said["why"])
 
 
 # ------------------------------------------------------------------------------------------------ the templates
@@ -683,9 +707,9 @@ class Dispatch:
                "(publish.graph.dispatch_template.dry_run)." if (self.found or {}).get("dry_run") else ", on Tractor.")
 
 
-def form_ask(rows: list[dict], dispatch: dict | None) -> dict:
-    """What a form adds to a publish's request on the graph's road: {outputs?, dispatch_template?}, or {"why"}.
-    `dispatch`: Dispatch.ask()'s answer."""
+def form_ask(rows: list[dict], dispatch: dict | None, daily: bool = False) -> dict:
+    """What a form adds to a publish's request on the graph's road: {outputs?, daily?, dispatch_template?}, or
+    {"why"}. `dispatch`: Dispatch.ask()'s answer. `daily`: daily_on()'s."""
     why = outputs_problem(rows)
     if why:
         return {"why": why}
@@ -693,6 +717,8 @@ def form_ask(rows: list[dict], dispatch: dict | None) -> dict:
     asked = outputs_ask(rows)
     if asked:
         out["outputs"] = asked
+    if daily:
+        out["daily"] = True
     if dispatch and dispatch.get("why"):
         return {"why": dispatch["why"]}
     if dispatch:

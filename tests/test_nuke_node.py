@@ -947,6 +947,54 @@ class ByTheFarmsGraph(Base):
         self.assertFalse(off["cf_dsp"].visible)
         self.assertNotIn("cf_dispatch_now", self.m.create_node(dict(LAYOUT), raw={"input": SEQ}).knobs())
 
+    def test_a_raw_daily_is_a_tick_where_the_farm_offers_one(self):
+        self.assertFalse({"cf_daily", "cf_daily_said"} & set(self.node().knobs()))   # off in the farm: no knob
+        self.farm.graph["daily"] = True                                # publish.graph.daily.enabled
+        node = self.node(on=False)
+        self.assertTrue(node["cf_daily"].visible)                      # in sight, and not to be ticked yet
+        self.assertFalse(node["cf_daily"].enabled())
+        self.assertFalse(node["cf_daily"].value())                     # off until an artist ticks it
+        self.assertIn("create_daily", node["cf_daily"].tooltip)
+        self.change(node, "cf_publish", True)
+        self.assertTrue(node["cf_daily"].enabled())
+        self.m.submit(node)
+        self.assertNotIn("daily", self.farm.submitted[-1]["publish"])
+        self.change(node, "cf_daily", True)
+        self.m.submit(node)
+        self.assertIs(self.farm.submitted[-1]["publish"]["daily"], True)
+        # It is made of the frames: left out of the publish, the tick is greyed with why, and nothing is asked.
+        self.m.set_publish_more(node, {"frames": False}, None, None)
+        self.assertFalse(node["cf_daily"].enabled())
+        self.assertIn("Tick the frames above", node["cf_daily_said"].value())
+        self.m.submit(node)
+        self.assertNotIn("daily", self.farm.submitted[-1]["publish"])
+        self.m.set_publish_more(node, None, None, None)                # the frames back: the tick as it was left
+        self.assertTrue(node["cf_daily"].enabled() and node["cf_daily"].value())
+        self.assertEqual(node["cf_daily_said"].value(), "")
+        # A show a Nuke template publishes: its render is the daily there, so no tick and nothing asked.
+        self.change(node, "cf_pub_show", "bri3")
+        self.assertFalse(node["cf_daily"].visible or node["cf_daily_said"].visible)
+        self.m.submit(node)
+        self.assertNotIn("daily", self.farm.submitted[-1]["publish"])
+        # Outputs and template… shows the node's tick under the outputs, and hands back how it was left.
+        self.change(node, "cf_pub_show", "rnd")
+        opened = self.ui()
+        self.m.publish_more(node)
+        self.assertIs(opened[-1][2]["daily"], True)
+        opened[-1][2]["done"]({"outputs": None, "dispatch_template": None, "dispatch_on": None, "daily": False})
+        self.assertFalse(node["cf_daily"].value())
+        # Rebuild keeps the tick, and a node from the panel starts on what its form asked.
+        self.change(node, "cf_daily", True)
+        self.m.rebuild(node)
+        self.assertTrue(node["cf_daily"].value())
+        self.assertTrue(self.node(road="graph", daily=True)["cf_daily"].value())
+        # A farm that has switched it off since: Rebuild takes the knob away, and nothing is asked.
+        self.farm.graph["daily"] = False
+        self.m.rebuild(node)
+        self.assertNotIn("cf_daily", node.knobs())
+        self.m.submit(node)
+        self.assertNotIn("daily", self.farm.submitted[-1]["publish"])
+
     def test_submit_asks_for_the_outputs_and_the_template(self):
         node = self.node()
         self.m.submit(node)                                            # nothing set: the farm's own, no template
@@ -1023,6 +1071,7 @@ class ByTheFarmsGraph(Base):
         self.assertEqual((step, options["workflow"], options["graph"]["shows"]), ("comp", self.DA3["name"], ["rnd"]))
         self.assertEqual((given["asked"], given["want"], given["on"], given["publishing"]),
                          ({"camera": False}, TEMPLATE, True, True))
+        self.assertIsNone(given["daily"])                              # no raw daily offered: no tick there
         other = {"graph": "houdini", "step": "lig", "variant": "turntable", "options": {"samples": 256}}
         given["done"]({"outputs": None, "dispatch_template": other, "dispatch_on": True})
         self.assertEqual((node["cf_pub_outs"].value(), json.loads(node["cf_dsp_ask"].value())), ("", other))
