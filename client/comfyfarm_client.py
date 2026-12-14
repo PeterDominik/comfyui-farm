@@ -302,7 +302,7 @@ def dispatch_options(workflow: str, params: dict | None = None, publish: bool = 
 def publish(job_id: str, step: str | None = None, show: str | None = None, shot: str | None = None,
             template: str | None = None, description: str | None = None, dry_run: bool = False,
             wait: bool = False, kind: str | None = None, outputs: dict | None = None,
-            dispatch_template: dict | None = None) -> dict:
+            dispatch_template: dict | None = None, daily: bool = False) -> dict:
     """Publish a finished job through Daiquiri: the template staged with its frames and
     update_and_render_nuke dispatched to Tractor. Left out: the workflow's step, the first
     template, the show and shot of the input path, "Auto Publish". dry_run: dispatchGraph
@@ -313,11 +313,15 @@ def publish(job_id: str, step: str | None = None, show: str | None = None, shot:
     Where the farm's own publish graph publishes (decision 0311) there is no template, and two more may be
     said: outputs, {"cloud": False, "mesh": {"tokens": {"lod": "lo"}}} (an output left out, or its own name), and
     dispatch_template, {"graph": "nuke", "step": "comp", "variant": "main", ...}, the published template dispatched
-    after the publish (decision 0317). Each is sent only when it says something."""
+    after the publish (decision 0317). Each is sent only when it says something. daily: a raw daily of the
+    published frames, the pipeline's create_daily (decision 0314), which the farm refuses, saying why, until
+    publish.graph.daily.enabled."""
     body = {"step": step, "show": show, "shot": shot, "kind": kind, "template": template, "description": description,
             "dry_run": dry_run, "wait": wait, "user": getpass.getuser()}
     if outputs:
         body["outputs"] = outputs
+    if daily:
+        body["daily"] = True
     if dispatch_template:
         body["dispatch_template"] = dispatch_template
     return _request("POST", f"/api/v1/jobs/{urllib.parse.quote(job_id)}/publish", body,

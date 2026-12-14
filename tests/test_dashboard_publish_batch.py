@@ -90,6 +90,13 @@ class Rows(unittest.TestCase):
         # What the graph's rows ask is a request the farm's own reader takes.
         self.assertEqual(DT.ask(got[0]["dispatch_template"])["variant"], "Main")
 
+    def test_a_raw_daily_kept_with_the_table_goes_with_each_row_the_graph_publishes(self):
+        rows = [version("rnd", "101_0010"), version("abc", "202_0010")]
+        got = self.one("asks", options(daily=True), {**FILL, "$daily": True}, rows)
+        self.assertIs(got[0]["daily"], True)
+        self.assertNotIn("daily", got[1])                # a Nuke template's render is the daily there
+        self.assertNotIn("daily", self.one("asks", options(daily=True), FILL, rows)[0])      # off until ticked
+
     def test_nothing_set_asks_nothing_more(self):
         got = self.one("asks", options(), FILL, [version("rnd", "101_0010")])
         self.assertEqual(got[0], {"shot": "101_0010", "kind": "shot", "step": "ai", "template": None,
@@ -170,6 +177,11 @@ class Page(unittest.TestCase):
         kept = self.js[self.js.index("function bPgChanged()"):self.js.index("// \"When each job is done\"")]
         self.assertIn("$outputs: more.outputs || null, $dispatch: more.dispatch_template || null", kept)
         self.assertIn("batch.rows.filter(r => r.values.$publish).forEach(bCheckSoon);", kept)
+        # the raw daily's tick too, and rows are checked again when it changes
+        self.assertIn("$daily: !!more.daily", kept)
+        self.assertIn("!!more.daily]);", kept)
+        self.assertIn("daily: !!f.$daily,", self.js)
+        self.assertIn('$("#bq_outs").hidden = $("#bq_daily").hidden = $("#bq_dsp").hidden = true;', self.js)
 
     def test_a_row_whose_show_the_plan_named_is_checked_again(self):
         self.assertIn("again = !!row.values.$publish && bByGraph(row) !== road;", self.js)

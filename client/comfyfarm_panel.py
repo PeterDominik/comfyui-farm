@@ -486,9 +486,9 @@ class PanelModel:
         out["dry_run"] = bool(values.get("dry_run"))
         if values.get("road") == "graph":
             # The farm's own graph publishes there (decision 0326): no Nuke template, and what the form asks of the
-            # outputs and of the template dispatched after, each only when it says something.
+            # outputs, a raw daily of the frames and the template dispatched after, each only when it says something.
             out["template"] = None
-            for key in ("outputs", "dispatch_template"):
+            for key in ("outputs", "daily", "dispatch_template"):
                 if values.get(key):
                     out[key] = values[key]
         return out
@@ -496,7 +496,7 @@ class PanelModel:
     def publish(self, job_id: str, values: dict) -> dict:
         """Publish a finished job: the publish record, queued (the Queue follows it)."""
         r = self.publish_request(values)
-        more = {k: r[k] for k in ("outputs", "dispatch_template") if r.get(k)}
+        more = {k: r[k] for k in ("outputs", "daily", "dispatch_template") if r.get(k)}
         return self.client.publish(job_id, step=r["step"], show=r["show"], shot=r["shot"], template=r["template"],
                                    description=r["description"], dry_run=r["dry_run"], kind=r["kind"], **more)
 
@@ -995,12 +995,19 @@ if QtWidgets is not None:
         """What the farm's own publish graph publishes of a job, each output a publish of its own (decisions 0311,
         0312): a row an output, with its tick, the type it is published as and its name; Name… opens the name's
         tokens. An output unticked is left out of the publish. The rules are comfyfarm_publish's, the dashboard's
-        own (decision 0326)."""
+        own (decision 0326).
 
-        def __init__(self, options: dict, step, wrote: list | None = None, asked: dict | None = None, parent=None):
+        Under the table, Raw daily (decision 0314): the pipeline's create_daily on the frames once they are
+        published. Its tick is there only where the farm offers one and the frames are among the rows, off until
+        an artist sets it and greyed while the frames are left out. `daily`: the tick as it starts; None for a
+        form that can't ask for one, which has no tick."""
+
+        def __init__(self, options: dict, step, wrote: list | None = None, asked: dict | None = None, parent=None,
+                     daily: bool | None = False):
             super().__init__(parent)
             self.step = step                       # says the Step field's value now: part of every name
             self.on_change = None                  # called when a tick moved: Dispatch template needs an output
+            self.options, self.asks_daily = options, daily is not None
             g = options.get("graph") or {}
             self.rows = CP.outputs_set(CP.outputs(options, wrote), asked)
             self.names: dict[str, object] = {}
@@ -1078,6 +1085,12 @@ if QtWidgets is not None:
                                 if g.get("link_inputs") else ""))
             self.why = _help()
             lay.addWidget(self.why)
+            # A short tick with its line under it: a QCheckBox can't wrap, and a long one widens the form.
+            self.daily_tick = QtWidgets.QCheckBox("Raw daily")
+            self.daily_tick.setChecked(bool(daily))
+            self.daily_help = _help()
+            self.daily_box = _vbox(self.daily_tick, self.daily_help)
+            lay.addWidget(self.daily_box)
             self.redraw()
 
         def _row(self, name: str) -> dict:
@@ -1108,9 +1121,17 @@ if QtWidgets is not None:
 
         def _say(self):
             _line(self.why, self.problem(), "#e0a24a")
+            said = CP.daily(self.options, self.rows)      # made of the frames: greyed while they are left out
+            self.daily_box.setVisible(self.asks_daily and said["offered"])
+            self.daily_tick.setEnabled(not said["why"])
+            _line(self.daily_help, said["why"] or CP.DAILY[:1].upper() + CP.DAILY[1:] + ".")
 
         def problem(self) -> str:
             return CP.outputs_problem(self.rows)
+
+        def daily(self) -> bool:
+            """Whether a raw daily is asked for now: ticked, and the frames it is made of are published."""
+            return self.asks_daily and CP.daily_on(self.options, self.rows, self.daily_tick.isChecked())
 
     class DispatchFields(QtWidgets.QWidget):
         """Dispatch template (decisions 0317, 0318): after the publish, a template the pipeline has published for
@@ -1772,14 +1793,15 @@ if QtWidgets is not None:
             self._road()
 
         def values(self) -> dict:
-            """The fields as they stand. On the graph's road: `road`, what is asked of the outputs and of the
-            template dispatched after, or `why` the form can't be sent as it stands, for the artist to read."""
+            """The fields as they stand. On the graph's road: `road`, what is asked of the outputs, a raw daily
+            when its tick is set, and the template dispatched after; or `why` the form can't be sent as it stands,
+            for the artist to read."""
             out = {"show": self.show_box.currentText(), "shot": self.shot_box.currentText(), "kind": self.kind,
                    "step": self.step_box.currentText(),
                    "template": self.template_box.currentData() or self.template_box.currentText(),
                    "description": self.desc_edit.text(), "dry_run": self.dry_check.isChecked()}
             if self.graph:
-                out.update(CP.form_ask(self.outs.rows, self.dispatch.ask()), road="graph")
+                out.update(CP.form_ask(self.outs.rows, self.dispatch.ask(), self.outs.daily()), road="graph")
             return out
 
         def prefill(self, plan: dict):
@@ -1913,15 +1935,16 @@ if QtWidgets is not None:
 
     def publish_more_dialog(host, options: dict, entity: dict, step: str, asked: dict | None = None,
                             want: dict | None = None, on: bool = False, publishing: bool = True, parent=None,
-                            done=None):
+                            done=None, daily: bool | None = None):
         """Outputs and template… of an AI Farm node (decision 0327): the panel's own fields for a publish by the
         farm's graph, the outputs' table and Dispatch template, for the shot or asset the node publishes to.
 
         `options`: what the farm said of the graph for the workflow. `entity`: {show, shot, kind}. `step`: the
         node's Step, part of every name. `asked`, `want`, `on`: what the node holds, the outputs' part of a
         request, the template picked and its tick. `publishing`: the node's Publish when done, without which
-        the tick can't be set. `done({outputs, dispatch_on, dispatch_template})` is called on OK. Returns the
-        dialog, open."""
+        the tick can't be set. `daily`: the node's Raw daily tick, under the outputs; None for a node that can't
+        ask for one, which shows no tick. `done({outputs, daily, dispatch_on, dispatch_template})` is called on
+        OK. Returns the dialog, open."""
         dlg = QtWidgets.QDialog(parent)
         dlg.setWindowTitle(f"Outputs and template · {entity.get('shot') or entity.get('show') or 'AI Farm'}")
         dlg.resize(640, 600)
@@ -1929,7 +1952,7 @@ if QtWidgets is not None:
         box = QtWidgets.QWidget()
         col = QtWidgets.QVBoxLayout(box)
         col.setContentsMargins(0, 0, 0, 0)
-        table = OutputsTable(options, lambda: step, None, asked)
+        table = OutputsTable(options, lambda: step, None, asked, daily=daily)
         fields = DispatchFields(host, options, lambda: entity,
                                 lambda: CP.dispatch_why(options, True, publishing, table.rows), want=want, on=on)
         table.on_change = fields.can
@@ -1946,7 +1969,7 @@ if QtWidgets is not None:
         lay.addWidget(buttons)
 
         def ok(*_):
-            got = CP.form_ask(table.rows, fields.ask())
+            got = CP.form_ask(table.rows, fields.ask(), table.daily())
             if got.get("why"):
                 msg.setText(f"<span style='color:#e0675b'>{html.escape(got['why'])}</span>")
                 return
@@ -1954,6 +1977,7 @@ if QtWidgets is not None:
             if done is not None:
                 # The tick as the dialog leaves it; None where it couldn't be set here, so the node keeps its own.
                 done({"outputs": got.get("outputs"), "dispatch_template": got.get("dispatch_template"),
+                      "daily": bool(got.get("daily")),
                       "dispatch_on": bool(got.get("dispatch_template")) if fields.tick.isEnabled() else None})
         buttons.accepted.connect(ok)
         dlg.open()

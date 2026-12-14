@@ -165,6 +165,24 @@ class Fields(unittest.TestCase):
         self.assertEqual(self.run_js(["pgOutputsSet", [untouched, None]], ["pgOutputsSet", [untouched, {}]]),
                          [untouched, untouched])
 
+    def test_a_raw_daily_is_offered_where_the_farm_has_it_on_and_the_frames_are_published(self):
+        on = options(daily=True)
+        rows = self.one("pgOutputs", on)
+        self.assertEqual(self.one("pgDaily", on, rows), {"offered": True, "why": ""})
+        # publish.graph.daily.enabled off, or said by an older manager: no tick at all
+        self.assertEqual(self.run_js(["pgDaily", [options(), rows]], ["pgDaily", [options(daily=False), rows]],
+                                     ["pgDaily", [{}, rows]], ["pgDaily", [None, None]]),
+                         [{"offered": False, "why": ""}] * 4)
+        # made of the frames: greyed, with why, while they are left out
+        rows[0]["on"] = False
+        left = self.one("pgDaily", on, rows)
+        self.assertEqual((left["offered"], left["why"]),
+                         (True, "Tick the frames above: a raw daily is made of the published frames."))
+        # a finished job that wrote no frames, and a workflow whose frames the graph can't publish: none to show
+        self.assertFalse(self.one("pgDaily", on, self.one("pgOutputs", on, ["camera", "mesh"]))["offered"])
+        cant = [dict(rows[0], on=True, why="The frames are a movie: it isn't published.")]
+        self.assertFalse(self.one("pgDaily", on, cant)["offered"])
+
     def test_the_table_in_one_line(self):
         rows = self.one("pgOutputs", options())
         said = [self.one("pgOutputsSaidLine", rows)]
@@ -408,13 +426,31 @@ class Page(unittest.TestCase):
         self.assertIn("`/api/v1/publishes/${p.id}/dispatch-template`", self.html)
         self.assertIn("pgSent(body.publish?.dispatch_template)", self.html)    # the last one starts the next form
 
-    def test_no_raw_daily_and_no_presentation_is_offered(self):
-        # Peter, 13 December: the raw daily is in no form, and what follows a publish is called Dispatch template.
+    def test_no_presentation_is_offered(self):
+        # Peter, 13 December: what follows a publish is called Dispatch template.
         for text in (self.js, self.html):
             self.assertNotIn("Presentation", text)
             self.assertNotIn("presentation", text)
-        self.assertNotIn("Raw daily", self.js)
-        self.assertNotIn("daily: true", self.js + self.html)
+
+    def test_a_raw_daily_is_a_tick_with_the_outputs_off_until_ticked(self):
+        # Peter, 14 December: a tick in the forms, shown when publish.graph.daily.enabled is on. Its place comes
+        # with the outputs table's, so every form that has the table has it: Submit, Publish… and a batch.
+        self.assertIn('<div class="pgdaily" id="${px}daily" hidden></div>', self.js)
+        slot = self.js[self.js.index("function pgOutputsSlot("):self.js.index("function pgDispatchSlot(")]
+        self.assertIn('id="${px}outs"', slot)
+        self.assertIn('<span class="pgtick">Raw daily</span>', self.js)
+        self.assertIn("slot.hidden = !f.graph || !d.offered;", self.js)        # only where the farm offers one
+        self.assertIn("edit: null, daily: !!more.daily,", self.js)             # off unless a form kept it ticked
+        self.assertIn("if (pgDailyOn(px)) out.daily = true;", self.js)         # sent only when it is asked
+        self.assertNotIn("daily: false", self.js)
+        for form in ('pgWire("sp_", o, {', 'pgWire("dp_", o, {'):              # neither starts ticked
+            call = self.html[self.html.index(form):]
+            self.assertNotIn("daily", call[:call.index("});")])
+        # an Automate's fields have no place for it: its publish can't carry one yet
+        self.assertNotIn("au_daily", self.html)
+        # what a job was asked with, said before it is published; then the daily's own line
+        self.assertIn('${ask.daily ? ", with a raw daily" : ""}', self.html)
+        self.assertIn('${pub.daily ? ", with a raw daily" : ""}', self.html)
         self.assertEqual(self.html.count("Raw daily"), 1)                      # the Publish log's line of one asked
 
     def test_the_script_has_no_page_of_its_own_at_load(self):

@@ -116,13 +116,14 @@ function bRowDest(row) {
 const bAnyPublish = () => !!batch.fill.$publish || batch.rows.some(r => r.values.$publish);
 // Whether the farm's own publish graph publishes a row: by its show (publish.js's pgByGraph).
 const bByGraph = row => pgByGraph(batch.pub[batch.workflow], bRowDest(row).show);
-// What the fields under the workflow ask of a graph's publish, {outputs?, dispatch_template?}, and why
+// What the fields under the workflow ask of a graph's publish, {outputs?, daily?, dispatch_template?}, and why
 // they can't be sent as they stand. Before the fields are drawn (a table kept in this browser,
 // checked as the page loads), what they asked last.
 function bGraphAsk() {
   if (!pgForms.bq_) {
     const f = batch.fill;
-    return { ...(f.$outputs ? { outputs: f.$outputs } : {}), ...(f.$dispatch ? { dispatch_template: f.$dispatch } : {}) };
+    return { ...(f.$outputs ? { outputs: f.$outputs } : {}), ...(f.$daily ? { daily: true } : {}),
+             ...(f.$dispatch ? { dispatch_template: f.$dispatch } : {}) };
   }
   const more = pgValues("bq_");
   return more.why ? {} : more;
@@ -152,9 +153,11 @@ function bPgChanged() {
   batch.pgKey = key;
   batch.fill.$dispatchOn = on;
   if (more.why) { batchSave(); if (!first) bRenderRows(); return; }
-  const ask = JSON.stringify([more.outputs || null, more.dispatch_template || null]), same = ask === batch.pgAsk;
+  const ask = JSON.stringify([more.outputs || null, more.dispatch_template || null, !!more.daily]);
+  const same = ask === batch.pgAsk;
   batch.pgAsk = ask;                            // what the rows were last checked with
-  Object.assign(batch.fill, { $outputs: more.outputs || null, $dispatch: more.dispatch_template || null });
+  Object.assign(batch.fill, { $outputs: more.outputs || null, $dispatch: more.dispatch_template || null,
+                              $daily: !!more.daily });
   batchSave();
   if (first) return;                            // as it was drawn: nothing was changed yet
   if (!same) batch.rows.filter(r => r.values.$publish).forEach(bCheckSoon);
@@ -1302,16 +1305,17 @@ function bRenderPub() {
   // publish.js's fields, wired once for the workflow's options, then shown as the rows' road says.
   if (batch.pgFor !== o) {
     batch.pgFor = o; batch.pgKey = undefined;
-    batch.pgAsk = JSON.stringify([f.$outputs || null, (f.$dispatchOn && f.$dispatch) || null]);
+    batch.pgAsk = JSON.stringify([f.$outputs || null, (f.$dispatchOn && f.$dispatch) || null, !!f.$daily]);
     pgWire("bq_", o, { entity: bPgEntity, levels: bPgLevels, enabled: bAnyPublish, compact: true,
                        outputs: f.$outputs || null, want: f.$dispatch || {}, on: !!f.$dispatchOn && !!f.$dispatch,
+                       daily: !!f.$daily,
                        changed: bPgChanged,
                        tick: "after each publish, as Batchquiri does: one graph, step, variant and set of options "
                            + "for every job of the batch" });
   } else pgRoad("bq_", true);
   const any = bAnyPublish();       // ticked here, or row by row in the table
   $("#bq_road").hidden = !any || !o.graph;
-  if (!any) $("#bq_outs").hidden = $("#bq_dsp").hidden = true;
+  if (!any) $("#bq_outs").hidden = $("#bq_daily").hidden = $("#bq_dsp").hidden = true;
   const row = $("#bq_tplRow");     // rows in a show the graph doesn't publish to still need their Nuke template
   if (row && rows.length && other) row.hidden = false;
 }
