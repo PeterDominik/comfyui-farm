@@ -86,6 +86,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/comfyfarm_publish.py` | The panel's rules for a publish by the farm's own graph, the dashboard's own in Python: the outputs and Dispatch template (decision 0326) |
+| `client/comfyfarm_picture.py` | The job's record a picture carries, read from the file's own bytes: a PNG's text chunk, an EXR's header (decision 0331) |
 | `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
 | `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install; `comfyfarm_export.py`: a SOP, a camera or a LOP written as the USD a job reads |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -1520,6 +1521,15 @@ its image inputs as input arrows, and its result as its output (decision 0051).
   its node gets no second one. The script editor says what was built, or why not: the farm can't be reached,
   it no longer has the workflow, or the client is older than the record (restart Nuke for the bank's client).
   A workflow that changed since the job takes the farm's defaults for what is new.
+- **From a picture** (decision 0331). With `provenance.pictures` on, each PNG and EXR a job writes carries the
+  same record, and so does its published copy (see *Provenance*). Select the Read of such a picture, or several,
+  and pick *AI Farm ▸ Build the node of a published job*: the job's AI Farm node is built above each Read, the
+  workflow and every setting as the job was submitted. An input goes to the node of your script that reads the
+  same file, and where none does its path is typed in the *path* knob, so Submit reads what the job read. The
+  record is read from the file itself, of the frame on screen where the Read has it, else of its first. One
+  dialog says what was built and what wasn't: a picture made before the switch, a JPEG, a movie or a picture
+  another program wrote again carries none. With no Read selected the entry works as above, from the script's
+  record nodes.
 - With the retention sweeper on, the status says when a version's frames are deleted, and
   *Expired* after. Publish what you keep.
 
@@ -2094,6 +2104,35 @@ only the files one lists.
   (a ViewMetaData node, search `comfyfarm`). From a shell: `oiiotool --info -v <map>.exr`.
 
 The setting is frozen into each job at submit: a change only affects jobs submitted afterwards.
+
+**The job's record in each picture** (decision 0331) is a switch of its own, `provenance: {pictures: true}`,
+off by default, and needs no provenance file. Each PNG and EXR a job writes then carries the job's record: the
+workflow, every parameter as submitted, the inputs, the artist and the job's id. It is the record a published
+workfile's node carries (*The farm's own publish graph*), so the Nuke client builds the job's AI Farm node from a
+Read of the picture (*From a picture* under *AI Farm node*).
+
+- **Where it is:** text named `comfyfarm:record`, base64 of the record's JSON: a PNG's `tEXt` chunk, an EXR's
+  string attribute (Nuke shows the EXR's as `exr/comfyfarm:record`; it shows nothing of a PNG's text).
+  `oiiotool --info -v <file>` shows both.
+- **Who writes it:** the farm's own save node, as it writes each file, so no frame is written twice. A PNG
+  another node wrote (`ltx25_alpha_gen` saves with WAS Image Save) or an outside provider sent gets it from the
+  agent once the frames are collected: one text chunk added, the picture's bytes as they were. A frame that can't
+  take it is a warning on the job. A texture set's maps carry it too: oiiotool copies it from the PNG.
+- **What doesn't carry it:** JPEGs, movies, an EXR the farm's save node didn't write, anything made before the
+  switch, and a picture another program wrote again (a comp rendered by Nuke).
+- **Published pictures** are copies, byte for byte, so they carry it.
+- **Who can read it:** anyone handed the file. It holds the prompt, the inputs' paths and the artist's login.
+  The switch is the whole farm's: leave it off if the farm's pictures leave the studio as they are.
+- **Deploying it:** the manager and every agent take the pull (`setup.sh`, restart). Each agent's ComfyUI
+  restarts once for the new save node, as after any change to the farm's nodes; a machine not yet updated writes
+  pictures without it and nothing fails. The switch is read as each job is given to a machine, so it covers jobs
+  queued before it. A record over 64,000 characters stays out of the pictures.
+
+To check it: set `provenance: {pictures: true}`, restart the manager, update and restart an agent, and run a job
+of an image workflow. `oiiotool --info -v` on a frame lists `comfyfarm:record`. In Nuke (restarted, for the
+bank's client), read the frames, select the Read and pick *AI Farm ▸ Build the node of a published job*: the
+job's node appears above it with the job's settings. Publish the job and do the same on a Read of the published
+frames. Then `ltx25_alpha_gen`, whose frames get it from the agent: the same.
 
 ### Job metrics
 

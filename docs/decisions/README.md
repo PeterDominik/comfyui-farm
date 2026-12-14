@@ -205,3 +205,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0327](0327-the-ai-farm-nodes-two-ticks-are-knobs-and-the-panels-fields-hold-the-rest.md) | The AI Farm node's two ticks are knobs, and the panel's fields hold the rest | accepted |
 | [0328](0328-houdinis-node-asks-the-outputs-and-a-dispatch-template-in-the-rows-the-farm-writes.md) | Houdini's node asks the outputs and a Dispatch template in the rows the farm writes | accepted |
 | [0330](0330-the-raw-daily-is-a-tick-with-the-outputs-where-the-farm-offers-one.md) | The raw daily is a tick with the outputs, where the farm offers one | accepted |
+| [0331](0331-each-picture-carries-the-jobs-record-and-nuke-builds-the-node-from-a-read.md) | Each picture carries the job's record, and Nuke builds the node from a Read | accepted |

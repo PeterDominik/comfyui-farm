@@ -39,7 +39,7 @@ python -m comfyfarm standalone                                   # manager and a
 | `comfyfarm/definitions.py` | a definition's head: reading `process.yaml` / `manifest.yaml`, params, validation, the fingerprint |
 | `comfyfarm/catalog.py`, `providers/` | the menus, Provider > Task > Workflow: one file per provider, the tasks in `workflows/tasks.yaml`; each definition's place is checked against them |
 | `comfyfarm/protocol.py` | the only messages manager and agent exchange |
-| `comfyfarm/fileio/` | path mapping, EXR and movie conversion, the conversion cache (`cache.py`, `ai_preprocess/`), versioned outputs |
+| `comfyfarm/fileio/` | path mapping, EXR and movie conversion, the conversion cache (`cache.py`, `ai_preprocess/`), versioned outputs, the job's record in a PNG (`stamp.py`, decision 0331) |
 | `comfyfarm/artifacts/` | each kind of output, one handler file named by its `writes:` key: where it goes (manager), prepare and collect (agent); `base.Generic` is the route a new kind takes |
 | `comfyfarm/adapters/` | the farm's own converters between what a job leaves and the files a studio reads, run in the `geo` runner environment: `__init__.py` is the farm's half (is the environment built here, run a script in it), each other file a script of that environment (`geometry_out.py`: arrays to USD, PLY, OBJ and a camera's Nuke script; `geometry_in.py`: USD, OBJ, PLY and GLB to arrays, for a process) |
 | `comfyfarm/comfyenv/` | the farm's ComfyUI environment: spec, compare, sync |
@@ -88,6 +88,11 @@ decision record first.
   job's AI Farm node from it (decision 0316). The client never imports the farm's package, so the record's names
   and its `FORMAT` are repeated in `client/nuke/comfyfarm_node.py` (`RECORD_*`): change both together
   (`tests/test_nuke_node.py` checks they agree).
+- The same record goes into each picture a job writes (decision 0331): the farm's save node writes it
+  (`comfyui_nodes/comfyfarm_nodes/save_image.py`, `RECORD`), the agent into a PNG another writer made
+  (`comfyfarm/fileio/stamp.py`, `RECORD`), and the client reads it from the file (`client/comfyfarm_picture.py`,
+  `RECORD`). None imports another: change the name in all three together (`tests/test_picture_record.py` checks
+  they agree, and reads with the client what the farm writes).
 - The panel's fields for a publish by the farm's own graph follow the dashboard's rules, which are JavaScript
   (`comfyfarm/manager/static/publish.js`, its first part). `client/comfyfarm_publish.py` repeats them in Python,
   function for function (decision 0326): change both together (`tests/test_panel_publish.py` runs the two on the
