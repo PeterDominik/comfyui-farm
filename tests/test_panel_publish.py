@@ -35,6 +35,7 @@ from test_dashboard_envs import HARNESS, NODE, STATIC   # noqa: E402
 from test_dashboard_publish_form import CAMERA, FRAMES, PUBLISHED, TEMPLATES, options   # noqa: E402
 
 from comfyfarm.publish import dispatch_template as DT   # noqa: E402
+from comfyfarm.publish import template_finder as TF     # noqa: E402
 
 SCRIPT = STATIC / "publish.js"
 # Each of publish.js's functions that touch no page, and the panel's own of the same rule.
@@ -42,9 +43,11 @@ SAME = {"pgByGraph": CP.by_graph, "pgName": CP.name, "pgWrote": CP.wrote, "pgOut
         "pgOutputsProblem": CP.outputs_problem, "pgOutputsAsk": CP.outputs_ask, "pgOutputsSet": CP.outputs_set,
         "pgOutputsSaidLine": CP.outputs_said, "pgDaily": CP.daily, "pgLevels": CP.levels, "pgSteps": CP.steps,
         "pgVariants": CP.variants,
-        "pgVariantSaid": CP.variant_said, "pgPick": CP.pick, "pgTicked": CP.ticked, "pgOptions": CP.options,
+        "pgVariantSaid": CP.variant_said, "pgPick": CP.pick, "pgStart": CP.start, "pgStepList": CP.step_list,
+        "pgWanted": CP.wanted, "pgNoTemplate": CP.no_template, "pgTicked": CP.ticked, "pgOptions": CP.options,
         "pgOptionsAsk": CP.options_ask, "pgRanges": CP.ranges, "pgDispatchAsk": CP.dispatch_ask,
         "pgDispatchSaid": CP.dispatch_said, "pgRemember": CP.remember}
+STEPS = ["ai", "ani", "cfx", "comp", "lig"]          # the farm's steps, as a form's options hold them (publish.steps)
 JOB = {"outputs": {"frame_pattern_posix": "/p/a.%04d.png", "first": 1001, "last": 1084,
                    "geometry": {"outputs": [{"name": "camera"}, {"name": "mesh"}, {"name": ""}]}}}
 
@@ -112,6 +115,28 @@ def cases() -> list:
         ["pgPick", [TEMPLATES, ["houdini"], {"graph": "nuke", "step": "comp", "variant": "Main"}]],
         ["pgPick", [[], ["nuke", "houdini"], {"graph": "houdini", "step": "lig"}]], ["pgPick", [[], []]],
         ["pgPick", [[t for t in TEMPLATES if t["graph"] == "houdini"], ["nuke", "houdini"], {"graph": "nuke"}]],
+        ["pgStart", [STEPS, ["nuke", "houdini"]]], ["pgStart", [STEPS, ["nuke", "houdini"], {}, {}, "comp"]],
+        ["pgStart", [STEPS, ["nuke", "houdini"], {}, {}, "nope"]], ["pgStart", [STEPS, ["houdini"], {"graph": "nuke"}]],
+        ["pgStart", [STEPS, ["nuke", "houdini"], {"graph": "houdini", "step": "fx"},
+                     {"graph": "nuke", "nuke": {"step": "ai"}, "houdini": {"step": "cfx"}}, "comp"]],
+        ["pgStart", [STEPS, ["nuke", "houdini"], {"step": "fx"},
+                     {"graph": "houdini", "nuke": {"step": "ai"}, "houdini": {"step": "cfx"}}, "comp"]],
+        ["pgStart", [STEPS, ["nuke", "houdini"], {"graph": "nuke"}, {"graph": "houdini", "houdini": {"step": "x"}}]],
+        ["pgStart", [None, None]], ["pgStart", [[], ["nuke"], {}, {}, "comp"]], ["pgStart", [STEPS, []]],
+        ["pgStepList", [STEPS]], ["pgStepList", [STEPS, "comp", " previs ", None, "", "previs", "ai"]],
+        ["pgStepList", [None, "comp"]], ["pgStepList", [None]], ["pgStepList", [["ai", "ai", "comp"], "lig", "fx"]],
+        ["pgWanted", ["nuke", "comp", {"graph": "nuke", "step": "comp", "variant": "aiReview"}]],
+        ["pgWanted", ["nuke", "comp", {"graph": "nuke", "step": "ai", "variant": "plate"},
+                      {"nuke": {"step": "comp", "variant": "Main"}}]],
+        ["pgWanted", ["houdini", "lig", {"graph": "nuke", "step": "lig", "variant": "x"},
+                      {"nuke": {"step": "lig", "variant": "y"}, "houdini": {"step": "cfx", "variant": "z"}}]],
+        ["pgWanted", ["nuke", "comp", {"graph": "nuke", "step": "comp"}, {"nuke": {"step": "comp"}}]],
+        ["pgWanted", ["nuke", "comp"]],
+        ["pgNoTemplate", ["nuke", "ani", "305046_0010"]], ["pgNoTemplate", ["nuke", "ani", "305046_0010", []]],
+        ["pgNoTemplate", ["nuke", "ani", "305046_0010", ["ani"]]],
+        ["pgNoTemplate", ["houdini", "ani", "prpCoat", ["cfx"]]],
+        ["pgNoTemplate", ["houdini", "ani", "prpCoat", ["cfx", "lig", "mod"]]],
+        ["pgNoTemplate", ["maya", "ani", "prpCoat", ["s%d" % n for n in range(15)]]],
         *[["pgTicked", [v]] for v in (1.0, 0.0, "1.0", "0.0", " True ", "off", "", None, 1, True)],
         ["pgOptions", [PUBLISHED]], ["pgOptions", [None]],
         ["pgOptions", [[{"name": "n", "value": 16.0}, {"name": "t", "value": True, "type": "text"}, None, {"x": 1},
@@ -326,13 +351,48 @@ EARLIER = {"graph": "houdini", "step": "lig", "variant": "turntable", "options":
            "frame_range": "1001-1010x3", "render_node": "/out/mantra1", "description": "a review"}
 
 
-def block(found=FOUND, **more) -> "CP.Dispatch":
-    """The block of a form whose Dispatch template is ticked, after the pipeline's answer about the shot."""
-    d = CP.Dispatch(options(), on=True, **more)
+def form_options(**graph) -> dict:
+    """A form's publish options: the graph's part, and the farm's own steps (publish.steps), the Step menu's."""
+    return dict(options(**graph), steps=list(STEPS))
+
+
+def stepped(asked: dict, found: dict = FOUND) -> dict:
+    """The farm's answer about one step's templates (of_step), as the finder gives it for `asked` ({graph, step[,
+    variant]}): that step's templates of what `found` holds, the graph's steps where every template had to be
+    read to find none, and the options of the template a form starts on (a Houdini template's: PUBLISHED)."""
+    whole = [t for t in found.get("templates") or [] if t["graph"] == asked["graph"]]
+    mine = [t for t in whole if t["step"] == asked["step"]]
+    out = dict(copy.deepcopy(found), templates=mine, narrow="narrow" if mine else "checked", options=None)
+    if not mine:
+        out["steps"] = sorted({t["step"] for t in whole})
+    on = TF.starts_on(mine, asked)
+    if on:
+        out.update(options_of=on, options=copy.deepcopy(PUBLISHED) if asked["graph"] == "houdini" else None)
+    return out
+
+
+def answered(d, found: dict = FOUND, **ask) -> bool:
+    """The pipeline's answer to what the block asks now, as the farm gives it. False when it has nothing to ask."""
+    if not d.to_ask(SHOT, **ask):
+        return False
+    asked = d.asking()
+    d.answer(SHOT, stepped(asked, found) if found.get("ok") else copy.deepcopy(found), asked)
+    return True
+
+
+def block(found=FOUND, own="comp", **more) -> "CP.Dispatch":
+    """The block of a form whose Dispatch template is ticked and whose Step is `own`, after the pipeline's answer
+    about the step it starts on."""
+    d = CP.Dispatch(form_options(), on=True, **more)
     if found is not None:
-        assert d.to_ask(SHOT)
-        d.answer(SHOT, copy.deepcopy(found))
+        assert answered(d, found, own=own)
     return d
+
+
+def picks(d, found: dict = FOUND, **change) -> bool:
+    """A graph, a step or a variant is picked, and the pipeline answers where the pick asks it. True when it was
+    asked."""
+    return bool(d.pick(**change)) and answered(d, found)
 
 
 class TheBlock(unittest.TestCase):
@@ -342,25 +402,64 @@ class TheBlock(unittest.TestCase):
         self.assertEqual(CP.where({"show": " rnd ", "shot": "306025_0410", "kind": "Shot"}), SHOT)
         self.assertEqual(CP.where({"show": "rnd", "shot": " ", "kind": "shot"}),
                          {"show": "rnd", "shot": "", "kind": None})                # the kind goes only with a name
-        d = CP.Dispatch(options(), on=True)
+        d = CP.Dispatch(form_options(), on=True)
         self.assertEqual(d.graphs(), ["nuke", "houdini"])
         self.assertTrue(d.shown(True))
         self.assertFalse(d.shown(False))                                           # a Nuke template's road
         self.assertFalse(CP.Dispatch(options(dispatch_template=[])).shown(True))    # switched off in the farm
         self.assertTrue(CP.Dispatch(options(dispatch_template=[]), only=True).shown(False))
-        self.assertFalse(d.to_ask({"show": "rnd", "shot": "", "kind": None}))       # nothing to ask about yet
+        self.assertFalse(d.to_ask({"show": "rnd", "shot": "", "kind": None}, own="comp"))   # nothing to ask about yet
+        # The graph and the step are picked before anything is asked: the Step menu is the farm's own list.
+        self.assertEqual((d.picked, d.steps()), ({"graph": "nuke", "step": "comp", "variant": ""}, STEPS))
         self.assertEqual(d.note(SHOT), ("Fill in Show and Publish to: the templates offered are the ones that shot "
                                         "or asset can reach.", False))
         self.assertTrue(d.typed)
         self.assertEqual(d.without(), "which has no shot or asset to ask about yet")
         self.assertTrue(d.to_ask(SHOT))
-        d.answer(SHOT, FOUND)
+        self.assertEqual((d.asking(), d.waiting(), d.typed), ({"graph": "nuke", "step": "comp"}, True, False))
+        self.assertEqual(d.note(SHOT), ("Asking the pipeline for the Nuke templates of step comp that 306025_0410 "
+                                        "can reach. This takes a few seconds.", False))
+        self.assertEqual(d.without(), "which is still being asked")
+        self.assertIn("still being asked", d.ask(SHOT)["why"])                     # the form can't be sent meanwhile
+        self.assertTrue(d.answer(SHOT, stepped(d.asking()), d.asking()))
         self.assertFalse(d.to_ask(SHOT))                                           # kept, until ↻
         self.assertTrue(d.to_ask(SHOT, refresh=True))
-        self.assertTrue(d.to_ask(dict(SHOT, shot="306025_0420")))
+        self.assertTrue(d.to_ask(dict(SHOT, shot="306025_0420")))                  # another entity: its own
         d.moved()
-        self.assertEqual(d.note(SHOT), ("Asking the pipeline for the templates of 306025_0410…", False))
-        self.assertIn("still being asked", d.ask(SHOT)["why"])                     # the form can't be sent meanwhile
+        self.assertTrue(d.waiting())
+        # An AI Farm node has no Show and Publish to in its window: it says what to do on the node.
+        node = CP.Dispatch(form_options(), on=True)
+        node.nowhere = "This node names no shot or asset to publish to."
+        node.to_ask({"show": "rnd", "shot": "", "kind": None})
+        self.assertEqual(node.note(SHOT), ("This node names no shot or asset to publish to.", False))
+
+    def test_one_step_is_asked_at_a_time(self):
+        d = CP.Dispatch(form_options(), on=True)
+        self.assertTrue(d.to_ask(SHOT, own="comp"))
+        first = d.asking()
+        self.assertTrue(d.pick(step="ai"))                                         # another step: its own templates
+        self.assertTrue(d.to_ask(SHOT))
+        self.assertFalse(d.answer(SHOT, stepped(first), first))                    # kept for comp, not shown for ai
+        self.assertTrue(d.waiting())
+        self.assertTrue(d.answer(SHOT, stepped(d.asking()), d.asking()))
+        self.assertEqual(d.picked, {"graph": "nuke", "step": "ai", "variant": "plate"})
+        self.assertFalse(d.pick(variant="plate"))                                  # a variant asks nothing
+        self.assertTrue(d.pick(step="comp"))
+        self.assertFalse(d.to_ask(SHOT))                                           # going back to a step asks nothing
+        self.assertEqual((d.picked["variant"], d.mark()), ("Main", "(P)"))
+        self.assertFalse(d.answer(dict(SHOT, shot="306025_0420"), stepped(first), first))   # another entity's answer
+        # The entity's frame range is known from any step's answer, so a range picked outlives another step's wait.
+        d.range = "start"
+        d.pick(step="lig")
+        self.assertTrue(d.to_ask(SHOT))
+        self.assertEqual((d.waiting(), d.without()), (True, ""))
+        d.ranges("1001-1084")
+        self.assertEqual(d.range, "start")
+        # The variant a form has in mind goes with the question: its options come back with the step's templates.
+        last = CP.Dispatch(form_options(), on=True, last={"graph": "nuke", "nuke": {"step": "comp",
+                                                                                   "variant": "aiReview"}})
+        last.to_ask(SHOT, own="ai")
+        self.assertEqual(last.asking(), {"graph": "nuke", "step": "comp", "variant": "aiReview"})
 
     def test_the_menus_of_what_is_published(self):
         d = block()
@@ -369,20 +468,35 @@ class TheBlock(unittest.TestCase):
         self.assertEqual((d.note(SHOT), d.mark(), d.without(), d.asks_again()), (("", False), "(P)", "", True))
         d.pick(variant="aiReview")
         self.assertEqual((d.picked["variant"], d.mark()), ("aiReview", "(F)"))
-        d.pick(step="ai")
+        self.assertTrue(picks(d, step="ai"))
         self.assertEqual(d.picked, {"graph": "nuke", "step": "ai", "variant": "plate"})
-        d.pick(graph="houdini")
+        # The other graph keeps the step. Houdini has no template under ai: the menu says none, the line which
+        # steps have one, and the form isn't sent.
+        self.assertTrue(picks(d, graph="houdini"))
+        self.assertEqual((d.picked, d.fields_typed()), ({"graph": "houdini", "step": "ai", "variant": ""}, False))
+        none = ("The pipeline has no Houdini template published for step ai that 306025_0410 can reach. It has some "
+                "for cfx and lig.")
+        self.assertEqual((d.note(SHOT), d.ask(SHOT)), ((none, False), {"why": "Dispatch template: " + none}))
+        self.assertEqual((d.options_state(), d.steps()), ("none", STEPS))
+        self.assertTrue(picks(d, step="lig"))
         self.assertEqual(d.picked, {"graph": "houdini", "step": "lig", "variant": "turntable"})
         got = d.ask(SHOT)
         self.assertEqual(got, {"ask": {"graph": "houdini", "step": "lig", "variant": "turntable"}})
         self.assertEqual(d.said(got), "Once the publish is done: Houdini · lig · turntable (SQ) · the job's frames, "
                                       "on Tractor.")
+        self.assertEqual(d.dry_said(), "")
         self.assertIsNone(d.ask(SHOT, "Needs Publish when done: the template reads what is published."))
         d.on = False
         self.assertIsNone(d.ask(SHOT))                                             # unticked: nothing is asked
         self.assertEqual(d.said(None), "")
         dry = block(dict(FOUND, dry_run=True))
         self.assertIn("A dry run for now: dispatchGraph reads the command", dry.said(dry.ask(SHOT)))
+        self.assertEqual(dry.dry_said(), CP.Dispatch.DRY)                          # the one line a form keeps of it
+        # A step the pipeline has templates under that isn't one of the farm's joins the menu, in front.
+        more = block(dict(FOUND, templates=TEMPLATES + [dict(TEMPLATES[0], step="previs", name="previs.nuke.x")]),
+                     own="lig")
+        self.assertEqual(more.steps(), ["previs"] + STEPS)
+        self.assertIn("It has some for ai, comp and previs.", more.note(SHOT)[0])
 
     def test_it_starts_on_what_was_dispatched_before(self):
         last = {"graph": "houdini", "houdini": {"step": "cfx", "variant": "clothReview"}}
@@ -390,9 +504,7 @@ class TheBlock(unittest.TestCase):
         d = block(want=EARLIER, last=last)                                         # a job's own, first
         self.assertEqual(d.picked, {"graph": "houdini", "step": "lig", "variant": "turntable"})
         self.assertEqual((d.range, d.numbers, d.more), ("numbers", "1001-1010x3", True))
-        self.assertEqual(d.options_state(), "ask")
-        d.options_answer(d.key, dict(FOUND, options=PUBLISHED))
-        self.assertEqual(d.options_state(), "have")
+        self.assertEqual(d.options_state(), "have")                                # they came with the step's templates
         now = d.options_now()
         self.assertEqual((now["head"], now["values"]), ("Options of this template · 5, 1 changed", {"samples": 256}))
         got = d.ask(SHOT, fields={"description": EARLIER["description"], "render_node": EARLIER["render_node"]})
@@ -401,28 +513,31 @@ class TheBlock(unittest.TestCase):
         d.pick(variant="turntable")
         d.values.pop(d.key)
         d.options.pop(d.key)
-        d.options_answer(d.key, dict(FOUND, options=PUBLISHED))                    # asked again: only once
+        self.assertEqual(d.options_state(), "have")                                # read again: given only once
         self.assertEqual(d.options_now()["values"], {})
         self.assertEqual(CP.Dispatch(options(), want={"frame_range": "step-5"}).range, "step-5")
         self.assertEqual(CP.Dispatch(options(), want={"frame_range": "job"}).range, "")
 
     def test_a_templates_own_options(self):
+        waiting = CP.Dispatch(form_options(), on=True)
+        waiting.to_ask(SHOT, own="comp")
+        self.assertEqual(waiting.options_state(), "later")                         # they come with the step's templates
         d = block()
-        self.assertEqual(d.options_state(), "ask")
-        d.options_answer(d.key, dict(FOUND, options=None))                         # a Nuke template: none published
-        now = d.options_now()
-        self.assertEqual(now["head"], "Options of this template · none")
+        self.assertEqual(d.options_state(), "have")                                # the template a form starts on
+        now = d.options_now()                                                      # a Nuke template: none published
+        self.assertEqual((now["head"], now["why"]), ("Options of this template · none", ""))
         self.assertIn("a Nuke template keeps its exposed parameters in its script", now["help"])
-        d.pick(graph="houdini")
-        self.assertEqual(d.options_state(), "ask")
+        d.pick(variant="aiReview")
+        self.assertEqual(d.options_state(), "ask")                                 # another variant's: asked alone
         key = d.key
-        d.pick(graph="nuke")
+        d.pick(variant="Main")
         d.options_state()
-        d.options_answer(key, dict(FOUND, options=PUBLISHED, notes=["One option couldn't be read."]))
+        d.options_answer(key, dict(FOUND, options=PUBLISHED))
         self.assertEqual(d.options_now()["head"], "Options of this template · none")   # another was picked meanwhile
-        d.pick(graph="houdini")
+        d.pick(variant="aiReview")
         self.assertEqual(d.options_state(), "have")
         self.assertEqual(d.options_now()["head"], "Options of this template · 5, as published")
+        self.assertIn("Only the ones changed here are sent", d.options_now()["help"])
         d.set_option("wireframe", True)
         d.set_option("hdri", "overcast")
         d.set_option("Res_Mult", "1.0")                                            # as published: not sent
@@ -434,10 +549,19 @@ class TheBlock(unittest.TestCase):
         self.assertEqual([CP.menu_index(shown[1]), CP.menu_index(shown[1], "256"), CP.menu_index(shown[4], "nope")],
                          [1, 2, -1])
         failed = block()
+        failed.pick(variant="aiReview")
         failed.options_state()
         failed.options_answer(failed.key, {"ok": False, "why": "The pipeline's shell didn't start."})
-        self.assertEqual(failed.options_now()["help"], "The pipeline's shell didn't start.")
-        self.assertEqual(failed.ask(SHOT), {"ask": {"graph": "nuke", "step": "comp", "variant": "Main"}})
+        now = failed.options_now()                                                 # said on the form, not on hover
+        self.assertEqual((now["help"], now["why"]), ("The pipeline's shell didn't start.",) * 2)
+        self.assertEqual(failed.ask(SHOT), {"ask": {"graph": "nuke", "step": "comp", "variant": "aiReview"}})
+        # Options that couldn't be read with the step's templates: the lookup's note about them is theirs.
+        unread = CP.Dispatch(form_options(), on=True)
+        unread.to_ask(SHOT, own="comp")
+        note = "The options of comp/Main couldn't be read (/p/options.json: No such file)."
+        unread.answer(SHOT, dict(stepped(unread.asking()), notes=[note]), unread.asking())
+        self.assertEqual((unread.note(SHOT), unread.options_state()), (("", False), "have"))
+        self.assertEqual(unread.options_now()["why"], note)
 
     def test_typed_where_there_is_no_menu(self):
         off = block({"ok": False, "find": False, "why": "switched off"})
@@ -446,11 +570,15 @@ class TheBlock(unittest.TestCase):
         self.assertFalse(off.note(SHOT)[1])                                        # how things are, not a warning
         self.assertEqual(off.without(), "which is switched off")
         self.assertIn("which is switched off", next(r["off"] for r in off.ranges() if r["value"] == "start"))
+        # The step is still one of the farm's, typed over when the template's is another.
+        self.assertEqual((off.picked, off.steps()), ({"graph": "nuke", "step": "comp", "variant": ""}, STEPS))
+        self.assertEqual(off.ask(SHOT), {"ask": {"graph": "nuke", "step": "comp"}})
+        off.type(step="")
         self.assertIn("pick the step", off.ask(SHOT)["why"])
-        off.type(step=" comp ", variant="aiReview")
-        self.assertEqual(off.ask(SHOT), {"ask": {"graph": "nuke", "step": "comp", "variant": "aiReview"}})
-        off.pick(graph="houdini")                                                  # typed again for the other graph
-        self.assertEqual(off.picked, {"graph": "houdini", "step": "", "variant": ""})
+        off.type(step=" previs ", variant="aiReview")
+        self.assertEqual(off.ask(SHOT), {"ask": {"graph": "nuke", "step": "previs", "variant": "aiReview"}})
+        self.assertFalse(off.pick(graph="houdini"))                                # typed fields ask nothing
+        self.assertEqual(off.picked, {"graph": "houdini", "step": "previs", "variant": ""})
         kept = block({"ok": False, "find": False}, last={"graph": "nuke", "nuke": {"step": "comp", "variant": "Main"}})
         self.assertEqual(kept.picked, {"graph": "nuke", "step": "comp", "variant": "Main"})
         failed = block({"ok": False, "find": True, "why": "The pipeline's shell didn't start."})
@@ -460,19 +588,22 @@ class TheBlock(unittest.TestCase):
         self.assertEqual(failed.without(), "which gave no answer")
         failed.range = "start"
         self.assertEqual((failed.ranges("1001-1084")[0]["label"], failed.range), ("The job's frames, 1001-1084", ""))
+        # An answer that holds no template isn't typed over: the menus say so, and the form isn't sent.
         none = block(dict(FOUND, templates=[]))
-        self.assertEqual(none.note(SHOT)[0], "The pipeline has no template published that 306025_0410 can reach. "
-                                             "Publish one from Nuke or Houdini, as for Batchquiri.")
-        self.assertTrue(none.typed)
+        said = ("The pipeline has no Nuke template published that 306025_0410 can reach. Publish one from Nuke, as "
+                "for Batchquiri.")
+        self.assertEqual((none.note(SHOT), none.typed), ((said, False), False))
+        self.assertEqual(none.ask(SHOT), {"why": "Dispatch template: " + said})
         nuke_only = block(dict(FOUND, templates=TEMPLATES[:3]))
-        nuke_only.pick(graph="houdini")                                            # menus for Nuke, none for Houdini
-        self.assertTrue(nuke_only.fields_typed())
-        self.assertEqual(nuke_only.ask(SHOT)["why"], "Dispatch template: the pipeline has no Houdini template "
-                                                     "published that 306025_0410 can reach.")
+        self.assertTrue(picks(nuke_only, dict(FOUND, templates=TEMPLATES[:3]), graph="houdini"))
+        self.assertFalse(nuke_only.fields_typed())
+        self.assertEqual(nuke_only.ask(SHOT)["why"], "Dispatch template: The pipeline has no Houdini template "
+                                                     "published that 306025_0410 can reach. Publish one from "
+                                                     "Houdini, as for Batchquiri.")
 
     def test_for_a_publish_that_is_published(self):
-        d = CP.Dispatch(options(), want={"graph": "nuke", "step": "ai", "variant": "plate"}, only=True)
-        d.answer(SHOT, FOUND)
+        d = CP.Dispatch(form_options(), want={"graph": "nuke", "step": "ai", "variant": "plate"}, only=True)
+        self.assertTrue(answered(d, own="comp"))                                   # what was asked, not the form's step
         got = d.ask(SHOT, "whatever the form's tick would say")                    # no tick: it is dispatched now
         self.assertEqual(got, {"ask": {"graph": "nuke", "step": "ai", "variant": "plate"}})
         self.assertTrue(d.said(got).startswith("Dispatched now: Nuke · ai · plate S · the job's frames"))
@@ -560,6 +691,26 @@ class ThePanelAsks(unittest.TestCase):
         self.client.dispatch_templates.side_effect = farm.FarmError("Can't reach the farm")
         self.assertEqual(self.m.dispatch_templates("rnd", "306025_0430"), {"ok": False, "why": "Can't reach the farm"})
 
+    def test_one_steps_templates_are_kept_apart(self):
+        """A step's templates (decision 0333) are another question than a template's options, though both name a
+        graph and a step: each is kept under its own key, and going back to a step asks nothing."""
+        self.client.dispatch_templates.side_effect = lambda *a, **kw: stepped(
+            {k: kw.get(k) for k in ("graph", "step", "variant")}) if kw.get("of_step") else dict(FOUND)
+        of = {"graph": "nuke", "step": "comp"}
+        a = self.m.dispatch_templates("rnd", "306025_0410", "shot", of, of_step=True)
+        self.assertEqual(self.client.dispatch_templates.call_args, mock.call(
+            "rnd", "306025_0410", "shot", refresh=False, graph="nuke", step="comp", variant=None, of_step=True))
+        self.assertEqual(([t["variant"] for t in a["templates"]], a["options_of"]["variant"]),
+                         (["aiReview", "Main"], "Main"))
+        self.assertIs(self.m.dispatch_templates("rnd", "306025_0410", "shot", of, of_step=True), a)
+        self.assertEqual(self.client.dispatch_templates.call_count, 1)
+        self.m.dispatch_templates("rnd", "306025_0410", "shot", dict(of, step="ai"), of_step=True)   # another step
+        self.m.dispatch_templates("rnd", "306025_0410", "shot", dict(of, variant="Main"))            # its options
+        self.assertEqual(self.client.dispatch_templates.call_count, 3)
+        self.assertNotIn("of_step", self.client.dispatch_templates.call_args.kwargs)                 # as before
+        self.m.dispatch_templates("rnd", "306025_0410", "shot", of, refresh=True, of_step=True)      # ↻
+        self.assertEqual(self.client.dispatch_templates.call_count, 4)
+
     def test_a_published_job_can_dispatch_a_template(self):
         job = published_job()
         self.assertTrue(self.m.can_dispatch(job))
@@ -611,6 +762,9 @@ class ThePanelAsks(unittest.TestCase):
             self.assertEqual(req.call_args[0][1], "/api/v1/publish/dispatch-templates?show=rnd&shot=prp+Lantern"
                                                   "&graph=houdini&step=lig&variant=turntable&refresh=true")
             self.assertGreaterEqual(req.call_args[1]["timeout"], 120)               # the pipeline's shell is slow
+            farm.dispatch_templates("rnd", "306025_0410", "shot", graph="nuke", step="comp", of_step=True)
+            self.assertEqual(req.call_args[0][1], "/api/v1/publish/dispatch-templates?show=rnd&shot=306025_0410"
+                                                  "&kind=shot&graph=nuke&step=comp&of_step=true")
             with mock.patch.object(farm.getpass, "getuser", return_value="peter"):
                 farm.dispatch_template("pub 1", {"graph": "nuke", "step": "comp"})
                 self.assertEqual(req.call_args[0][:3], ("POST", "/api/v1/publishes/pub%201/dispatch-template",
@@ -649,6 +803,7 @@ class FakeFarm:
     def __init__(self):
         self.asked, self.sent, self.queue, self.found = [], [], [], dict(FOUND, dry_run=True)
         self.daily = False             # publish.graph.daily.enabled
+        self.wait = 0.0                # seconds the pipeline takes to answer about a step's templates
 
     def workflows(self):
         return [WF]
@@ -670,11 +825,16 @@ class FakeFarm:
 
     def publish_options(self, workflow):
         return dict(options(workfile=True, link_inputs=True, daily=self.daily), workflow=workflow,
-                    steps=["ai", "comp"], step="ai",
+                    steps=list(STEPS), step="ai",
                     templates=["da3/main"], template="da3/main", description="Auto Publish")
 
-    def dispatch_templates(self, show, shot, kind=None, graph=None, step=None, variant=None, refresh=False):
-        self.asked.append((show, shot, kind, graph, step, variant))
+    def dispatch_templates(self, show, shot, kind=None, graph=None, step=None, variant=None, refresh=False,
+                           of_step=False):
+        """One step's templates (`of_step`, marked "step" in what was asked), or one template's options."""
+        self.asked.append((show, shot, kind, graph, step, variant) + (("step",) if of_step else ()))
+        if of_step and self.found.get("ok"):
+            time.sleep(self.wait)
+            return stepped({"graph": graph, "step": step, "variant": variant}, self.found)
         return dict(self.found, options=PUBLISHED if graph == "houdini" else None) if graph else dict(self.found)
 
     def submit(self, workflow, params, **more):
@@ -744,56 +904,117 @@ class TheFields(unittest.TestCase):
         """A line of the form as an artist reads it: the label's text without its colour."""
         return html.unescape(re.sub(r"<[^>]+>", "", label.text()))
 
+    def pick(self, box, text=None, data=None):
+        """An artist picks an item of a menu."""
+        index = box.findText(text) if text is not None else box.findData(data)
+        self.assertGreaterEqual(index, 0, (text, data, self.items(box)))
+        box.setCurrentIndex(index)
+        box.activated.emit(index)
+
     def test_the_graphs_road_on_submit(self):
         p = self.panel()
         f, d = p.pub_fields, p.pub_fields.dispatch
         self.assertTrue(f.graph)
-        self.assertIn("publishes each output as it is", self.said(f.road_note))
+        # Which road the show takes is said on Show, on hover: the form keeps no line of it.
+        self.assertIn("publishes each output as it is", f.show_box.toolTip())
+        self.assertTrue(f.road_note.isHidden())
         self.assertFalse(f.tpl_host.isVisible())                                   # no Nuke template on this road
         self.assertTrue(d.isVisible())                                             # in sight, greyed until Publish
         self.assertFalse(d.tick.isEnabled())
-        self.assertIn("Needs Publish when done", self.said(d.tick_help))
+        self.assertIn("Needs Publish when done", self.said(d.tick_help))           # why it can't be set: a line
         self.assertFalse(f.dry_check.isVisible())                                  # goes with Publish when done
         p.pub_check.setChecked(True)
         self.spin(0.2)
         self.assertTrue(f.outs.isVisible() and f.dry_check.isVisible() and d.tick.isEnabled())
+        self.assertTrue(d.tick_help.isHidden())                                    # what the tick does: on hover
+        self.assertIn("as Batchquiri does", d.tick.toolTip())
         self.assertFalse(f.outs.daily_box.isVisible())                             # the farm offers no raw daily
         self.assertFalse(d.tick.isChecked())                                       # off until an artist sets it
         self.assertEqual(f.outs.names["frames"].text(), "ai.main.da3cam.main")
         self.assertEqual(self.fake.asked, [])                                      # nothing asked of the pipeline yet
+        # Ticked: the Step menu is there at once, the farm's own steps on the step the form publishes under; the
+        # Variant says it is being fetched, beside a bar that moves, until the pipeline has answered for that step.
+        self.fake.wait = 0.6
         d.tick.setChecked(True)
+        self.spin(0.3)
+        self.assertEqual((self.items(d.graph_box), self.items(d.step_box)), (["Nuke", "Houdini"], STEPS))
+        self.assertEqual((d.step_box.currentText(), d.step_box.isEditable()), ("ai", False))
+        self.assertEqual((self.items(d.variant_box), d.variant_box.isEnabled()), (["Fetching…"], False))
+        self.assertTrue(d.busy.isVisible())
+        self.assertIn("Asking the pipeline for the Nuke templates of step ai that 306025_0410 can reach",
+                      self.said(d.note))
+        self.assertIn("still being asked", f.values()["why"])                      # not sent meanwhile
         self.spin(1.2)
-        self.assertEqual(self.fake.asked[0], ("rnd", "306025_0410", "shot", None, None, None))
-        self.assertEqual(self.items(d.graph_box), ["Nuke", "Houdini"])
-        self.assertEqual(self.items(d.step_box), ["comp", "ai"])
+        self.assertEqual(self.fake.asked, [("rnd", "306025_0410", "shot", "nuke", "ai", None, "step")])
+        self.assertFalse(d.busy.isVisible())
+        self.assertTrue(d.note.isHidden())
+        self.assertEqual((self.items(d.variant_box), d.variant_box.isEnabled()), (["plate  S"], True))
+        self.pick(d.step_box, "comp")                                              # another step: its own templates
+        self.spin(0.2)
+        self.assertEqual(self.items(d.variant_box), ["Fetching…"])
+        self.spin(1.2)
+        self.assertEqual(self.fake.asked[-1], ("rnd", "306025_0410", "shot", "nuke", "comp", None, "step"))
         self.assertEqual(self.items(d.variant_box), ["aiReview  (F)", "Main  (P)"])
         self.assertEqual(d.variant_box.currentData(), "Main")
-        self.assertIn("comp.nuke.Main, on the project", self.said(d.var_help))
-        self.assertIn("Once the publish is done: Nuke · comp · Main (P)", self.said(d.said))
-        self.assertIn("A dry run for now", self.said(d.said))
+        # Where the template lives and what Tractor is asked: on hover. The dry run is the one line kept.
+        self.assertIn("comp.nuke.Main, on the project", d.variant_box.toolTip())
+        self.assertIn("Once the publish is done: Nuke · comp · Main (P)", d.tick.toolTip())
+        self.assertIn("Once the publish is done: Nuke · comp · Main (P)", d.job.title.toolTip())
+        self.assertTrue(self.said(d.said).startswith("A dry run for now"))
+        # Each chunk has the height its fields and lines need, as soon as they are drawn (the job's was a line
+        # short when its line came with the pipeline's answer, until the panel was resized).
+        for chunk in d.findChildren(self.panel_mod.Chunk):
+            self.assertGreaterEqual(chunk.height(), chunk.minimumSizeHint().height(), chunk.title.text())
+        # Its options came with the step's templates: nothing more is asked, and a Nuke template has none.
+        self.assertEqual(d.opts.title.text(), "Options of this template · none")
+        self.assertIn("a Nuke template keeps its exposed parameters in its script", d.opts.title.toolTip())
+        self.assertTrue(d.opts_why.isHidden())
+        asked = len(self.fake.asked)
+        self.pick(d.step_box, "ai")                                                # going back asks nothing
+        self.spin(0.2)
+        self.assertEqual((len(self.fake.asked), self.items(d.variant_box)), (asked, ["plate  S"]))
+        # The three chunks under the tick, each under its name.
+        self.assertEqual([c.title.text() for c in d.findChildren(self.panel_mod.Chunk)],
+                         ["Template", "Options of this template · none", "Tractor job"])
+        self.assertEqual(f.outs.chunk.title.text(), "Outputs")
+        self.assertIn("a publish of its own", f.outs.chunk.title.toolTip())
+        self.assertIn("published as their workfile", f.outs.ticks["frames"].toolTip())
         # a name of the artist's own, an output left out, the step
         f.step_box.setCurrentIndex(f.step_box.findText("comp"))
         self.assertEqual(f.outs.names["frames"].text(), "comp.main.da3cam.main")
+        f.outs.name_btns["frames"].click()
+        self.assertEqual(f.outs.name_btns["frames"].text(), "Close")
+        self.assertIn("render is named {step}.{variant}.{name}.{part}", f.outs.name_btns["frames"].toolTip())
         f.outs.edits["frames"]["name"].setText("mask")
         f.outs.edits["frames"]["name"].textEdited.emit("mask")
         self.assertEqual(f.outs.names["frames"].text(), "comp.main.mask.main")
         f.outs.ticks["mesh"].setChecked(False)
+        # The other graph keeps the step: Houdini has no template under ai, which the menu and a line say, and
+        # the form isn't sent.
+        self.fake.wait = 0.0
+        self.pick(d.graph_box, "Houdini")
+        self.spin(0.8)
+        self.assertEqual((self.items(d.variant_box), d.variant_box.isEnabled()), (["none published"], False))
+        self.assertIn("no Houdini template published for step ai that 306025_0410 can reach. It has some for cfx "
+                      "and lig.", self.said(d.note))
+        self.assertIn("no Houdini template published for step ai", f.values()["why"])
+        self.assertTrue(d.opts.isHidden())
         # a Houdini template with its own options, one changed; frames typed; behind More…
-        d.graph_box.setCurrentIndex(1)
-        d.graph_box.activated.emit(1)
-        self.spin(1.0)
+        self.pick(d.step_box, "lig")
+        self.spin(0.8)
         self.assertEqual((d.state.picked["step"], d.variant_box.currentData()), ("lig", "turntable"))
-        self.assertEqual(d.opt_head.text(), "Options of this template · 5, as published")
+        self.assertEqual(d.opts.title.text(), "Options of this template · 5, as published")
+        self.assertEqual(self.fake.asked[-1], ("rnd", "306025_0410", "shot", "houdini", "lig", None, "step"))
         d._option_set("wireframe", True)
-        self.assertEqual(d.opt_head.text(), "Options of this template · 5, 1 changed")
-        index = d.range_box.findData("numbers")
-        d.range_box.setCurrentIndex(index)
-        d.range_box.activated.emit(index)
+        self.assertEqual(d.opts.title.text(), "Options of this template · 5, 1 changed")
+        self.pick(d.range_box, data="numbers")
         d.numbers_edit.setText("1001-1010x3")
         d.numbers_edit.textEdited.emit("1001-1010x3")
+        self.assertFalse(d.node_edit.isVisible() or d.latest_check.isVisible())    # behind More…
         d.more_btn.click()
-        self.assertTrue(d.node_edit.isVisible())
-        self.assertFalse(d.chunk_edit.isVisible())                                 # the Nuke graph's, not Houdini's
+        self.assertEqual(d.more_btn.text(), "Less")
+        self.assertTrue(d.node_edit.isVisible() and d.latest_check.isVisible())
+        self.assertFalse(d.chunk_edit.isVisible() or d.daily_check.isVisible())    # the Nuke graph's, not Houdini's
         d.node_edit.setText("/out/mantra1")
         p._submit()
         self.spin(0.6)
@@ -812,6 +1033,22 @@ class TheFields(unittest.TestCase):
         self.assertEqual(self.panel_mod.DispatchFields.last(),
                          {"graph": "houdini", "houdini": {"step": "lig", "variant": "turntable"}})
 
+    def test_a_button_is_as_wide_as_its_word(self):
+        """Name… and More… keep their words whatever the host's UI scale: each is as wide as the widest word it
+        will say, in the font it has (Houdini at 150% cut a tool button's word down to its middle letters)."""
+        p = self.panel()
+        f, d = p.pub_fields, p.pub_fields.dispatch
+        for button, words in ((f.outs.name_btns["frames"], ("Name…", "Close")), (d.more_btn, ("More…", "Less"))):
+            self.assertIsInstance(button, self.panel_mod.WordButton)
+            self.assertFalse(button.autoDefault())                                 # Enter in a dialog isn't its own
+            for scale in (1.0, 1.5, 2.0):
+                font = button.font()
+                font.setPointSizeF(10 * scale)
+                button.setFont(font)
+                widest = max(button.fontMetrics().horizontalAdvance(w) for w in words)
+                self.assertGreater(button.sizeHint().width(), widest, (words, scale))
+                self.assertEqual(button.minimumSizeHint().width(), button.sizeHint().width())
+
     def test_a_raw_daily_where_the_farm_offers_one(self):
         self.fake.daily = True                                                     # publish.graph.daily.enabled
         p = self.panel()
@@ -821,7 +1058,8 @@ class TheFields(unittest.TestCase):
         tick = f.outs.daily_tick
         self.assertTrue(tick.isVisible() and tick.isEnabled())
         self.assertFalse(tick.isChecked())                                         # off until an artist sets it
-        self.assertIn("pipeline's create_daily", self.said(f.outs.daily_help))
+        self.assertIn("pipeline's create_daily", tick.toolTip())                   # what it is: on hover
+        self.assertTrue(f.outs.daily_help.isHidden())
         self.assertNotIn("daily", f.values())
         tick.setChecked(True)
         self.assertIs(f.values()["daily"], True)
@@ -882,8 +1120,12 @@ class TheFields(unittest.TestCase):
         d.tick.setChecked(True)
         self.spin(1.0)
         self.assertTrue(d.step_box.isEditable() and d.variant_box.isEditable())
+        self.assertEqual((self.items(d.step_box), d.step_box.currentText()), (STEPS, "ai"))   # still the farm's list
         self.assertIn("type the template's step and variant as Batchquiri lists them", self.said(d.note))
         self.assertFalse(d.reload_btn.isVisible())                                 # nothing to ask again
+        self.assertFalse(d.busy.isVisible())
+        self.assertEqual(f.values()["dispatch_template"], {"graph": "nuke", "step": "ai"})
+        d.step_box.setEditText("")
         self.assertIn("pick the step", f.values()["why"])
         d.step_box.setEditText("comp")
         d.variant_box.setEditText("aiReview")
@@ -897,10 +1139,14 @@ class TheFields(unittest.TestCase):
         p.pub_check.setChecked(True)
         self.spin(0.2)
         self.assertFalse(f.graph)
-        self.assertIn("bri3 isn't a show the farm's own publish graph publishes to (rnd)", self.said(f.road_note))
+        self.assertIn("bri3 isn't a show the farm's own publish graph publishes to (rnd)", f.show_box.toolTip())
+        self.assertTrue(f.road_note.isHidden())                                    # a line only where none can publish
         self.assertTrue(f.tpl_host.isVisible())
         self.assertFalse(f.outs.isVisible() or f.dispatch.isVisible())
-        self.assertEqual(self.said(f.dry_help), "Daiquiri checks it, nothing goes to Tractor.")
+        self.assertEqual(f.dry_check.toolTip(), "Daiquiri checks it, nothing goes to Tractor.")
+        self.assertTrue(f.dry_help.isHidden())                                     # a line only where it is forced
+        self.assertEqual(f.held, "Shot of bri3 (from the input path)")              # what Publish to holds: on hover
+        self.assertEqual((f.shot_box.toolTip(), f.kind_label.isHidden()), (f.held, True))
         values = f.values()
         self.assertEqual((values["template"], values.get("road"), values.get("dispatch_template")),
                          ("da3/main", None, None))
@@ -952,12 +1198,11 @@ class TheFields(unittest.TestCase):
         self.assertFalse(d.tick.isVisible())                                       # no tick: dispatched now
         self.assertIn("render ai.main.da3cam.main v3 (84 frames)",
                       " ".join(x.text() for x in dlg.findChildren(self.QtWidgets.QLabel)))
-        self.assertEqual(self.fake.asked[0], ("rnd", "306025_0410", "shot", None, None, None))   # the publish's own
+        # The publish's own shot, and the step of the template it dispatched before, asked for with that variant.
+        self.assertEqual(self.fake.asked[0], ("rnd", "306025_0410", "shot", "nuke", "comp", "aiReview", "step"))
         self.assertEqual(d.state.picked, {"graph": "nuke", "step": "comp", "variant": "aiReview"})   # as before
-        self.assertIn("Dispatched now: Nuke · comp · aiReview (F)", self.said(d.said))
-        index = d.variant_box.findData("Main")
-        d.variant_box.setCurrentIndex(index)
-        d.variant_box.activated.emit(index)
+        self.assertIn("Dispatched now: Nuke · comp · aiReview (F)", d.job.title.toolTip())
+        self.pick(d.variant_box, data="Main")
         go = next(b for b in dlg.findChildren(self.QtWidgets.QPushButton) if b.text() == "Dispatch")
         go.click()
         self.spin(0.6)
@@ -984,8 +1229,10 @@ class TheFields(unittest.TestCase):
                          {"frames": True, "camera": True, "mesh": False})          # as the node had them
         self.assertIn("comp.main.da3cam.main", table.names["frames"].text())        # the node's step
         self.assertTrue(d.tick.isChecked() and d.tick.isEnabled())
-        self.assertEqual(self.fake.asked[0], ("rnd", "306025_0410", "shot", None, None, None))
+        self.assertEqual(self.fake.asked[0], ("rnd", "306025_0410", "shot", "houdini", "lig", "turntable", "step"))
         self.assertEqual(d.state.picked, {"graph": "houdini", "step": "lig", "variant": "turntable"})
+        self.assertEqual(d.opts.title.text(), "Options of this template · 5, 1 changed")   # came with the step
+        self.assertEqual(len(self.fake.asked), 1)
         table.ticks["camera"].setChecked(False)
         self.assertTrue(table.daily_box.isHidden())                                # the farm offers no raw daily
         ok(dlg)
@@ -1039,6 +1286,23 @@ class TheFields(unittest.TestCase):
         self.assertIn("Needs Publish when done", self.said(d.tick_help))
         ok(dlg)
         self.assertEqual(got[-1], {"outputs": None, "dispatch_template": None, "daily": False, "dispatch_on": None})
+
+        # A node that names no shot or asset (Peter, 14 December: "I cant fill in the step and template"): nothing
+        # can be asked of the pipeline, the window says what to do on the node, and the step is still one of the
+        # farm's own, picked or typed over.
+        asked = len(self.fake.asked)
+        nowhere = "This node names no shot or asset to publish to: name one on the node."
+        dlg = m.publish_more_dialog(host, options, {"show": "rnd", "shot": "", "kind": None}, "comp", on=True,
+                                    done=got.append, nowhere=nowhere)
+        self.addCleanup(dlg.close)
+        self.spin(0.4)
+        d = dlg.findChild(m.DispatchFields)
+        self.assertEqual((len(self.fake.asked), self.said(d.note)), (asked, nowhere))
+        self.assertTrue(d.step_box.isEditable() and d.variant_box.isEditable())
+        self.assertEqual((self.items(d.step_box), d.step_box.currentText()), (STEPS, "comp"))   # the node's Step
+        d.variant_box.setEditText("aiReview")
+        ok(dlg)
+        self.assertEqual(got[-1]["dispatch_template"], {"graph": "nuke", "step": "comp", "variant": "aiReview"})
 
 
 if __name__ == "__main__":

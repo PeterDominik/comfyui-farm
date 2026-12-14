@@ -32,6 +32,7 @@ MARK = {"shot": "S", "sequence": "(SQ)", "asset": "(A)", "project": "(P)", "faci
 WHERE = {"shot": "the shot", "sequence": "its sequence", "asset": "the asset", "project": "the project",
          "facility": "the facility"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")              # a token of a publish's name; a step; a variant
+OPTIONS_NOTE = "The options of "         # how a note of the lookup's about one template's options starts
 NUMBERS = re.compile(r"^(\d{1,7})(?:-(\d{1,7})(?:x(\d{1,4}))?)?$")   # 1001, 1001-1010, 1001-1010x3
 NODE = re.compile(r"^/?[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$")        # a Houdini render node: its name or its path
 # What a publish is, in the line beside Publish when done: by the farm's own graph, or by a Nuke template.
@@ -269,6 +270,54 @@ def pick(templates: list[dict] | None, graphs: list[str] | None, want: dict | No
 
 
 # ------------------------------------------------------------------------------------------------ a template's options
+def start(steps: list[str] | None, graphs: list[str] | None, want: dict | None = None, last: dict | None = None,
+          own: str = "") -> dict:
+    """The graph and the step a form starts on before the pipeline is asked anything (decision 0333): what was asked
+    (a job's earlier dispatch), else what this artist dispatched last, else the step the form publishes under when
+    it is one of the farm's, else the first. `steps`: the farm's own (publish.steps); `own`: the form's Step."""
+    want, last, offered, its = want or {}, last or {}, list(graphs or []), list(steps or [])
+    graph = next((g for g in (want.get("graph"), last.get("graph")) if g and g in offered), None) \
+        or (offered[0] if offered else "")
+    mine = last.get(graph) or {}
+    step = (want.get("step") if want.get("graph") == graph else "") or mine.get("step") \
+        or (own if own in its else "") or (its[0] if its else "")
+    return {"graph": graph, "step": step}
+
+
+def step_list(steps: list[str] | None, *also) -> list[str]:
+    """The Step menu, there before the pipeline has said anything: the farm's steps, and in front of them a step
+    that was asked, dispatched before, or found by the pipeline, when it isn't one of them."""
+    its = [str(s) for s in steps or []]
+    more = [s for s in (str("" if a is None else a).strip() for a in also) if s and s not in its]
+    out: list[str] = []
+    for s in more + its:
+        if s not in out:
+            out.append(s)
+    return out
+
+
+def wanted(graph: str, step: str, want: dict | None = None, last: dict | None = None) -> str:
+    """The variant a form has in mind for a step, if any: the one asked, else the one dispatched last from that
+    step. The lookup of the step's templates is told, and reads that template's options with them."""
+    want, last = want or {}, last or {}
+    mine = last.get(graph) or {}
+    return (want.get("variant") if want.get("graph") == graph and want.get("step") == step else "") \
+        or (mine.get("variant") if mine.get("step") == step else "") or ""
+
+
+def no_template(graph: str, step: str, shot: str, steps: list[str] | None = None) -> str:
+    """What a form says of a step the pipeline has no template for. `steps`: the steps of that graph that do have
+    one, which the lookup lists when it has read every template; None when it hasn't said."""
+    app, have = APPS.get(graph) or graph, [s for s in steps or [] if s != step]
+    if steps is not None and not have:
+        return (f"The pipeline has no {app} template published that {shot} can reach. Publish one from {app}, as "
+                "for Batchquiri.")
+    some = (f"{', '.join(have[:12])} and {len(have) - 12} more" if len(have) > 12
+            else f"{', '.join(have[:-1])} and {have[-1]}" if len(have) > 1 else have[0] if have else "")
+    return (f"The pipeline has no {app} template published for step {step} that {shot} can reach. "
+            + (f"It has some for {some}." if have else "Pick another step."))
+
+
 def ticked(value) -> bool:
     """A tick's published value: the pipeline's options files hold 1.0 and 0.0."""
     if isinstance(value, str):
@@ -480,7 +529,13 @@ class Dispatch:
 
     `options`: the workflow's publish options. `want`: a dispatch asked before (a job's earlier request), which
     the block starts on. `last`: what this artist dispatched last, as remember() keeps it. `only`: the block
-    alone, for a publish that is published already (no tick, dispatched now). `on`: the tick set from the start."""
+    alone, for a publish that is published already (no tick, dispatched now). `on`: the tick set from the start.
+
+    The Step menu is the farm's own list (the options' `steps`), there before anything is asked; the pipeline is
+    asked for the picked step's templates alone, and what a step answered is kept while the form is open
+    (decision 0333)."""
+
+    NOWHERE = "Fill in Show and Publish to: the templates offered are the ones that shot or asset can reach."
 
     PRESETS = ("none", "full", "fml", "start") + tuple(f"step-{n}" for n in RANGE_STEPS)
     FIELDS = ("description", "latest_workfile", "disable_daily", "chunk_size", "render_node")
@@ -489,10 +544,13 @@ class Dispatch:
                  on: bool = False):
         self.o, self.want, self.last = options or {}, dict(want or {}), dict(last or {})
         self.only, self.on = bool(only), bool(only or on)
-        self.found: dict | None = None          # the lookup's answer for the entity; None while it is asked
-        self.found_for: tuple | None = None     # the entity it answered for
+        self.found: dict | None = None          # the lookup's answer for the picked step; None while it is asked
+        self.found_for: tuple | None = None     # the entity the answers are about
+        self.by_step: dict = {}                 # what the pipeline said of a step, by (graph, step)
+        self.known: dict | None = None          # of the entity, from any answer: {range, steps: {graph: [step]}}
         self.picked: dict | None = None         # {graph, step, variant}
         self.typed = False                      # no menu to pick from: the step and variant are typed
+        self.nowhere = self.NOWHERE             # said where there is no shot or asset to ask about
         self.options: dict = {}                 # a template's own options, by key(): {rows, listed, why}
         self.values: dict = {}                  # what the artist set of them, by key(): {name: value}
         self.key: tuple | None = None
@@ -515,30 +573,69 @@ class Dispatch:
         return self.only or bool(graph and g.get("dispatch_template"))
 
     def templates(self) -> list[dict]:
+        """The picked step's templates, as the pipeline listed them."""
         found = self.found or {}
         return list(found.get("templates") or []) if found.get("ok") else []
 
-    # ---- the lookup
-    def to_ask(self, entity: dict, refresh: bool = False) -> bool:
-        """Whether the pipeline is to be asked for the entity's templates now. Without a show and a name there
-        is nothing to ask about, and what it said of this entity before is kept until ↻."""
-        if not entity.get("show") or not entity.get("shot"):
-            self.found = {"ok": False, "find": True, "typed": True,
-                          "why": "Fill in Show and Publish to: the templates offered are the ones that shot or asset "
-                                 "can reach."}
-            self.found_for = None
-            self.settle()
-            return False
-        if self.found and not refresh and self.found_for == self._entity(entity):
-            self.settle()
-            return False
-        return True
+    def steps(self) -> list[str]:
+        """The Step menu: the farm's steps, and a step asked, dispatched before or found by the pipeline."""
+        p = self.picked or {}
+        found = ((self.known or {}).get("steps") or {}).get(p.get("graph")) or []
+        return step_list(self.o.get("steps"), p.get("step"), *found)
 
-    def answer(self, entity: dict, found: dict | None):
-        """What the pipeline said of the entity's templates."""
-        self.found = found or {"ok": False, "find": True, "why": ""}
-        self.found_for, self.picked = self._entity(entity), None
+    # ---- the lookup
+    def to_ask(self, entity: dict, refresh: bool = False, own: str = "") -> bool:
+        """Whether the pipeline is to be asked for the picked step's templates now. The graph and the step are
+        picked first, before anything is asked (`own`: the step the form publishes under). Without a show and a
+        name there is nothing to ask about, and what a step answered for this entity is kept until ↻."""
+        if not self.picked:
+            self.picked = {**start(self.o.get("steps"), self.graphs(), self.want, self.last, own), "variant": ""}
+        whose, p = self._entity(entity), self.picked
+        if whose != self.found_for:
+            self.found_for, self.by_step, self.known = whose, {}, None
+        if not entity.get("show") or not entity.get("shot") or not p.get("step"):
+            self.found = {"ok": False, "find": True, "typed": True,
+                          "why": self.nowhere if not (entity.get("show") and entity.get("shot"))
+                          else "Type the template's step and variant as Batchquiri lists them."}
+            self.settle()
+            return False
+        key = (p.get("graph"), p.get("step"))
+        if refresh:
+            self.by_step.pop(key, None)
+            for k in [k for k in self.options if k[:3] == (whose, *key)]:
+                del self.options[k]
+        self.found = self.by_step.get(key)
         self.settle()
+        return self.found is None
+
+    def asking(self) -> dict:
+        """What the pipeline is asked now: the picked graph and step, and the variant the form has in mind for it,
+        whose options then come with the step's templates."""
+        p = self.picked or {}
+        variant = wanted(p.get("graph"), p.get("step"), self.want, self.last)
+        return {"graph": p.get("graph"), "step": p.get("step"),
+                **({"variant": variant} if variant and NAME.match(variant) else {})}
+
+    def answer(self, entity: dict, found: dict | None, asked: dict | None = None) -> bool:
+        """What the pipeline said of a step's templates (`asked`: asking() as it was then; the picked one when
+        left out). It is kept for its step; True when it is the picked step's, and so the form's to show."""
+        found = found or {"ok": False, "find": True, "why": ""}
+        p = self.picked or {}
+        asked = asked or p
+        key = (asked.get("graph"), asked.get("step"))
+        if self._entity(entity) != self.found_for:
+            return False                        # another entity was named meanwhile
+        if found.get("ok"):
+            self.by_step[key] = found
+            steps = dict((self.known or {}).get("steps") or {})
+            if isinstance(found.get("steps"), list):
+                steps[key[0]] = found["steps"]
+            self.known = {"range": found.get("range"), "steps": steps}
+        if key != (p.get("graph"), p.get("step")):
+            return False                        # another step was picked meanwhile
+        self.found = found
+        self.settle()
+        return True
 
     def moved(self):
         """Another show or entity: its own templates, once they are asked."""
@@ -549,27 +646,37 @@ class Dispatch:
         return (entity.get("show") or "", entity.get("shot") or "", entity.get("kind") or "")
 
     def settle(self):
-        """The pick as the lookup's answer leaves it: from the menus, or typed where there is none."""
-        found, offered, templates = self.found or {}, self.graphs(), self.templates()
-        self.typed = not found.get("ok") or not any(t.get("graph") in offered for t in templates)
-        if not self.picked:
-            self.picked = pick(templates, offered, self.want, self.last)
-        if self.typed and not self.picked.get("step"):
-            last = self.last.get(self.picked.get("graph")) or {}
-            self.picked = {**self.picked, "step": self.want.get("step") or last.get("step") or "",
-                           "variant": self.want.get("variant") or last.get("variant") or ""}
+        """The pick as the lookup stands: waiting for it, one of the step's variants, or typed where it gave
+        nothing to pick from."""
+        found, p = self.found, self.picked or {}
+        if found is None:
+            self.typed = False                  # asked, not answered yet: the Step menu is there already
+            return
+        templates = self.templates()
+        variant = p.get("variant") or wanted(p.get("graph"), p.get("step"), self.want, self.last)
+        self.typed = not found.get("ok")
+        if templates:
+            variant = pick(templates, [p.get("graph")], {**p, "variant": variant}, self.last)["variant"]
+        elif not self.typed:
+            variant = ""
+        self.picked = {"graph": p.get("graph"), "step": p.get("step"), "variant": variant}
+
+    def waiting(self) -> bool:
+        """Whether the pipeline is being asked for the picked step's templates."""
+        return self.found is None
 
     def note(self, entity: dict) -> tuple[str, bool]:
         """(the line under the menus, whether it is a warning). A lookup that failed is a warning; one switched
         off, or with no entity to ask about yet, is how things are."""
-        found = self.found
+        found, p = self.found, self.picked or {}
         if found is None:
-            return f"Asking the pipeline for the templates of {entity.get('shot') or 'the entity'}…", False
+            where = f" that {entity.get('shot')} can reach" if entity.get("shot") else ""
+            return (f"Asking the pipeline for the {APPS.get(p.get('graph')) or p.get('graph') or ''} templates of "
+                    f"step {p.get('step') or ''}{where}. This takes a few seconds."), False
         if found.get("ok"):
             if self.templates():
-                return " ".join(found.get("notes") or []), False
-            return (f"The pipeline has no template published that {entity.get('shot')} can reach. Publish one from "
-                    f"Nuke or Houdini, as for Batchquiri."), False
+                return " ".join(n for n in found.get("notes") or [] if not n.startswith(OPTIONS_NOTE)), False
+            return no_template(p.get("graph"), p.get("step"), entity.get("shot"), found.get("steps")), False
         if found.get("find") is False:
             return ("The farm isn't asking the pipeline which templates are published "
                     "(publish.graph.dispatch_template.find): type the template's step and variant as Batchquiri "
@@ -586,19 +693,24 @@ class Dispatch:
 
     # ---- the pick
     def fields_typed(self) -> bool:
-        """Whether the step and the variant are typed: no menus at all, or none for the picked graph."""
-        return self.typed or not steps(self.templates(), (self.picked or {}).get("graph"))
+        """Whether the step and the variant are typed: the pipeline gave nothing to pick from."""
+        return self.typed
 
-    def pick(self, **change):
-        """A graph, a step or a variant was picked: what hangs under it follows."""
-        templates, want = self.templates(), {**(self.picked or {}), **change}
-        if self.typed or not steps(templates, want.get("graph")):
-            last = self.last.get(want.get("graph")) or {}
-            self.picked = {"graph": want.get("graph"), "step": last.get("step") or "",
-                           "variant": last.get("variant") or ""} if "graph" in change else want
-        else:
-            self.picked = pick([t for t in templates if t.get("graph") == want.get("graph")], self.graphs(), want,
-                               self.last)
+    def pick(self, **change) -> bool:
+        """A graph, a step or a variant was picked: what hangs under it follows. True when another graph or step
+        was, whose own templates are then to be asked for (to_ask)."""
+        p = self.picked or {}
+        if "variant" in change:
+            self.picked = {**p, "variant": change["variant"]}
+            return False
+        if self.typed:
+            last = self.last.get(change.get("graph")) or {}
+            self.picked = {"graph": change["graph"], "step": last.get("step") or p.get("step") or "",
+                           "variant": last.get("variant") or ""} if "graph" in change else {**p, **change}
+            return False
+        self.picked = {"graph": change.get("graph") or p.get("graph"), "step": change.get("step") or p.get("step"),
+                       "variant": ""}
+        return True
 
     def type(self, **change):
         """A step or a variant was typed."""
@@ -611,45 +723,61 @@ class Dispatch:
                      if v["variant"] == p.get("variant")), "")
 
     # ---- the frame range
+    def _ranged(self) -> dict | None:
+        """The answer that holds the entity's own range: the picked step's, or while that is awaited any other's
+        about the entity, whose range it is whichever step was asked."""
+        found = self.found
+        return found if (found or {}).get("ok") else None if found else self.known
+
     def without(self) -> str:
         """Why the lookup gave no range of the entity's own, "" when it did."""
         found = self.found or {}
-        if found.get("ok"):
+        if self._ranged():
             return ""
+        if self.found is None:
+            return "which is still being asked"
         return "which is switched off" if found.get("find") is False \
             else "which has no shot or asset to ask about yet" if found.get("typed") else "which gave no answer"
 
     def ranges(self, frames: str = "") -> list[dict]:
-        """The Frame range menu now; a pick that can no longer be made goes back to the job's frames."""
-        rows = ranges(frames, self.without(), (self.found or {}).get("range"))
-        if next((r for r in rows if r["value"] == self.range), {}).get("off"):
+        """The Frame range menu now; once an answer is in, a pick that can't be made goes back to the job's
+        frames."""
+        rows = ranges(frames, self.without(), (self._ranged() or {}).get("range"))
+        if self.found is not None and next((r for r in rows if r["value"] == self.range), {}).get("off"):
             self.range = ""
         return rows
 
     # ---- the picked template's own options
     def options_state(self) -> str:
-        """What the options' place shows for the pick: "none" (typed: nothing is known of the template), "later"
-        (once the pipeline says which templates are published), "ask" (this template's are to be asked for) or
-        "have"."""
-        p = self.picked or {}
+        """What the options' place shows for the pick: "none" (typed, or no template: nothing is known of one),
+        "later" (they come with the step's templates, which are being asked for), "ask" (this template's are to be
+        asked for) or "have". Those of the template a form starts on came with the step's templates."""
+        p, found = self.picked or {}, self.found
         self.key = (self.found_for, p.get("graph"), p.get("step"), p.get("variant"))
-        if self.typed:
-            return "none"
-        if not p.get("step") or not (self.found or {}).get("ok"):
+        if found is None:
             return "later"
+        if self.typed or not found.get("ok") or not p.get("step") or not p.get("variant"):
+            return "none"
+        of = found.get("options_of") or {}
+        if self.key not in self.options and tuple(of.get(k) for k in ("graph", "step", "variant")) == self.key[1:]:
+            self._options(self.key, found, " ".join(n for n in found.get("notes") or []
+                                                    if n.startswith(OPTIONS_NOTE)))
         return "have" if self.key in self.options else "ask"
 
     def options_answer(self, key: tuple, found: dict | None):
-        """What the pipeline said of one template's options. A job's earlier dispatch gives its changed options
-        to that template, once."""
+        """What the pipeline said of one template's options, asked for on their own."""
         found = found or {}
-        ok = bool(found.get("ok"))
         # What this answer says that the templates' own didn't: why a template's options couldn't be read.
         said = " ".join(n for n in found.get("notes") or [] if n not in ((self.found or {}).get("notes") or []))
+        self._options(key, found, said if found.get("ok") else found.get("why")
+                      or "The pipeline couldn't be asked for this template's options.")
+
+    def _options(self, key: tuple, found: dict, why: str):
+        """A template's options as an answer holds them. A job's earlier dispatch gives its changed options to
+        that template, once."""
+        ok = bool(found.get("ok"))
         self.options[key] = {"rows": options(found.get("options")) if ok else [],
-                             "listed": bool(ok and found.get("options")),
-                             "why": said if ok else found.get("why")
-                             or "The pipeline couldn't be asked for this template's options."}
+                             "listed": bool(ok and found.get("options")), "why": why}
         w = self.want
         if not self._used and w.get("options") and (w.get("graph"), w.get("step"), w.get("variant")) == key[1:]:
             self.values[key] = dict(w["options"])
@@ -671,7 +799,8 @@ class Dispatch:
                 "This template was published without options: a Nuke template keeps its exposed parameters in its "
                 "script." if (self.picked or {}).get("graph") == "nuke" and not got["listed"]
                 else "This template was published without options.")
-        return {"rows": got["rows"], "values": values, "head": head, "help": help_}
+        # `help`: what the options are, for whoever asks. `why`: that they couldn't be read, which is said.
+        return {"rows": got["rows"], "values": values, "head": head, "help": help_, "why": got["why"]}
 
     def set_option(self, name: str, value):
         self.values.setdefault(self.key, {})[name] = value
@@ -687,24 +816,30 @@ class Dispatch:
         if not self.found:
             return {"why": "Dispatch template: the pipeline is still being asked for the templates. Try again in a "
                            "moment."}
-        if self.found.get("ok") and not self.typed and not p.get("step"):
-            return {"why": f"Dispatch template: the pipeline has no {APPS.get(p.get('graph'), '')} template published "
-                           f"that {entity.get('shot')} can reach."}
+        if self.found.get("ok") and not p.get("variant"):
+            return {"why": "Dispatch template: " + no_template(p.get("graph"), p.get("step"), entity.get("shot"),
+                                                               self.found.get("steps"))}
         got = self.options.get(self.key)
         return dispatch_ask({"graph": p.get("graph"), "step": p.get("step"), "variant": p.get("variant"),
                              "options": options_ask(got["rows"], self.values.get(self.key)) if got else {},
                              "range": self.range, "numbers": self.numbers,
                              **{k: (fields or {}).get(k) for k in self.FIELDS}})
 
+    DRY = ("A dry run for now: dispatchGraph reads the command and nothing reaches Tractor "
+           "(publish.graph.dispatch_template.dry_run).")
+
     def said(self, got: dict | None) -> str:
-        """One line under the block: what Tractor is asked once the publish is done."""
+        """One line of the block: what Tractor is asked once the publish is done."""
         if not got or not got.get("ask"):
             return ""
         ask = got["ask"]
         return ("Dispatched now" if self.only else "Once the publish is done") + ": " \
             + dispatch_said(ask, self.mark(), len(ask.get("options") or {})) \
-            + (". A dry run for now: dispatchGraph reads the command and nothing reaches Tractor "
-               "(publish.graph.dispatch_template.dry_run)." if (self.found or {}).get("dry_run") else ", on Tractor.")
+            + (". " + self.DRY if self.dry_said() else ", on Tractor.")
+
+    def dry_said(self) -> str:
+        """That the farm only tries a dispatch for now, which a form says whatever else it leaves to a tooltip."""
+        return self.DRY if (self.found or {}).get("dry_run") else ""
 
 
 def form_ask(rows: list[dict], dispatch: dict | None, daily: bool = False) -> dict:

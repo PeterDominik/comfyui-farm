@@ -47,6 +47,8 @@ TEMPLATES = [
     {"graph": "houdini", "step": "lig", "variant": "turntable", "level": "sequence", "name": "lig.houdini.turntable"},
     {"graph": "houdini", "step": "cfx", "variant": "clothReview", "level": "asset", "name": "cfx.houdini.clothReview"}]
 
+STEPS = ["ai", "ani", "cfx", "comp", "lig"]      # the farm's steps, as a form's options hold them (publish.steps)
+
 # A Houdini template's options file, as the pipeline publishes one: a list, ticks as 1.0 and 0.0.
 PUBLISHED = [
     {"name": "render", "label": "Render", "type": "heading", "value": None, "hidden": False, "menu_items": []},
@@ -250,6 +252,66 @@ class Fields(unittest.TestCase):
              {"graph": "nuke", "step": "comp", "variant": "Main"},
              {"graph": "", "step": "", "variant": ""}])
 
+    # ---- the Step menu, before the pipeline is asked (decision 0333)
+    def test_a_form_starts_on_a_graph_and_a_step_before_anything_is_asked(self):
+        both = ["nuke", "houdini"]
+        last = {"graph": "houdini", "houdini": {"step": "cfx", "variant": "clothReview"},
+                "nuke": {"step": "ai", "variant": "plate"}}
+        self.assertEqual(self.run_js(
+            ["pgStart", [STEPS, both]],                                            # the first graph, the first step
+            ["pgStart", [STEPS, both, {}, {}, "comp"]],                            # the step the form publishes under
+            ["pgStart", [STEPS, both, {}, {}, "previs"]],                          # which isn't one of the farm's
+            ["pgStart", [STEPS, both, {}, last, "comp"]],                          # the graph and step dispatched last
+            ["pgStart", [STEPS, both, {"graph": "nuke"}, last, "comp"]],           # the graph asked, its own last step
+            ["pgStart", [STEPS, both, {"graph": "nuke", "step": "previs"}, last]],  # a job's dispatch, as it was
+            ["pgStart", [STEPS, ["houdini"], {"graph": "nuke", "step": "comp"}]],   # a graph the farm doesn't offer
+            ["pgStart", [[], both, {}, {}, "comp"]], ["pgStart", [None, None]]),
+            [{"graph": "nuke", "step": "ai"}, {"graph": "nuke", "step": "comp"}, {"graph": "nuke", "step": "ai"},
+             {"graph": "houdini", "step": "cfx"}, {"graph": "nuke", "step": "ai"}, {"graph": "nuke", "step": "previs"},
+             {"graph": "houdini", "step": "ai"}, {"graph": "nuke", "step": ""}, {"graph": "", "step": ""}])
+
+    def test_the_step_menu_is_the_farms_own_list_with_a_step_from_elsewhere_in_front(self):
+        self.assertEqual(self.run_js(
+            ["pgStepList", [STEPS]], ["pgStepList", [STEPS, "comp"]],
+            ["pgStepList", [STEPS, "previs", None, "", " techvis ", "previs", "ai"]],
+            ["pgStepList", [None, "comp"]], ["pgStepList", [None]]),
+            [STEPS, STEPS, ["previs", "techvis"] + STEPS, ["comp"], []])
+
+    def test_the_variant_a_form_has_in_mind_for_a_step(self):
+        last = {"graph": "nuke", "nuke": {"step": "comp", "variant": "Main"}, "houdini": {"step": "cfx"}}
+        self.assertEqual(self.run_js(
+            ["pgWanted", ["nuke", "comp", {"graph": "nuke", "step": "comp", "variant": "aiReview"}, last]],
+            ["pgWanted", ["nuke", "comp", {"graph": "nuke", "step": "ai", "variant": "plate"}, last]],
+            ["pgWanted", ["nuke", "ai", {}, last]], ["pgWanted", ["houdini", "cfx", {}, last]],
+            ["pgWanted", ["nuke", "comp"]]),
+            ["aiReview", "Main", "", "", ""])
+        # with it, the template the form picks among the step's is the one the lookup read the options of
+        step = [t for t in TEMPLATES if t["graph"] == "nuke" and t["step"] == "comp"]
+        self.assertEqual(self.run_js(
+            ["pgPick", [step, ["nuke"], {"graph": "nuke", "step": "comp", "variant": "aiReview"}]],
+            ["pgPick", [step, ["nuke"], {"graph": "nuke", "step": "comp", "variant": "gone"}]],
+            ["pgPick", [step[:1], ["nuke"], {"graph": "nuke", "step": "comp", "variant": ""}]]),
+            [{"graph": "nuke", "step": "comp", "variant": "aiReview"},
+             {"graph": "nuke", "step": "comp", "variant": "Main"},
+             {"graph": "nuke", "step": "comp", "variant": "aiReview"}])
+
+    def test_a_step_with_no_template_says_so_and_where_the_graph_has_some(self):
+        self.assertEqual(self.run_js(
+            ["pgNoTemplate", ["nuke", "ani", "305046_0010"]],
+            ["pgNoTemplate", ["nuke", "ani", "305046_0010", ["comp"]]],
+            ["pgNoTemplate", ["houdini", "ani", "prpCoat", ["cfx", "lig", "mod"]]],
+            ["pgNoTemplate", ["houdini", "ani", "prpCoat", []]],
+            ["pgNoTemplate", ["nuke", "ani", "prpCoat", ["s%d" % n for n in range(14)]]]),
+            ["The pipeline has no Nuke template published for step ani that 305046_0010 can reach. Pick another step.",
+             "The pipeline has no Nuke template published for step ani that 305046_0010 can reach. It has some for "
+             "comp.",
+             "The pipeline has no Houdini template published for step ani that prpCoat can reach. It has some for "
+             "cfx, lig and mod.",
+             "The pipeline has no Houdini template published that prpCoat can reach. Publish one from Houdini, as "
+             "for Batchquiri.",
+             "The pipeline has no Nuke template published for step ani that prpCoat can reach. It has some for "
+             "s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11 and 2 more."])
+
     def test_what_is_kept_of_a_dispatch_for_the_next_form(self):
         last = self.one("pgRemember", {"graph": "nuke", "nuke": {"step": "comp", "variant": "Main"}},
                         {"graph": "houdini", "step": "lig"})
@@ -425,6 +487,31 @@ class Page(unittest.TestCase):
         self.assertIn("/api/v1/publish/dispatch-templates?", self.js)          # the menus: the lookup (0318)
         self.assertIn("`/api/v1/publishes/${p.id}/dispatch-template`", self.html)
         self.assertIn("pgSent(body.publish?.dispatch_template)", self.html)    # the last one starts the next form
+
+    def test_the_step_menu_is_there_at_once_and_the_fields_say_they_wait(self):
+        """Peter, 14 December: the fields hung while the farm fetched the templates. The Step menu is the farm's own
+        list, the pipeline is asked for the picked step's templates alone, and a ring turns while it is."""
+        load = self.js[self.js.index("async function pgLoadTemplates("):self.js.index("function pgDrawTemplates(")]
+        self.assertIn("pgStart(f.o.steps, offered, f.want, pgLast()", load)       # picked before anything is asked
+        self.assertIn('of_step: "true"', load)                                    # one step's templates
+        self.assertLess(load.index("pgDrawTemplates(px);                  // the menus as they stand"),
+                        load.index("await api("))                                 # drawn, then asked
+        self.assertIn("if (d.byStep[key] && !refresh)", load)                     # a step asked before isn't again
+        pick = self.js[self.js.index("function pgDrawPick("):self.js.index("function pgPicked(")]
+        self.assertIn("pgStepList(f.o.steps, p.step", pick)
+        self.assertIn('disabled aria-busy="true"><option>Fetching…</option>', pick)
+        self.assertIn("help.innerHTML = `${PG_SPIN}Asking the pipeline for the ", pick)
+        self.assertIn('<span class="spin" aria-hidden="true"></span>', self.js)
+        self.assertIn('id="${px}dVarHelp" role="status"', self.js)                # said to a screen reader too
+        self.assertIn("@keyframes spin { to { transform: rotate(360deg); } }", self.html)
+        self.assertIn("@media (prefers-reduced-motion: reduce) { .spin {", self.html)
+        # a form can't be sent while it waits, and a step with no template says which steps have one
+        values = self.js[self.js.index("function pgDispatchValues("):self.js.index("function pgSaid(")]
+        self.assertIn("the pipeline is still being asked for the templates", values)
+        self.assertIn("pgNoTemplate(p.graph, p.step, where.shot, d.found.steps || null)", values)
+        # the options of the template a form starts on come with the step's templates: no second ask
+        options = self.js[self.js.index("async function pgLoadOptions("):self.js.index("function pgDrawOptions(")]
+        self.assertLess(options.index("of.variant === p.variant"), options.index("await api("))
 
     def test_no_presentation_is_offered(self):
         # Peter, 13 December: what follows a publish is called Dispatch template.

@@ -116,6 +116,15 @@ STAND_IN = {
 
         def find(context, flowName=None, publishType=None, mode=None, status=None, **tokens):
             kind, valid = publishType or flowName, status == "valid"
+            if os.environ.get("PIPELINE_ASKED"):        # each question it is asked, for a test to count
+                with open(os.environ["PIPELINE_ASKED"], "a") as handle:
+                    handle.write(json.dumps([context.key, kind, mode, tokens], sort_keys=True) + "\\n")
+            # A pipeline that doesn't narrow a publish type's list by a name's tokens, in the two ways it might not
+            odd = os.environ.get("PIPELINE_TOKENS") if tokens and flowName is None else None
+            if odd == "refuses":
+                raise TypeError("find() got an unexpected keyword argument '%s'" % sorted(tokens)[0])
+            if odd == "blind":
+                return []
             if mode != "cascaded":
                 return _at(context, kind, valid, tokens)
             while context is not None:          # the nearest context that has one, and no further
@@ -180,11 +189,20 @@ class Pipeline:
     def pipeline(self, tmp: Path):
         self.modules, self.data = write_pipeline(tmp)
         self.runs = []
+        self.asked_file = tmp / "asked.jsonl"
+        self.tokens = ""            # "refuses" or "blind": a pipeline that doesn't narrow templates by tokens
+
+    def asked(self, kind=TF.TEMPLATES):
+        """The questions the stand-in was asked about one publish type since the last call: [(context, tokens)]."""
+        lines = self.asked_file.read_text().splitlines() if self.asked_file.exists() else []
+        self.asked_file.write_text("")
+        return [(a[0], a[3]) for a in map(json.loads, lines) if a[1] == kind]
 
     def run_tool(self, argv, timeout):
         """What the pipeline shell would run: the command's words (quoted by the farm), the stand-in on the path."""
         self.runs.append(argv)
-        env = dict(os.environ, PYTHONPATH=str(self.modules), PIPELINE_DATA=str(self.data))
+        env = dict(os.environ, PYTHONPATH=str(self.modules), PIPELINE_DATA=str(self.data),
+                   PIPELINE_ASKED=str(self.asked_file), PIPELINE_TOKENS=self.tokens)
         r = subprocess.run([sys.executable] + shlex.split(argv[-1]), capture_output=True, text=True, timeout=timeout,
                            env=env)
         return r.returncode, r.stdout + r.stderr
@@ -263,10 +281,63 @@ class TheFindersCommand(Tmp):
         self.assertEqual([t["level"] for t in got["templates"] if t["variant"] == "aiReview"], ["project"])
         self.assertIn("couldn't say the entity's frame range (ValueError: no frame range", got["notes"][0])
 
+    def test_one_steps_templates_are_asked_by_its_tokens_with_the_options_of_the_one_a_form_starts_on(self):
+        """Decision 0333: a form's Step menu is filled before anything is asked, and the pipeline is asked for the
+        picked step's templates alone."""
+        code, got, output = self.tool(dict(SHOT, of={"graph": "nuke", "step": "comp"}))
+        self.assertEqual((code, got["ok"]), (0, True), output)
+        self.assertEqual([(t["graph"], t["step"], t["variant"], t["level"]) for t in got["templates"]],
+                         [("nuke", "comp", "aiReview", "shot"), ("nuke", "comp", "main", "project")])
+        self.assertEqual((got["narrow"], got.get("steps"), got["range"]),
+                         ("narrow", None, {"start": 1001, "end": 1040}))
+        # every level asked with the two tokens, and never for all of them
+        tokens = {"step": "comp", "applicationName": "nuke"}
+        self.assertEqual(self.asked(), [("shot/bri3/305046/305046_0010", tokens), ("sequence/bri3/305046", tokens),
+                                        ("project/bri3", tokens), ("facility", tokens)])
+        # a form starts on `main`, which has no options
+        self.assertEqual((got["options_of"], got["options"], got["unread"]),
+                         ({"graph": "nuke", "step": "comp", "variant": "main"}, None, False))
+        self.assertEqual(sorted(got["timings"]), ["load", "options", "range", "templates"])
+        self.assertTrue(all(isinstance(v, float) and v >= 0 for v in got["timings"].values()), got["timings"])
+        # the variant a form asks to start on, when it is published; one that isn't is `main` again
+        code, got, _ = self.tool(dict(SHOT, of={"graph": "nuke", "step": "comp", "variant": "aiReview"}))
+        self.assertEqual((got["options_of"]["variant"], len(got["options"]), len(got["templates"])), ("aiReview", 9, 2))
+        code, got, _ = self.tool(dict(SHOT, of={"graph": "nuke", "step": "comp", "variant": "nosuch"}))
+        self.assertEqual((got["options_of"]["variant"], got["options"]), ("main", None))
+        # with no `main`, the first; its options file that can't be read is said as it is for a named template
+        code, got, _ = self.tool(dict(SHOT, of={"graph": "houdini", "step": "cfx"}))
+        self.assertEqual(([t["variant"] for t in got["templates"]], got["options_of"], got["options"], got["unread"]),
+                         (["clothSim"], CFX, None, True))
+        self.assertIn("The options of cfx/clothSim couldn't be read", got["notes"][0])
+
+    def test_a_step_with_no_template_is_checked_against_every_template(self):
+        """Nothing found with the tokens isn't taken on trust: Batchquiri never asks that way."""
+        code, got, output = self.tool(dict(SHOT, of={"graph": "nuke", "step": "lig"}))
+        self.assertEqual((code, got["ok"]), (0, True), output)
+        self.assertEqual((got["templates"], got["narrow"], got["steps"], got["options_of"], got["options"]),
+                         ([], "checked", ["comp"], None, None))
+        asked = self.asked()
+        self.assertEqual([tokens for _, tokens in asked], [{"step": "lig", "applicationName": "nuke"}] * 4 + [{}] * 4)
+        self.assertNotIn("options", got["timings"])                 # no template, so none were read
+        code, got, _ = self.tool(dict(SHOT, of={"graph": "houdini", "step": "ani"}))
+        self.assertEqual((got["templates"], got["steps"]), ([], ["cfx", "lig", "mod"]))    # where the graph has some
+
+    def test_a_pipeline_that_doesnt_narrow_by_tokens_is_read_as_batchquiri_reads_it(self):
+        want = [("comp", "aiReview", "shot"), ("comp", "main", "project")]
+        for tokens, narrow in (("refuses", "refused: TypeError: find() got an unexpected keyword argument "
+                                           "'applicationName'"), ("blind", "missed")):
+            self.tokens = tokens
+            code, got, output = self.tool(dict(SHOT, of={"graph": "nuke", "step": "comp", "variant": "aiReview"}))
+            self.assertEqual((code, got["ok"]), (0, True), output)
+            self.assertEqual([(t["step"], t["variant"], t["level"]) for t in got["templates"]], want)
+            self.assertEqual((got["narrow"], got["steps"], len(got["options"])), (narrow, ["comp"], 9))
+
     def test_what_it_cant_read_is_said(self):
         for ask, why in (({"project": "bri3", "kind": "prop", "asset": "x"}, "knows a shot, an asset and a sequence"),
                          ({"project": "bri3", "kind": "shot", "shot": "305046_0010"}, "needs its sequence"),
                          (dict(SHOT, template={"graph": "nuke"}), "named by its graph, step and variant"),
+                         (dict(SHOT, of={"graph": "nuke"}), "asked by their graph and step"),
+                         (dict(SHOT, of={"graph": "nuke", "step": "comp"}, template=REVIEW), "not both"),
                          (["bri3"], "asked nothing it can read")):
             code, got, output = self.tool(ask)
             self.assertEqual((code, got["ok"]), (0, False), output)
@@ -363,7 +434,48 @@ class TheManagersLookup(Tmp):
             got = lookup.find(where, named)
             self.assertFalse(got["ok"])
             self.assertIn(says, got["why"])
+        for of, says in (({"graph": "nuke", "step": "$(id)"}, "isn't a step's name"),
+                         ({"graph": "nuke"}, "isn't a step's name"),
+                         ({"graph": "nuke", "step": "comp", "variant": "a b"}, "isn't a variant's name")):
+            got = lookup.find(SHOT, of=of)
+            self.assertFalse(got["ok"])
+            self.assertIn(says, got["why"])
         self.assertEqual(self.runs, [])
+
+    def test_one_steps_templates_are_an_ask_of_their_own(self):
+        lookup = self.lookup()
+        with self.assertLogs("comfyfarm.publish.template_lookup", "INFO") as logged:
+            got = lookup.find(SHOT, of={"graph": "nuke", "step": "comp"})
+        self.assertTrue(got["ok"], got)
+        self.assertEqual(([t["variant"] for t in got["templates"]], got["narrow"], got["options_of"], got["options"]),
+                         (["aiReview", "main"], "narrow", {"graph": "nuke", "step": "comp", "variant": "main"}, None))
+        self.assertEqual(json.loads(shlex.split(self.runs[0][-1])[2])["of"], {"graph": "nuke", "step": "comp"})
+        # what the wait was made of, for the farm's admins: the finder's own seconds beside the whole
+        self.assertEqual(sorted(got["timings"]), ["load", "options", "range", "templates"])
+        self.assertRegex(logged.output[0], r"Templates of bri3 305046 305046_0010, nuke comp: 2 in \d+\.\d s "
+                                           r"\(in the pipeline's Python \d+\.\d s: load \d+\.\d, templates \d+\.\d, "
+                                           r"range \d+\.\d, options \d+\.\d; asked narrow\)")
+        self.assertEqual(len(logged.output), 1)
+        self.assertTrue(lookup.find(SHOT, of={"graph": "nuke", "step": "comp"})["cached"])
+        # another step, and the variant a form starts on, are other asks; so is every template of the entity
+        with_options = lookup.find(SHOT, of={"graph": "nuke", "step": "comp", "variant": "aiReview"})
+        self.assertEqual((with_options["options_of"]["variant"], len(with_options["options"]), len(self.runs)),
+                         ("aiReview", 9, 2))
+        none = lookup.find(SHOT, of={"graph": "houdini", "step": "ani"})
+        self.assertEqual((none["templates"], none["narrow"], none["steps"], none["options_of"], len(self.runs)),
+                         ([], "checked", ["cfx", "lig", "mod"], None, 3))
+        self.assertEqual((len(lookup.find(SHOT)["templates"]), len(self.runs)), (5, 4))
+        self.assertNotIn("narrow", lookup.find(SHOT))
+
+    def test_a_pipeline_that_doesnt_narrow_is_a_warning_in_the_log_and_the_same_answer(self):
+        self.tokens = "blind"
+        with self.assertLogs("comfyfarm.publish.template_lookup", "INFO") as logged:
+            got = self.lookup().find(SHOT, of={"graph": "nuke", "step": "comp"})
+        self.assertEqual(([t["variant"] for t in got["templates"]], got["narrow"], got["steps"]),
+                         (["aiReview", "main"], "missed", ["comp"]))
+        self.assertEqual([r.levelname for r in logged.records], ["INFO", "WARNING"])
+        self.assertIn("didn't give bri3 305046 305046_0010, nuke comp's templates when asked by step and graph "
+                      "(missed): every template was read instead.", logged.output[1])
 
     def test_switched_off_it_asks_nothing(self):
         conf = Config.model_validate({"workers": []}).publish.graph.dispatch_template.find
@@ -585,6 +697,21 @@ class APublishThatAsksForATemplate(Pipeline, DispatchBase):
         asset = self.pub.dispatch_templates("bri3", "prpCoat", kind="asset")
         self.assertEqual((asset["entity"], len(asset["templates"])),
                          ({"project": "bri3", "kind": "asset", "asset": "prpCoat"}, 5))
+        # one step's (decision 0333): its templates alone, and the options of the one a form starts on
+        step = self.pub.dispatch_templates("bri3", "305046_0010", named={"graph": "Nuke", "step": "comp"},
+                                           of_step=True)
+        self.assertEqual(([t["variant"] for t in step["templates"]], step["narrow"], step["options_of"]["variant"],
+                          step["options"], step["graphs"], step["range"]),
+                         (["aiReview", "main"], "narrow", "main", None, ["nuke", "houdini"],
+                          {"start": 1001, "end": 1040}))
+        step = self.pub.dispatch_templates("bri3", "305046_0010", of_step=True,
+                                           named={"graph": "nuke", "step": "comp", "variant": "aiReview"})
+        self.assertEqual((step["options_of"]["variant"], len(step["options"])), ("aiReview", 9))
+        for named, why in ((None, "asked with the graph and the step"), ({"graph": "nuke"}, "pick the step"),
+                           ({"graph": "nuke", "step": "comp", "variant": "a b"}, "isn't a variant's name")):
+            with self.assertRaises(ParamError) as e:
+                self.pub.dispatch_templates("bri3", "305046_0010", named=named, of_step=True)
+            self.assertIn(why, str(e.exception))
         for args, why in ((("bri3", "305046_0010", "prop"), "isn't a shot, an asset or a sequence"),
                           (("bri3; ls", "305046_0010"), "isn't a show code"),
                           (("bri3", "$(id)"), "isn't the code of")):
@@ -630,6 +757,15 @@ class Endpoint(Pipeline, Base):
         named = client.get(path, params={"show": "bri3", "shot": "305046_0010", "graph": "nuke", "step": "comp",
                                          "variant": "aiReview"}).json()
         self.assertEqual(len(named["options"]), 9)
+        step = client.get(path, params={"show": "bri3", "shot": "305046_0010", "graph": "houdini", "step": "mod",
+                                        "of_step": "true"}).json()
+        self.assertEqual(([t["variant"] for t in step["templates"]], step["narrow"], step["options_of"]),
+                         (["turntable"], "narrow", {"graph": "houdini", "step": "mod", "variant": "turntable"}), step)
+        none = client.get(path, params={"show": "bri3", "shot": "305046_0010", "graph": "nuke", "step": "ani",
+                                        "of_step": "true"}).json()
+        self.assertEqual((none["ok"], none["templates"], none["steps"]), (True, [], ["comp"]), none)
+        self.assertEqual(client.get(path, params={"show": "bri3", "shot": "305046_0010",
+                                                  "of_step": "true"}).status_code, 400)           # no step
         self.assertEqual(client.get(path, params={"show": "bri3"}).status_code, 422)            # no entity
         refused = client.get(path, params={"show": "bri3", "shot": "305046_0010", "graph": "maya", "step": "x"})
         self.assertEqual(refused.status_code, 400, refused.text)

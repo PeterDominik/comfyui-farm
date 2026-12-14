@@ -965,12 +965,14 @@ class Publisher:
         return asked, notes
 
     def dispatch_templates(self, show: str, shot: str, kind: str | None = None, named: dict | None = None,
-                           refresh: bool = False) -> dict:
+                           refresh: bool = False, of_step: bool = False) -> dict:
         """What Dispatch template can offer for a shot, an asset or a sequence (GET
         /api/v1/publish/dispatch-templates, decision 0318): the templates the pipeline has published for it, each
         {graph, step, variant, level}, the entity's frame range, and with a template `named` ({graph, step,
-        variant}) that template's own options. {"ok": false, "why"} when it is switched off or the pipeline
-        can't be asked. ParamError for a name that isn't one."""
+        variant}) that template's own options. With `of_step`, `named` is a graph and a step (and the variant a
+        form would start on, if it has one): only that step's templates of that graph, a smaller question to the
+        pipeline, with the options of the one the form starts on (decision 0333). {"ok": false, "why"} when it is
+        switched off or the pipeline can't be asked. ParamError for a name that isn't one."""
         dc = self.cfg.graph.dispatch_template
         out = {"enabled": bool(dc.enabled), "find": bool(dc.enabled and dc.find.enabled), "dry_run": bool(dc.dry_run),
                "graphs": [g for g in DT.GRAPHS if dc.graphs.get(g)] if dc.enabled else []}
@@ -986,14 +988,20 @@ class Publisher:
             raise ParamError(f"Show {show!r:.80} isn't a show code.")
         if not _CODE.fullmatch(shot):
             raise ParamError(f"{shot!r:.80} isn't the code of a shot, an asset or a sequence.")
+        if of_step and named is None:
+            raise ParamError("A step's templates are asked with the graph and the step.")
+        of = None
         if named is not None:
             try:
                 picked = DT.ask(named)
             except ValueError as e:
                 raise ParamError(str(e)) from None
-            named = {k: picked[k] for k in ("graph", "step", "variant")}
+            if of_step:         # the variant is only where the form would start: none asked is none, not `main`
+                wanted = str(named.get("variant") or "").strip()
+                of = {"graph": picked["graph"], "step": picked["step"], **({"variant": wanted} if wanted else {})}
+            named = None if of_step else {k: picked[k] for k in ("graph", "step", "variant")}
         where, notes = WK.context({"show": show, "shot": shot, "kind": kind}, {}, self.farm.shotgrid)
-        found = self.farm.dispatch_templates.find(where, named, refresh=refresh)
+        found = self.farm.dispatch_templates.find(where, named, refresh=refresh, of=of)
         return {**out, **{k: v for k, v in found.items() if k != "output"}, "entity": where,
                 "notes": notes + list(found.get("notes") or [])}
 

@@ -67,6 +67,11 @@ PUB_KNOBS = ("cf_pub_show", "cf_pub_kind", "cf_pub_pick", "cf_pub_shot", "cf_pub
              "cf_pub_dry")
 # Said beside Dispatch template while it is ticked and no template is picked (decision 0327).
 NO_TEMPLATE = "pick one with Outputs and template…"
+# Said in Outputs and template… where the node names no shot or asset (decision 0333): Show and Publish to are the
+# node's own knobs, not that window's. {why}: what the input path, which Publish to is left to, gave.
+NOWHERE = ("This node names no shot or asset to publish to: its Publish to is the input path's, and {why}. Pick one "
+           "in the node's Publish to, or give the node its input, and open this window again: the templates "
+           "offered are the ones that shot or asset can reach.")
 # What a version's record keeps of its publish; the last five only of a publish by the graph.
 PUBLISH_KEPT = ("state", "show", "shot", "step", "tractor_id", "error", "id", "road", "kind", "frames")
 # Publish to's kinds, as the knob's menu has them (decision 0242): Rodeo's order.
@@ -1331,9 +1336,22 @@ def set_publish_more(node, outputs: dict | None, dispatch_on: bool | None, dispa
     pub_road(node)
 
 
+def _window(ui):
+    """The window a dialog of the node's opens over: Nuke's own, as Houdini's node opens its dialogs over
+    Houdini's. A dialog that belongs to no window is one the session can lose behind it."""
+    try:
+        return ui.QtWidgets.QApplication.activeWindow()
+    except Exception:  # noqa: BLE001  no application here: the dialog is a window of its own
+        return None
+
+
 def publish_more(node) -> None:
     """Outputs and template…: the panel's own fields for a publish by the farm's graph (decision 0326), for the
-    shot or asset the node publishes to; OK keeps what they ask on the node."""
+    shot or asset the node publishes to; OK keeps what they ask on the node.
+
+    Publish to left as the input path's names no one on the node: the farm is asked which shot or asset that
+    path names, as it reads it at submit (its plan of the job), so the templates offered are that one's
+    (decision 0333)."""
     ui = _ui()
     if ui is None:
         _note(node, "Outputs and template… needs Nuke's Qt, which this session doesn't have.", True)
@@ -1343,8 +1361,41 @@ def publish_more(node) -> None:
               "doesn't publish this workflow.", True)
         return
     full = node.fullName()
-    values = publish_values(node)
-    entity = CP.where(dict(values, show=pub_show(node)))
+    entity = CP.where(dict(publish_values(node), show=pub_show(node)))
+    if entity["shot"]:
+        _open_more(ui, node, entity)
+        return
+    wf = _wf_of(node)
+    inputs, _problems = resolve_inputs(node, wf)
+    if missing_inputs(wf, inputs):
+        _open_more(ui, node, entity, NOWHERE.format(why="the node has no input the farm can read yet"))
+        return
+    raw = raw_from_knobs(wf, knob_values(node, wf), inputs)
+    model = PanelModel(client=farm)
+    model.workflows = [wf]
+    _note(node, "Asking the farm which shot or asset the input path names…")
+
+    def planned(plan, error):
+        n = _by_name(full)
+        if n is None:
+            return
+        _note(n, "")
+        target = PanelModel.plan_target(plan) if plan else {}
+        name = target.get("shot") or target.get("asset") or ""
+        if not name:
+            why = f"the farm couldn't read one from it ({error})" if error else "that path names none"
+            _open_more(ui, n, CP.where({"show": pub_show(n)}), NOWHERE.format(why=why))
+            return
+        # The show as the farm fills it in at submit: the node's own, else the path's.
+        show = n["cf_pub_show"].value().strip() or target.get("show") or pub_show(n)
+        _open_more(ui, n, CP.where({"show": show, "shot": name, "kind": "shot" if target.get("shot") else "asset"}))
+    _in_background(lambda: model.plan(wf["name"], raw), planned)
+
+
+def _open_more(ui, node, entity: dict, nowhere: str = "") -> None:
+    """Outputs and template… as the node stands, for `entity`: {show, shot, kind}. `nowhere`: what its fields say
+    where that names no shot or asset."""
+    full = node.fullName()
 
     def done(got):
         n = _by_name(full)
@@ -1357,7 +1408,8 @@ def publish_more(node) -> None:
     ui.publish_more_dialog(_ui_host(ui), dict(graph_options(node), workflow=node["cf_name"].value()), entity,
                            node["cf_pub_step"].value(), asked=_json(node, "cf_pub_outs"),
                            want=_json(node, "cf_dsp_ask"), on=bool(node["cf_dsp"].value()),
-                           publishing=bool(node["cf_publish"].value()), done=done, daily=daily)
+                           publishing=bool(node["cf_publish"].value()), parent=_window(ui), done=done, daily=daily,
+                           nowhere=nowhere)
 
 
 def can_dispatch(node, rec: dict | None) -> bool:
@@ -1390,7 +1442,7 @@ def dispatch_version(node) -> None:
         track([rec["id"]])                # follow it to Tractor
 
     def opened(options, error):
-        ui.dispatch_dialog(_ui_host(ui), job, {"why": str(error)} if error else options, None, sent)
+        ui.dispatch_dialog(_ui_host(ui), job, {"why": str(error)} if error else options, _window(ui), sent)
     _in_background(lambda: _publish_options(name), opened)
 
 

@@ -1094,6 +1094,65 @@ class ByTheFarmsGraph(Base):
             self.m.publish_more(node)
         self.assertIn("needs Nuke's Qt", node["cf_note"].value())
 
+    def test_publish_to_left_to_the_input_path_opens_for_the_shot_the_path_names(self):
+        """Peter, 14 December: "the window pops out and I cant fill in the step and template". His node's Publish
+        to was the input path's, so the node named no shot and the pipeline was asked nothing. The farm is asked
+        which shot or asset that path names, as it reads it at submit, and the window opens for that one."""
+        opened = self.ui()
+        node = self.m.create_node(self.DA3, raw={"input": SEQ}, publish_on=True,
+                                  pub_values={"show": "rnd", "step": "ai"})
+        self.assertEqual(node["cf_pub_shot"].value(), "")              # Publish to: (the input path's)
+        plans, answer = [], [{"show": "rnd", "shot": "abc_0010", "frames": 10}]
+
+        def plan(workflow, params, **more):
+            plans.append((workflow, params))
+            if isinstance(answer[0], Exception):
+                raise answer[0]
+            return answer[0]
+        patch = mock.patch.object(farm, "plan", plan)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.m.publish_more(node)
+        self.assertEqual((plans[0][0], plans[0][1]["input"]), (self.DA3["name"], SEQ))    # the job's own params
+        _, (options, entity, step), given = opened[-1]
+        self.assertEqual((entity, given["nowhere"]), ({"show": "rnd", "shot": "abc_0010", "kind": "shot"}, ""))
+        self.assertEqual(node["cf_note"].value(), "")                  # "Asking the farm…" is gone once it answers
+        # A ShotGrid Version of an asset as the input: the asset is the one.
+        answer[0] = {"show": "rnd", "shot": None, "sources": {"input": {"asset": "prpLantern"}}}
+        self.m.publish_more(node)
+        self.assertEqual(opened[-1][1][1], {"show": "rnd", "shot": "prpLantern", "kind": "asset"})
+        # A path that names none, a farm that can't read it: the window says what to do on the node, where Show
+        # and Publish to are, and its step and variant are typed.
+        answer[0] = {"show": "rnd", "shot": None}
+        self.m.publish_more(node)
+        self.assertEqual(opened[-1][1][1], {"show": "rnd", "shot": "", "kind": None})
+        self.assertIn("its Publish to is the input path's, and that path names none. Pick one in the node's "
+                      "Publish to", opened[-1][2]["nowhere"])
+        answer[0] = farm.FarmError("No such file")
+        self.m.publish_more(node)
+        self.assertIn("the farm couldn't read one from it (No such file)", opened[-1][2]["nowhere"])
+        # A node without its input yet: nothing to ask the farm about.
+        asked = len(plans)
+        bare = self.m.create_node(self.DA3, raw={}, publish_on=True, pub_values={"show": "rnd", "step": "ai"})
+        self.m.publish_more(bare)
+        self.assertEqual(len(plans), asked)
+        self.assertIn("the node has no input the farm can read yet", opened[-1][2]["nowhere"])
+        # A name picked on the node is the one, and the farm isn't asked.
+        self.change(node, "cf_pub_shot", "abc_0020")
+        self.m.publish_more(node)
+        self.assertEqual((len(plans), opened[-1][1][1]["shot"], opened[-1][2]["nowhere"]), (asked, "abc_0020", ""))
+
+    def test_a_dialog_of_the_node_opens_over_nukes_window(self):
+        opened = self.ui()
+        node = self.node()
+        self.m._ui().QtWidgets = types.SimpleNamespace(
+            QApplication=types.SimpleNamespace(activeWindow=lambda: "nuke's window"))
+        self.m.publish_more(node)
+        self.assertEqual(opened[-1][2]["parent"], "nuke's window")
+        del self.m._ui().QtWidgets                                     # a session without one: a window of its own
+        self.m.publish_more(node)
+        self.assertIsNone(opened[-1][2]["parent"])
+
     def published(self, node, **more):
         """The node's first job, finished and published by the farm's graph, as the farm lists it."""
         job = self.farm.finish("job00001-xxxx", 1)
