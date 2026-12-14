@@ -347,6 +347,11 @@ def compare(spec: dict | None, state: dict, farm_paths: list[dict] | None = None
         if not same:
             diff("package", name, f"{name} {have_v}; the farm's is {want_v}" if have_v else
                  f"{name} isn't installed; the farm's is {want_v}")
+    for env, names in isolated_differ(spec, state).items():
+        for name, (have_v, want_v) in names.items():
+            diff("isolated_env", f"{env} {name}",
+                 f"comfy-env's environment {env} has {name} {have_v}; ComfyUI's is {want_v}" if have_v else
+                 f"comfy-env's environment {env} hasn't {name}; ComfyUI's is {want_v}")
     if spec.get("driver_min"):
         drv = state.get("driver")
         try:
@@ -402,6 +407,31 @@ def compare(spec: dict | None, state: dict, farm_paths: list[dict] | None = None
     if farm_paths:
         out += model_paths_differ(state.get("model_paths") or {}, farm_paths, libraries, os_name or M.OS)
     return {"differs": out, "notes": notes}
+
+
+def isolated_want(spec: dict | None, state: dict, name: str) -> str | None:
+    """The version of `name` a node pack's own Python should have: the environment file's pin,
+    else what ComfyUI's Python has (decision 0334)."""
+    want = ((spec or {}).get("packages") or {}).get(name)
+    if isinstance(want, dict):
+        want = want.get(state.get("os"))
+    return want or ((state.get("python") or {}).get("packages") or {}).get(name)
+
+
+def isolated_differ(spec: dict | None, state: dict) -> dict[str, dict[str, tuple[str | None, str]]]:
+    """{environment: {package: (its version or None, ComfyUI's)}} for comfy-env's environments
+    whose ComfyUI packages (machine.ISOLATED_PACKAGES) aren't ComfyUI's. One that couldn't be
+    read is left out (collect notes it)."""
+    out: dict = {}
+    for env, e in sorted((state.get("isolated_envs") or {}).items()):
+        if e.get("error"):
+            continue
+        have = e.get("packages") or {}
+        for name in M.ISOLATED_PACKAGES:
+            want_v = isolated_want(spec, state, name)
+            if want_v and _public(have.get(name)) != _public(want_v):
+                out.setdefault(env, {})[name] = (have.get(name), want_v)
+    return out
 
 
 def _library(path: str, libraries: list[dict]) -> str:

@@ -15,6 +15,8 @@ It fixes what `verify` lists that it can fix safely, and says how to fix the res
                held at the versions this machine has. The pins include what every farm pack's
                requirements.txt names, the shared packs' too: that's how their requirements
                reach a machine, since sync never touches a shared pack (decision 0075)
+  node packs' own Pythons  comfy-env's environments (SAM3's) get ComfyUI's comfy-aimdo and
+               comfy-kitchen, which ComfyUI's code imports in them (decision 0334)
   extra_model_paths.yaml  the farm's (deploy/comfyui/extra_model_paths.yaml), with the
                libraries as this OS sees them; the old one kept as
                extra_model_paths.yaml.<date>.bak
@@ -248,6 +250,24 @@ def pip_install(python: str, reqs: list[Path], pins: list[str], held: dict[str, 
     return done[-1] if done else "already as pinned"
 
 
+def isolated_install(env_python: str, names: list[str], spec_pins: dict[str, str], python: str,
+                     index_url: str | None) -> str:
+    """Put ComfyUI's version of `names` into a node pack's own Python (comfy-env's). Read when
+    the step runs, so a ComfyUI upgraded earlier in the same sync counts. --no-deps: the
+    environment's torch & co. stay as comfy-env built them."""
+    host = M.python_packages(python, names).get("packages") or {} if python else {}
+    pins = [f"{n}=={spec_pins.get(n) or host.get(n)}" for n in names if spec_pins.get(n) or host.get(n)]
+    if not pins:
+        raise SyncError(f"ComfyUI's Python has none of {', '.join(names)}, so there's no version to give "
+                        f"{env_python}: run the pip step first (ComfyUI's requirements.txt pins them)")
+    cmd = [env_python, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-deps"]
+    if index_url:
+        cmd += ["--index-url", index_url]
+    out = run(cmd + pins, env=clean_env(), timeout=1800)
+    done = [line for line in out.splitlines() if line.startswith("Successfully installed")]
+    return done[-1] if done else "already as pinned"
+
+
 def torch_command(python: str, packages: dict, os_name: str) -> str:
     """The pip command that puts the farm's torch, torchvision and torchaudio on a machine."""
     pins = []
@@ -400,6 +420,15 @@ def plan(spec: dict, state: dict, farm_paths: list[dict], skip=(), *, comfyui_di
         steps.append(Step(f"pip install{' ' + ' '.join(pins) if pins else ''}"
                           f"{' + the requirements of what changed' if reqs else ''} (holding {shown_held})",
                           partial(pip_install, python, reqs, pins, held, index_url)))
+
+    # Node packs' own Pythons (comfy-env), after the pip step: ComfyUI's versions may change there
+    envs = state.get("isolated_envs") or {}
+    for env, names in S.isolated_differ(spec, state).items():
+        spec_pins = {n: S.isolated_want(spec, {"os": os_name}, n) for n in names}
+        shown = ", ".join(f"{n} {have or 'missing'} → ComfyUI's" for n, (have, _want) in names.items())
+        steps.append(Step(f"comfy-env's environment {env}: {shown} (pip install --no-deps)",
+                          partial(isolated_install, envs[env]["python"], sorted(names),
+                                  {n: v for n, v in spec_pins.items() if v}, python, index_url)))
     if not pk and spec.get("packages"):
         manual.append("ComfyUI's Python couldn't be read, so its packages weren't compared")
     if torch_differs:
