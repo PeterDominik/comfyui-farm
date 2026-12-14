@@ -9,9 +9,13 @@ import base64
 import importlib
 import json
 import re
+import shutil
+import struct
 import sys
+import tempfile
 import types
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +24,7 @@ for sub in ("client", "client/nuke"):
     if str(REPO / sub) not in sys.path:
         sys.path.insert(0, str(REPO / sub))
 farm = importlib.import_module("comfyfarm_client")
+from comfyfarm.fileio import stamp as ST  # noqa: E402  the farm's half of the record a picture carries
 from comfyfarm.publish import workfile as WF  # noqa: E402  the farm's half of a published job's record
 
 SEQ = "/rdo/shows/xyz/work/abc_0010/abc_0010.pre.v1.%04d.png"
@@ -1308,6 +1313,213 @@ class FromAPublishedRecord(Base):
             importlib.import_module("menu")
         self.assertIn(("Build the node of a published job", self.m.build_from_records), added)
         self.assertEqual(self.nuke.loaded, [self.m.on_script_load])
+
+
+def tiny_png() -> bytes:
+    """A one-pixel PNG, written by hand."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00\x80")) + chunk(b"IEND", b""))
+
+
+class FromAPicture(Base):
+    """Decision 0331: each picture a job writes carries the job's record, and so does its published copy. With
+    its Read selected, AI Farm > Build the node of a published job builds the job's node from it."""
+    record, workfile = FromAPublishedRecord.record, FromAPublishedRecord.workfile     # the same job, the same record
+
+    def setUp(self):
+        self.m = self.load()
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.pattern = f"{self.dir}/abc_0010.pre.v1.alpha_v001.%04d.png".replace("\\", "/")
+
+    def frames(self, record=None, pattern=None, frames=(1001, 1002, 1003), stamp=True):
+        """A job's frames as the farm leaves them (or as another program does: stamp=False)."""
+        text = WF.record_text(record or self.record())
+        for f in frames:
+            path = (pattern or self.pattern) % f
+            Path(path).write_bytes(tiny_png())
+            if stamp:
+                ST.png_stamp(path, text)
+        return text
+
+    def picture(self, name="Result", pattern=None, first=1001, last=1003, select=True, y=300):
+        r = self.read(name, pattern or self.pattern, first, last, y=y)
+        r.x = 500
+        r.setSelected(select)
+        return r
+
+    def test_the_selected_reads_picture_builds_the_jobs_node(self):
+        self.frames()
+        self.nuke.current = 1002
+        result = self.picture()
+        self.m.build_from_records()
+        node, = self.groups()
+        self.assertEqual(node.name(), "AIFarm_ltx25_layout_render_1")
+        self.assertEqual((node["p_prompt"].value(), node["p_steps"].value(), node["p_cfg"].value()),
+                         ("a [red] {door} $HOME", 20, 4.5))                     # every setting as it was submitted
+        self.assertEqual((node["p_mode"].value(), node["p_loop"].value()), ("best", True))
+        self.assertEqual(node["cf_job_name"].value(), "abc_0010 layout")
+        # the paths as typed, so a Submit reads what the job read; the picture is the result, never an input
+        self.assertEqual((node["p_input_path"].value(), node["p_reference_path"].value()),
+                         (f"{SEQ} 1001-1010", f"{REF} 1020"))
+        self.assertEqual((node.input(0), node.input(1)), (None, None))
+        self.assertEqual(node["cf_from_job"].value(), "7d6d548b-1111-2222-3333-444455556666")
+        self.assertEqual((node.xpos(), node.ypos()), (result.xpos(), result.ypos() - 90))       # above: it made it
+        self.assertIn("Built from the record in abc_0010.pre.v1.alpha_v001.1002.png, job 7d6d548b, by jdoe",
+                      node["cf_note"].value())
+        self.assertEqual((node.selected, result.selected), (True, False))
+        self.assertEqual(self.farm.submitted, [])                               # nothing is submitted by building
+        self.assertEqual(self.nuke.messages, ["AI Farm: AIFarm_ltx25_layout_render_1 is the node of job 7d6d548b, "
+                                              "as it was submitted (Result)."])
+        self.m.rebuild(node)                                                    # it survives a Rebuild as the job's
+        self.assertEqual(node["cf_from_job"].value(), "7d6d548b-1111-2222-3333-444455556666")
+
+    def test_an_input_goes_to_the_node_of_the_script_that_reads_it(self):
+        """A comp already reads the plate the job read: the arrow goes there, as from the panel's Create node."""
+        self.frames()
+        plate = self.read("Plate", SEQ, 1001, 1010)
+        self.read("Other", "/rdo/shows/xyz/work/abc_0010/other.%04d.exr")
+        self.picture()
+        self.m.build_from_records()
+        node, = self.groups()
+        self.assertEqual((node.input(0), node.input(1)), (plate, None))
+        self.assertEqual((node["p_input_path"].value(), node["p_reference_path"].value()), ("", f"{REF} 1020"))
+        inputs, problems = self.m.resolve_inputs(node, LAYOUT)
+        self.assertEqual((inputs, problems), ({"input": f"{SEQ} 1001-1010", "reference": f"{REF} 1020"}, []))
+
+    def test_an_exr_and_the_frame_the_read_is_on(self):
+        def attr(name, kind, data):
+            return name.encode() + b"\0" + kind.encode() + b"\0" + struct.pack("<i", len(data)) + data
+        text = WF.record_text(self.record())
+        for f in (1001, 1002):
+            Path(f"{self.dir}/depth.{f}.exr").write_bytes(
+                struct.pack("<ii", 20000630, 2) + attr("channels", "chlist", b"\0")
+                + attr("comfyfarm:record", "string", text.encode()) + b"\0")
+        self.nuke.current = 5                                                   # not a frame the Read has: its first
+        self.picture("Depth", f"{self.dir}/depth.####.exr".replace("\\", "/"), 1001, 1002)
+        self.assertEqual(self.m.record_files(self.nuke.toNode("Depth")),
+                         [f"{self.dir}/depth.{f}.exr".replace("\\", "/") for f in (1001, 1002)])
+        self.m.build_from_records()
+        node, = self.groups()
+        self.assertIn("Built from the record in depth.1001.exr, job 7d6d548b", node["cf_note"].value())
+
+    def test_a_published_copy_carries_it_too(self):
+        """The pipeline's publish copies each file as it is (shutil.copy2): the record goes with it."""
+        self.frames()
+        published = Path(self.dir, ".published", "v003")
+        published.mkdir(parents=True)
+        for f in (1001, 1002, 1003):
+            shutil.copy2(self.pattern % f, published / f"abc_0010.ai.v3.{f}.png")
+        self.picture("Published", f"{published.as_posix()}/abc_0010.ai.v3.%04d.png")
+        self.m.build_from_records()
+        self.assertEqual(len(self.groups()), 1)
+        self.assertIn("is the node of job 7d6d548b, as it was submitted (Published)", self.nuke.messages[-1])
+
+    def test_each_selected_read_and_a_job_once(self):
+        self.frames()
+        second = self.record()
+        second["job"] = "99999999-aaaa-bbbb-cccc-ddddeeeeffff"
+        other = f"{self.dir}/other.%04d.png".replace("\\", "/")
+        self.frames(second, other)
+        self.picture("Low", y=400)
+        self.picture("High", other, y=100)
+        self.picture("Again", y=500)                                            # the first job's picture once more
+        self.read("NotSelected", other)
+        self.m.build_from_records()
+        first, again = self.groups()
+        self.assertEqual((first["cf_from_job"].value(), again["cf_from_job"].value()),
+                         ("99999999-aaaa-bbbb-cccc-ddddeeeeffff", "7d6d548b-1111-2222-3333-444455556666"))
+        self.assertEqual((first.selected, again.selected), (True, True))        # each one made is left selected
+        said = self.nuke.messages[-1].split("\n")
+        self.assertEqual(len(said), 3)                                          # top of the DAG first
+        self.assertIn("is the node of job 99999999, as it was submitted (High)", said[0])
+        self.assertIn("is the node of job 7d6d548b, as it was submitted (Low)", said[1])
+        self.assertIn(f"{again.name()} is the node of job 7d6d548b already", said[2])
+
+    def test_a_picture_that_carries_none_says_why(self):
+        self.frames(stamp=False)
+        self.picture()
+        self.picture("Gone", f"{self.dir}/gone.%04d.png".replace("\\", "/"))
+        newer = dict(self.record(), comfyfarm_workfile=2)
+        self.frames(newer, f"{self.dir}/newer.%04d.png".replace("\\", "/"))
+        self.picture("Newer", f"{self.dir}/newer.%04d.png".replace("\\", "/"))
+        self.read("Movie", "/rdo/shows/xyz/work/abc_0010/clip.mov").setSelected(True)
+        asked = []
+        with mock.patch.object(farm, "workflows", lambda: asked.append(1) or [LAYOUT]):
+            self.m.build_from_records()
+        self.assertEqual((self.groups(), asked), ([], []))                      # and the farm isn't asked for nothing
+        said = self.nuke.messages[-1]
+        self.assertIn("Result: abc_0010.pre.v1.alpha_v001.1001.png carries no AI Farm job's record. The farm writes "
+                      "it into the PNGs and EXRs of its jobs once it is asked to (provenance.pictures)", said)
+        self.assertIn("Gone: its file isn't there, so no record could be read from it.", said)
+        self.assertIn("Movie: its file isn't there", said)
+        self.assertIn("Newer: newer.1001.png carries a record this AI Farm client doesn't read: update the client.",
+                      said)
+
+    def test_a_workflow_the_farm_no_longer_has_and_a_farm_not_reached(self):
+        self.frames()
+        self.picture()
+        self.farm.workflow_list = [CHORD]
+        self.m.build_from_records()
+        self.assertEqual(self.groups(), [])
+        self.assertIn("The farm has no workflow LTX layout render (ltx25_layout_render) any more",
+                      self.nuke.messages[-1])
+
+        def down():
+            raise farm.FarmError("Can't reach the farm at http://farm:9090")
+        with mock.patch.object(farm, "workflows", down):
+            self.m.build_from_records()
+        self.assertEqual(self.groups(), [])
+        self.assertIn("Can't reach the farm", self.nuke.messages[-1])
+
+    def test_a_fault_in_one_picture_never_stops_the_next(self):
+        self.frames()
+        self.picture("A", y=100)
+        self.picture("B", y=200)
+        made = self.m.create_node
+        calls = []
+
+        def once(*a, **k):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            return made(*a, **k)
+        with mock.patch.object(self.m, "create_node", once):
+            self.m.build_from_records()
+        self.assertEqual(len(self.groups()), 1)
+        self.assertIn("A: boom", self.nuke.messages[-1])
+
+    def test_a_workfile_is_built_from_its_record_unless_a_read_is_selected(self):
+        """Opening a script looks at its record's node only, whatever is selected; by hand, the selection decides."""
+        self.frames()
+        self.workfile()
+        result = self.picture()
+        self.m.on_script_load()
+        node, = self.groups()
+        self.assertEqual((node.input(0).name(), node.ypos()), ("AIFarm_input_input", 90))      # the workfile's road
+        self.assertEqual(self.nuke.messages, [])
+        result.setSelected(True)
+        self.m.build_from_records()                                             # the picture is the same job's
+        self.assertEqual(len(self.groups()), 1)
+        self.assertIn("is the node of job 7d6d548b already", self.nuke.messages[-1])
+
+    def test_nothing_selected_and_no_record_says_what_to_do(self):
+        self.read("Plate", SEQ)
+        self.m.build_from_records()
+        self.assertEqual(self.groups(), [])
+        self.assertIn("select the Read of a picture an AI Farm job wrote, or open the workfile of a publish",
+                      self.nuke.messages[-1])
+        self.nuke.nodes.Write(name="Out", file=self.pattern).setSelected(True)   # a Write is not a job's picture
+        self.frames()
+        self.m.build_from_records()
+        self.assertEqual(self.groups(), [])
+
+    def test_the_client_and_the_farm_name_it_alike(self):
+        pic = importlib.import_module("comfyfarm_picture")
+        self.assertEqual(pic.RECORD, ST.RECORD)
+        self.assertIs(self.m.PIC, pic)
 
 
 if __name__ == "__main__":
