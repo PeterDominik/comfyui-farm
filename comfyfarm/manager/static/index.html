@@ -570,6 +570,15 @@
   .pick .n { font-size: 11px; color: var(--faint); }
   .toks { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
   form label.tok, .inslot label.tok { gap: 6px; }
+  /* A token typed or picked (the Automate tab, decision 0332): the Publish to field's list under a plain field
+     that wears a select's arrow. */
+  .inslot div.tok { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .combo.tokc { flex: none; }
+  .phrow > div > .combo.tokc { max-width: 340px; }
+  .combo.tokc .pop { min-width: 240px; }
+  .inslot .combo.tokc input.mono { flex: 1; width: 0; min-width: 0; padding-left: 12px; padding-right: 34px; background-repeat: no-repeat;
+           background-position: right 12px center; background-size: 10px 6px;
+           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23A68B4D' stroke-width='1.5'/%3E%3C/svg%3E"); }
   .reads.info { border-style: dashed; }
   .tokname { font: 12px var(--mono); letter-spacing: 0; text-transform: none; color: var(--muted); }
   .reads { padding: 12px 14px; border: 1px solid var(--line2); border-radius: 2px; font-size: 13px; line-height: 1.45; color: var(--text2); }

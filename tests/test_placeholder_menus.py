@@ -201,6 +201,20 @@ class Menus(unittest.TestCase):
         self.assertIsNone(got["types"][1]["tokens"])                               # no flow: names whole
         self.assertNotIn("menus", got)
 
+    def test_every_flows_type_published_here_or_not(self):                           # decision 0332
+        got = P.menus(self.data, FLOWS)
+        self.assertEqual(len(got["flows"]), 130)
+        self.assertEqual(got["flows"], sorted(got["flows"], key=str.lower))
+        self.assertIn("geometry.usd", got["flows"])                                # this shot has published none
+        self.assertNotIn("notAFlow", got["flows"])
+        self.assertEqual(P.menus(self.data, {})["flows"], [])                      # the flows' file can't be read
+        typed = P.menus(self.data, FLOWS, "geometry.usd")                          # its fields all the same
+        self.assertEqual((typed["tokens"], typed["mandatory"], typed["menus"]["step"], typed["publishes"]),
+                         (["step", "instanceName", "part", "variant", "lod"], ["step", "instanceName", "lod"], [], []))
+        named = P.menus(self.data, FLOWS, "precomp", {"step": "anim", "variant": "main"})   # a step typed
+        self.assertEqual((named["menus"]["step"], named["menus"]["variant"], named["picked"]),
+                         (["comp", "roto"], [], {"step": "anim", "variant": "main"}))
+
     def test_one_menu_per_token_cascading_as_placeholder_rdos(self):
         got = P.menus(self.data, FLOWS, "precomp")
         self.assertEqual(got["tokens"], ["step", "variant", "name", "part"])

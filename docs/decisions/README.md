@@ -206,3 +206,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0328](0328-houdinis-node-asks-the-outputs-and-a-dispatch-template-in-the-rows-the-farm-writes.md) | Houdini's node asks the outputs and a Dispatch template in the rows the farm writes | accepted |
 | [0330](0330-the-raw-daily-is-a-tick-with-the-outputs-where-the-farm-offers-one.md) | The raw daily is a tick with the outputs, where the farm offers one | accepted |
 | [0331](0331-each-picture-carries-the-jobs-record-and-nuke-builds-the-node-from-a-read.md) | Each picture carries the job's record, and Nuke builds the node from a Read | accepted |
+| [0332](0332-an-automates-placeholder-is-typed-or-picked.md) | An Automate's placeholder is typed or picked | accepted |

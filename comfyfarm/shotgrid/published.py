@@ -58,6 +58,9 @@ def menus(data: dict, flows: dict[str, Flow], kind: str | None = None, tokens: d
     out = {k: data.get(k) for k in ("show", "kind", "entity", "sequence", "fetched_at")}
     out["types"] = [{"type": t, "publishes": len(names), "tokens": list(flows[t].tokens) if t in flows else None}
                     for t, names in sorted(by_type.items(), key=lambda item: item[0].lower())]
+    # Every type the pipeline has a flow for, published here or not: an Automate set up on a sequence or a show
+    # names a type by hand when the one shot its menus list hasn't published it (decision 0332).
+    out["flows"] = sorted({f.type for f in flows.values()}, key=str.lower)
     if not kind:
         return out
     flow = flows.get(kind)

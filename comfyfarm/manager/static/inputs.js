@@ -17,6 +17,9 @@
 // `fired middle` on an input of one image), and a placeholder's context can be Current: the shot of the Version that
 // fired, so its reference names no project (`publish: type=.. name=.. version=approved`) and the trigger graph puts
 // the Version's in front when it fires. Its version is then a rule: a number would be the same on every shot.
+// There the Type and each token are fields that take what is typed, and their menus only suggest (`typed`,
+// decision 0332): an Automate set up on a sequence or a show lists what one of its shots publishes, and the others
+// publish other things.
 //
 // The first part touches no page and returns plain values, so node runs it alone (tests/test_dashboard_inputs.py);
 // it says what client/comfyfarm_inputs.py says on the panels, the two kept alike by hand. The second part, the
@@ -32,6 +35,7 @@ const IN_FRAME_LABELS = { first: "First", middle: "Middle", last: "Last" };
 const IN_STATUS = { apr: "approved", psh: "pushed", fin: "final", ip: "in progress", rev: "pending review",
                     wtg: "waiting", omt: "omitted", del: "deleted", void: "void" };
 const IN_PLAIN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;      // a word the reference can carry
+const IN_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;      // a token typed: the template's dots sit between the tokens
 const IN_NUMBERED = /%0?\d*d|#+|\$F\d*|@+/;          // a frame pattern in a file name
 const IN_MOVIES = [".mov", ".mp4", ".m4v", ".mxf", ".webm", ".mkv"];
 const IN_RANGE = /^(.*?\S)\s+(-?\d+)\s*-\s*(-?\d+)\s*$/;
@@ -118,7 +122,9 @@ function framesWords(text, label) {
 // `v`: the rows' {show, kind, entity, type, template, mandatory, tokens, name, version ('latest', 'approved' or a
 // number), frame, number, frames, file, current}. A token left empty is its default, but for the flow's mandatory
 // ones. An optional input left with no Type sends nothing: {reference: ""}. `current`: an Automate's Current context,
-// the shot of the Version that fired (decision 0300): no project, and a rule for its version.
+// the shot of the Version that fired (decision 0300): no project, and a rule for its version. `typed`: its tokens
+// are typed or picked (decision 0332), so what it lacks says so, and a token holding a dot is refused: the name
+// would read back as other tokens.
 function inputReference(v, label, p) {
   p = p || {};
   const kind = v.kind || "shot", type = String(v.type || "").trim(), current = !!v.current;
@@ -137,15 +143,26 @@ function inputReference(v, label, p) {
     const tokens = v.tokens || {};
     const missing = (v.mandatory || []).filter(t => !String(tokens[t] || "").trim());
     if (missing.length) {
-      const one = missing.length === 1;
+      const one = missing.length === 1, them = one ? "it" : "them";
       return { why: `${label} is A placeholder, and its ${missing.join(" and ")} ${one ? "is" : "are"} empty: `
                     + `the ${type} `
-                    + `flow names every publish with ${one ? "it" : "them"}. Pick from the menus.` };
+                    + `flow names every publish with ${them}. `
+                    + (v.typed ? `Type ${them}, or pick from the ${one ? "list" : "lists"}.`
+                       : "Pick from the menus.") };
     }
+    const odd = !v.typed ? null : tokensOf(v.template).find(t => {
+      const said = String(tokens[t] || "").trim();
+      return said && !IN_TOKEN.test(said);
+    });
+    if (odd)
+      return { why: `${label}: its ${odd} is ${String(tokens[odd]).trim()}: a token is one word of letters, digits, `
+                    + `_ and -. The ${type} flow puts the dots between its tokens.` };
     name = joinName(v.template, tokens);
   } else {
     name = String(v.name || "").trim();
-    if (!name) return { why: `${label} is A placeholder, and its Publish is empty. Pick one from its menu.` };
+    if (!name)
+      return { why: `${label} is A placeholder, and its Publish is empty. `
+                    + (v.typed ? "Type its name, or pick it from the list." : "Pick one from its menu.") };
   }
   const words = current ? { type, name } : { ...contextWords(v.show, kind, v.entity), type, name };
   if (!words.sequence) delete words.sequence;
@@ -178,6 +195,28 @@ function inputReference(v, label, p) {
                     + "ShotGrid has it." };
   const order = ["project", "sequence", "shot", "asset", "type", "name", "version", "frame", "frames", "file"];
   return { reference: IN_PREFIX + " " + order.filter(k => k in words).map(k => `${k}=${words[k]}`).join(" ") };
+}
+
+// A typed token's list (decision 0332): the values that fit the tokens before it, then the rest of what the
+// context's publishes use for it, so a token typed that no publish has doesn't leave the next lists empty.
+function tokenMenu(fits, all) { return [...new Set([...(fits || []), ...(all || [])])]; }
+// What a typed field's list shows for its text: every value while the field is empty or holds one of them whole (so
+// the list opens complete on a value already picked), else the values that start with the text, then those that
+// hold it further in. When none holds it the list is whole again, under a line saying so (`none`): what is typed
+// stays, and the values are still there to pick. {rows, more, none}: `more`, how many it leaves out past `max`.
+function comboRows(items, text, max = 60) {
+  const q = String(text || "").trim().toLowerCase(), list = items || [], low = x => String(x).toLowerCase();
+  const whole = !q || list.some(x => low(x) === q);
+  const held = whole ? list : [...list.filter(x => low(x).startsWith(q)),
+                               ...list.filter(x => !low(x).startsWith(q) && low(x).includes(q))];
+  const none = !held.length, match = none ? list : held;
+  return { rows: match.slice(0, max), more: Math.max(0, match.length - max), none };
+}
+// The type typed, as the pipeline spells it where it has a flow of that name whatever the case (`Precomp` is
+// precomp); as typed where it has none.
+function typeTyped(text, flows) {
+  const said = String(text || "").trim();
+  return (flows || []).find(f => f.toLowerCase() === said.toLowerCase()) || said;
 }
 
 const inVersionText = n => "v" + String(parseInt(n, 10) || 0).padStart(3, "0");
@@ -278,7 +317,7 @@ async function inPublished(q, refresh) {
   const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v != null && v !== ""));
   const key = qs.toString();
   if (!refresh && inMenus.has(key)) return inMenus.get(key);
-  if (refresh) qs.set("refresh", "true");
+  if (refresh) { qs.set("refresh", "true"); inMenus.clear(); }      // what the page kept is older than this
   let r;
   try { r = await api("/api/v1/shotgrid/published?" + qs.toString()); }
   catch (err) { r = { why: err.message, types: [] }; }
@@ -286,11 +325,74 @@ async function inPublished(q, refresh) {
   return r;
 }
 
+// A field that takes what is typed and lists values to pick from (decision 0332), built as the Publish to field
+// is: the list opens on the field and narrows as the artist types (comboRows). `items()`: its values now;
+// `none(text)`: the line over them when no value holds the text ("" for none). A pick, and Enter, tell the field's
+// listeners `change`, as leaving it after typing does. -> {refresh()}: its values changed, for a list that is open.
+function inCombo(input, pop, items, none) {
+  let hi = -1, shown = [];
+  const close = () => {
+    pop.hidden = true; hi = -1;
+    input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant");
+  };
+  const fill = () => {
+    const r = comboRows(items(), input.value), line = r.none ? none(input.value.trim()) : "";
+    shown = r.rows;
+    pop.innerHTML = (line ? `<div class="more">${esc(line)}</div>` : "")
+      + shown.map((x, i) => `<button type="button" class="opt${i === hi ? " on" : ""}" role="option" `
+      + `id="${pop.id}_${i}" aria-selected="${i === hi}" data-i="${i}" tabindex="-1"><span class="mono">${esc(x)}`
+      + "</span></button>").join("")
+      + (r.more ? `<div class="more">${r.more} more: keep typing to narrow the list</div>` : "");
+    if (hi >= 0) input.setAttribute("aria-activedescendant", `${pop.id}_${hi}`);
+    else input.removeAttribute("aria-activedescendant");
+  };
+  const open = () => { fill(); pop.hidden = false; input.setAttribute("aria-expanded", "true"); };
+  const said = () => input.dispatchEvent(new Event("change", { bubbles: true }));
+  const pick = x => {
+    input.value = x; close();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    said();
+  };
+  input.addEventListener("input", e => { if (e.isTrusted) { hi = -1; open(); } });
+  input.addEventListener("focus", open);
+  // A click on the field it already is in opens the list again, after a pick or Escape closed it.
+  input.addEventListener("mousedown", () => { if (pop.hidden && document.activeElement === input) open(); });
+  input.addEventListener("blur", () => setTimeout(() => { if (!pop.contains(document.activeElement)) close(); }, 150));
+  input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (pop.hidden) open();
+      if (!shown.length) return;
+      e.preventDefault();
+      hi = e.key === "ArrowDown" ? Math.min(shown.length - 1, hi + 1) : Math.max(0, hi - 1);
+      fill(); document.getElementById(`${pop.id}_${hi}`)?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();                                   // never the form's own Enter
+      if (!pop.hidden && hi >= 0 && shown[hi]) pick(shown[hi]); else { close(); said(); }
+    } else if (e.key === "Escape" && !pop.hidden) {
+      e.preventDefault(); close();
+    }
+  });
+  pop.addEventListener("mousedown", e => e.preventDefault());     // keeps the field's focus
+  pop.addEventListener("click", e => {
+    const b = e.target.closest("button[data-i]");
+    if (b) pick(shown[+b.dataset.i]);
+  });
+  return { refresh() { if (!pop.hidden) fill(); } };
+}
+// Such a field's markup: `attrs` say what it is (data-token="step", an id), `id` names its list.
+function inComboHtml(id, attrs, value, placeholder, label) {
+  return `<div class="combo tokc"><input class="mono" ${attrs} role="combobox" aria-autocomplete="list" `
+    + `aria-expanded="false" aria-controls="${esc(id)}" aria-label="${esc(label)}" autocomplete="off" `
+    + `spellcheck="false" value="${esc(value)}" placeholder="${esc(placeholder)}">`
+    + `<div class="pop" id="${esc(id)}" role="listbox" aria-label="${esc(label)}: values to pick" hidden></div></div>`;
+}
+
 // One input's rows. `changed` is called on every change, for the form's preview. `o`, the Automate tab's (decision
-// 0300): {prefix, pathId, key, fired, current, sample, start}: its ids' start, its path field's id and where its rows
-// are kept, so they are its own beside Submit's; whether it offers The Version that fired and the Current context;
-// sample(), the shot ({show, kind, entity}) whose menus a Current context lists; start, the rows it starts from (an
-// Automate opened to edit). With no field given, the rows make their own path field.
+// 0300): {prefix, pathId, key, fired, current, sample, start, typed}: its ids' start, its path field's id and where
+// its rows are kept, so they are its own beside Submit's; whether it offers The Version that fired and the Current
+// context; sample(), the shot ({show, kind, entity}) whose menus a Current context lists; start, the rows it starts
+// from (an Automate opened to edit); typed, its Type and tokens are typed or picked (decision 0332). With no field
+// given, the rows make their own path field.
 function inputSlot(wf, p, changed, o = {}) {
   const px = `${o.prefix || "ix_"}${p.name}_`, pathId = o.pathId || "p_" + p.name;
   const label = p.label || p.name, one = oneImage(p), cache = inputIsCache(p), key = o.key || IN_KEY;
@@ -298,6 +400,10 @@ function inputSlot(wf, p, changed, o = {}) {
   const s = { ...startRows(read(key(wf.name, p.name)), read(IN_LAST)), ...(o.start || {}) };
   if (s.mode === "fired" && !o.fired) s.mode = "path";
   let types = null, why = "", flow = null, n = 0, readsN = 0, readsTimer, lastRef = null, near = null;
+  // Typed fields (decision 0332): every flow's type, the picked type's lists with no token picked, the fields'
+  // lists, and whether the next answer may fill the tokens left empty (only after a Type is picked, or the rows
+  // start: never over a field the artist emptied).
+  let allFlows = [], base = null, combos = {}, typeCombo = null, fillEmpty = true;
   const el = id => $("#" + px + id);
   const current = () => !!o.current && s.ctx === "current";
   const save = () => {
@@ -309,7 +415,7 @@ function inputSlot(wf, p, changed, o = {}) {
       store.set(IN_LAST, JSON.stringify({ show: s.show, entity: s.entity, kind: s.kind }));
   };
   const values = () => ({
-    ...s, current: current(), template: flow?.template || null, mandatory: flow?.mandatory || [],
+    ...s, current: current(), typed: !!o.typed, template: flow?.template || null, mandatory: flow?.mandatory || [],
   });
   const result = () => s.mode === "publish" ? inputReference(values(), label, p) : { reference: null };
   // Where the menus come from: the context picked, or on Current a shot it fires on (sample()).
@@ -364,6 +470,8 @@ function inputSlot(wf, p, changed, o = {}) {
       + ctxPick
       + row(o.current ? "" : "Context", context, ` id="${px}cusRow"`, "pubbox inctx")
       + row("Type", `<div class="picks" id="${px}types" role="group" ${aria(", publish type")}></div>`
+                    + (o.typed ? inComboHtml(`${px}otypeList`, `id="${px}otype"`, "", "Another type: type it or pick",
+                                             `${label}, another publish type`) : "")
                     + `<span class="help" id="${px}typeHelp"></span>`)
       + row("Publish", `<div class="toks" id="${px}toks"></div><span class="help" id="${px}pubHelp"></span>`,
             ` id="${px}pubRow"`)
@@ -419,7 +527,8 @@ function inputSlot(wf, p, changed, o = {}) {
     const mine = ++n, at = where();
     near = at;
     if (el("ctxHelp")) el("ctxHelp").textContent = !current() ? ""
-      : at ? `So one Automate works on every shot it fires on. The menus list what ${at.entity} publishes.`
+      : at ? `So one Automate works on every shot it fires on. The menus list what ${at.entity} publishes`
+             + (o.typed ? "; what another shot publishes can be typed." : ".")
       : "So one Automate works on every shot it fires on.";
     if (!at) {
       types = [];
@@ -432,7 +541,8 @@ function inputSlot(wf, p, changed, o = {}) {
     const r = await inPublished(at, refresh);
     if (mine !== n || !document.body.contains(el("slot"))) return;
     types = r.types || []; why = r.why || "";
-    if (s.type && !r.why && !types.some(t => t.type === s.type) && !current()) {
+    if (r.flows) allFlows = r.flows;
+    if (s.type && !r.why && !types.some(t => t.type === s.type) && !current() && !o.typed) {
       s.type = ""; s.tokens = {}; s.name = "";
     }
     drawTypes();
@@ -445,42 +555,114 @@ function inputSlot(wf, p, changed, o = {}) {
     const q = { ...at, type: s.type };
     let r = await inPublished(Object.keys(picked).length ? { ...q, tokens: JSON.stringify(picked) }
                               : s.name ? { ...q, name: s.name } : q, refresh);
-    // A token that no longer fits the ones before it (another was picked) is let go, as PlaceholderRdo does.
-    const stale = (r.tokens || []).filter(t => picked[t] && (r.menus?.[t] || []).length
-                                               && !r.menus[t].includes(picked[t]));
+    // A token that no longer fits the ones before it (another was picked) is let go, as PlaceholderRdo does. A
+    // typed one stays: it names what another shot publishes.
+    const stale = o.typed ? [] : (r.tokens || []).filter(t => picked[t] && (r.menus?.[t] || []).length
+                                                              && !r.menus[t].includes(picked[t]));
     if (stale.length) {
       for (const t of stale) delete s.tokens[t];
       const kept = Object.fromEntries(Object.entries(s.tokens).filter(([, v]) => v));
       r = await inPublished(Object.keys(kept).length ? { ...q, tokens: JSON.stringify(kept) } : q, refresh);
     }
+    // A typed field's list also holds the values no token narrows: the same answer when none is picked.
+    // (Never asked afresh: the answer above just was.)
+    const whole = !o.typed || r.why ? null : Object.keys(picked).length || s.name ? await inPublished(q, false) : r;
     if (mine !== n || !document.body.contains(el("slot"))) return;
-    flow = r;
-    for (const [t, v] of Object.entries(r.picked || {})) if (!s.tokens[t]) s.tokens[t] = v;   // only one fits
+    flow = r; base = whole;
+    if (!o.typed || fillEmpty)
+      for (const [t, v] of Object.entries(r.picked || {})) if (!s.tokens[t]) s.tokens[t] = v;   // only one fits
+    if (!r.why) fillEmpty = false;
+    keepName();
     drawFlow(); save(); update();
+  }
+  // Typed tokens keep the whole name in step with them, for an answer that later can't be had (ShotGrid away).
+  function keepName() {
+    if (o.typed && flow?.template && Object.values(s.tokens).some(Boolean)) s.name = joinName(flow.template, s.tokens);
+  }
+  // Another type picked: its tokens start empty, and those only one value fits are filled.
+  function pickType(type) {
+    s.type = type; s.tokens = {}; s.name = ""; flow = null; base = null; fillEmpty = true;
+    drawTypes(); drawFlow(); save(); loadFlow(false);
   }
 
   function drawTypes() {
     const shown = [...(types || [])];
-    if (s.type && current() && !shown.some(t => t.type === s.type)) shown.push({ type: s.type, publishes: 0 });
+    if (s.type && (current() || o.typed) && !shown.some(t => t.type === s.type))
+      shown.push({ type: s.type, publishes: 0 });
     el("types").innerHTML = shown.map(t =>
       `<button type="button" class="pick${t.type === s.type ? " on" : ""}" data-type="${esc(t.type)}" `
       + `aria-pressed="${t.type === s.type}">`
       + `<span class="mono">${esc(t.type)}</span><span class="n">${t.publishes}</span></button>`).join("");
     el("typeHelp").className = "help" + (why ? " warn" : "");
     const who = near?.entity || s.entity;
-    el("typeHelp").textContent = why || (types?.length
+    el("typeHelp").textContent = why || ((types?.length
       ? (current() ? `The types ${who} has published, a shot it fires on; each Version's own shot is looked up when `
                      + "it fires." : `The types ${who} has published, with how many publishes of each.`)
-      : types ? `${who} has published nothing yet.` : "");
+      : types ? `${who} has published nothing yet.` : "")
+      + (o.typed && types ? " A type it hasn't published: name it in Another type." : ""));
+    typeCombo?.refresh();
+  }
+  // A typed field's list, and the line it shows when nothing in it holds what is typed (decision 0332).
+  const typedList = t => t !== "*" ? tokenMenu(flow?.menus?.[t], base?.menus?.[t])
+    : [...new Set([...(flow?.others || []), ...(flow?.publishes || []).map(x => x.name)])];
+  const typedNone = (t, text) => {
+    const who = near?.entity || "this context";
+    return !text ? `${who}'s publishes give nothing to pick here. Type it.`
+      : `${who} has no publish with ${text}. It is taken as typed` + (current() ? ", for the shots that have one."
+                                                                      : ": Reads says whether the farm finds it.");
+  };
+  function typedHelp() {
+    const help = el("pubHelp"), who = near?.entity || "this context";
+    help.className = "help";
+    if (flow.template) {
+      help.innerHTML = `One field per token of the ${esc(s.type)} flow (<span class="mono">${esc(flow.template)}`
+        + `</span>). Each lists what ${esc(who)}'s publishes use, and takes what you type for the other shots. `
+        + `Publish name: <b class="mono">${esc(joinName(flow.template, s.tokens))}</b>`;
+    } else {
+      help.textContent = `No flow names ${s.type}'s publishes, so its name is typed or picked whole.`;
+    }
+  }
+  // The fields are drawn once for a type and its flow, then only told their values: an answer that comes late
+  // never takes the field the artist is typing in.
+  function drawTyped() {
+    const toks = el("toks");
+    const fields = flow.template ? flow.tokens : ["*"], mandatory = flow.mandatory || [];
+    const shape = JSON.stringify([s.type, flow.template || "", fields]);
+    if (toks.dataset.shape !== shape) {
+      toks.dataset.shape = shape;
+      combos = {};
+      toks.innerHTML = fields.map((t, i) => {
+        const whole = t === "*", title = whole ? "Publish" : t;
+        return `<div class="tok"><span class="tokname${whole ? "" : " mono"}">${esc(title)}</span>`
+          + inComboHtml(`${px}tok${i}`, whole ? 'data-name="1"' : `data-token="${esc(t)}"`, "",
+                        whole || mandatory.includes(t) ? "Type it or pick" : `${defaultToken(t)} (empty)`,
+                        `${label}, ${whole ? "publish" : t}`) + "</div>";
+      }).join("");
+      toks.querySelectorAll("input").forEach(inp => {
+        const t = inp.dataset.token || "*";
+        combos[t] = inCombo(inp, inp.nextElementSibling, () => typedList(t), text => typedNone(t, text));
+      });
+    }
+    for (const inp of toks.querySelectorAll("input")) {
+      const said = inp.dataset.token ? s.tokens[inp.dataset.token] || "" : s.name || "";
+      if (document.activeElement !== inp && inp.value !== said) inp.value = said;
+    }
+    for (const c of Object.values(combos)) c.refresh();
+    typedHelp();
+    drawVersions(flow.publish);
   }
   function drawFlow() {
     const row = el("pubRow"), toks = el("toks"), help = el("pubHelp");
     row.hidden = !s.type;
-    if (!flow || !s.type) { toks.innerHTML = ""; help.textContent = ""; drawVersions(null); return; }
-    if (flow.why) {
-      toks.innerHTML = ""; help.className = "help warn"; help.textContent = flow.why; drawVersions(null);
+    if (!flow || !s.type || flow.why) {
+      toks.innerHTML = ""; delete toks.dataset.shape;
+      // With no answer, typed fields say why none is drawn: no shot to list yet, or ShotGrid's own reason.
+      help.className = "help" + (flow?.why || (o.typed && s.type && why) ? " warn" : "");
+      help.textContent = flow?.why || (o.typed && s.type && !flow ? why : "");
+      drawVersions(null);
       return;
     }
+    if (o.typed) { drawTyped(); return; }
     help.className = "help";
     if (flow.template) {
       const mandatory = flow.mandatory || [];
@@ -574,8 +756,7 @@ function inputSlot(wf, p, changed, o = {}) {
         if (num) num.value = "";
         save(); update();
       } else if (b.dataset.type) {
-        s.type = b.dataset.type; s.tokens = {}; s.name = ""; flow = null;
-        drawTypes(); drawFlow(); save(); loadFlow(false);
+        pickType(b.dataset.type);
       }
     });
     for (const [k, num] of Object.entries(FRAMES)) {
@@ -588,12 +769,34 @@ function inputSlot(wf, p, changed, o = {}) {
     }
     for (const k of ["frames", "file"])
       el(k)?.addEventListener("input", e => { s[k] = e.target.value.trim(); save(); update(); });
+    const said = field => {
+      if (field.dataset.token) s.tokens[field.dataset.token] = field.value.trim(); else s.name = field.value.trim();
+      keepName();
+    };
     el("toks").addEventListener("change", e => {
-      const sel = e.target.closest("select");
+      const sel = e.target.closest("select, input");
       if (!sel) return;
-      if (sel.dataset.token) s.tokens[sel.dataset.token] = sel.value; else s.name = sel.value;
-      save(); loadFlow(false);
+      said(sel); save(); loadFlow(false);
     });
+    // A typed field (decision 0332) says its value as it is typed; its lists are asked again once it is left.
+    el("toks").addEventListener("input", e => {
+      const field = e.target.closest("input");
+      if (!field) return;
+      said(field); save();
+      if (flow && !flow.why) typedHelp();
+      update();
+    });
+    if (el("otype")) {
+      typeCombo = inCombo(el("otype"), el("otypeList"),
+                          () => allFlows.filter(f => !(types || []).some(t => t.type === f) && f !== s.type),
+                          text => text ? `No flow is named ${text}. Taken as typed, its publish's name is typed whole.`
+                            : "Type the publish type, as ShotGrid has it.");
+      el("otype").addEventListener("change", e => {
+        const type = typeTyped(e.target.value, allFlows);
+        e.target.value = "";
+        if (type && type !== s.type) pickType(type);
+      });
+    }
     el("version").onchange = e => {
       const v = e.target.value;
       s.version = IN_RULES.includes(v) ? v : parseInt(v, 10);
