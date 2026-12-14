@@ -366,6 +366,9 @@ function pgWire(px, o, more = {}) {
   };
   for (const id of ["show", "shot"]) once(id, ["input", "change"], () => pgRoad(px));
   once("step", ["change"], () => pgDrawOutputs(px));
+  // Wired again over the fields another workflow left (a batch keeps its block while the workflow changes): the
+  // two ticks are drawn afresh, so each shows and sets this form's own.
+  for (const id of ["daily", "dsp"]) { const el = $("#" + px + id); if (el) el.innerHTML = ""; }
   pgRoad(px, true);
   return f;
 }

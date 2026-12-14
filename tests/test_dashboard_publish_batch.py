@@ -170,6 +170,13 @@ class Page(unittest.TestCase):
                       block)
         self.assertIn("} else pgRoad(\"bq_\", true);", block)
         self.assertIn(".bpubpart { display: contents; }", self.html)
+        # The block outlives a change of workflow, so each wiring draws the two ticks afresh: one left ticked by
+        # the workflow before would show a tick the new form doesn't hold.
+        wire = PUBLISH.read_text(encoding="utf-8")
+        wire = wire[wire.index("function pgWire("):wire.index("function pgRoad(")]
+        self.assertIn('for (const id of ["daily", "dsp"]) { const el = $("#" + px + id); if (el) el.innerHTML = ""; }',
+                      wire)
+        self.assertLess(wire.index('el.innerHTML = ""'), wire.index("pgRoad(px, true);"))
 
     def test_what_was_asked_is_kept_with_the_table(self):
         self.assertIn("outputs: f.$outputs || null, want: f.$dispatch || {}, on: !!f.$dispatchOn && !!f.$dispatch,",
