@@ -416,6 +416,13 @@ straight to the GPUs, as now. Two tracks, a pull request a step:
   the agent into a PNG another node wrote), and its published copy with it. In Nuke, *AI Farm > Build the node of
   a published job* with the picture's Read selected builds the job's node. Not yet tried in a real Nuke or on a
   GPU. Not built: the same in Houdini, Reads of the job's inputs beside the node, JPEGs.
+  Dispatch template's wait (Peter, 14 December; decision 0333): the Step menu is the farm's own list, there at
+  once; the pipeline is asked for one step's templates, which bring the range and the first template's options,
+  and the forms say they are fetching. An AI Farm node whose Publish to (Nuke) or Context (Houdini) names no shot
+  opens *Outputs and template…* for the shot its input names. The panel's publish fields are chunks, their
+  descriptions tooltips. Not yet proven on Rodeo's network: that the pipeline's `find` takes a step and a graph
+  beside the publish type (the manager's log says, and every template is read when it doesn't). Not built: one
+  pipeline session kept open on the manager, which would take rez's start out of every lookup.
 
 Licences (Peter, 26 November). Rodeo uses no model that needs a licence it doesn't hold, even
 through a provider's API: LTX-2.x is dropped, the farm's local LTX workflows and fal.ai's

@@ -988,7 +988,7 @@ if QtWidgets is not None:
 
     def _tip(widget, text: str, form=None):
         """What a field is for, said when the pointer rests on it, or on its name in `form`. The publish's fields
-        say it there and not in a line of their own (Peter, 13 December: "drop all of that descriptive text
+        say it there and not in a line of their own (Peter, 14 December: "drop all of that descriptive text
         printed on the panel and only have it appear as a tool tip"); a line is kept for what an artist has to
         act on."""
         widget.setToolTip(text)
@@ -999,7 +999,7 @@ if QtWidgets is not None:
     class WordButton(QtWidgets.QPushButton):
         """A small button that says a word (Name…, More…), as wide as the widest word it will say in the font it
         is drawn with. A QToolButton takes an icon's width from its host's style: in Houdini's panel, at a UI
-        scale of 150%, "Name…" and "More…" were cut down to their middle letters (Peter, 13 December)."""
+        scale of 150%, "Name…" and "More…" were cut down to their middle letters (Peter, 14 December)."""
 
         def __init__(self, *words: str, parent=None):
             super().__init__(words[0], parent)
@@ -1017,7 +1017,7 @@ if QtWidgets is not None:
             return self.sizeHint()
 
     class Chunk(QtWidgets.QFrame):
-        """The fields of a form that belong together, in a frame under their name (Peter, 13 December: "group
+        """The fields of a form that belong together, in a frame under their name (Peter, 14 December: "group
         those logical fields together to chunks so that its not just lot of text in lines"). What the chunk is
         about is said when the pointer rests on its name. `form`: its rows; `col`: the frame's column, for what
         isn't a row."""

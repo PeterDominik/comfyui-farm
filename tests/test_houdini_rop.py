@@ -1188,7 +1188,7 @@ class ByTheFarmsGraph(FormBase):
         self.assertIn("needs Houdini's window", self.said[-1])
 
     def test_a_context_that_names_no_shot_opens_for_the_one_the_input_names(self):
-        """Peter, 13 December: "the pop up window in houdini for outputs and template have the same issue with the
+        """Peter, 14 December: "the pop up window in houdini for outputs and template have the same issue with the
         fields for step and template not filling up". A session on the show alone: the node's Context names no
         shot or asset, so the graph leaves the destination to the farm, which reads it from the input's path. The
         farm is asked which one that is, as at submit, and the window opens for it."""

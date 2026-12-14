@@ -1095,7 +1095,7 @@ class ByTheFarmsGraph(Base):
         self.assertIn("needs Nuke's Qt", node["cf_note"].value())
 
     def test_publish_to_left_to_the_input_path_opens_for_the_shot_the_path_names(self):
-        """Peter, 13 December: "the window pops out and I cant fill in the step and template". His node's Publish
+        """Peter, 14 December: "the window pops out and I cant fill in the step and template". His node's Publish
         to was the input path's, so the node named no shot and the pipeline was asked nothing. The farm is asked
         which shot or asset that path names, as it reads it at submit, and the window opens for that one."""
         opened = self.ui()

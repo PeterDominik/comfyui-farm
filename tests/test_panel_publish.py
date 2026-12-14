@@ -1287,7 +1287,7 @@ class TheFields(unittest.TestCase):
         ok(dlg)
         self.assertEqual(got[-1], {"outputs": None, "dispatch_template": None, "daily": False, "dispatch_on": None})
 
-        # A node that names no shot or asset (Peter, 13 December: "I cant fill in the step and template"): nothing
+        # A node that names no shot or asset (Peter, 14 December: "I cant fill in the step and template"): nothing
         # can be asked of the pipeline, the window says what to do on the node, and the step is still one of the
         # farm's own, picked or typed over.
         asked = len(self.fake.asked)
