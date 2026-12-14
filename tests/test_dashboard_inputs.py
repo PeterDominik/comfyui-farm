@@ -1,7 +1,8 @@
 """Every input on the dashboard's Submit form is A path or A placeholder (static/inputs.js, decision 0299): which
 inputs, a path's Frame, the reference a placeholder's rows send (read back by the farm's own reader), the Version
 menu, Reads, the aside's lines and the rows a form starts with; and the page using them. On the Automate tab
-(decision 0300) also The Version that fired and the Current context, and an Automate's inputs read back.
+(decision 0300) also The Version that fired and the Current context, and an Automate's inputs read back; its Type
+and tokens are typed or picked (decision 0332).
 
 The functions touch no page, so node runs them alone. Skipped where node isn't installed; GitHub's runners have
 it."""
@@ -242,6 +243,68 @@ class Inputs(unittest.TestCase):
                           custom["frames"], custom["file"]),
                          ("custom", "bri3", "asset", "prpLanterns", 3, "1001-1100", "cloth"))
 
+    # ------------------------------------------------------------ typed or picked (decision 0332)
+    def test_a_typed_token_no_publish_of_the_listed_shot_has(self):
+        """Peter, 14 December: an Automate on a sequence lists one shot's publishes, and couldn't be saved with what
+        the other shots publish. Typed, the reference names it all the same, and the trigger graph reads it."""
+        typed = rows(show="", entity="", kind="", current=True, typed=True, type="precomp",
+                     template="{step}.{variant}.{name}.{part}", mandatory=["step", "variant", "name", "part"],
+                     tokens={"step": "anim", "variant": "main", "name": "layout", "part": "main"})
+        r = self.ref(typed)
+        self.assertEqual(r, {"reference": "publish: type=precomp name=anim.main.layout.main version=latest"})
+        fired = {"show": "bri3", "sequence": "301011", "shot": "301011_0070"}
+        words = reader().reference(reader().in_context(r["reference"], fired))
+        self.assertEqual((words["shot"], words["type"], words["name"]), ("301011_0070", "precomp",
+                                                                        "anim.main.layout.main"))
+
+    def test_a_typed_field_says_to_type_what_it_lacks(self):
+        typed = rows(current=True, typed=True, show="", entity="", kind="")
+        r = self.ref({**typed, "tokens": {"element": "mp01", "colorspace": "acescg"}})
+        self.assertEqual(r["why"], "Input is A placeholder, and its distortion is empty: the plate flow names every "
+                                   "publish with it. Type it, or pick from the list.")
+        r = self.ref({**typed, "tokens": {"element": "mp01"}})
+        self.assertTrue(r["why"].endswith("names every publish with them. Type them, or pick from the lists."))
+        r = self.ref({**typed, "template": None, "mandatory": [], "type": "notAFlow", "name": ""})
+        self.assertEqual(r["why"], "Input is A placeholder, and its Publish is empty. Type its name, or pick it from "
+                                   "the list.")
+        self.assertEqual(self.ref({**typed, "template": None, "mandatory": [], "type": "notAFlow", "name": "old_one"}),
+                         {"reference": "publish: type=notAFlow name=old_one version=latest"})
+        self.assertIn("Pick from the menus.", self.ref(rows(tokens={"element": "mp01"}))["why"])      # Submit's
+
+    def test_a_typed_token_is_one_word_without_a_dot(self):
+        typed = rows(current=True, typed=True, show="", entity="", kind="")
+        r = self.ref({**typed, "tokens": {"element": "mp01", "colorspace": "aces.cg", "distortion": "undistorted"}})
+        self.assertEqual(r["why"], "Input: its colorspace is aces.cg: a token is one word of letters, digits, _ and "
+                                   "-. The plate flow puts the dots between its tokens.")
+        for odd in ("a b", "-a", "a;b", "$(x)"):
+            said = self.ref({**typed, "tokens": {"element": odd, "colorspace": "acescg", "distortion": "undist"}})
+            self.assertIn(f"its element is {odd}:", said["why"], odd)
+        fine = self.ref({**typed, "tokens": {"element": "mp_01-b", "colorspace": "acescg", "distortion": "undist"}})
+        self.assertEqual(fine["reference"], "publish: type=plate name=mp_01-b.acescg.undist.defVariant version=latest")
+
+    def test_a_typed_fields_list(self):
+        menu, empty = self.run_js(["tokenMenu", [["main"], ["alt", "main", "primary"]]], ["tokenMenu", [None, None]])
+        self.assertEqual((menu, empty), (["main", "alt", "primary"], []))       # what fits first, then the rest
+        steps = ["comp", "lighting", "precomp", "roto"]
+        nothing, picked, typed, none, case = self.run_js(
+            ["comboRows", [steps, ""]], ["comboRows", [steps, "Roto"]], ["comboRows", [steps, "comp"]],
+            ["comboRows", [steps, "anim"]], ["comboRows", [steps, "  LIGHT"]])
+        self.assertEqual(nothing, {"rows": steps, "more": 0, "none": False})
+        self.assertEqual(picked["rows"], steps)                                 # a value picked: the list whole
+        self.assertEqual(typed["rows"], steps)                                  # comp is one of them, whole
+        self.assertEqual(none, {"rows": steps, "more": 0, "none": True})        # typed stays, the values to pick too
+        self.assertEqual(case["rows"], ["lighting"])
+        first = self.run_js(["comboRows", [["gaussianSplattingTraining", "plate", "plateBundle"], "plat"]])[0]
+        self.assertEqual(first["rows"], ["plate", "plateBundle", "gaussianSplattingTraining"])   # its start first
+        many = self.run_js(["comboRows", [[f"t{i}" for i in range(70)], "t", 60]])[0]
+        self.assertEqual((len(many["rows"]), many["more"]), (60, 10))
+
+    def test_a_type_typed(self):
+        flows = ["plate", "precomp", "geometry.usd"]
+        said = self.run_js(["typeTyped", [" Precomp ", flows]], ["typeTyped", ["GEOMETRY.USD", flows]],
+                           ["typeTyped", ["myOwn", flows]], ["typeTyped", ["", flows]], ["typeTyped", ["plate", None]])
+        self.assertEqual(said, ["precomp", "geometry.usd", "myOwn", "", "plate"])
+
     def test_an_automates_rows_start(self):
         kept = {"mode": "fired", "ctx": "custom", "fframe": "last", "path": "/rdo/a.exr"}
         mine, fresh = self.run_js(["startRows", [kept, None]], ["startRows", [None, None]])
@@ -285,6 +348,18 @@ class ThePage(unittest.TestCase):
                       auto)
         self.assertIn('data-field="inputs.${esc(p.name)}"', self.js)       # the farm's problems are said under it
         self.assertIn("sampleChanged()", self.js)
+
+    def test_the_automate_tabs_type_and_tokens_are_typed_or_picked(self):   # decision 0332
+        auto = (STATIC / "automate.js").read_text(encoding="utf-8")
+        self.assertIn("typed: true,", auto)
+        self.assertNotIn("typed: true", self.html)                         # Submit's stay menus: its shot is the one
+        self.assertIn("if (o.typed) { drawTyped(); return; }", self.js)
+        self.assertIn('role="combobox" aria-autocomplete="list"', self.js)
+        self.assertIn("const stale = o.typed ? [] :", self.js)             # a typed token is never let go
+        self.assertIn("if (!o.typed || fillEmpty)", self.js)               # nor a field the artist emptied filled
+        self.assertIn("&& !current() && !o.typed) {", self.js)             # nor a typed type dropped
+        self.assertIn("if (document.activeElement !== inp && inp.value !== said) inp.value = said;", self.js)
+        self.assertIn(".combo.tokc", self.html)
 
     def test_batch_keeps_paths(self):
         batch = (STATIC / "batch.js").read_text(encoding="utf-8")

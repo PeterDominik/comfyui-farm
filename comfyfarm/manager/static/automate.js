@@ -632,6 +632,7 @@ function automateDrawInputs() {
     };
     const slot = inputSlot(wf, p, changed, {
       prefix: "ax_", pathId: "ap_" + p.name, key: AUTO_IN_KEY, fired: canBeFired(p), current: true,
+      typed: true,       // a sequence's or a show's shots publish what the one shot listed doesn't (decision 0332)
       sample: () => automateSample(auto.spec, auto.opts), start: automateInputStart(p, wf.main, s.inputs[p.name]) });
     auto.slots[p.name] = slot;
     parts.push(slot.html());
