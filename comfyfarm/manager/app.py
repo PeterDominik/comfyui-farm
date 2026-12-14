@@ -848,14 +848,18 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
                            graph: str | None = Query(None, max_length=32),
                            step: str | None = Query(None, max_length=64),
                            variant: str | None = Query(None, max_length=64), refresh: bool = False,
-                           ident: Identity = Depends(identity)):
+                           of_step: bool = False, ident: Identity = Depends(identity)):
         """What Dispatch template can offer for a shot, an asset or a sequence (decision 0318): the templates the
         pipeline has published for it, as Batchquiri lists them (`templates`: graph, step, variant and the `level`
         each comes from), the entity's frame `range`, and with `graph` and `step` named (and `variant`, else main)
-        that template's own `options`. {"ok": false, "why"} while it is switched off. A plain `def`: it waits on
-        the pipeline's shell. It runs the farm's own finder with names the publisher has checked."""
+        that template's own `options`. With `of_step`, only the templates of that `graph` and `step`, which is a
+        smaller question to the pipeline (decision 0333): `options` are then those of `options_of`, the template a
+        form starts on (`variant` if it is published, else main, else the first), `narrow` says how the pipeline
+        was asked, and `steps` which steps of the graph have a template, when all were read after all.
+        {"ok": false, "why"} while it is switched off. A plain `def`: it waits on the pipeline's shell. It runs
+        the farm's own finder with names the publisher has checked."""
         named = {"graph": graph, "step": step, "variant": variant} if (graph or step or variant) else None
-        return farm.publisher.dispatch_templates(show, shot, kind, named, refresh)
+        return farm.publisher.dispatch_templates(show, shot, kind, named, refresh, of_step)
 
     @app.post("/api/v1/publishes/{publish_id}/dispatch-template", status_code=201)
     def publish_dispatch_template(publish_id: str, req: DispatchTemplateRequest,
