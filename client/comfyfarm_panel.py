@@ -1120,7 +1120,7 @@ if QtWidgets is not None:
                 tokens = [k for k in row["tokens"] if k != "step"]
                 if tokens:
                     # The name's tokens, always there under the row, each a field to type in or a menu to pick
-                    # from, as on the pipeline's Write nodes (Peter, 14 December; decision 0334).
+                    # from, as on the pipeline's Write nodes (Peter, 14 December; decision 0335).
                     named = (f"The tokens of {row['what'].lower()}'s publish name: {row['type']} is named "
                              + ".".join("{%s}" % k for k in row["tokens"]) + ". The step is the Step field's.")
                     label.setToolTip(named)
@@ -1182,7 +1182,7 @@ if QtWidgets is not None:
                 return {}
 
         def _keep(self):
-            """A token typed or picked is kept for the menus' next time (decision 0334)."""
+            """A token typed or picked is kept for the menus' next time (decision 0335)."""
             QtCore.QSettings("ComfyFarm", "NukePanel").setValue(self.KEPT, json.dumps(CP.tokens_kept(self.kept(),
                                                                                                     self.rows)))
 

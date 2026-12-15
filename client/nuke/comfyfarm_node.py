@@ -1109,7 +1109,7 @@ def pub_road(node) -> None:
     # The second tick stays in sight on the graph's road, greyed until Publish when done is ticked: a template
     # reads what is published (Peter, 13 December).
     node["cf_dsp"].setVisible(graph and offered)
-    if "cf_div_dispatch" in node.knobs():           # a node made before the divider (decision 0334) has none
+    if "cf_div_dispatch" in node.knobs():           # a node made before the divider (decision 0335) has none
         node["cf_div_dispatch"].setVisible(graph and offered)
     node["cf_dsp"].setEnabled(on)
     node["cf_dsp_said"].setVisible(on and graph and offered)

@@ -3,7 +3,7 @@
 //
 // Publish when done, where the farm's own publish graph publishes (decisions 0311, 0312): each output of the job
 // its own publish, so the form lists them, each with a tick, the type it is published as and its name, and under it
-// the name's tokens, each a field to type in or a menu to pick from (decision 0334). Where a Nuke template
+// the name's tokens, each a field to type in or a menu to pick from (decision 0335). Where a Nuke template
 // publishes (a show the graph isn't switched on for), the form is the one it always was.
 //
 // A raw daily (decisions 0314, 0330), a third tick, with the outputs: the pipeline's create_daily on the frames once
@@ -94,7 +94,7 @@ function pgOutputsProblem(rows) {
   return "";
 }
 
-// A token's menu under an output (decision 0334), as on the pipeline's Write nodes: the farm's own value first, then
+// A token's menu under an output (decision 0335), as on the pipeline's Write nodes: the farm's own value first, then
 // what is typed in the field now, then what this artist named that type's token before, newest first. `kept`:
 // {"<type>|<token>": [values]}, as pgTokensKept leaves it.
 function pgTokenMenu(row, token, kept) {
@@ -544,7 +544,7 @@ function pgDrawOutputs(px) {
     ${g.link_inputs ? '<span class="help">Each publish is linked in ShotGrid to the publishes among the job\'s inputs.</span>' : ""}
     ${f.compact ? '<div><button type="button" class="small" data-choose aria-expanded="true">Done</button></div>' : ""}
     <span class="help warn" id="${px}outsWhy" role="status"></span>`;
-  // Each token an editable menu (decision 0334): typed, or picked from the farm's value and the artist's earlier ones.
+  // Each token an editable menu (decision 0335): typed, or picked from the farm's value and the artist's earlier ones.
   for (const input of box.querySelectorAll("[data-tok]")) {
     const [name, tok] = input.dataset.tok.split("|");
     const row = f.rows.find(r => r.output === name);
@@ -573,7 +573,7 @@ function pgDrawOutputs(px) {
   box.onclick = e => { if (e.target.closest("[data-choose]")) { f.open = false; pgDrawOutputs(px); } };
   pgOutputsSaid(px);
 }
-// The names an artist typed, kept in the browser for the tokens' menus (decision 0334).
+// The names an artist typed, kept in the browser for the tokens' menus (decision 0335).
 const PG_TOKENS = "comfyfarm.publish.tokens";
 const pgTokensLast = () => { try { return JSON.parse(store.get(PG_TOKENS) || "{}") || {}; } catch { return {}; } };
 function pgTokensKeep(rows) { store.set(PG_TOKENS, JSON.stringify(pgTokensKept(pgTokensLast(), rows))); }

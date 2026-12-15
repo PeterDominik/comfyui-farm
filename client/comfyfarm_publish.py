@@ -3,7 +3,7 @@ options, each off until an artist ticks it.
 
 Publish when done, where the farm's own publish graph publishes (decisions 0311, 0312): each output of the job its
 own publish, so the form lists them, each with a tick, the type it is published as and its name, and under it the
-name's tokens, each a field to type in or a menu to pick from (decision 0334). Where a Nuke template publishes (a
+name's tokens, each a field to type in or a menu to pick from (decision 0335). Where a Nuke template publishes (a
 show the graph isn't switched on for), the form is the one it always was.
 
 A raw daily (decisions 0314, 0330), with the outputs: the pipeline's create_daily on the frames once they are published,
@@ -157,7 +157,7 @@ def outputs_problem(rows: list[dict]) -> str:
 
 
 def token_menu(row: dict, token: str, kept: dict | None) -> list[str]:
-    """A token's menu under an output (decision 0334), as on the pipeline's Write nodes: the farm's own value first,
+    """A token's menu under an output (decision 0335), as on the pipeline's Write nodes: the farm's own value first,
     then what is typed in the field now, then what this artist named that type's token before, newest first.
     `kept`: {"<type>|<token>": [values]}, as tokens_kept leaves it."""
     own = _text((row.get("own") or {}).get(token))

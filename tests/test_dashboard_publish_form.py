@@ -524,7 +524,7 @@ class Page(unittest.TestCase):
 
     def test_each_token_of_an_outputs_name_is_an_editable_menu(self):
         """Peter, 14 December: an output's tokens are there under its row, each typed or picked from a menu of the
-        farm's value and the ones this artist named before (decision 0334); no Name… button."""
+        farm's value and the ones this artist named before (decision 0335); no Name… button."""
         draw = self.js[self.js.index("function pgDrawOutputs("):self.js.index("function pgTokensKeep(")]
         self.assertNotIn("Name…", draw)
         self.assertIn("inComboHtml(`${px}tok_${r.output}_${k}`", draw)

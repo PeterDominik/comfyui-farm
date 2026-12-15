@@ -994,7 +994,7 @@ class TheFields(unittest.TestCase):
         f.step_box.setCurrentIndex(f.step_box.findText("comp"))
         self.assertEqual(f.outs.names["frames"].text(), "comp.main.da3cam.main")
         # The name's tokens are there under the row, each an editable menu starting on the farm's own value
-        # (decision 0334), with a name typed before among its items.
+        # (decision 0335), with a name typed before among its items.
         name = f.outs.edits["frames"]["name"]
         self.assertTrue(f.outs.name_rows["frames"].isVisible())
         self.assertTrue(name.isEditable())

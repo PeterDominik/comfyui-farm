@@ -126,7 +126,7 @@ HERE_PARM = "cf_pub_here"         # Publish to the node's Context: the one conte
 # A publish by the farm's own graph (decision 0328). Two hidden toggles the node sets, which the rows' conditions
 # read: the destination's show is one the graph publishes to, and the farm dispatches templates.
 GRAPH_PARM, OFFERED_PARM = "cf_pub_graph", "cf_dsp_offered"
-DISPATCH_PARMS = ("cf_dsp", "cf_dsp_said")      # Dispatch template's section of the node (decision 0334)
+DISPATCH_PARMS = ("cf_dsp", "cf_dsp_said")      # Dispatch template's section of the node (decision 0335)
 
 
 def _parm_name(t) -> str:

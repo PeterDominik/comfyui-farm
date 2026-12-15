@@ -1215,7 +1215,7 @@ hidden, because the farm writes those from the form.
 | Input | where the frames come from (the table below) |
 | Its other inputs | a section for each of the workflow's other inputs, images or files (a reference image, a mask, NeDO's body cache), named after it: A placeholder or A path, as the Input (decision 0290, below) |
 | Settings | the workflow's own settings as fields (a prompt, a threshold, the output folder), filled from the panel's form; `*` marks one the workflow needs. The submit stops on any field or input marked `*` left empty, with the farm away too |
-| Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there. Where the farm's own publish graph publishes that destination (decision 0328) there is no Nuke template: a line says the road, **Outputs** says in a line what is published and under which names, **Dispatch template** is a tick of its own, greyed until *Publish when done* is ticked, **Template** names the one picked, and **Outputs and template…** opens the panel's own fields for both, for the shot or asset the node publishes to. What they ask is kept on the node, saved with the scene, and goes into the options the farm writes. Ticked with no template picked, the submit stops and says so |
+| Publish | **Publish when done** and its fields, as in the panel: the result is published through Daiquiri once the AI job is done. **Publish to the node's Context** (ticked on a new node) publishes to the asset or shot of the node's Context folder, the one context the job runs in (decision 0246). Unticked: Show, Type (Asset, Sequence or Shot) and Name, with a menu of the show's assets, sequences or shots; a Name left empty is still the node's Context, and the Show goes only with a Name. Then Step, Nuke template, Description and Dry run. A workflow the farm can't publish says so there. Where the farm's own publish graph publishes that destination (decision 0328) there is no Nuke template: a line says the road, **Outputs** says in a line what is published and under which names, **Dispatch template** is a tick of its own in a folder of its own after Publish (decision 0335), greyed until *Publish when done* is ticked, **Template** names the one picked, and **Outputs and template…** opens the panel's own fields for both, for the shot or asset the node publishes to. What they ask is kept on the node, saved with the scene, and goes into the options the farm writes. Ticked with no template picked, the submit stops and says so |
 | Plan only | the graph's `--dryRun` (decision 0236): the graph job looks up its input, asks the farm whether it would take the job and its publish, says what it found in its Tractor log, and queues nothing. The jobs above still run. For the first submit of a new set-up |
 | Check | what Tractor's submit would refuse in this node, said now |
 
@@ -1457,8 +1457,9 @@ shows every publish of the job with the command and Daiquiri's output.
 
 In a show the farm's own publish graph publishes to (see *The farm's own publish graph*), the panel's
 fields are that road's (decision 0326): no Nuke template, the job's **outputs**, each with a tick, its type
-and its name (*Name…* opens the name's tokens), and under them a second tick, **Dispatch template**, off and
-greyed until *Publish when done* is ticked. The fields are in chunks, each a frame under its name: *Outputs*, and
+and its name, with the name's tokens under it, each a field to type in or a menu to pick from (the farm's value,
+and the names this artist typed before; decision 0335), then *Dry run*, and under a heading of its own a second
+tick, **Dispatch template**, off and greyed until *Publish when done* is ticked. The fields are in chunks, each a frame under its name: *Outputs*, and
 under the second tick *Template*, *Options of this template* and *Tractor job* (decision 0333). What a field is
 for, and which road the show takes (on *Show*), is said when the pointer rests on it; a line is printed only for
 what has to be acted on. A job the graph has published has *Dispatch template…* in the same right-click menu. The
@@ -1505,9 +1506,10 @@ its image inputs as input arrows, and its result as its output (decision 0051).
   the same fields as the panel.
 - **Where the farm's own publish graph publishes the node's show** (decision 0327) there is no Nuke template.
   A line says the road; **Outputs** says in a line how many outputs are published and under which names;
-  **Dispatch template** is a tick of its own, in sight and greyed until *Publish when done* is ticked, with the
+  **Dispatch template** is a tick of its own, under a divider of its own after *Dry run* (decision 0335), in
+  sight and greyed until *Publish when done* is ticked, with the
   picked template named beside it. **Outputs and template…** opens the panel's own fields for both, for the shot
-  or asset and the Step the node has: each output's tick and *Name…*, and the template's Graph, Step, Variant,
+  or asset and the Step the node has: each output's tick and its name's tokens, and the template's Graph, Step, Variant,
   options and Frame range. OK keeps them on the node, saved with the script. With **Publish to** left as the
   input path's, the node names no shot: the window first asks the farm which shot or asset the node's input
   names, as the farm reads it at submit, and opens for that one (decision 0333); where the input names none, it
@@ -2780,7 +2782,7 @@ Houdini (*In the panel*) and the AI Farm node in Nuke (*AI Farm node* above). Th
   `{step}.{variant}.{name}.{part}`: the publish's step, `publish.graph.variant` (`main`), the workflow's tag
   (`publish.graph.name`, `{tag}`) and `publish.graph.part` (`main`), for example `ai.main.alpha.main`. Its files
   follow the flow's filename template, `ai.main.alpha.main.v3.1001.png`. A request may give `tokens` (`{"variant":
-  "alt", "name": "hero"}`) over the defaults; in the dashboard, *Name…* opens them. It is the type a Nuke placeholder
+  "alt", "name": "hero"}`) over the defaults; the forms show them under each output, each typed or picked. It is the type a Nuke placeholder
   loads (type `render`, step `ai`), which is how a template dispatched after the publish finds it. The pipeline's
   own flow for AI output, `render.ai` (`{step}.{variant}.{name}`, flow configs 11.8.0), can be set instead; no
   template loader lists it yet, and a show on flow configs 11.7.0 refuses it.
@@ -2874,8 +2876,9 @@ Houdini (*In the panel*) and the AI Farm node in Nuke (*AI Farm node* above). Th
   needs another form.
 - **In the dashboard** (decision 0321), on the Submit form under *Publish when done* and in the Queue under a
   finished job's *Publish…*. The form follows the show: where the graph publishes it lists the **outputs**, each
-  with a tick, the type it is published as and its name (it follows *Step*; *Name…* opens the name's other
-  tokens), and what can't be published with why; in any other show it is the Nuke template's form, and a line
+  with a tick, the type it is published as and its name (it follows *Step*), with the name's other tokens under
+  it, each typed or picked from a menu of the farm's value and the names typed before in that browser (decision
+  0335), and what can't be published with why; in any other show it is the Nuke template's form, and a line
   above the fields says which it is. Under it is a second tick, **Dispatch template**, off, and greyed until
   *Publish when done* is ticked: Graph (Nuke or Houdini), the template's Step and Variant, the template's own
   options where it has published them (one changed is marked, and only those are sent), Frame range (the job's
@@ -2886,7 +2889,8 @@ Houdini (*In the panel*) and the AI Farm node in Nuke (*AI Farm node* above). Th
   under that step, each variant marked as Batchquiri marks it (S, (SQ), (A), (P), (F)): while the pipeline is
   asked, some seconds, it says *Fetching…* beside a spinner and the form isn't sent; a step's answer is kept
   while the form is open, and ↻ asks again. A step with no template says *none published* and names the steps
-  that have one. With the lookup off, or when it fails, step and variant are typed, and `start` and `step-N`
+  that have one. With the lookup off, or when it fails, or with no shot or asset to ask about, Step is still the
+  menu of the farm's steps and the variant is typed, with a menu of the variants the farm knows of (decision 0335), and `start` and `step-N`
   can't be picked. A form starts on the template dispatched last from that browser. A job that is published has
   **Dispatch template…** in its details, which sends one now, and *Dispatch another template…* after that. One
   *Dry run* tick holds for both. The tick isn't shown while `publish.graph.dispatch_template.enabled` is off.
@@ -3018,7 +3022,7 @@ To turn it on, on Rodeo's network:
     listed with their names, and *Dispatch template* can now be ticked. Tick it: Step lists the farm's steps at
     once, Variant says *Fetching…* beside a spinner, and after the lookup's seconds it lists what Batchquiri
     lists for the shot under that step, with the same marks; a Houdini template shows its options. Pick another
-    step: it is fetched the same way, and going back to the first asks nothing. Leave one output out, change a name with *Name…*, change an option, and send it as a dry run:
+    step: it is fetched the same way, and going back to the first asks nothing. Leave one output out, type or pick another name under the frames, change an option, and send it as a dry run:
     the job's details say what will be published and which template follows, and once the job is done *Publish
     log* has the names and the command. Then in the Queue: *Publish…* on a finished job, and *Dispatch template…*
     on one that is published. In a show the graph doesn't publish to, the form is the Nuke template's.
@@ -3028,8 +3032,9 @@ To turn it on, on Rodeo's network:
 11. The panel (decision 0326), in Nuke and in Houdini, on that show: the same as step 10's first half. On the
     Submit tab *Dispatch template* is greyed under *Publish when done* until that is ticked; ticked, Step is
     there at once and Variant fills after the lookup's seconds, a bar moving meanwhile, as Batchquiri lists them
-    for the shot. The fields are in chunks, their descriptions on hover; at a UI scale of 150% *Name…* and
-    *More…* show their whole words. Send one as a dry run
+    for the shot. The fields are in chunks, their descriptions on hover; at a UI scale of 150% *More…* shows its
+    whole word. *Dispatch template* has a heading of its own after *Dry run*, and each output's variant, name and
+    part are menus to type in or pick from, under its row. Send one as a dry run
     with an output left out and a name changed, and read *Publish log* once the job is done. Then right-click a
     finished job, *Publish…*, and one that is published, *Dispatch template…*. With an input path of a show the
     graph doesn't publish to, the fields are the Nuke template's, as before.
