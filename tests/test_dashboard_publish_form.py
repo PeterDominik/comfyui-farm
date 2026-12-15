@@ -151,7 +151,7 @@ class Fields(unittest.TestCase):
         twice[1]["own"] = {"part": "mesh"}
         why = self.one("pgOutputsProblem", twice)
         self.assertIn("The mesh and the body would both be published as geometry.usd", why)
-        self.assertIn("Name…", why)
+        self.assertIn("give one of them another name.", why)
         twice[1]["on"] = False                                   # left out, it clashes with nothing
         self.assertEqual(self.one("pgOutputsProblem", twice), "")
 
@@ -512,6 +512,25 @@ class Page(unittest.TestCase):
         # the options of the template a form starts on come with the step's templates: no second ask
         options = self.js[self.js.index("async function pgLoadOptions("):self.js.index("function pgDrawOptions(")]
         self.assertLess(options.index("of.variant === p.variant"), options.index("await api("))
+
+    def test_the_step_is_always_a_menu_and_a_typed_variant_has_one(self):
+        """Peter, 14 December: where nothing can be asked (no shot or asset yet), the Step of the template was a text
+        field and so was the Variant. The Step is the farm's menu of steps whatever the lookup says; a variant the
+        pipeline didn't list is typed in a field with a menu of the variants the farm knows of."""
+        pick = self.js[self.js.index("function pgDrawPick("):self.js.index("function pgVariantMenu(")]
+        self.assertNotIn('typed("dStep"', pick)
+        self.assertEqual(pick.count('<select id="${px}dStep"'), 1)
+        self.assertIn("inCombo(input, input.parentElement.querySelector(\".pop\"), () => pgVariantMenu(px)", pick)
+
+    def test_each_token_of_an_outputs_name_is_an_editable_menu(self):
+        """Peter, 14 December: an output's tokens are there under its row, each typed or picked from a menu of the
+        farm's value and the ones this artist named before (decision 0334); no Name… button."""
+        draw = self.js[self.js.index("function pgDrawOutputs("):self.js.index("function pgTokensKeep(")]
+        self.assertNotIn("Name…", draw)
+        self.assertIn("inComboHtml(`${px}tok_${r.output}_${k}`", draw)
+        self.assertIn("() => pgTokenMenu(row, tok, pgTokensLast())", draw)
+        self.assertIn("if (e.target.dataset.tok) { pgTokensKeep(f.rows); return; }", draw)
+        # What the menus list is the rules' own, run beside their Python twins (tests/test_panel_publish.py).
 
     def test_no_presentation_is_offered(self):
         # Peter, 13 December: what follows a publish is called Dispatch template.

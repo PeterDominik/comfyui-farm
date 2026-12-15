@@ -2,9 +2,9 @@
 // Peter agreed to on 13 December; decision 0321): two options, each off until an artist ticks it.
 //
 // Publish when done, where the farm's own publish graph publishes (decisions 0311, 0312): each output of the job
-// its own publish, so the form lists them, each with a tick, the type it is published as and its name; Name…
-// opens the name's tokens. Where a Nuke template publishes (a show the graph isn't switched on for), the form is
-// the one it always was.
+// its own publish, so the form lists them, each with a tick, the type it is published as and its name, and under it
+// the name's tokens, each a field to type in or a menu to pick from (decision 0334). Where a Nuke template
+// publishes (a show the graph isn't switched on for), the form is the one it always was.
 //
 // A raw daily (decisions 0314, 0330), a third tick, with the outputs: the pipeline's create_daily on the frames once
 // they are published, the pictures as they are with no template. Shown only where the farm has it switched on
@@ -88,10 +88,33 @@ function pgOutputsProblem(rows) {
     const key = `${r.type} ${pgName(r.tokens, "", r.own)}`;
     if (names.has(key))
       return `${names.get(key)} and ${r.what.toLowerCase()} would both be published as ${key}, one a version of `
-           + "the other: give one of them another name (Name…).";
+           + "the other: give one of them another name.";
     names.set(key, r.what);
   }
   return "";
+}
+
+// A token's menu under an output (decision 0334), as on the pipeline's Write nodes: the farm's own value first, then
+// what is typed in the field now, then what this artist named that type's token before, newest first. `kept`:
+// {"<type>|<token>": [values]}, as pgTokensKept leaves it.
+function pgTokenMenu(row, token, kept) {
+  const own = String((row.own || {})[token] ?? "").trim();
+  return [...new Set([row.tokens[token], own, ...((kept || {})[`${row.type}|${token}`] || [])]
+    .map(v => String(v ?? "").trim()).filter(v => v && PG_NAME.test(v)))];
+}
+// What is kept of the names an artist typed: each token of a ticked output that isn't the farm's own, newest first,
+// eight a type's token at most. Steps are never kept: the step is the publish's.
+const PG_TOKENS_KEPT = 8;
+function pgTokensKept(kept, rows) {
+  const out = { ...(kept || {}) };
+  for (const r of rows.filter(r => r.on && !r.why))
+    for (const [k, v] of Object.entries(r.own || {})) {
+      const said = String(v ?? "").trim();
+      if (k === "step" || !said || said === r.tokens[k] || !PG_NAME.test(said)) continue;
+      const key = `${r.type}|${k}`;
+      out[key] = [said, ...(out[key] || []).filter(x => x !== said)].slice(0, PG_TOKENS_KEPT);
+    }
+  return out;
 }
 
 // What the request says of the outputs: {name: false} leaves one out, {name: {tokens}} names one. null when every
@@ -500,16 +523,15 @@ function pgDrawOutputs(px) {
     if (r.why)
       return `<div class="pgrow off" role="row"><span role="cell">${esc(r.what)}</span>
         <span role="cell" class="help">not published</span><span role="cell" class="help">${esc(r.why)}</span><span role="cell"></span></div>`;
-    const open = f.edit === r.output, id = `${px}out_${r.output}`;
+    const toks = Object.keys(r.tokens).filter(k => k !== "step");
     return `<div class="pgrow${r.on ? "" : " off"}" role="row">
         <label class="check flat" role="cell"><input type="checkbox" data-out="${esc(r.output)}"${r.on ? " checked" : ""}> ${esc(r.what)}</label>
         <span role="cell" class="mono">${esc(r.type)}</span>
-        <span role="cell" class="mono pgname" data-nameof="${esc(r.output)}">${esc(pgName(r.tokens, step, r.own))}</span>
-        <span role="cell"><button type="button" class="small" data-edit="${esc(r.output)}" aria-expanded="${open}" aria-controls="${esc(id)}">${open ? "Close" : "Name…"}</button></span>
-      </div>` + (open ? `<div class="pgedit" id="${esc(id)}">
-        <div class="pgtoks">${Object.keys(r.tokens).filter(k => k !== "step").map(k =>
-          `<label class="mono">${esc(k)}<input class="mono" data-tok="${esc(r.output)}|${esc(k)}" value="${esc(r.own[k] ?? r.tokens[k])}" maxlength="64" autocomplete="off" spellcheck="false"></label>`).join("")}</div>
-        <span class="help"><code>${esc(r.type)}</code> is named ${esc(Object.keys(r.tokens).map(k => `{${k}}`).join("."))}. The step is the Step field above.</span>
+        <span role="cell" class="mono pgname" data-nameof="${esc(r.output)}" title="${esc(`${r.type} is named ${Object.keys(r.tokens).map(k => `{${k}}`).join(".")}: the step is the Step field above`)}">${esc(pgName(r.tokens, step, r.own))}</span>
+        <span role="cell"></span>
+      </div>` + (toks.length ? `<div class="pgedit pgnames${r.on ? "" : " off"}" data-names="${esc(r.output)}">
+        <div class="pgtoks">${toks.map(k => `<label class="mono">${esc(k)}${inComboHtml(`${px}tok_${r.output}_${k}`,
+          `data-tok="${esc(r.output)}|${esc(k)}" maxlength="64"`, r.own[k] ?? r.tokens[k], r.tokens[k], `${r.what}: ${k}`)}</label>`).join("")}</div>
       </div>` : "");
   }).join("");
   const frames = f.rows.find(r => r.output === "frames" && !r.why);
@@ -522,11 +544,20 @@ function pgDrawOutputs(px) {
     ${g.link_inputs ? '<span class="help">Each publish is linked in ShotGrid to the publishes among the job\'s inputs.</span>' : ""}
     ${f.compact ? '<div><button type="button" class="small" data-choose aria-expanded="true">Done</button></div>' : ""}
     <span class="help warn" id="${px}outsWhy" role="status"></span>`;
+  // Each token an editable menu (decision 0334): typed, or picked from the farm's value and the artist's earlier ones.
+  for (const input of box.querySelectorAll("[data-tok]")) {
+    const [name, tok] = input.dataset.tok.split("|");
+    const row = f.rows.find(r => r.output === name);
+    inCombo(input, input.parentElement.querySelector(".pop"), () => pgTokenMenu(row, tok, pgTokensLast()),
+            () => "Not one of these: it is kept as typed.");
+  }
   box.onchange = e => {
+    if (e.target.dataset.tok) { pgTokensKeep(f.rows); return; }
     const name = e.target.dataset.out;
     if (name == null) return;
     f.rows.find(r => r.output === name).on = e.target.checked;
     e.target.closest(".pgrow").classList.toggle("off", !e.target.checked);
+    box.querySelector(`[data-names="${CSS.escape(name)}"]`)?.classList.toggle("off", !e.target.checked);
     if (name === "frames" && $("#" + px + "wfNote")) $("#" + px + "wfNote").hidden = !e.target.checked;
     pgOutputsSaid(px);
     pgDispatchCan(px);
@@ -539,16 +570,13 @@ function pgDrawOutputs(px) {
     box.querySelector(`[data-nameof="${CSS.escape(name)}"]`).textContent = pgName(row.tokens, $("#" + px + "step")?.value || "", row.own);
     pgOutputsSaid(px);
   };
-  box.onclick = e => {
-    if (e.target.closest("[data-choose]")) { f.open = false; f.edit = null; pgDrawOutputs(px); return; }
-    const name = e.target.dataset.edit;
-    if (name == null) return;
-    f.edit = f.edit === name ? null : name;
-    pgDrawOutputs(px);
-    (f.edit ? box.querySelector("[data-tok]") : box.querySelector(`[data-edit="${CSS.escape(name)}"]`))?.focus();
-  };
+  box.onclick = e => { if (e.target.closest("[data-choose]")) { f.open = false; pgDrawOutputs(px); } };
   pgOutputsSaid(px);
 }
+// The names an artist typed, kept in the browser for the tokens' menus (decision 0334).
+const PG_TOKENS = "comfyfarm.publish.tokens";
+const pgTokensLast = () => { try { return JSON.parse(store.get(PG_TOKENS) || "{}") || {}; } catch { return {}; } };
+function pgTokensKeep(rows) { store.set(PG_TOKENS, JSON.stringify(pgTokensKept(pgTokensLast(), rows))); }
 function pgOutputsSaid(px) {
   const f = pgForms[px], why = $("#" + px + "outsWhy");
   if (why) why.textContent = pgOutputsProblem(f.rows);
@@ -695,7 +723,7 @@ async function pgLoadTemplates(px, refresh = false) {
   if (!where.show || !where.shot || !p.step) {
     d.found = { ok: false, find: true, typed: true,
                 why: where.show && where.shot
-                  ? "Type the template's step and variant as Batchquiri lists them."
+                  ? "Pick the template's step, and type or pick its variant as Batchquiri lists it."
                   : "Fill in Show and Publish to: the templates offered are the ones that shot or asset can reach." };
     pgDrawTemplates(px);
     return;
@@ -756,9 +784,9 @@ function pgDrawTemplates(px) {
        : pgNoTemplate(p.graph, p.step, where.shot, found.steps || null))
     : found.find === false
       ? "The farm isn't asking the pipeline which templates are published (publish.graph.dispatch_template.find): "
-        + "type the template's step and variant as Batchquiri lists them."
+        + "pick the template's step, and type or pick its variant as Batchquiri lists it."
       : found.typed ? found.why
-      : `${found.why || "The pipeline couldn't be asked for the templates."} Type the template's step and variant as Batchquiri lists them: the farm dispatches them as typed.`;
+      : `${found.why || "The pipeline couldn't be asked for the templates."} Pick the template's step, and type or pick its variant as Batchquiri lists it: the farm dispatches it as typed.`;
   reload.hidden = found.find === false;                 // nothing to ask again where the lookup is off
   pgDrawPick(px);
 }
@@ -770,25 +798,25 @@ function pgDrawPick(px) {
   for (const b of $("#" + px + "dGraph").querySelectorAll("button"))
     b.setAttribute("aria-pressed", String(b.dataset.graph === p.graph));
   const stepBox = $("#" + px + "dStepBox"), varBox = $("#" + px + "dVariantBox"), help = $("#" + px + "dVarHelp");
-  const typed = (id, hint) => `<input class="mono" id="${px}${id}" placeholder="${hint}" maxlength="64" autocomplete="off" spellcheck="false">`;
   // What is being typed in a field is the artist's: only a field they aren't in is set.
   const set = (id, value) => { const el = $("#" + px + id); if (document.activeElement !== el) el.value = value; };
-  if (d.typed) {
-    if (pgBox(stepBox, typed("dStep", "comp")))
-      $("#" + px + "dStep").oninput = e => { d.picked = { ...d.picked, step: e.target.value.trim() }; pgSaid(px); };
-    set("dStep", p.step);
-  } else {
-    const steps = pgStepList(f.o.steps, p.step, ...((d.known && d.known.steps && d.known.steps[p.graph]) || []));
-    if (pgBox(stepBox, `<select id="${px}dStep">${steps.map(s => `<option>${esc(s)}</option>`).join("")}</select>`))
-      $("#" + px + "dStep").onchange = e => pgPicked(px, { step: e.target.value });
-    $("#" + px + "dStep").value = p.step;
-  }
+  // The Step is always a menu of the farm's own steps (Peter, 14 December): with the steps the pipeline named, and
+  // a step asked before that isn't one of them, where there is something to pick from.
+  const known = !d.typed && d.known && d.known.steps && d.known.steps[p.graph] || [];
+  const steps = pgStepList(f.o.steps, p.step, ...known);
+  if (pgBox(stepBox, `<select id="${px}dStep" aria-label="Step of the template">${steps.map(s => `<option>${esc(s)}</option>`).join("")}</select>`))
+    $("#" + px + "dStep").onchange = e => pgPicked(px, { step: e.target.value });
+  $("#" + px + "dStep").value = p.step;
   if (d.typed || d.loose) {
-    if (pgBox(varBox, typed("dVariant", "main")))
-      $("#" + px + "dVariant").oninput = e => {
-        d.picked = { ...d.picked, variant: e.target.value.trim() };
-        pgSaid(px);
-      };
+    // Nothing the pipeline listed to pick from: a field to type in, with a menu of the variants the farm knows of
+    // for this step (Peter, 14 December).
+    if (pgBox(varBox, inComboHtml(`${px}dVariantPop`, `id="${px}dVariant" maxlength="64"`, p.variant, "main",
+                                  "Variant"))) {
+      const input = $("#" + px + "dVariant");
+      inCombo(input, input.parentElement.querySelector(".pop"), () => pgVariantMenu(px),
+              () => "Not one the farm knows of: it is dispatched as typed.");
+      input.oninput = e => { d.picked = { ...d.picked, variant: e.target.value.trim() }; pgSaid(px); };
+    }
     set("dVariant", p.variant);
   } else if (!found) {
     pgBox(varBox, `<select id="${px}dVariant" disabled aria-busy="true"><option>Fetching…</option></select>`);
@@ -808,6 +836,17 @@ function pgDrawPick(px) {
   pgDrawMore(px);
   pgLoadOptions(px);
   pgSaid(px);
+}
+
+// The variants the Variant menu offers where it is typed: the one picked, the one a job or this artist dispatched
+// last under the step, main, and the step's variants any answer of this form listed.
+function pgVariantMenu(px) {
+  const f = pgForms[px], d = f.dsp, p = d.picked, seen = [];
+  for (const [k, found] of Object.entries(d.byStep || {}))
+    if (k.endsWith(`|${p.graph}/${p.step}`) && found.ok)
+      seen.push(...pgVariants(found.templates || [], p.graph, p.step).map(v => v.variant));
+  return [...new Set([p.variant, pgWanted(p.graph, p.step, f.want, pgLast()), "main", ...seen]
+    .map(v => String(v || "").trim()).filter(v => v && PG_NAME.test(v)))];
 }
 
 // A graph, a step or a variant was picked: what hangs under it follows. Another graph or step has its own

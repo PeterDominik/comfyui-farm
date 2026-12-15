@@ -1041,6 +1041,17 @@ class ByTheFarmsGraph(FormBase):
         self.assertEqual(self.when(node, "cf_dsp"), {hide: "{ cf_pub_graph == 0 } { cf_dsp_offered == 0 }",
                                                      grey: "{ cf_publish == 0 }"})
         self.assertFalse(node.parm("cf_dsp").eval())
+        # Dispatch template is a folder of its own after Publish, Dry run staying with the publish (Peter, 14
+        # December), hidden where its tick is.
+        form = next(t for t in node.group.entries if t.name == "comfyfarm").kw["parm_templates"]
+        folders = [t.name for t in form if t.kind == "FolderParmTemplate"]
+        self.assertEqual(folders[-2:], ["cf_f_publish", "cf_f_dispatch"])
+        dispatch = next(t for t in form if t.name == "cf_f_dispatch")
+        self.assertEqual((dispatch.label(), [t.name for t in dispatch.kw["parm_templates"]], dispatch.when),
+                         ("Dispatch template", ["cf_dsp", "cf_dsp_said"],
+                          {hide: "{ cf_pub_graph == 0 } { cf_dsp_offered == 0 }"}))
+        publish = [t.name for t in next(t for t in form if t.name == "cf_f_publish").kw["parm_templates"]]
+        self.assertEqual(publish[-3:], ["cf_pub_outs_said", "cf_pub_more", "cf_pub_dry"])
         hidden = [t.name for t in walk(node.group.entries) if t.kw.get("is_hidden")]
         self.assertEqual(hidden[-2:], ["cf_pub_graph", "cf_dsp_offered"])
         # The step is part of every name: its field says the lines again.

@@ -2,9 +2,9 @@
 options, each off until an artist ticks it.
 
 Publish when done, where the farm's own publish graph publishes (decisions 0311, 0312): each output of the job its
-own publish, so the form lists them, each with a tick, the type it is published as and its name; Name… opens the
-name's tokens. Where a Nuke template publishes (a show the graph isn't switched on for), the form is the one it
-always was.
+own publish, so the form lists them, each with a tick, the type it is published as and its name, and under it the
+name's tokens, each a field to type in or a menu to pick from (decision 0334). Where a Nuke template publishes (a
+show the graph isn't switched on for), the form is the one it always was.
 
 A raw daily (decisions 0314, 0330), with the outputs: the pipeline's create_daily on the frames once they are published,
 the pictures as they are with no template. Shown only where the farm has it switched on
@@ -151,9 +151,41 @@ def outputs_problem(rows: list[dict]) -> str:
         key = f"{r['type']} {name(r['tokens'], '', r.get('own'))}"
         if key in names:
             return (f"{names[key]} and {r['what'].lower()} would both be published as {key}, one a version of the "
-                    f"other: give one of them another name (Name…).")
+                    f"other: give one of them another name.")
         names[key] = r["what"]
     return ""
+
+
+def token_menu(row: dict, token: str, kept: dict | None) -> list[str]:
+    """A token's menu under an output (decision 0334), as on the pipeline's Write nodes: the farm's own value first,
+    then what is typed in the field now, then what this artist named that type's token before, newest first.
+    `kept`: {"<type>|<token>": [values]}, as tokens_kept leaves it."""
+    own = _text((row.get("own") or {}).get(token))
+    out: list[str] = []
+    for v in [row["tokens"].get(token), own, *((kept or {}).get(f"{row['type']}|{token}") or [])]:
+        said = _text(v)
+        if said and NAME.match(said) and said not in out:
+            out.append(said)
+    return out
+
+
+TOKENS_KEPT = 8
+
+
+def tokens_kept(kept: dict | None, rows: list[dict]) -> dict:
+    """What is kept of the names an artist typed: each token of a ticked output that isn't the farm's own, newest
+    first, eight a type's token at most. Steps are never kept: the step is the publish's."""
+    out = dict(kept or {})
+    for r in rows:
+        if not r["on"] or r["why"]:
+            continue
+        for k, v in (r.get("own") or {}).items():
+            said = _text(v)
+            if k == "step" or not said or said == r["tokens"].get(k) or not NAME.match(said):
+                continue
+            key = f"{r['type']}|{k}"
+            out[key] = [said, *[x for x in out.get(key) or [] if x != said]][:TOKENS_KEPT]
+    return out
 
 
 def outputs_ask(rows: list[dict]) -> dict | None:

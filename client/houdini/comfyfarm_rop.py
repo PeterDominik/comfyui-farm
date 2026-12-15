@@ -126,6 +126,12 @@ HERE_PARM = "cf_pub_here"         # Publish to the node's Context: the one conte
 # A publish by the farm's own graph (decision 0328). Two hidden toggles the node sets, which the rows' conditions
 # read: the destination's show is one the graph publishes to, and the farm dispatches templates.
 GRAPH_PARM, OFFERED_PARM = "cf_pub_graph", "cf_dsp_offered"
+DISPATCH_PARMS = ("cf_dsp", "cf_dsp_said")      # Dispatch template's section of the node (decision 0334)
+
+
+def _parm_name(t) -> str:
+    """A parm template's name (hou's is a method)."""
+    return t.name() if callable(getattr(t, "name", None)) else str(getattr(t, "name", ""))
 ROAD_CALL = "import comfyfarm_rop; comfyfarm_rop.pub_road(kwargs['node'])"
 MORE_CALL = "import comfyfarm_rop; comfyfarm_rop.publish_more(kwargs['node'])"
 NO_TEMPLATE = "none picked: press Outputs and template…"
@@ -1793,7 +1799,9 @@ def _publish_fields(hou, wf: dict, options: dict, values: dict, on: bool, here: 
         help="Which outputs are published and under which names, and the template dispatched after: the panel's "
              "own fields, for the shot or asset this node publishes to.")
     more.setConditional(hide, f"{off} {other}")
-    return [toggle, road] + marks + where + fields[:-1] + [outs, tick, said, more] + fields[-1:]
+    # Dispatch template last, after Dry run, which stays with the publish as it covers both: _folder puts the two
+    # in a section of their own (Peter, 14 December).
+    return [toggle, road] + marks + where + fields[:-1] + [outs, more] + fields[-1:] + [tick, said]
 
 
 def _entity_data(show: str) -> dict:
@@ -2052,7 +2060,14 @@ def _folder(hou, workflow_label: str, mode: str, path: str, settings: tuple = ()
     if settings:
         parts.append(section("cf_f_settings", "Settings", settings))
     if publish:
-        parts.append(section("cf_f_publish", "Publish", publish))
+        # Dispatch template is a section of its own after Publish, as Input, Settings and Publish are (Peter, 14
+        # December), in sight where its tick is: on the graph's road, where the farm offers it.
+        dispatch = [t for t in publish if _parm_name(t) in DISPATCH_PARMS]
+        parts.append(section("cf_f_publish", "Publish", [t for t in publish if _parm_name(t) not in DISPATCH_PARMS]))
+        if dispatch:
+            folder = section("cf_f_dispatch", "Dispatch template", dispatch)
+            folder.setConditional(hou.parmCondType.HideWhen, "{ %s == 0 } { %s == 0 }" % (GRAPH_PARM, OFFERED_PARM))
+            parts.append(folder)
     # The graph's --dryRun (decision 0236): the first submit of a new set-up can be a look, not a job.
     parts.append(hou.ToggleParmTemplate(
         "cf_plan_only", "Plan only", default_value=False,
