@@ -677,14 +677,6 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
                                  f"among its outputs.")
                 said = add(nuke.Text_Knob("cf_daily_said", "", ""))
                 said.clearFlag(nuke.STARTLINE)
-            dsp = add(nuke.Boolean_Knob("cf_dsp", "Dispatch template"))
-            dsp.setFlag(nuke.STARTLINE)
-            dsp.setValue(bool(keep.get("cf_dsp", bool(asked))))
-            dsp.setTooltip("After the publish, as Batchquiri does: a template the pipeline has published for Nuke or "
-                           "Houdini is dispatched on Tractor, reads what was just published and sends its own daily. "
-                           "Needs Publish when done.")
-            said = add(nuke.Text_Knob("cf_dsp_said", "", ""))
-            said.clearFlag(nuke.STARTLINE)
             more = add(_button("cf_pub_more", "Outputs and template…", "publish_more", startline=True))
             more.setTooltip("Which outputs are published and under which names, and the template dispatched after: "
                             "the panel's own fields")
@@ -692,6 +684,18 @@ def _add_knobs(node, wf: dict, values: dict, job_name: str, publish_on: bool, pu
         dry.setFlag(nuke.STARTLINE)
         dry.setValue(bool(options.get("dry_run") or pv.get("dry_run")))
         dry.setTooltip("Daiquiri checks it, nothing goes to Tractor")
+        if graph:
+            # Dispatch template under a divider of its own, as Input, Settings and Publish are (Peter, 14
+            # December); Dry run stays with the publish, above it, as it covers both.
+            add(_divider("cf_div_dispatch", "Dispatch template"))
+            dsp = add(nuke.Boolean_Knob("cf_dsp", "Dispatch template"))
+            dsp.setFlag(nuke.STARTLINE)
+            dsp.setValue(bool(keep.get("cf_dsp", bool(pv.get("dispatch_template")))))
+            dsp.setTooltip("After the publish, as Batchquiri does: a template the pipeline has published for Nuke or "
+                           "Houdini is dispatched on Tractor, reads what was just published and sends its own daily. "
+                           "Needs Publish when done.")
+            said = add(nuke.Text_Knob("cf_dsp_said", "", ""))
+            said.clearFlag(nuke.STARTLINE)
         if why:
             add(nuke.Text_Knob("cf_pub_why", "",
                                f"<font color='#e0a24a'>Publishing isn't available: {_html(why)}</font>"))
@@ -1105,6 +1109,8 @@ def pub_road(node) -> None:
     # The second tick stays in sight on the graph's road, greyed until Publish when done is ticked: a template
     # reads what is published (Peter, 13 December).
     node["cf_dsp"].setVisible(graph and offered)
+    if "cf_div_dispatch" in node.knobs():           # a node made before the divider (decision 0335) has none
+        node["cf_div_dispatch"].setVisible(graph and offered)
     node["cf_dsp"].setEnabled(on)
     node["cf_dsp_said"].setVisible(on and graph and offered)
     rows = output_rows(node) if graph else []

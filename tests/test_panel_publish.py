@@ -46,7 +46,8 @@ SAME = {"pgByGraph": CP.by_graph, "pgName": CP.name, "pgWrote": CP.wrote, "pgOut
         "pgVariantSaid": CP.variant_said, "pgPick": CP.pick, "pgStart": CP.start, "pgStepList": CP.step_list,
         "pgWanted": CP.wanted, "pgNoTemplate": CP.no_template, "pgTicked": CP.ticked, "pgOptions": CP.options,
         "pgOptionsAsk": CP.options_ask, "pgRanges": CP.ranges, "pgDispatchAsk": CP.dispatch_ask,
-        "pgDispatchSaid": CP.dispatch_said, "pgRemember": CP.remember}
+        "pgDispatchSaid": CP.dispatch_said, "pgRemember": CP.remember, "pgTokenMenu": CP.token_menu,
+        "pgTokensKept": CP.tokens_kept}
 STEPS = ["ai", "ani", "cfx", "comp", "lig"]          # the farm's steps, as a form's options hold them (publish.steps)
 JOB = {"outputs": {"frame_pattern_posix": "/p/a.%04d.png", "first": 1001, "last": 1084,
                    "geometry": {"outputs": [{"name": "camera"}, {"name": "mesh"}, {"name": ""}]}}}
@@ -77,6 +78,14 @@ def cases() -> list:
         ["pgName", [{"step": "", "x": ""}, ""]],
         ["pgWrote", [JOB]], ["pgWrote", [{"outputs": {"frame_pattern": "a.%04d.png"}}]], ["pgWrote", [{}]],
         ["pgOutputs", [o]], ["pgOutputs", [o, ["frames", "cloud"]]], ["pgOutputs", [{}]],
+        ["pgTokenMenu", [rows()[0], "name", {}]], ["pgTokenMenu", [rows()[0], "name", None]],
+        ["pgTokenMenu", [rows(frames={"own": {"name": " mask "}})[0], "name",
+                         {"render|name": ["plate", "mask", "bad name"], "render|part": ["x"]}]],
+        ["pgTokenMenu", [rows(frames={"own": {"name": "a.b"}})[0], "part", {"render|part": ["beauty"]}]],
+        ["pgTokensKept", [{}, typed]], ["pgTokensKept", [None, rows()]],
+        ["pgTokensKept", [{"render|name": ["a", "mask", "b", "c", "d", "e", "f", "g", "h"]}, typed]],
+        ["pgTokensKept", [{}, rows(frames={"own": {"name": "x y", "part": "main"}}, camera={"on": False,
+                                                                                         "own": {"part": "cam"}})]],
         ["pgOutputsProblem", [rows()]],
         ["pgOutputsProblem", [rows(frames={"on": False}, camera={"on": False}, mesh={"on": False})]],
         ["pgOutputsProblem", [[r for r in rows() if r["why"]]]],
@@ -912,6 +921,8 @@ class TheFields(unittest.TestCase):
         box.activated.emit(index)
 
     def test_the_graphs_road_on_submit(self):
+        from PySide6 import QtCore
+        QtCore.QSettings("ComfyFarm", "NukePanel").setValue("publish_tokens", '{"render|name": ["earlier"]}')
         p = self.panel()
         f, d = p.pub_fields, p.pub_fields.dispatch
         self.assertTrue(f.graph)
@@ -982,12 +993,20 @@ class TheFields(unittest.TestCase):
         # a name of the artist's own, an output left out, the step
         f.step_box.setCurrentIndex(f.step_box.findText("comp"))
         self.assertEqual(f.outs.names["frames"].text(), "comp.main.da3cam.main")
-        f.outs.name_btns["frames"].click()
-        self.assertEqual(f.outs.name_btns["frames"].text(), "Close")
-        self.assertIn("render is named {step}.{variant}.{name}.{part}", f.outs.name_btns["frames"].toolTip())
-        f.outs.edits["frames"]["name"].setText("mask")
-        f.outs.edits["frames"]["name"].textEdited.emit("mask")
+        # The name's tokens are there under the row, each an editable menu starting on the farm's own value
+        # (decision 0335), with a name typed before among its items.
+        name = f.outs.edits["frames"]["name"]
+        self.assertTrue(f.outs.name_rows["frames"].isVisible())
+        self.assertTrue(name.isEditable())
+        self.assertEqual((name.currentText(), self.items(name)), ("da3cam", ["da3cam", "earlier"]))
+        self.assertIn("render is named {step}.{variant}.{name}.{part}", name.toolTip())
+        name.setEditText("mask")
         self.assertEqual(f.outs.names["frames"].text(), "comp.main.mask.main")
+        name.lineEdit().editingFinished.emit()
+        self.assertEqual(self.panel_mod.OutputsTable.kept()["render|name"], ["mask", "earlier"])
+        f.outs.ticks["frames"].setChecked(False)
+        self.assertFalse(f.outs.name_rows["frames"].isEnabled())                  # greyed with its output
+        f.outs.ticks["frames"].setChecked(True)
         f.outs.ticks["mesh"].setChecked(False)
         # The other graph keeps the step: Houdini has no template under ai, which the menu and a line say, and
         # the form isn't sent.
@@ -1034,11 +1053,11 @@ class TheFields(unittest.TestCase):
                          {"graph": "houdini", "houdini": {"step": "lig", "variant": "turntable"}})
 
     def test_a_button_is_as_wide_as_its_word(self):
-        """Name… and More… keep their words whatever the host's UI scale: each is as wide as the widest word it
-        will say, in the font it has (Houdini at 150% cut a tool button's word down to its middle letters)."""
+        """More… keeps its words whatever the host's UI scale: it is as wide as the widest word it will say, in the
+        font it has (Houdini at 150% cut a tool button's word down to its middle letters)."""
         p = self.panel()
-        f, d = p.pub_fields, p.pub_fields.dispatch
-        for button, words in ((f.outs.name_btns["frames"], ("Name…", "Close")), (d.more_btn, ("More…", "Less"))):
+        d = p.pub_fields.dispatch
+        for button, words in ((d.more_btn, ("More…", "Less")),):
             self.assertIsInstance(button, self.panel_mod.WordButton)
             self.assertFalse(button.autoDefault())                                 # Enter in a dialog isn't its own
             for scale in (1.0, 1.5, 2.0):

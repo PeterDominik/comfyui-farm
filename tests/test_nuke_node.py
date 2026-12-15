@@ -914,17 +914,29 @@ class ByTheFarmsGraph(Base):
         self.assertTrue(node["cf_pub_template"].visible)
         self.assertIn("bri3 isn't a show the farm's own publish graph publishes to (rnd)",
                       node["cf_pub_road"].value())
-        self.assertFalse(any(node[k].visible for k in ("cf_pub_outs_said", "cf_pub_more", "cf_dsp", "cf_dsp_said")))
+        self.assertFalse(any(node[k].visible for k in ("cf_pub_outs_said", "cf_pub_more", "cf_dsp", "cf_dsp_said",
+                                                        "cf_div_dispatch")))
         self.assertIn("a nuke template rendered", node["cf_publish"].tooltip.lower())
         self.m.submit(node)
         sent = self.farm.submitted[-1]["publish"]
         self.assertEqual((sent["show"], sent["template"]), ("bri3", "ltx25_layout_render/default"))
         self.assertFalse({"outputs", "dispatch_template"} & set(sent))
 
+    def test_dispatch_template_has_a_divider_of_its_own(self):
+        """Dispatch template is a section under a divider, as Input, Settings and Publish are; Dry run stays with
+        the publish, above it (Peter, 14 December)."""
+        node = self.node()
+        names = list(node.knobs())
+        self.assertLess(names.index("cf_div_publish"), names.index("cf_pub_more"))
+        self.assertEqual(names[names.index("cf_pub_dry") + 1:names.index("cf_dsp_said") + 1],
+                         ["cf_div_dispatch", "cf_dsp", "cf_dsp_said"])
+        self.assertEqual(node["cf_div_dispatch"].label, "Dispatch template")
+        self.assertTrue(node["cf_div_dispatch"].visible)
+
     def test_a_workflow_the_graph_has_nothing_for_keeps_its_knobs(self):
         self.farm.graph = None
         node = self.node()
-        self.assertFalse({"cf_pub_outs", "cf_dsp", "cf_pub_more"} & set(node.knobs()))
+        self.assertFalse({"cf_pub_outs", "cf_dsp", "cf_pub_more", "cf_div_dispatch"} & set(node.knobs()))
         self.assertTrue(node["cf_pub_template"].visible)
         self.assertEqual(node["cf_pub_road"].value(), "")
         self.m.submit(node)

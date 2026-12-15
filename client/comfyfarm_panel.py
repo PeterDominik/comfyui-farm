@@ -1058,7 +1058,7 @@ if QtWidgets is not None:
 
     class OutputsTable(QtWidgets.QWidget):
         """What the farm's own publish graph publishes of a job, each output a publish of its own (decisions 0311,
-        0312): a row an output, with its tick, the type it is published as and its name; Name… opens the name's
+        0312): a row an output, with its tick, the type it is published as and its name; under it the name's
         tokens. An output unticked is left out of the publish. The rules are comfyfarm_publish's, the dashboard's
         own (decision 0326). The table is a chunk of the form, Outputs; what a tick or a button is for is said
         when the pointer rests on it, and a line only what has to be acted on (decision 0333).
@@ -1079,7 +1079,7 @@ if QtWidgets is not None:
             self.names: dict[str, object] = {}
             self.ticks: dict[str, object] = {}
             self.edits: dict[str, dict] = {}
-            self.name_btns: dict[str, object] = {}
+            self.name_rows: dict[str, object] = {}     # each output's tokens, under its row
             frames = next((r for r in self.rows if r["output"] == "frames" and not r["why"]), None)
             # What goes with the frames, said on their tick: the Nuke script that recreates the job.
             workfile = ("With the frames goes a Nuke script that recreates this job (its inputs, prompt and every "
@@ -1119,33 +1119,40 @@ if QtWidgets is not None:
                 grid.addWidget(label, at, 2)
                 tokens = [k for k in row["tokens"] if k != "step"]
                 if tokens:
+                    # The name's tokens, always there under the row, each a field to type in or a menu to pick
+                    # from, as on the pipeline's Write nodes (Peter, 14 December; decision 0335).
                     named = (f"The tokens of {row['what'].lower()}'s publish name: {row['type']} is named "
                              + ".".join("{%s}" % k for k in row["tokens"]) + ". The step is the Step field's.")
-                    btn = WordButton("Name…", "Close")
-                    btn.setCheckable(True)
-                    btn.setToolTip(named)
-                    btn.setAccessibleName(f"The tokens of {row['what'].lower()}'s publish name")
+                    label.setToolTip(named)
                     box = QtWidgets.QWidget()
-                    toks = QtWidgets.QHBoxLayout(box)
-                    toks.setContentsMargins(18, 0, 0, 4)
+                    toks = QtWidgets.QGridLayout(box)       # three tokens a line: a node's window is narrow
+                    toks.setContentsMargins(24, 0, 0, 4)
+                    toks.setHorizontalSpacing(6)
+                    toks.setVerticalSpacing(3)
                     fields = {}
-                    for k in tokens:
-                        edit = QtWidgets.QLineEdit(str(row["own"].get(k, row["tokens"][k])))
-                        edit.setMaxLength(64)
+                    for i, k in enumerate(tokens):
+                        edit = QtWidgets.QComboBox()
+                        edit.setEditable(True)
+                        edit.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
+                        # Narrow enough that four tokens fit a node's window; wider where there is room.
+                        edit.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                        edit.setMinimumContentsLength(6)
+                        edit.addItems(CP.token_menu(row, k, self.kept()))
+                        edit.setEditText(str(row["own"].get(k, row["tokens"][k])))
+                        edit.lineEdit().setMaxLength(64)
                         edit.setAccessibleName(f"{row['what']}: {k}")
                         edit.setToolTip(named)
-                        edit.textEdited.connect(lambda text, n=name, k=k: self._named(n, k, text))
-                        toks.addWidget(_mono(k))
-                        toks.addWidget(edit)
+                        edit.editTextChanged.connect(lambda text, n=name, k=k: self._named(n, k, text))
+                        edit.lineEdit().editingFinished.connect(self._keep)
+                        edit.activated.connect(lambda *_: self._keep())
+                        toks.addWidget(_mono(k), i // 3, (i % 3) * 2)
+                        toks.addWidget(edit, i // 3, (i % 3) * 2 + 1)
+                        toks.setColumnStretch((i % 3) * 2 + 1, 1)
                         fields[k] = edit
-                    toks.addStretch(1)
-                    box.setVisible(False)
-                    btn.toggled.connect(lambda on, b=btn, x=box: (x.setVisible(on),
-                                                                  b.setText("Close" if on else "Name…")))
-                    grid.addWidget(btn, at, 3)
+                    toks.setColumnStretch(6, 1)
                     grid.addWidget(box, at + 1, 0, 1, 4)
                     self.edits[name] = fields
-                    self.name_btns[name] = btn
+                    self.name_rows[name] = box
                 at += 2
             if not self.rows:
                 grid.addWidget(_help("Nothing of this workflow is one the graph publishes."), at, 0, 1, 4)
@@ -1164,9 +1171,26 @@ if QtWidgets is not None:
         def _row(self, name: str) -> dict:
             return next(r for r in self.rows if r["output"] == name)
 
+        KEPT = "publish_tokens"     # the names this artist typed, as the browser's comfyfarm.publish.tokens
+
+        @classmethod
+        def kept(cls) -> dict:
+            try:
+                kept = json.loads(str(QtCore.QSettings("ComfyFarm", "NukePanel").value(cls.KEPT) or "{}"))
+                return kept if isinstance(kept, dict) else {}
+            except (TypeError, ValueError):
+                return {}
+
+        def _keep(self):
+            """A token typed or picked is kept for the menus' next time (decision 0335)."""
+            QtCore.QSettings("ComfyFarm", "NukePanel").setValue(self.KEPT, json.dumps(CP.tokens_kept(self.kept(),
+                                                                                                    self.rows)))
+
         def _ticked(self, name: str, on: bool):
             self._row(name)["on"] = on
             self.names[name].setEnabled(on)
+            if name in self.name_rows:
+                self.name_rows[name].setEnabled(on)
             self._say()
             if self.on_change is not None:
                 self.on_change()
@@ -1244,11 +1268,16 @@ if QtWidgets is not None:
             lay = QtWidgets.QVBoxLayout(self)
             lay.setContentsMargins(0, 0, 0, 0)
             lay.setSpacing(3)
+            # A section of its own, under a heading as Input, Settings and Publish are (Peter, 14 December).
+            self.heading = _heading("Dispatch template")
+            self.heading.setToolTip(self.TICK)
+            self.heading.setVisible(not only)
             self.tick = QtWidgets.QCheckBox("Dispatch template")
             self.tick.setChecked(self.state.on)
             self.tick.setVisible(not only)
             self.tick.setToolTip(self.TICK)
             self.tick_help = _help()               # only why the tick can't be set: what it does is its tooltip
+            lay.addWidget(self.heading)
             lay.addWidget(self.tick)
             lay.addWidget(self.tick_help)
             # Three chunks under the tick: which template, its own options, and the job Tractor is asked for.
@@ -1768,12 +1797,14 @@ if QtWidgets is not None:
             form.addRow("Nuke template", self.tpl_host)
             form.addRow("Description", self.desc_edit)
             form.addRow(self.outs)
-            if after is None:                  # one Dry run tick after both blocks, as on the dashboard
-                form.addRow(self.dispatch)
+            # Dry run stays in the publish's section, above Dispatch template's heading: it covers both (nothing
+            # is published and no template is dispatched), and the heading starts a section of its own.
+            if after is None:
                 form.addRow(self.dry_box)
+                form.addRow(self.dispatch)
             else:
-                after.addWidget(self.dispatch)
                 after.addWidget(self.dry_box)
+                after.addWidget(self.dispatch)
             self._set_up(False)                # shown once the farm says ShotGrid is there
             self.show_timer = QtCore.QTimer(self)
             self.show_timer.setSingleShot(True)
