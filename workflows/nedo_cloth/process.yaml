@@ -50,11 +50,15 @@ params:
     label: Garment
     required: true
     primary: true               # the input that names the outputs and says their show and shot
-    max_gb: 1
+    # A cloth published as a cache is one USD with every frame (an Alembic made one: 4 GB, Peter, 14 December):
+    # only its first frame is read, so the file may be as large as the body's. One frame's arrays are still held
+    # to the farm's own limit when it is read.
+    max_gb: 8
     adapt: {to: arrays}
     help: >
       The garment as it sits on the body at the body's first frame, not inside it. A mesh, or a
-      USD of several (layers of cloth, a cloth publish): its faces and point order come back as
+      USD of several (layers of cloth, a cloth publish). An animated cache is taken too: only its
+      first frame is read, the one its frame range starts on. Its faces and point order come back as
       they are, and from a USD each mesh at its own path with its name and path. Points whose
       pintoanimation point attribute is 1, as Vellum names it, are pinned to the body. In
       Houdini: select its SOP and click From selected.

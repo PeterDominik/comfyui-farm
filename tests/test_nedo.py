@@ -184,6 +184,9 @@ class TheDefinition(unittest.TestCase):
         self.assertEqual((wf.environment, wf.environments), ("nedo", ["nedo", "geo"]))      # geo: the farm's adapters
         self.assertEqual({k: (f.takes, bool(f.adapt)) for k, f in wf.files.items()},
                          {"garment": ("geometry", True), "body": ("cache", True)})
+        # A cloth published as a cache is one USD of every frame, read at its first: as large a file as the body
+        # (Peter, 14 December: an Alembic's 4.1 GB was refused at 1 GB).
+        self.assertEqual({k: f.max_gb for k, f in wf.files.items()}, {"garment": 8, "body": 8})
         # Its checkpoint isn't the artist's to give: the farm's weights folder holds it (decision 0283).
         self.assertEqual(wf.weights, {"nedo_2026_12_05.pt": "nedo/2026_12_05/nedo_2026_12_05.pt"})
         self.assertNotIn("weights", wf.params)
