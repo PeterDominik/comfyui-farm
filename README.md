@@ -1854,7 +1854,7 @@ production (see *Its weights* below).
 
 | Param | Default | Notes |
 |---|---|---|
-| `garment` | required | The garment as a mesh, one frame: USD, OBJ, PLY or GLB. As it sits on the body at the body's first frame, outside it. A USD of several meshes (layers of cloth) is simulated as one cloth and each mesh comes back at its own path |
+| `garment` | required | The garment as a mesh, one frame: USD, OBJ, PLY or GLB, up to 8 GB. As it sits on the body at the body's first frame, outside it. An animated cache (one USD with its frames, a cloth publish made of an Alembic) is taken too, and only its first frame is read. A USD of several meshes (layers of cloth) is simulated as one cloth and each mesh comes back at its own path |
 | `body` | required | What it lies on, animated: one USD with its points keyed on frames and a range (`body.usd 1001-1100`), or a file a frame (`body.%04d.obj 1001-1100`). The same points on every frame, every frame of the range |
 | `fabric` | medium | `light` (a thin dress), `medium` (NeDO's default) or `heavy` (a thick sheet): the weight and the stretch and bend stiffness of NeDO's own examples |
 | `iterations` | 15 | Solver iterations a step, 3–60. NeDO's own examples use between 5 and 40; more takes longer |
