@@ -115,6 +115,8 @@ class AgentState:
     gpu_error: str | None = None        # why they couldn't be read
     want_release: bool = False          # ask it to free its VRAM (the Machines tab's Free VRAM)
     released: dict | None = None        # the last time it did, and how it went (decision 0023)
+    want_restart: bool = False          # ask it to restart its ComfyUI (the Machines tab's Restart ComfyUI)
+    restarted: dict | None = None       # the last time it did, and how it went (decision 0NNN)
     envs: dict | None = None            # the runner environments it has built (decision 0029)
     env_wanted: dict = field(default_factory=dict)   # the releases it should have (decision 0030)
     want_envs: bool = False             # send it env_wanted in its next check-in reply
@@ -316,6 +318,15 @@ class Desk:
         self.wake()
         return {"worker": name, "asked": True}
 
+    def request_restart(self, name: str, by: str | None = None) -> dict:
+        """Ask a machine's runner to restart its backend (ComfyUI); its agent does so when the
+        farm has nothing running in it, and reports how it went with its status (`restarted`)."""
+        a = self.agents[name]
+        a.want_restart = True
+        log.info("worker %s: %s asked it to restart its ComfyUI", name, by or "?")
+        self.wake()
+        return {"worker": name, "asked": True}
+
     def set_drained(self, name: str, on: bool, by: str | None = None) -> dict:
         """Drain a machine (it finishes what it holds and takes nothing new) or resume it.
         Kept in the database, so it lasts across manager restarts."""
@@ -382,6 +393,8 @@ class Desk:
             "last_seen": a.last_seen, "error": error, "gpu": gpu,
             "gpus": a.gpus if alive else None, "gpu_error": a.gpu_error if alive else None,
             "released": a.released if alive else None,
+            "restarted": a.restarted if alive else None,
+            "alive": alive,             # its agent checks in (its ComfyUI may be down)
             "environments": a.envs if alive else None,
             "env_wanted": a.env_wanted, "env_work": a.env_work if alive else None,
             "sync": a.synced,           # its last sync, as its agent said (decision 0033)
@@ -512,6 +525,8 @@ class Desk:
         nodes_were, a.farm_nodes = a.farm_nodes, msg.get("farm_nodes") or None
         if isinstance(msg.get("released"), dict):
             a.released = msg["released"]
+        if isinstance(msg.get("restarted"), dict):
+            a.restarted = msg["restarted"]
         if isinstance(msg.get("environments"), dict):  # what it has built (decision 0029)
             a.envs = {str(k): v for k, v in msg["environments"].items() if isinstance(v, dict)}
         if "env_wanted" in msg:         # an agent with an environment manager (decision 0030)
@@ -686,6 +701,8 @@ class Desk:
             out["nodes"], a.want_nodes = True, False
         if a.want_release:
             out["release_vram"], a.want_release = True, False
+        if a.want_restart:
+            out["restart_runner"], a.want_restart = True, False
         if a.want_envs:
             out["environments"] = {"wanted": dict(a.env_wanted), "hash": wanted_hash(a.env_wanted),
                                    "bank": self.farm.cfg.share.dir or None}

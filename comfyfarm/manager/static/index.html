@@ -1593,6 +1593,10 @@ const gpuName = w => w.gpus?.length ? w.gpus.map(g => g.name).join(" + ")
 // Its GPUs as its agent reads them (gpu_probe): memory in use by any program, not only ComfyUI.
 const FREE_VRAM = "Unload ComfyUI's models and free the card's memory, when the farm has nothing running on it. " +
                   "The next job loads its models again.";
+const RESTART = "Stop this machine's ComfyUI and start it again, when the farm has nothing running on it " +
+                "(only a ComfyUI its agent started). It takes jobs again once ComfyUI is back.";
+// The last Restart ComfyUI on it that didn't happen, and why (decision 0NNN).
+const restartFailed = r => r && !r.ok ? `ComfyUI not restarted ${ago(r.at)}: ${r.error}` : "";
 // The last Free VRAM on it, for the memory cell's tooltip.
 function releasedText(r) {
   if (!r) return "";
@@ -1657,12 +1661,14 @@ function renderWorkers() {
       <td>${w.drained
         ? `<button class="small" type="button" data-resume="${esc(w.name)}" title="Take jobs again">Resume</button>`
         : `<button class="small" type="button" data-drain="${esc(w.name)}" title="Finish what it holds, then take no new jobs (e.g. before working on that machine)">Drain</button>`}
-        ${w.online && !isGateway(w) ? `<button class="small" type="button" data-free-vram="${esc(w.name)}" title="${FREE_VRAM}">Free VRAM</button>` : ""}</td>
+        ${w.online && !isGateway(w) ? `<button class="small" type="button" data-free-vram="${esc(w.name)}" title="${FREE_VRAM}">Free VRAM</button>` : ""}
+        ${(w.alive ?? w.online) && !isGateway(w) && w.farm_nodes?.state !== "restarting" ? `<button class="small" type="button" data-restart="${esc(w.name)}" title="${RESTART}">Restart ComfyUI</button>` : ""}</td>
     </tr>${probs.length ? `<tr><td></td><td></td><td colspan="9" class="problems">${problemsFold(w.name, probs)}</td></tr>` : ""}
     ${w.farm_nodes ? `<tr><td></td><td></td><td colspan="9" class="problems">${esc(w.farm_nodes.message)}</td></tr>` : ""}
     ${envDiff.length || env?.notes?.length ? `<tr><td></td><td></td><td colspan="9" class="${envDiff.length ? "warn" : "muted"}">${envDiff.length
       ? `<details data-env="${esc(w.name)}"${state.envOpen.has(w.name) ? " open" : ""}><summary>Differs from the farm's ComfyUI in ${envDiff.length} way(s) (jobs still run here)</summary>${envDiff.map(d => esc(d)).join("<br>")}${(env.notes || []).map(n => `<br><span class="muted">Not checked: ${esc(n)}</span>`).join("")}</details>`
       : (env.notes || []).map(n => `Environment not checked: ${esc(n)}`).join("<br>")}</td></tr>` : ""}
+    ${restartFailed(w.restarted) ? `<tr><td></td><td></td><td colspan="9" class="warn">${esc(restartFailed(w.restarted))}</td></tr>` : ""}
     ${w.drained ? `<tr><td></td><td></td><td colspan="9" class="muted">Drained by ${esc(w.drained.by || "?")} ${ago(w.drained.since)}: it finishes what it holds and takes no new jobs until resumed.</td></tr>` : ""}
     ${!w.online && w.error && !w.farm_nodes ? `<tr><td></td><td></td><td colspan="9" class="err">${esc(w.error)}</td></tr>` : ""}`;
   }).join("") : '<tr><td colspan="11" class="empty">No machines have checked in.</td></tr>';
@@ -1704,6 +1710,15 @@ $("#machines").addEventListener("click", async e => {
     e.target.disabled = true;
     try {
       await api(`/api/v1/workers/${encodeURIComponent(free)}/free-vram`, { method: "POST" });
+    } catch (err) { alert(err.message); e.target.disabled = false; }
+    return;
+  }
+  const restart = e.target.dataset.restart;
+  if (restart) {        // its agent restarts it when nothing runs there; the machine's state then says so
+    if (!confirm(`Restart ComfyUI on ${restart}? Its models load again on the next job.`)) return;
+    e.target.disabled = true;
+    try {
+      await api(`/api/v1/workers/${encodeURIComponent(restart)}/restart`, { method: "POST" });
     } catch (err) { alert(err.message); e.target.disabled = false; }
     return;
   }

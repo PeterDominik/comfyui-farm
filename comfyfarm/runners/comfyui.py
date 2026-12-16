@@ -647,6 +647,43 @@ class ComfyUIRunner:
         self._cant_restart = False
         self.object_info = None         # read again when it's back (its websocket reconnects)
 
+    async def restart(self) -> dict:
+        """Restart ComfyUI because a person asked (the Machines tab, decision 0NNN); the agent
+        has made sure the farm has no run in it. Also while ComfyUI doesn't answer: a hung
+        ComfyUI is what a restart is most often for. It takes no jobs until it is back and its
+        node definitions are read again, as after a restart for new farm nodes."""
+        if self._restarting:
+            return {"ok": False, "error": "ComfyUI is already restarting"}
+        if not self.launcher.enabled:
+            return {"ok": False, "error": f"This agent doesn't start ComfyUI (comfyui_launch in its agent.yaml is "
+                                          f"empty), so it can't restart it: restart ComfyUI on {self.name}"}
+        hold = self.launcher.held()
+        if hold:
+            return {"ok": False, "error": f"ComfyUI is being updated ({hold}): restart it once that's done"}
+        if self.online:
+            try:
+                running, pending = await self.client.queue()
+            except Exception:  # noqa: BLE001
+                running, pending = set(), set()     # it doesn't answer: nothing to wait for
+            if running or pending:
+                return {"ok": False, "error": f"ComfyUI has {len(running | pending)} prompt(s) running or queued "
+                                              f"that the farm didn't send: restart it once they're done"}
+        was = self.farm_nodes
+        self._restarting = True
+        self.farm_nodes = {"state": "restarting", "message": "Restarting ComfyUI, as asked on the Machines tab."}
+        if self.host.registered:
+            await self.host.send_status()
+        try:
+            ok = await asyncio.to_thread(self.launcher.restart)
+        finally:
+            self._restarting = False
+        if not ok:
+            self.farm_nodes = was
+            return {"ok": False, "error": f"No ComfyUI this agent started runs on {self.name}, so it can't restart "
+                                          f"it: restart ComfyUI there by hand"}
+        self.object_info = None         # read again when it's back (its websocket reconnects)
+        return {"ok": True, "error": None}
+
     # ================================================================ ComfyUI: VRAM
     RELEASED = 2**30                    # torch holding less than this counts as released
     RELEASE_SECONDS = 30.0              # how long ComfyUI gets to unload
