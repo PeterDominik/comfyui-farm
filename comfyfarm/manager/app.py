@@ -1225,7 +1225,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
 
     @app.post("/api/v1/workers/{name}/restart")
     def restart_worker(name: str, ident: Identity = Depends(identity)):
-        """Ask a machine's agent to restart its ComfyUI (decision 0NNN). It does it when the farm
+        """Ask a machine's agent to restart its ComfyUI (decision 0338). It does it when the farm
         has no job in it, and only a ComfyUI it started; the machine's `restarted` says how it went."""
         if cfg.auth.api_keys and not ident.admin:
             raise HTTPException(403, "Admins only.")

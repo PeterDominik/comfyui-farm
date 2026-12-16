@@ -648,7 +648,7 @@ class ComfyUIRunner:
         self.object_info = None         # read again when it's back (its websocket reconnects)
 
     async def restart(self) -> dict:
-        """Restart ComfyUI because a person asked (the Machines tab, decision 0NNN); the agent
+        """Restart ComfyUI because a person asked (the Machines tab, decision 0338); the agent
         has made sure the farm has no run in it. Also while ComfyUI doesn't answer: a hung
         ComfyUI is what a restart is most often for. It takes no jobs until it is back and its
         node definitions are read again, as after a restart for new farm nodes."""

@@ -378,7 +378,7 @@ class Agent:
         return self.released
 
     async def restart_runner(self) -> dict:
-        """The manager asked (the Machines tab's Restart ComfyUI, decision 0NNN): the runner
+        """The manager asked (the Machines tab's Restart ComfyUI, decision 0338): the runner
         restarts its backend, when the farm has nothing running in it. Reported with the status
         (`restarted`). The claim lock keeps a run from starting while it goes; once the backend
         is back, the runner takes runs again."""

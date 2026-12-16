@@ -116,7 +116,7 @@ class AgentState:
     want_release: bool = False          # ask it to free its VRAM (the Machines tab's Free VRAM)
     released: dict | None = None        # the last time it did, and how it went (decision 0023)
     want_restart: bool = False          # ask it to restart its ComfyUI (the Machines tab's Restart ComfyUI)
-    restarted: dict | None = None       # the last time it did, and how it went (decision 0NNN)
+    restarted: dict | None = None       # the last time it did, and how it went (decision 0338)
     envs: dict | None = None            # the runner environments it has built (decision 0029)
     env_wanted: dict = field(default_factory=dict)   # the releases it should have (decision 0030)
     want_envs: bool = False             # send it env_wanted in its next check-in reply

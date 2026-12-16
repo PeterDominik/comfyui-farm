@@ -110,7 +110,7 @@ class Syncable(Protocol):
 
 class Restartable(Protocol):
     """A machine's resident runner that restarts its backend when the manager says (the Machines
-    tab's Restart ComfyUI, decision 0NNN). Optional: the agent tells the manager that a runner
+    tab's Restart ComfyUI, decision 0338). Optional: the agent tells the manager that a runner
     without it can't be restarted. The agent calls it only when the farm has no run in it;
     the runner refuses what else it knows of (a prompt run by hand, a sync, a backend it didn't
     start): {ok, error}."""

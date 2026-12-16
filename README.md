@@ -5003,7 +5003,7 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   job on it (drain it first), ComfyUI has no prompt queued by hand, no sync is updating it, and
   the agent started that ComfyUI itself (`comfyui_launch` in its `agent.yaml`). The machine
   shows *restarting* and takes no jobs until ComfyUI is back; when it couldn't, a line under the
-  machine says why (decision 0NNN).
+  machine says why (decision 0338).
 - **GPU probe:** set `gpu_probe: {enabled: true}` in an agent's `agent.yaml` to have it read
   its GPUs with `nvidia-smi` (it comes with the NVIDIA driver) every 30 s. The Machines page
   then shows each card's memory in use by any program, not only ComfyUI, with its driver

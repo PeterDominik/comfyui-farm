@@ -1595,7 +1595,7 @@ const FREE_VRAM = "Unload ComfyUI's models and free the card's memory, when the 
                   "The next job loads its models again.";
 const RESTART = "Stop this machine's ComfyUI and start it again, when the farm has nothing running on it " +
                 "(only a ComfyUI its agent started). It takes jobs again once ComfyUI is back.";
-// The last Restart ComfyUI on it that didn't happen, and why (decision 0NNN).
+// The last Restart ComfyUI on it that didn't happen, and why (decision 0338).
 const restartFailed = r => r && !r.ok ? `ComfyUI not restarted ${ago(r.at)}: ${r.error}` : "";
 // The last Free VRAM on it, for the memory cell's tooltip.
 function releasedText(r) {

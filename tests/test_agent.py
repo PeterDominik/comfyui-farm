@@ -1939,7 +1939,7 @@ class AgentTests(unittest.TestCase):
         self.desk.agents[a.name].released = None
         self.assertEqual(self.released(a)["error"], "ComfyUI didn't free its VRAM: refused")
 
-    # ------------------------------------------------------------ Restart ComfyUI (decision 0NNN)
+    # ------------------------------------------------------------ Restart ComfyUI (decision 0338)
     def restarted(self, a):
         """Restart ComfyUI on the Machines tab, the check-in that carries it, and what the agent reports."""
         a.restarted = self.desk.agents[a.name].restarted = None     # the last one's report, as a new agent's
