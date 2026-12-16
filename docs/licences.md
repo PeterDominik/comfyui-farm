@@ -45,7 +45,7 @@ where it was already known (ViTMatte).
 | bria-rmbg-3-license | Bria RMBG 3.0 | **no** | CC BY-NC 4.0, commercial through Bria |
 | pixeldit-license | NVIDIA PixelDiT | **no** | NVIDIA Source Code License, non-commercial ([model card](https://huggingface.co/nvidia/PixelDiT-1300M-1024px)) |
 | newbie-license | NewBie-Image | **no** | `newbie-nc-1.0` (its workflow also needs jina-clip, CC BY-NC) |
-| cc-by-nc-4.0 | jina-clip v2 | **no** | non-commercial |
+| cc-by-nc-4.0 | jina-clip v2; DVD's video depth weights | **no** | non-commercial |
 | ubisoft-…-research-only-copyleft | CHORD | **no** | research only |
 | apache-2.0-noncommercial-training-data | ViTMatte Composition-1k; NeDO's checkpoint of 2026-12-05 | **no** | ViTMatte: trained on Adobe's non-commercial matting set. NeDO (added with decision 0276, after this review): trained on HOOD, ContourCraft and VTO-Dataset, which rest on SMPL bodies and AMASS motion, research use only ([its repository](https://github.com/zhojyu/nedo)) |
 | ltx-2-community-license | LTX-2.x | **no, on any show** | paid licence from Lightricks at Rodeo's size |
@@ -105,3 +105,7 @@ still need a `providers:` rule per show.
 Added since the review: NeDO cloth simulation (`nedo_cloth`, decision 0276), a process and not a ComfyUI
 workflow, is rnd only by **apache-2.0-noncommercial-training-data**. Its checkpoint is a file the artist
 names, not one the farm holds; a checkpoint trained on data Rodeo may use would need its own licence tag.
+
+DVD video depth (`dvd_depth`, decision 0337), a process, is rnd only by **cc-by-nc-4.0**: DVD's own weights
+([FayeHongfeiZhang/DVD](https://huggingface.co/FayeHongfeiZhang/DVD), read 16 December 2026) are CC BY-NC 4.0, though
+its code is Apache-2.0. The Wan 2.1 T2V 1.3B files it is built on are Apache-2.0.

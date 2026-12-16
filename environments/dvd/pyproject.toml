@@ -1,0 +1,48 @@
+# DVD's environment (decision 0337): Deterministic Video Depth (github.com/EnVision-Research/DVD,
+# Apache-2.0 code), Wan 2.1 made into a one-pass video depth model, with the DiffSynth-Studio fork it ships. The
+# process workflows/dvd_depth runs in it. Linux only, like environments/nedo: PyPI's Linux torch is the CUDA 13
+# build, and a Windows build would need the PyTorch index. A uv project, built by `python -m comfyfarm env install
+# dvd` (docs/decisions/0024). After changing it, run `python -m comfyfarm env lock dvd` on a machine that reaches
+# pypi.org and github.com, and commit uv.lock with it.
+[project]
+name = "dvd-env"                # not "dvd": that is DVD's own package, below
+version = "1"
+requires-python = "==3.12.*"
+dependencies = [
+    "torch==2.14.1",            # PyPI's Linux wheel is the CUDA 13.0 build, the CUDA the farm's ComfyUI has
+    "torchvision==0.29.1",      # torch 2.14's
+    "numpy==2.5.3",
+    "pillow==12.3.0",           # reads the frames the farm converted
+    "openexr==3.5.5",           # writes the depth as 32-bit float EXRs
+    "dvd",                      # DVD itself, at one commit (below), with its own pins but those overridden here
+]
+
+[tool.uv]
+package = false                 # an environment, not a package to install
+environments = ["sys_platform == 'linux'"]
+# DVD's requirements.txt is for training and its demo too. What inference never imports is left out (a marker no
+# machine matches): DeepSpeed (builds against a CUDA toolkit), Gradio and Spaces (the web demo), CuPy and
+# controlnet-aux (unused by the depth pipeline), h5py (training datasets). Its torch 2.8 pin gives way to the
+# farm's torch above.
+override-dependencies = [
+    "torch==2.14.1",
+    "torchvision==0.29.1",
+    "deepspeed ; sys_platform == 'never'",
+    "gradio ; sys_platform == 'never'",
+    "gradio-client ; sys_platform == 'never'",
+    "spaces ; sys_platform == 'never'",
+    "cupy-cuda12x ; sys_platform == 'never'",
+    "controlnet-aux ; sys_platform == 'never'",
+    "h5py ; sys_platform == 'never'",
+]
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true                  # never the studio's mirror, whatever pip is told
+
+[tool.uv.sources]
+# The commit of 17 June 2026 (DVD v1.1's code). Its package is the pipeline (diffsynth) and the module that builds
+# the model (examples.wanvideo.model_training); the script that runs a video is not in it, so the process carries
+# what it needs of it (workflows/dvd_depth/run.py, from test_script/test_single_video.py).
+dvd = { git = "https://github.com/EnVision-Research/DVD", rev = "62f52d16faa2cac10e31eb7815ece6e61d5449ec" }

@@ -210,3 +210,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0333](0333-dispatch-template-asks-the-pipeline-one-step-at-a-time-and-the-panels-publish-fields-are-chunks.md) | Dispatch template asks the pipeline one step at a time, and the panel's publish fields are chunks | accepted |
 | [0334](0334-sync-gives-comfy-envs-environments-comfyuis-aimdo-and-kitchen.md) | Sync gives comfy-env's environments ComfyUI's comfy-aimdo and comfy-kitchen | accepted |
 | [0335](0335-an-outputs-name-tokens-are-editable-menus-and-dispatch-template-is-a-section-of-its-own.md) | An output's name tokens are editable menus, and Dispatch template is a section of its own | accepted |
+| [0337](0337-dvd-video-depth-as-a-process-not-the-comfy-dvd-node-pack.md) | DVD video depth as a process on rnd, not through the comfy-dvd node pack | accepted |
