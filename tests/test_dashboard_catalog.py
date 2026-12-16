@@ -62,7 +62,7 @@ class Picks(unittest.TestCase):
                                              ["catalogPick", [tree, "comfyui-local", "textures", None]],
                                              ["catalogPick", [tree, "comfyui-local", "relight", "nope"]])
         self.assertEqual(([o["label"] for o in python["tasks"]], python["workflow"]),
-                         (["Simulation", "Tests"], "nedo_cloth"))
+                         (["Utility", "Simulation", "Tests"], "dvd_depth"))
         python, = self.run_js(["catalogPick", [tree, "python-local", "tests", None]])
         self.assertEqual(python["workflow"], "batch_test")
         self.assertEqual([o["label"] for o in python["workflows"]],
@@ -156,7 +156,8 @@ class Search(Picks):
         textures, tests, few = self.run_js(["catalogSearch", [tree, "textures"]], ["catalogSearch", [tree, "python local"]],
                                            ["catalogSearch", [tree, "mask", 2]])
         self.assertIn("chord_pbr", [h["name"] for h in textures])
-        self.assertEqual({h["path"] for h in tests}, {"Python Local › Simulation", "Python Local › Tests"})
+        self.assertEqual({h["path"] for h in tests}, {"Python Local › Utility", "Python Local › Simulation",
+                                                       "Python Local › Tests"})
         self.assertEqual(len(few), 2)
 
     def test_batch_keeps_only_what_it_can_run(self):

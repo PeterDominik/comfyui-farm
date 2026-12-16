@@ -29,7 +29,7 @@ client = importlib.import_module("comfyfarm_client")
 # tests check them all alike, so a new one needs no test changed.
 TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "textures",
             "da3_shot_camera": "utility", "da3_multi_plate": "utility", "depth_anything3_normalized": "utility",
-            "depth_anything3_raw": "utility", "multimatte": "masking", "birefnet_ll": "masking",
+            "depth_anything3_raw": "utility", "dvd_depth": "utility", "multimatte": "masking", "birefnet_ll": "masking",
             "flux2_klein_edit": "image-edit", "geo_adapt_test": "tests", "geo_read_test": "tests",
             "geo_test": "tests", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
             "ltx25_layout_render": "video", "nedo_cloth": "simulation", "sam3_ltx_alpha": "masking",
@@ -324,6 +324,7 @@ class TreeTests(unittest.TestCase):
             ("ComfyUI Local", "Utility", "da3_shot_camera"),
             ("ComfyUI Local", "Utility", "depth_anything3_normalized"), ("ComfyUI Local", "Utility", "depth_anything3_raw"),
             ("ComfyUI Local", "Utility", "da3_multi_plate"),
+            ("Python Local", "Utility", "dvd_depth"),
             ("Python Local", "Simulation", "nedo_cloth")])           # the farm's tests are hidden (0054)
         # fal.ai's last (its order: 30), each under its task: as many as are reviewed in.
         self.assertEqual(sorted(fal), sorted(("fal.ai", cat.tasks[wf.task].label, n) for n, wf in reg.workflows.items()
@@ -336,7 +337,8 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(shown[-1], griptape[-1])
         self.assertIn(("fal.ai", "Image edit", "nano_banana2_edit_fal"), fal)
         tree = cat.tree(reg.workflows.values(), hidden=True)
-        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 6:], [("Python Local", "Simulation", "nedo_cloth"),
+        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 7:], [("Python Local", "Utility", "dvd_depth"),
+                                                                     ("Python Local", "Simulation", "nedo_cloth"),
                                                                      ("Python Local", "Tests", "batch_test"),
                                                                      ("Python Local", "Tests", "geo_adapt_test"),
                                                                      ("Python Local", "Tests", "geo_read_test"),
@@ -356,7 +358,8 @@ class TreeTests(unittest.TestCase):
             "problems": [], "allowed": True, "reason": None, "rule": None, "production": True,
             "production_reason": None, "siblings": []})
         self.assertEqual([(t["label"], [(w["name"], w["hidden"]) for w in t["workflows"]][0]) for t in tree[1]["tasks"]],
-                         [("Simulation", ("nedo_cloth", False)), ("Tests", ("batch_test", True))])
+                         [("Utility", ("dvd_depth", False)), ("Simulation", ("nedo_cloth", False)),
+                          ("Tests", ("batch_test", True))])
 
     def test_by_label_and_in_the_catalogues_order(self):
         cat = C.load()
