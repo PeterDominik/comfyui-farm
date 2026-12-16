@@ -1,0 +1,728 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "qwen_image_edit_2509_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "2": {
+    "inputs": {
+      "shift": 1.73,
+      "sampling": "img_to_img_velocity",
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingAuraFlow",
+    "_meta": {
+      "title": "ModelSamplingAuraFlow"
+    }
+  },
+  "3": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect"
+    }
+  },
+  "4": {
+    "inputs": {},
+    "class_type": "DisableNoise",
+    "_meta": {
+      "title": "DisableNoise"
+    }
+  },
+  "5": {
+    "inputs": {
+      "sigmas": "0.5, 0"
+    },
+    "class_type": "ManualSigmas",
+    "_meta": {
+      "title": "ManualSigmas"
+    }
+  },
+  "6": {
+    "inputs": {
+      "value": ""
+    },
+    "class_type": "PrimitiveString",
+    "_meta": {
+      "title": "INPUT_PATH"
+    }
+  },
+  "7": {
+    "inputs": {
+      "string": [
+        "6",
+        0
+      ],
+      "find": "/rdo/shows",
+      "replace": "//rodeofx.com/smb/shows"
+    },
+    "class_type": "StringReplace",
+    "_meta": {
+      "title": "Replace Text"
+    }
+  },
+  "8": {
+    "inputs": {
+      "value": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "PrimitiveString",
+    "_meta": {
+      "title": "INPUT_PATH_WIN"
+    }
+  },
+  "9": {
+    "inputs": {
+      "path": [
+        "8",
+        0
+      ],
+      "frames": ""
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "ComfyFarm Load Images"
+    }
+  },
+  "10": {
+    "inputs": {
+      "value": ""
+    },
+    "class_type": "PrimitiveString",
+    "_meta": {
+      "title": "OUTPUT_PATH"
+    }
+  },
+  "11": {
+    "inputs": {
+      "string": [
+        "10",
+        0
+      ],
+      "find": "/rdo/shows",
+      "replace": "//rodeofx.com/smb/shows"
+    },
+    "class_type": "StringReplace",
+    "_meta": {
+      "title": "Replace Text"
+    }
+  },
+  "12": {
+    "inputs": {
+      "vae_name": "marigold_v2_albedo_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "13": {
+    "inputs": {
+      "conditioning_name": "marigold_v2_albedo_conditioning.safetensors"
+    },
+    "class_type": "ConditioningLoader",
+    "_meta": {
+      "title": "Load Conditioning"
+    }
+  },
+  "14": {
+    "inputs": {
+      "pixels": [
+        "9",
+        0
+      ],
+      "vae": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE Encode"
+    }
+  },
+  "15": {
+    "inputs": {
+      "lora_name": "comfy_tatami_basecolor.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (color01)"
+    }
+  },
+  "16": {
+    "inputs": {
+      "model": [
+        "15",
+        0
+      ],
+      "conditioning": [
+        "13",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "17": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "16",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "18": {
+    "inputs": {
+      "samples": [
+        "17",
+        0
+      ],
+      "vae": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "19": {
+    "inputs": {
+      "prediction": "albedo",
+      "image": [
+        "18",
+        0
+      ]
+    },
+    "class_type": "MarigoldV2PostProcess",
+    "_meta": {
+      "title": "Marigold V2 Post-Process"
+    }
+  },
+  "20": {
+    "inputs": {
+      "output_path": [
+        "11",
+        0
+      ],
+      "filename_prefix": "color01",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "19",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (color01)"
+    }
+  },
+  "21": {
+    "inputs": {
+      "lora_name": "comfy_tatami_roughness.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (spcr01)"
+    }
+  },
+  "22": {
+    "inputs": {
+      "model": [
+        "21",
+        0
+      ],
+      "conditioning": [
+        "13",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "23": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "22",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "24": {
+    "inputs": {
+      "samples": [
+        "23",
+        0
+      ],
+      "vae": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "26": {
+    "inputs": {
+      "output_path": [
+        "11",
+        0
+      ],
+      "filename_prefix": "spcr01",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "24",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (spcr01)"
+    }
+  },
+  "27": {
+    "inputs": {
+      "vae_name": "marigold_v2_depth_log_stage2_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "28": {
+    "inputs": {
+      "conditioning_name": "marigold_v2_depth_conditioning.safetensors"
+    },
+    "class_type": "ConditioningLoader",
+    "_meta": {
+      "title": "Load Conditioning"
+    }
+  },
+  "29": {
+    "inputs": {
+      "pixels": [
+        "9",
+        0
+      ],
+      "vae": [
+        "27",
+        0
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE Encode"
+    }
+  },
+  "30": {
+    "inputs": {
+      "lora_name": "comfy_tatami_height.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (bmp02)"
+    }
+  },
+  "31": {
+    "inputs": {
+      "model": [
+        "30",
+        0
+      ],
+      "conditioning": [
+        "28",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "32": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "31",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "29",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "33": {
+    "inputs": {
+      "samples": [
+        "32",
+        0
+      ],
+      "vae": [
+        "27",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "34": {
+    "inputs": {
+      "prediction": "depth",
+      "image": [
+        "33",
+        0
+      ]
+    },
+    "class_type": "MarigoldV2PostProcess",
+    "_meta": {
+      "title": "Marigold V2 Post-Process"
+    }
+  },
+  "35": {
+    "inputs": {
+      "output_path": [
+        "11",
+        0
+      ],
+      "filename_prefix": "bmp02",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "34",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (bmp02)"
+    }
+  },
+  "36": {
+    "inputs": {
+      "lora_name": "comfy_tatami_ao.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (ao01)"
+    }
+  },
+  "37": {
+    "inputs": {
+      "model": [
+        "36",
+        0
+      ],
+      "conditioning": [
+        "28",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "38": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "37",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "29",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "39": {
+    "inputs": {
+      "samples": [
+        "38",
+        0
+      ],
+      "vae": [
+        "27",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "41": {
+    "inputs": {
+      "output_path": [
+        "11",
+        0
+      ],
+      "filename_prefix": "ao01",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "39",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (ao01)"
+    }
+  },
+  "42": {
+    "inputs": {
+      "vae_name": "marigold_v2_normals_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "43": {
+    "inputs": {
+      "conditioning_name": "marigold_v2_normals_conditioning.safetensors"
+    },
+    "class_type": "ConditioningLoader",
+    "_meta": {
+      "title": "Load Conditioning"
+    }
+  },
+  "44": {
+    "inputs": {
+      "pixels": [
+        "9",
+        0
+      ],
+      "vae": [
+        "42",
+        0
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE Encode"
+    }
+  },
+  "45": {
+    "inputs": {
+      "lora_name": "comfy_tatami_normal.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (nrm02)"
+    }
+  },
+  "46": {
+    "inputs": {
+      "model": [
+        "45",
+        0
+      ],
+      "conditioning": [
+        "43",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "47": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "46",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "44",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "48": {
+    "inputs": {
+      "samples": [
+        "47",
+        0
+      ],
+      "vae": [
+        "42",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "49": {
+    "inputs": {
+      "prediction": "normals",
+      "image": [
+        "48",
+        0
+      ]
+    },
+    "class_type": "MarigoldV2PostProcess",
+    "_meta": {
+      "title": "Marigold V2 Post-Process"
+    }
+  },
+  "50": {
+    "inputs": {
+      "output_path": [
+        "11",
+        0
+      ],
+      "filename_prefix": "nrm02",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "49",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (nrm02)"
+    }
+  }
+}

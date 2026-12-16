@@ -82,9 +82,10 @@ class TheCheckoutsCatalogueTests(unittest.TestCase):
         self.assertEqual(reg.load_errors, {})
         self.assertEqual({n: wf.task for n, wf in reg.workflows.items() if wf.runner_type != "api" and n not in PORTED},
                          TASKS_OF)
-        # The ports from ComfyUI's templates (decision 0204): ComfyUI on the farm's GPUs, in the tasks a model makes.
+        # The ports from ComfyUI's templates (decision 0204): ComfyUI on the farm's GPUs, in the tasks a model makes
+        # (textures since Comfy Tatami's, tatami_pbr).
         self.assertEqual({(reg.workflows[n].runner_type, reg.workflows[n].task in (
-            "masking", "video", "image-create", "image-edit", "image-upscale", "upscale", "utility"))
+            "masking", "video", "image-create", "image-edit", "image-upscale", "upscale", "utility", "textures"))
                           for n in PORTED}, {("comfyui", True)})
         self.assertIn("nano_banana2_edit_fal", reg.workflows)
         for name, wf in reg.workflows.items():
