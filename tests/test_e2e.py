@@ -831,8 +831,8 @@ convert:
         self.assertTrue(all(w["allowed"] for t in cat["providers"][0]["tasks"] for w in t["workflows"]))  # policy off
         everything = farm.catalog(hidden=True)
         self.assertEqual([p["label"] for p in everything["providers"]], ["ComfyUI Local", "Python Local"])
-        self.assertEqual([t["label"] for t in everything["providers"][1]["tasks"]], ["Simulation", "Tests"])
-        gpu = everything["providers"][1]["tasks"][1]
+        self.assertEqual([t["label"] for t in everything["providers"][1]["tasks"]], ["Utility", "Simulation", "Tests"])
+        gpu = everything["providers"][1]["tasks"][2]
         self.assertEqual((gpu["label"], [w["name"] for w in gpu["workflows"]], [w["hidden"] for w in gpu["workflows"]]),
                          ("Tests", ["batch_test", "geo_adapt_test", "geo_read_test", "geo_test", "gpu_test"],
                           [True] * 5))
@@ -1007,7 +1007,7 @@ convert:
         self.assertEqual(sorted(own),
                          [(t, w) for t in ("Playlist", "Version")
                           for w in ("birefnet_comfy", "birefnet_ll", "chord_pbr", "depth_anything3_normalized",
-                                    "depth_anything3_raw", "flux2_klein_edit", "ltx25_alpha_gen",
+                                    "depth_anything3_raw", "dvd_depth", "flux2_klein_edit", "ltx25_alpha_gen",
                                     "ltx25_layout_render", "multimatte", "sam31_mask", "sam3_ltx_alpha", "sam3_mask",
                                     "wan22_i2i")])
         self.assertEqual((menu["sync"]["enabled"], menu["sync"]["last"]), (False, None))  # the manager doesn't sync it here
