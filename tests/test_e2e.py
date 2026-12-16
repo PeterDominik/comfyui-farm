@@ -687,6 +687,24 @@ convert:
         with self.assertRaisesRegex(farm.FarmError, "No machine called nobody has checked in"):
             farm._request("POST", "/api/v1/workers/nobody/free-vram")
 
+    def test_0498c_restart_comfyui(self):
+        """Restart ComfyUI on the Machines tab (its HTTP call): the agent answers how it went. This
+        mock agent didn't start its ComfyUI, so it says it can't, and keeps taking jobs."""
+        self.assertEqual(farm._request("POST", "/api/v1/workers/mock/restart"), {"worker": "mock", "asked": True})
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            w = {x["name"]: x for x in farm._request("GET", "/api/v1/workers")["workers"]}["mock"]
+            if w.get("restarted"):
+                break
+            time.sleep(0.2)
+        r = w["restarted"]
+        self.assertFalse(r["ok"], r)
+        self.assertIn("so it can't restart it", r["error"])
+        self.assertTrue(w["alive"])
+        self.assertIsNone(w["farm_nodes"])
+        with self.assertRaisesRegex(farm.FarmError, "No machine called nobody has checked in"):
+            farm._request("POST", "/api/v1/workers/nobody/restart")
+
     def test_0499_run_times(self):
         """Finished runs are timed per workflow and GPU type, and queued jobs get an ETA and
         the machine expected to take them."""

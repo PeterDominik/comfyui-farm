@@ -13,6 +13,8 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              utilization, driver), and `gpu_error` when it can't be read. `released`:
              the last time its runner freed its VRAM, as asked (`release_vram` in a
              check-in reply): when, ok, bytes held before and after, and why not.
+             `restarted`: the last time its runner restarted its backend, as asked
+             (`restart_runner` in a check-in reply, decision 0338): when, ok, and why not.
              `environments`: the runner environments it has built, as on its disk
              (envs/build.report): for each, its current and previous build and each
              build's fingerprint, when it was built and where from (a release or its
@@ -46,7 +48,8 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              {since, until}, epoch seconds. `preempt`: [{job, attempt, why}], batch jobs
              whose GPU the farm wants (decisions 0063, 0064: an artist's job, or the machine
              drained): each saves what it resumes from and stops. An agent lists such a job
-             with `preempting` until it ends.
+             with `preempting` until it ends. `restart_runner`: true, restart the
+             runner's backend (ComfyUI) once the farm has no run in it (decision 0338).
   report     one step of one job's run: preparing progress, dispatched, running,
              progress, postprocessing, done, failed, cancelled, lost, preempted (a batch
              job stopped as asked, `why` echoed: the manager queues it again to resume). `dispatched` may

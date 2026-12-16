@@ -161,11 +161,14 @@ def old_farm_nodes(object_info: dict) -> dict:
 class FakeLauncher:
     """Starts nothing; a restart gives the agent's ComfyUI the node definitions `then`."""
 
-    def __init__(self, comfy: "FakeComfy", then: dict | None, enabled: bool = True):
-        self.comfy, self.then, self.enabled, self.restarts = comfy, then, enabled, 0
+    def __init__(self, comfy: "FakeComfy", then: dict | None, enabled: bool = True, hold: str | None = None):
+        self.comfy, self.then, self.enabled, self.restarts, self.hold = comfy, then, enabled, 0, hold
 
     def tick(self, reachable):
         pass
+
+    def held(self):
+        return self.hold
 
     def restart(self):
         self.restarts += 1
@@ -1935,6 +1938,82 @@ class AgentTests(unittest.TestCase):
         a.runner.client.free = broken
         self.desk.agents[a.name].released = None
         self.assertEqual(self.released(a)["error"], "ComfyUI didn't free its VRAM: refused")
+
+    # ------------------------------------------------------------ Restart ComfyUI (decision 0338)
+    def restarted(self, a):
+        """Restart ComfyUI on the Machines tab, the check-in that carries it, and what the agent reports."""
+        a.restarted = self.desk.agents[a.name].restarted = None     # the last one's report, as a new agent's
+        self.desk.request_restart(a.name, by="ann")
+        reply = self.beat(a)
+        self.assertTrue(reply.get("restart_runner"))
+        self.until(lambda: self.desk.agents[a.name].restarted is not None, what="the restart reported")
+        return self.desk.summary(self.desk.agents[a.name])["restarted"]
+
+    def test_restart_comfyui_restarts_the_comfyui_the_agent_started(self):
+        a = self.ready(self.agent())
+        a.runner.launcher = FakeLauncher(a.runner.client, then=INSTALLED)
+        r = self.restarted(a)
+        self.assertEqual((r["ok"], r["error"]), (True, None))
+        self.assertEqual(a.runner.launcher.restarts, 1)
+        self.assertFalse(self.beat(a).get("restart_runner"))           # asked once
+        # Until ComfyUI is back and its node definitions read again, it takes no jobs.
+        w = self.desk.summaries()[0]
+        self.assertEqual(w["farm_nodes"]["state"], "restarting")
+        self.assertFalse(self.desk.accepting(self.desk.agents["gpu1"]))
+        job = self.submit()
+        self.beat(a)
+        self.assertEqual(self.job(job["id"])["status"], "queued")
+        self.wait(a.runner.refresh_object_info())                        # back
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])
+        self.beat(a)
+        self.assertEqual(self.job(job["id"])["worker"], "gpu1")          # taking jobs again
+
+    def test_restart_comfyui_not_while_the_farm_runs_a_job_on_it(self):
+        a = self.ready(self.agent())
+        a.runner.launcher = FakeLauncher(a.runner.client, then=INSTALLED)
+        self.dispatched(a)
+        with self.assertLogs("comfyfarm", "WARNING"):
+            r = self.restarted(a)
+        self.assertEqual((r["ok"], r["error"]),
+                         (False, "1 job(s) in ComfyUI: drain the machine and wait for them, then restart it"))
+        self.assertEqual(a.runner.launcher.restarts, 0)
+
+    def test_restart_comfyui_not_while_it_runs_a_prompt_the_farm_didnt_send(self):
+        a = self.ready(self.agent())
+        a.runner.launcher = FakeLauncher(a.runner.client, then=INSTALLED)
+        a.runner.client.pending.add("someone-elses")
+        with self.assertLogs("comfyfarm", "WARNING"):
+            r = self.restarted(a)
+        self.assertEqual(r["error"], "ComfyUI has 1 prompt(s) running or queued that the farm didn't send: "
+                                     "restart it once they're done")
+        self.assertEqual(a.runner.launcher.restarts, 0)
+
+    def test_restart_comfyui_when_it_doesnt_answer(self):
+        a = self.ready(self.agent())
+        a.runner.launcher = FakeLauncher(a.runner.client, then=INSTALLED)
+        a.runner.online = False                                          # hung: what a restart is for
+        self.assertTrue(self.restarted(a)["ok"])
+        self.assertEqual(a.runner.launcher.restarts, 1)
+
+    def test_restart_comfyui_says_why_not(self):
+        a = self.ready(self.agent())
+        a.runner.launcher = FakeLauncher(a.runner.client, then=INSTALLED, enabled=False)
+        with self.assertLogs("comfyfarm", "WARNING"):
+            r = self.restarted(a)
+        self.assertEqual(r["error"], "This agent doesn't start ComfyUI (comfyui_launch in its agent.yaml is empty), "
+                                     "so it can't restart it: restart ComfyUI on gpu1")
+        a.runner.launcher = FakeLauncher(a.runner.client, then=INSTALLED, hold="sync is updating ComfyUI")
+        with self.assertLogs("comfyfarm", "WARNING"):
+            r = self.restarted(a)
+        self.assertEqual(r["error"], "ComfyUI is being updated (sync is updating ComfyUI): restart it once that's done")
+        a.runner.launcher = FakeLauncher(a.runner.client, then="not ours")
+        with self.assertLogs("comfyfarm", "WARNING"):
+            r = self.restarted(a)
+        self.assertEqual(r["error"], "No ComfyUI this agent started runs on gpu1, so it can't restart it: "
+                                     "restart ComfyUI there by hand")
+        self.assertEqual(a.runner.launcher.restarts, 1)
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])        # taking jobs as before
+        self.assertTrue(self.desk.accepting(self.desk.agents["gpu1"]))
 
     # ------------------------------------------------------------ its GPUs (gpu_probe, decision 0022)
     def test_with_gpu_probe_on_the_machines_tab_shows_each_card(self):

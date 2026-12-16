@@ -106,3 +106,13 @@ class Syncable(Protocol):
     return is how it ended (state done or failed)."""
 
     async def sync(self, order: dict, say) -> dict: ...
+
+
+class Restartable(Protocol):
+    """A machine's resident runner that restarts its backend when the manager says (the Machines
+    tab's Restart ComfyUI, decision 0338). Optional: the agent tells the manager that a runner
+    without it can't be restarted. The agent calls it only when the farm has no run in it;
+    the runner refuses what else it knows of (a prompt run by hand, a sync, a backend it didn't
+    start): {ok, error}."""
+
+    async def restart(self) -> dict: ...
