@@ -212,3 +212,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0335](0335-an-outputs-name-tokens-are-editable-menus-and-dispatch-template-is-a-section-of-its-own.md) | An output's name tokens are editable menus, and Dispatch template is a section of its own | accepted |
 | [0337](0337-dvd-video-depth-as-a-process-not-the-comfy-dvd-node-pack.md) | DVD video depth as a process on rnd, not through the comfy-dvd node pack | accepted |
 | [0338](0338-a-person-restarts-comfyui-from-the-machines-tab-when-idle.md) | A person restarts ComfyUI from the Machines tab, when the farm has nothing on it | accepted |
+| [0340](0340-houdini-makes-a-materialx-material-from-a-texture-jobs-maps.md) | Houdini makes a MaterialX material from a texture job's maps | accepted |

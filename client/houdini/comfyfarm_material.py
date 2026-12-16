@@ -122,7 +122,7 @@ def material_text(job: dict, result: dict) -> str:
     node = result.get("node")
     where = node.path() if node is not None else ""
     used = result.get("wired") or []
-    text = (f"{short}: made {where}" if result.get("made") else f"{short}: {where} already reads these maps, selected it")
+    text = f"{short}: made {where}" if result.get("made") else f"{short}: {where} already reads these maps, selected it"
     if result.get("made") and used:
         text += ", with " + (used[0] if len(used) == 1 else ", ".join(used[:-1]) + " and " + used[-1])
     text += "."
