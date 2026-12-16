@@ -2,10 +2,10 @@
 # nodes do each (runner:). Full reference: "process.yaml", "Workflow manifests" and
 # "Texture workflows" in README.md.
 #
-# Ported from ComfyUI's template image_tatami_i2mat (Comfy Tatami: Image to Material;
-# Comfy-Org/workflow_templates at 1e877c8e3544, 2026-12-16), converted for the farm by hand on
-# 16 December 2026 and set up as chord_pbr is: a texture in, its maps out as EXRs named by the TEX
-# convention. The farm's loader and saver replace LoadImage and SaveImageAdvanced, and its Seamless
+# Ported from ComfyUI's template image_tatami_i2mat
+# (Comfy-Org/workflow_templates at 1e877c8e3544, 2026-12-16), Comfy Tatami: Image to Material, converted
+# for the farm by hand on 16 December 2026 and set up as chord_pbr is: a texture in, its maps out as EXRs
+# named by the TEX convention. The farm's loader and saver replace LoadImage and SaveImageAdvanced, and its Seamless
 # Tiling nodes are left out: ComfyUI 0.46.4, the farm's, doesn't have them (they came in 0.49.0).
 # Not yet run on a farm GPU.
 #
@@ -26,7 +26,7 @@ task: textures                  # in the menus: Provider > Task > Workflow (work
 # out at 2048. Textures of 2048 or less are used as they are.
 work_resolution: 2048
 # ShotGrid's right-click menu (README: ShotGrid right-click): Open only, as for chord_pbr. Versions
-# are mostly plates and precomps, whose frames it would read as UDIM tiles.
+# are mostly plates and precomps, whose frames it would read as UDIM tiles (decision 0339).
 shotgrid: {submit: false}
 # The weights it loads and their licence (decisions 0044, 0070), for the farm's policy. Comfy
 # Tatami's LoRAs, embeddings and VAEs are Apache-2.0 (huggingface.co/Comfy-Org/Comfy-Tatami), and
@@ -148,7 +148,7 @@ runner:
     prefix_input: filename_prefix
     maps:
       color01: {node: "20", class: ComfyFarmSaveImage}
-      spcr01:  {node: "26", class: ComfyFarmSaveImage}
-      bmp02:   {node: "35", class: ComfyFarmSaveImage}
-      ao01:    {node: "41", class: ComfyFarmSaveImage}
-      nrm02:   {node: "50", class: ComfyFarmSaveImage}
+      spcr01:  {node: "25", class: ComfyFarmSaveImage}
+      bmp02:   {node: "34", class: ComfyFarmSaveImage}
+      ao01:    {node: "39", class: ComfyFarmSaveImage}
+      nrm02:   {node: "48", class: ComfyFarmSaveImage}

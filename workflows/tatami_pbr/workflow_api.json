@@ -333,7 +333,7 @@
       "title": "VAE Decode"
     }
   },
-  "26": {
+  "25": {
     "inputs": {
       "output_path": [
         "11",
@@ -352,7 +352,7 @@
       "title": "ComfyFarm Save Image (spcr01)"
     }
   },
-  "27": {
+  "26": {
     "inputs": {
       "vae_name": "marigold_v2_depth_log_stage2_vae.safetensors"
     },
@@ -361,7 +361,7 @@
       "title": "Load VAE"
     }
   },
-  "28": {
+  "27": {
     "inputs": {
       "conditioning_name": "marigold_v2_depth_conditioning.safetensors"
     },
@@ -370,14 +370,14 @@
       "title": "Load Conditioning"
     }
   },
-  "29": {
+  "28": {
     "inputs": {
       "pixels": [
         "9",
         0
       ],
       "vae": [
-        "27",
+        "26",
         0
       ]
     },
@@ -386,7 +386,7 @@
       "title": "VAE Encode"
     }
   },
-  "30": {
+  "29": {
     "inputs": {
       "lora_name": "comfy_tatami_height.safetensors",
       "strength_model": 1,
@@ -400,14 +400,14 @@
       "title": "Load LoRA (bmp02)"
     }
   },
-  "31": {
+  "30": {
     "inputs": {
       "model": [
-        "30",
+        "29",
         0
       ],
       "conditioning": [
-        "28",
+        "27",
         0
       ]
     },
@@ -416,14 +416,14 @@
       "title": "Basic Guider"
     }
   },
-  "32": {
+  "31": {
     "inputs": {
       "noise": [
         "4",
         0
       ],
       "guider": [
-        "31",
+        "30",
         0
       ],
       "sampler": [
@@ -435,7 +435,7 @@
         0
       ],
       "latent_image": [
-        "29",
+        "28",
         0
       ]
     },
@@ -444,14 +444,14 @@
       "title": "SamplerCustomAdvanced"
     }
   },
-  "33": {
+  "32": {
     "inputs": {
       "samples": [
-        "32",
+        "31",
         0
       ],
       "vae": [
-        "27",
+        "26",
         0
       ]
     },
@@ -460,11 +460,11 @@
       "title": "VAE Decode"
     }
   },
-  "34": {
+  "33": {
     "inputs": {
       "prediction": "depth",
       "image": [
-        "33",
+        "32",
         0
       ]
     },
@@ -473,7 +473,7 @@
       "title": "Marigold V2 Post-Process"
     }
   },
-  "35": {
+  "34": {
     "inputs": {
       "output_path": [
         "11",
@@ -483,7 +483,7 @@
       "compress_level": 0,
       "bit_depth": "16",
       "images": [
-        "34",
+        "33",
         0
       ]
     },
@@ -492,7 +492,7 @@
       "title": "ComfyFarm Save Image (bmp02)"
     }
   },
-  "36": {
+  "35": {
     "inputs": {
       "lora_name": "comfy_tatami_ao.safetensors",
       "strength_model": 1,
@@ -506,14 +506,14 @@
       "title": "Load LoRA (ao01)"
     }
   },
-  "37": {
+  "36": {
     "inputs": {
       "model": [
-        "36",
+        "35",
         0
       ],
       "conditioning": [
-        "28",
+        "27",
         0
       ]
     },
@@ -522,14 +522,14 @@
       "title": "Basic Guider"
     }
   },
-  "38": {
+  "37": {
     "inputs": {
       "noise": [
         "4",
         0
       ],
       "guider": [
-        "37",
+        "36",
         0
       ],
       "sampler": [
@@ -541,7 +541,7 @@
         0
       ],
       "latent_image": [
-        "29",
+        "28",
         0
       ]
     },
@@ -550,14 +550,14 @@
       "title": "SamplerCustomAdvanced"
     }
   },
-  "39": {
+  "38": {
     "inputs": {
       "samples": [
-        "38",
+        "37",
         0
       ],
       "vae": [
-        "27",
+        "26",
         0
       ]
     },
@@ -566,7 +566,7 @@
       "title": "VAE Decode"
     }
   },
-  "41": {
+  "39": {
     "inputs": {
       "output_path": [
         "11",
@@ -576,7 +576,7 @@
       "compress_level": 0,
       "bit_depth": "16",
       "images": [
-        "39",
+        "38",
         0
       ]
     },
@@ -585,7 +585,7 @@
       "title": "ComfyFarm Save Image (ao01)"
     }
   },
-  "42": {
+  "40": {
     "inputs": {
       "vae_name": "marigold_v2_normals_vae.safetensors"
     },
@@ -594,7 +594,7 @@
       "title": "Load VAE"
     }
   },
-  "43": {
+  "41": {
     "inputs": {
       "conditioning_name": "marigold_v2_normals_conditioning.safetensors"
     },
@@ -603,14 +603,14 @@
       "title": "Load Conditioning"
     }
   },
-  "44": {
+  "42": {
     "inputs": {
       "pixels": [
         "9",
         0
       ],
       "vae": [
-        "42",
+        "40",
         0
       ]
     },
@@ -619,7 +619,7 @@
       "title": "VAE Encode"
     }
   },
-  "45": {
+  "43": {
     "inputs": {
       "lora_name": "comfy_tatami_normal.safetensors",
       "strength_model": 1,
@@ -633,14 +633,14 @@
       "title": "Load LoRA (nrm02)"
     }
   },
-  "46": {
+  "44": {
     "inputs": {
       "model": [
-        "45",
+        "43",
         0
       ],
       "conditioning": [
-        "43",
+        "41",
         0
       ]
     },
@@ -649,14 +649,14 @@
       "title": "Basic Guider"
     }
   },
-  "47": {
+  "45": {
     "inputs": {
       "noise": [
         "4",
         0
       ],
       "guider": [
-        "46",
+        "44",
         0
       ],
       "sampler": [
@@ -668,7 +668,7 @@
         0
       ],
       "latent_image": [
-        "44",
+        "42",
         0
       ]
     },
@@ -677,14 +677,14 @@
       "title": "SamplerCustomAdvanced"
     }
   },
-  "48": {
+  "46": {
     "inputs": {
       "samples": [
-        "47",
+        "45",
         0
       ],
       "vae": [
-        "42",
+        "40",
         0
       ]
     },
@@ -693,11 +693,11 @@
       "title": "VAE Decode"
     }
   },
-  "49": {
+  "47": {
     "inputs": {
       "prediction": "normals",
       "image": [
-        "48",
+        "46",
         0
       ]
     },
@@ -706,7 +706,7 @@
       "title": "Marigold V2 Post-Process"
     }
   },
-  "50": {
+  "48": {
     "inputs": {
       "output_path": [
         "11",
@@ -716,7 +716,7 @@
       "compress_level": 0,
       "bit_depth": "16",
       "images": [
-        "49",
+        "47",
         0
       ]
     },

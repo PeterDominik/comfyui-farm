@@ -17,7 +17,9 @@ two templates in Comfy-Org/workflow_templates: `image_tatami_i2mat` (a texture t
 
 - `tatami_pbr` is `image_tatami_i2mat` converted for the farm (a port, decision 0204, so it carries the port's
   header line) and set up as `chord_pbr` (decision 0044's models, the texture writes of the TEX convention): task
-  `textures`, the same input, naming params and output folder. It is the first port in `textures`.
+  `textures`, the same input, naming params and output folder. It is the first port in `textures`. Like
+  `chord_pbr`, and unlike the other ports that take an image (decision 0259), it is Open only in ShotGrid's
+  right-click menu (`shotgrid: {submit: false}`): a Version's frames are plates, not UDIM tiles.
 - The two seamless tiling nodes are left out. They only set flags that 0.49's core attention and VAE code read, so
   they can't be copied into the farm's own nodes. Every other node of the template is in 0.46.4. A tileable
   texture's maps may show a seam; UDIM tiles are not affected, as their edges meet other tiles. When the farm moves
