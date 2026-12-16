@@ -79,10 +79,10 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
-| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only |
+| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only. `dvd`: torch, DVD's video depth pipeline at one commit and OpenEXR, for `dvd_depth`; Linux only |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `dvd_depth`: a process, DVD's video depth (see *Parameters for `dvd_depth`*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/comfyfarm_publish.py` | The panel's rules for a publish by the farm's own graph, the dashboard's own in Python: the outputs and Dispatch template (decision 0326) |
@@ -542,7 +542,7 @@ if a disk can't, uv copies, and `env install` says so.
 
 `pyproject.toml`'s `[tool.uv] environments` says which systems uv locks the environment for:
 Linux and Windows for `gpu-test` and `geo`, Linux alone for `nedo`, whose solver runs nowhere
-else (decision 0276). On another system such an environment is not built, and the farm says
+else (decision 0276), and for `dvd`, whose torch comes from PyPI (decision 0337). On another system such an environment is not built, and the farm says
 so instead of failing on a missing wheel:
 
 - `env install nedo` on Windows: *nedo is for Linux only (its pyproject.toml's environments),
@@ -1843,6 +1843,53 @@ and plate A's depth, in the studio's scene unit. `spikes-on-rnd` keeps it on `rn
   takes) on `rnd`. In Houdini the two cameras sit where they were on set, relative to each
   other, and the cloud is one set, not two copies of it side by side. Then a plate of another
   shape. Not tried on a GPU yet.
+
+### Parameters for `dvd_depth` (on rnd)
+
+Python Local › Utility › DVD video depth: the depth of every frame of a shot from
+[DVD](https://github.com/EnVision-Research/DVD), Deterministic Video Depth (EnVision Research), Wan 2.1 T2V 1.3B made
+into a one-pass video depth model (decision 0337). It sees up to 81 frames at once, so the depth holds steady through
+the shot, with fine edges. A process, not a ComfyUI workflow: it runs on a Linux machine with the `dvd` runner
+environment, and on `rnd` only, since DVD's weights are CC BY-NC 4.0 (see *Its weights* below).
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | A sequence with an optional `first-last` range, a `.mov`/`.mp4`, or one image. Up to 300 frames a job; a longer shot as ranges, each on a scale of its own |
+| `working_size` | 480 | The shorter side DVD works at, 256–1088: 480 is what it was trained at. More is finer and slower, and needs far more GPU memory (720 needs about 16 GB with a window of 81) |
+| `window` | 81 | Frames DVD sees at once, 5–161, rounded down to 4n + 1. Fewer needs less GPU memory; more keeps a long shot's scale steadier |
+| `overlap` | 21 | Frames each window shares with the one before, 1–80: it is scaled onto it over them and blended across them (DVD's own script uses 21) |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.dvd_vNNN.<frame>.exr` |
+
+- **What it writes:** 32-bit float EXRs at the input's size (at most 1920 on the longer side, `work_resolution`),
+  one `Y` channel, which Nuke reads into red, green and blue. The values are DVD's own: relative inverse depth
+  (disparity), **bigger is nearer**, about 0 to 1, in no unit, on one scale through the shot. That is the other way
+  round from Depth Anything 3's raw depth, where bigger is farther. No preview movie (float EXRs, as DA3's raw).
+- **How:** `workflows/dvd_depth/run.py` reads the frames the farm converted, scales them so the shorter side is the
+  working size (each side a multiple of 16), and runs DVD window by window. Each window after the first is scaled
+  and shifted onto the shot so far over the frames they share (its scale held to 0.7–1.5) and blended across them,
+  as DVD's own `test_single_video.py` does; then each frame's depth is scaled back to the input's size. The pipeline
+  is built as DVD's `WanTrainingModule` builds it, from the three weights files only: DVD's code would otherwise
+  fetch Wan's files and an unused tokenizer from ModelScope and Hugging Face at run time.
+- **Why a process and not comfy-dvd** (`spiritform/comfy-dvd`, the ComfyUI node pack; decision 0337): the pack
+  puts DVD's pins (peft, accelerate, modelscope, its DiffSynth fork) into the farm's one ComfyUI environment, keeps
+  the model on the GPU outside ComfyUI's model management (so *Free VRAM* and the process runner's claim can't free
+  it), fetches its weights at run time, and gives only a picture normalised to 0–1 over the clip, not DVD's values.
+- **Machines:** a Linux machine with an NVIDIA GPU and `python -m comfyfarm env install dvd` (about 6 GB; it needs
+  pypi.org, github.com and git). torch 2.14.1 as PyPI has it for Linux, the CUDA 13 build. DVD's authors used torch
+  2.8: if it fails on a machine with this one, tell the pipeline team. DVD in bf16 takes about 4.5 GB of the card;
+  with a window of 81, comfy-dvd's author measured about 12 GB in all at 960 × 544 and 16 GB at 1280 × 720.
+- **Its weights:** three files in the farm's weights folder (decision 0283), `<share.dir>/weights/dvd/...`
+  (`/rdo/bank/comfy_farm/weights/dvd/...` at Rodeo), where the definition's `models:` entries say (`at`):
+  `1.1/dvd_1.1.safetensors` ([FayeHongfeiZhang/DVD](https://huggingface.co/FayeHongfeiZhang/DVD), the v1.1 file,
+  4.5 GB), and `wan2.1_t2v_1.3b/wan2.1_t2v_1.3b_dit.safetensors` and `wan2.1_t2v_1.3b/Wan2.1_VAE.pth`
+  ([Wan-AI/Wan2.1-T2V-1.3B](https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B)'s `diffusion_pytorch_model.safetensors`,
+  renamed, and its `Wan2.1_VAE.pth`). A job is refused at submit when one isn't there. Wan 2.1's files are
+  Apache-2.0; DVD's are CC BY-NC 4.0, which `production-cleared-licences` doesn't take: a production show is
+  refused, and its menus don't list the workflow. DVD's code is Apache-2.0.
+- **Its gate, on the pilot:** on a Linux machine, `env install dvd` passes its check. On `rnd`, a plate of about 150
+  frames: the EXRs come back numbered like it, at its size, and in Nuke the depth is steady from frame to frame with
+  no jump where windows meet (frames 61–81 and 121–141 with the defaults). Then a 720 working size, to see the card's
+  memory. Not tried on a GPU yet: only with stand-in weights, on a CPU.
 
 ### Parameters for `nedo_cloth` (on rnd)
 

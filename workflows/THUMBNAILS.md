@@ -255,6 +255,7 @@ flat-shaded mesh renderer, no photograph or model output in them, nothing with a
 | `geo_adapt_test` | Geometry adapter test: rows of numbers (the arrays) beside the cube the farm writes from them, and the camera that looks at it |
 | `geo_read_test` | Geometry read test: the adapter test's the other way round, a file's cube and the rows of numbers (the arrays) the farm reads from it |
 | `nedo_cloth` | NeDO cloth simulation: a square of cloth draped over a ball, its corners hanging to the floor |
+| `dvd_depth` | DVD video depth: balls on a chequered floor, split on the diagonal into its depth (near white, far black) |
 
 Every definition has one now; a new one without shows a blank card. To add or replace one, put a square picture of
 about 256–350 px in its folder as `thumbnail.webp` (or `.png`, `.jpg`) and add it here if it
