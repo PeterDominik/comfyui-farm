@@ -1,0 +1,392 @@
+"""A material from a finished texture job in Houdini (client/houdini/comfyfarm_material.py,
+decision 0340): which map is which, their paths as a MaterialX image reads them, and the nodes
+made in /mat, in the network the artist is in, or in the Solaris stage, with a stand-in `hou`.
+
+    python -m unittest tests.test_houdini_material -v
+"""
+
+import importlib
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parent.parent
+for sub in ("client", "client/houdini"):
+    if str(REPO / sub) not in sys.path:
+        sys.path.insert(0, str(REPO / sub))
+farm = importlib.import_module("comfyfarm_client")
+M = importlib.import_module("comfyfarm_material")
+
+CHANNELS = ("color01", "nrm02", "bmp02", "spcr01", "metal01")          # CHORD's
+TATAMI = ("color01", "nrm02", "bmp02", "spcr01", "ao01")
+
+
+def texture_job(channels=CHANNELS, short="ab12", workflow="chord_pbr", tiles=True):
+    folder = "/rdo/shows/bri3/assets/rock/rock_diffuse.chord_v001"
+    number = "%04d.0000" if tiles else "1001.0000"
+    maps = {c: {"name": c, "pattern": f"{folder}/acescg_map1_noTile_defState_{c}.{number}.exr",
+                "pattern_posix": f"{folder}/acescg_map1_noTile_defState_{c}.{number}.exr",
+                "first": 1001, "last": 1012 if tiles else 1001} for c in channels}
+    return {"id": "j" + short, "short_id": short, "status": "done", "workflow": workflow, "outputs": {"maps": maps}}
+
+
+# ---------------------------------------------------------------- a small fake Houdini
+class Category:
+    def __init__(self, name):
+        self.name = name
+
+
+class NodeType:
+    def __init__(self, name, category):
+        self._name, self._category = name, category
+
+    def name(self):
+        return self._name
+
+    def category(self):
+        return self._category
+
+
+class Parm:
+    def __init__(self, value="", menu=()):
+        self.value, self.menu = value, tuple(menu)
+
+    def set(self, v):
+        self.value = v
+
+    def eval(self):
+        return self.value
+
+    def unexpandedString(self):  # noqa: N802
+        return self.value
+
+    def menuItems(self):  # noqa: N802
+        return self.menu
+
+
+# What each node type's network holds, and the parameters a node of the type has.
+KIDS = {"mat": "vop", "stage": "lop", "lopnet": "lop", "materiallibrary": "vop", "obj": "obj", "geo": "sop",
+        "subnet": "vop"}
+PARMS = {"mtlximage": lambda: {"file": Parm(), "signature": Parm("color3", ("default", "color3", "vector3")),
+                               "filecolorspace": Parm("", ("auto", "ACEScg", "Raw"))},
+         "subnetconnector": lambda: {"parmname": Parm("")}}
+
+
+class Node:
+    def __init__(self, hou, path, type_name, parent=None):
+        self.hou, self._path, self.parent_node = hou, path, parent
+        lop = parent is not None and KIDS.get(parent.type().name()) == "lop"
+        vop = parent is not None and KIDS.get(parent.type().name()) == "vop"
+        category = hou.vop if vop else hou.lop if lop else hou.manager
+        self._type = NodeType(type_name, category)
+        self.parms = PARMS.get(type_name, dict)()
+        self.kids, self.ins, self.named, self.comment = [], {}, {}, ""
+        self.selected = self.shown = False
+        hou.nodes[path] = self
+
+    def path(self):
+        return self._path
+
+    def name(self):
+        return self._path.rsplit("/", 1)[1]
+
+    def type(self):
+        return self._type
+
+    def parent(self):
+        return self.parent_node
+
+    def childTypeCategory(self):  # noqa: N802
+        return {"vop": self.hou.vop, "lop": self.hou.lop}.get(KIDS.get(self._type.name()), self.hou.other)
+
+    def parm(self, name):
+        return self.parms.get(name)
+
+    def node(self, rel):
+        return self.hou.nodes.get(f"{self._path}/{rel}")
+
+    def children(self):
+        return list(self.kids)
+
+    def createNode(self, type_name, name):  # noqa: N802
+        if type_name in self.hou.missing:
+            raise RuntimeError("Invalid node type name")
+        n = Node(self.hou, f"{self._path}/{name}", type_name, self)
+        self.kids.append(n)
+        return n
+
+    def destroy(self):
+        self.parent_node.kids.remove(self)
+        for p in [p for p in self.hou.nodes if p == self._path or p.startswith(self._path + "/")]:
+            del self.hou.nodes[p]
+
+    def setInput(self, index, node, output=0):  # noqa: N802
+        self.ins[index] = node
+
+    def setNamedInput(self, name, node, output):  # noqa: N802
+        if name in self.hou.refused_inputs:
+            raise RuntimeError(f"no input named {name}")
+        self.named[name] = node
+
+    def outputs(self):
+        return [n for n in self.hou.nodes.values() if self in n.ins.values() or self in n.named.values()]
+
+    def displayNode(self):  # noqa: N802
+        return next((n for n in self.kids if n.shown), None)
+
+    def setDisplayFlag(self, on):  # noqa: N802
+        for n in self.parent_node.kids:
+            n.shown = False
+        self.shown = on
+
+    def setSelected(self, v):  # noqa: N802
+        self.selected = v
+
+    def setComment(self, text):  # noqa: N802
+        self.comment = text
+
+    def setGenericFlag(self, *a):  # noqa: N802
+        pass
+
+    def layoutChildren(self, items=()):  # noqa: N802
+        pass
+
+    def moveToGoodPosition(self):  # noqa: N802
+        pass
+
+
+class Tab:
+    def __init__(self, hou, pwd, current=True):
+        self.hou, self._pwd, self.current = hou, pwd, current
+
+    def type(self):
+        return self.hou.paneTabType.NetworkEditor
+
+    def isCurrentTab(self):  # noqa: N802
+        return self.current
+
+    def pwd(self):
+        return self._pwd
+
+
+def fake_hou():
+    h = types.ModuleType("hou")
+    h.nodes, h.tabs, h.missing, h.refused_inputs = {}, [], set(), set()
+    h.vop, h.lop, h.manager, h.other = Category("Vop"), Category("Lop"), Category("Manager"), Category("Object")
+    h.vopNodeTypeCategory = lambda: h.vop
+    h.lopNodeTypeCategory = lambda: h.lop
+    h.node = lambda p: h.nodes.get(p)
+    h.selectedNodes = lambda: [n for n in h.nodes.values() if n.selected]
+    h.nodeFlag = types.SimpleNamespace(DisplayComment=1)
+    h.paneTabType = types.SimpleNamespace(NetworkEditor="net", SceneViewer="view")
+    h.ui = types.SimpleNamespace(paneTabs=lambda: h.tabs)
+    for path, type_name in (("/mat", "mat"), ("/stage", "stage"), ("/obj", "obj")):
+        Node(h, path, type_name)
+    return h
+
+
+def fake_voptoolutils(hou, works=True):
+    """As the Tab menu makes a Karma Material Builder: a subnet holding a Standard Surface wired to
+    its surface output, and a displacement output."""
+    v = types.ModuleType("voptoolutils")
+    v.KARMAMTLX_TAB_MASK = "karma"
+
+    def setup(destination_node=None, name=None, mask=None, folder_label=None):
+        if not works:
+            raise RuntimeError("Cannot delete nodes while cooking.")
+        b = destination_node.createNode("subnet", name)
+        surface = b.createNode("mtlxstandard_surface", "mtlxstandard_surface")
+        out = b.createNode("subnetconnector", "surface_output")
+        out.parms["parmname"].set("surface")
+        out.setInput(0, surface)
+        b.createNode("subnetconnector", "displacement_output").parms["parmname"].set("displacement")
+        return b
+    v._setupMtlXBuilderSubnet = setup
+    return v
+
+
+class MaterialCore(unittest.TestCase):
+    def test_each_map_has_its_role_by_channel_or_name(self):
+        self.assertEqual([M.role_of(c) for c in CHANNELS + ("ao01",)],
+                         ["basecolor", "normal", "height", "roughness", "metalness", "ao"])
+        self.assertEqual(M.role_of("basecolor"), "basecolor")     # an older job's maps keyed by name
+        self.assertIsNone(M.role_of("mask01"))
+        self.assertIsNone(M.role_of(""))
+
+    def test_udim_tiles_frames_and_one_file_as_houdini_reads_them(self):
+        tiles = {"path": "/t/acescg_map1_noTile_defState_color01.%04d.0000.exr", "first": 1001}
+        frames = {"path": "/t/acescg_map1_noTile_defState_color01.1001.%04d.exr", "first": 1}
+        self.assertEqual(M.houdini_path(tiles), "/t/acescg_map1_noTile_defState_color01.<UDIM>.0000.exr")
+        self.assertEqual(M.houdini_path(frames), "/t/acescg_map1_noTile_defState_color01.1001.$F4.exr")
+        self.assertEqual(M.houdini_path({"path": "/t/one.1001.0000.exr"}), "/t/one.1001.0000.exr")
+        self.assertEqual(M.houdini_path({"path": "/t/bc.%04d.png", "first": 1001}), "/t/bc.<UDIM>.png")
+        self.assertEqual(M.houdini_path({"path": "/t/bc.%04d.png", "first": 1}), "/t/bc.$F4.png")
+
+    def test_a_chord_and_a_tatami_job_planned(self):
+        with mock.patch.object(farm, "POSIX", True):
+            chord, tatami = M.plan(texture_job()), M.plan(texture_job(TATAMI, workflow="tatami_pbr"))
+        self.assertEqual(chord["name"], "rock_diffuse_chord_v001")
+        self.assertEqual(list(chord["maps"]), ["basecolor", "roughness", "metalness", "normal", "height"])
+        self.assertTrue(chord["maps"]["normal"]["path"].endswith("_nrm02.<UDIM>.0000.exr"))
+        self.assertEqual(list(tatami["maps"]), ["basecolor", "roughness", "normal", "height", "ao"])
+        self.assertEqual(chord["skipped"], [])
+
+    def test_a_second_map_of_a_role_and_an_unknown_one_are_left_out(self):
+        with mock.patch.object(farm, "POSIX", True):
+            p = M.plan(texture_job(("color01", "color02", "mask01")))
+        self.assertEqual(list(p["maps"]), ["basecolor"])
+        self.assertEqual([(i["name"], why) for i, why in p["skipped"]],
+                         [("color02", "the material reads color01 as its basecolor"),
+                          ("mask01", "no input of the material takes it")])
+
+    def test_only_a_finished_texture_job_has_maps(self):
+        self.assertTrue(M.has_maps(texture_job()))
+        self.assertFalse(M.has_maps({"status": "done", "outputs": {"frame_pattern": "/o/x.%04d.exr"}}))
+        self.assertEqual(M.plan({**texture_job(), "status": "running"})["maps"], {})
+
+
+class MaterialHost(unittest.TestCase):
+    def host(self, builder=True, builder_works=True):
+        hou = fake_hou()
+        mods = {"hou": hou}
+        if builder:
+            mods["voptoolutils"] = fake_voptoolutils(hou, builder_works)
+        patchers = [mock.patch.dict(sys.modules, mods), mock.patch.object(farm, "POSIX", True)]
+        if not builder:
+            patchers.append(mock.patch.dict(sys.modules, {"voptoolutils": None}))
+        for p in patchers:
+            p.start()
+            self.addCleanup(p.stop)
+        return hou
+
+    def surface_inputs(self, surface):
+        return {name: (n.type().name(), n.parm("file").value if n.parm("file") else n.name())
+                for name, n in surface.named.items()}
+
+    def test_with_no_network_editor_a_builder_in_mat_wired_as_karma_reads_it(self):
+        hou = self.host()
+        job = texture_job()
+        got = M.make(job)
+        builder = got["node"]
+        self.assertEqual(builder.path(), "/mat/rock_diffuse_chord_v001")
+        self.assertTrue(got["made"] and builder.selected)
+        surface = builder.node("mtlxstandard_surface")
+        wired = self.surface_inputs(surface)
+        self.assertEqual(sorted(wired), ["base_color", "metalness", "normal", "specular_roughness"])
+        self.assertTrue(wired["base_color"][1].endswith("_color01.<UDIM>.0000.exr"))
+        self.assertEqual(wired["normal"][0], "mtlxnormalmap")
+        normal_image = builder.node("normalmap").named["in"]
+        self.assertEqual(normal_image.parm("signature").value, "vector3")
+        self.assertEqual(normal_image.parm("filecolorspace").value, "Raw")
+        self.assertEqual(builder.node("basecolor").parm("filecolorspace").value, "")     # scene_linear: as read
+        self.assertEqual(builder.node("roughness").parm("signature").value, "default")  # a float
+        disp = builder.node("displacement")
+        self.assertIs(disp.named["displacement"], builder.node("height"))
+        self.assertEqual(disp.outputs(), [])                                  # its scale is the asset's
+        self.assertEqual(M.material_text(job, got),
+                         "ab12: made /mat/rock_diffuse_chord_v001, with basecolor, roughness, metalness and normal. "
+                         "The height map is on a Displacement node, not connected: set its scale for the asset first.")
+        again = M.make(job)                                                   # already there: selected, not made again
+        self.assertIs(again["node"], builder)
+        self.assertFalse(again["made"])
+        self.assertEqual(len(hou.node("/mat").children()), 1)
+        self.assertEqual(M.material_text(job, again),
+                         "ab12: /mat/rock_diffuse_chord_v001 already reads these maps, selected it.")
+
+    def test_in_a_material_network_the_artist_is_in_and_from_inside_a_builder(self):
+        hou = self.host()
+        matnet = hou.node("/obj").createNode("geo", "rock").createNode("mat", "matnet1")
+        inner = matnet.createNode("subnet", "lookdev")
+        hou.tabs = [Tab(hou, hou.node("/obj"), current=False), Tab(hou, inner)]
+        got = M.make(texture_job(TATAMI, workflow="tatami_pbr"))
+        self.assertEqual(got["node"].path(), "/obj/rock/matnet1/rock_diffuse_chord_v001")
+        self.assertIsNotNone(got["node"].node("ao"))
+        self.assertIn("The AO map is read but not connected", M.material_text(texture_job(TATAMI), got))
+
+    def test_from_obj_it_goes_to_mat(self):
+        hou = self.host()
+        hou.tabs = [Tab(hou, hou.node("/obj"))]
+        self.assertEqual(M.make(texture_job())["node"].path(), "/mat/rock_diffuse_chord_v001")
+
+    def test_in_the_stage_after_the_display_node(self):
+        hou = self.host()
+        last = hou.node("/stage").createNode("sublayer", "rock_asset")
+        last.shown = True
+        hou.tabs = [Tab(hou, hou.node("/obj"))]
+        job = texture_job()
+        got = M.make(job, "stage")
+        lib = got["node"]
+        self.assertEqual((lib.path(), lib.type().name()), ("/stage/rock_diffuse_chord_v001", "materiallibrary"))
+        self.assertIs(lib.ins[0], last)
+        self.assertTrue(lib.shown and not last.shown)
+        self.assertIsNotNone(lib.node("rock_diffuse_chord_v001/mtlxstandard_surface"))
+        self.assertIn("It is on the stage after rock_asset: assign it with an Assign Material LOP.",
+                      M.material_text(job, got))
+        self.assertFalse(M.make(job, "stage")["made"])                        # not twice
+        self.assertEqual(len(hou.node("/stage").children()), 2)
+
+    def test_in_the_stage_beside_a_chain_that_goes_on_it_is_left_unwired(self):
+        hou = self.host()
+        a, b = (hou.node("/stage").createNode("sublayer", n) for n in ("a", "b"))
+        b.setInput(0, a)
+        a.shown = True                                                        # the artist views mid-chain
+        got = M.make(texture_job(), "stage")
+        self.assertEqual(got["node"].ins, {})
+        self.assertTrue(a.shown)
+        self.assertIn("It is not wired into the stage", M.material_text(texture_job(), got))
+
+    def test_in_a_lop_network_this_network_is_a_material_library(self):
+        hou = self.host()
+        lopnet = hou.node("/obj").createNode("lopnet", "lops")
+        hou.tabs = [Tab(hou, lopnet)]
+        got = M.make(texture_job())
+        self.assertEqual((got["node"].path(), got["node"].type().name()),
+                         ("/obj/lops/rock_diffuse_chord_v001", "materiallibrary"))
+
+    def test_without_a_material_builder_a_standard_surface_on_its_own(self):
+        for kw in ({"builder": False}, {"builder_works": False}):
+            with self.subTest(**kw):
+                hou = self.host(**kw)
+                got = M.make(texture_job())
+                surface = got["node"]
+                self.assertEqual((surface.path(), surface.type().name()),
+                                 ("/mat/rock_diffuse_chord_v001", "mtlxstandard_surface"))
+                self.assertTrue(self.surface_inputs(surface)["base_color"][1].endswith("<UDIM>.0000.exr"))
+                self.assertIsNotNone(hou.node("/mat/rock_diffuse_chord_v001_basecolor"))
+                self.assertIs(M.make(texture_job())["node"], surface)             # found again by its images
+
+    def test_what_houdini_refuses_is_said_and_nothing_is_left_half_made(self):
+        hou = self.host()
+        hou.refused_inputs = {"metalness"}
+        got = M.make(texture_job())
+        self.assertIsNone(got["node"])
+        self.assertEqual(hou.node("/mat").children(), [])
+        self.assertEqual(M.material_text(texture_job(), got),
+                         "ab12: no material was made. Houdini couldn't wire the maps: no input named metalness.")
+        hou.refused_inputs, hou.missing = set(), {"materiallibrary"}
+        got = M.make(texture_job(), "stage")
+        self.assertTrue(got["why"].startswith("Houdini couldn't make a Material Library in /stage"))
+
+    def test_a_job_with_no_maps_or_not_finished(self):
+        self.host()
+        frames = {"short_id": "cd34", "status": "done", "outputs": {"frame_pattern": "/o/x.%04d.exr"}}
+        got = M.make(frames)
+        self.assertEqual(M.material_text(frames, got), "cd34: no material was made. The job wrote no maps a "
+                         "material takes: Import outputs brings them in as File COPs.")
+        running = {**texture_job(), "status": "running"}
+        self.assertEqual(M.material_text(running, M.make(running)), "Job ab12 has no finished maps (running).")
+
+    def test_the_houdini_adapter_offers_it_to_the_panel(self):
+        self.host()
+        h = importlib.import_module("comfyfarm_houdini")
+        self.assertEqual([w for w, _label in h.MATERIAL_ACTIONS], ["here", "stage"])
+        for name in ("has_maps", "make_material", "material_text"):
+            self.assertTrue(callable(getattr(h, name)), name)
+        menu = (REPO / "client/houdini/MainMenuCommon.xml").read_text()
+        self.assertIn("comfyfarm_houdini.material_job()", menu)
+
+
+if __name__ == "__main__":
+    unittest.main()

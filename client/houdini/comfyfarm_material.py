@@ -1,0 +1,365 @@
+"""A material from a finished texture job (CHORD, Tatami): its maps wired into a MaterialX
+material for Karma, in the network the artist is in or in the Solaris stage (decision 0340).
+
+Import outputs gives each map a File COP; this is the step after it, for a look artist who
+wants the maps on a surface. The material is a Karma Material Builder (MaterialX Standard
+Surface inside) when this Houdini can make one, else a Standard Surface node on its own:
+
+  basecolor (color01)  -> base_color             roughness (spcr01) -> specular_roughness
+  normal (nrm02)       -> a Normal Map -> normal  metalness (metal01) -> metalness
+  height (bmp02)       -> a Displacement node, made but not connected: its scale is the asset's
+  ao (ao01)            -> an image node, not connected: Standard Surface has no input for it
+
+UDIM tiles are read with <UDIM>, an animated texture with $F4. The maps are linear EXRs (the
+colour map in scene_linear, the others data), so the data maps are read Raw.
+
+Layout of this file:
+  the core     the plan: which map is which, its path as Houdini reads it, the material's name,
+               and the words for the panel (unit-tested, no Houdini)
+  the host     making the nodes (needs Houdini)
+"""
+
+from __future__ import annotations
+
+import os
+import re
+
+import comfyfarm_client as farm
+
+# The panel's job menu (comfyfarm_panel.load_host): where to make it, in its words.
+ACTIONS = (("here", "Make a material in this network"), ("stage", "Make a material in the Solaris stage"))
+STAGE = "/stage"
+MATERIALS = "/mat"
+
+# A map's role from its TEX channel's letters (color01, nrm02 ...) or a map's own name.
+CHANNELS = {"color": "basecolor", "diff": "basecolor", "nrm": "normal", "bmp": "height", "dsp": "height",
+            "spcr": "roughness", "rgh": "roughness", "metal": "metalness", "ao": "ao"}
+NAMES = {"basecolor": "basecolor", "base_color": "basecolor", "albedo": "basecolor", "diffuse": "basecolor",
+         "normal": "normal", "height": "height", "bump": "height", "displacement": "height",
+         "roughness": "roughness", "metalness": "metalness", "metallic": "metalness", "ao": "ao",
+         "occlusion": "ao"}
+ORDER = ("basecolor", "roughness", "metalness", "normal", "height", "ao")
+# What each role's image node reads as (its signature) and where it goes on the Standard Surface.
+SIGNATURE = {"basecolor": "color3", "normal": "vector3"}          # the rest are floats
+SURFACE_INPUT = {"basecolor": "base_color", "roughness": "specular_roughness", "metalness": "metalness",
+                 "normal": "normal"}
+
+
+# ============================================================== the core (no Houdini)
+def role_of(channel: str) -> str | None:
+    """'color01' -> 'basecolor', 'nrm02' -> 'normal', 'normal' -> 'normal'; None: not a map a
+    material takes."""
+    name = (channel or "").lower()
+    if name in NAMES:
+        return NAMES[name]
+    m = re.match(r"([a-z]+)\d+", name)
+    return CHANNELS.get(m.group(1)) if m else None
+
+
+def numbered_by(item: dict) -> str | None:
+    """What the number in a map's pattern is: 'udim', 'frame', or None for one file. The TEX
+    names end .<UDIM>.<frame>.exr, so which of the two is the pattern's says it; a name of
+    another kind is read as UDIM tiles when its numbers are UDIMs (1001 to 1999)."""
+    base = os.path.basename(item["path"])
+    if not re.search(r"%0?\d*d", base):
+        return None
+    if re.search(r"%0?\d*d\.\d+\.[^.]+$", base):
+        return "udim"
+    if re.search(r"\.\d+\.%0?\d*d\.[^.]+$", base):
+        return "frame"
+    first = item.get("first") or 0
+    return "udim" if 1001 <= first <= 1999 else "frame"
+
+
+def houdini_path(item: dict) -> str:
+    """A map's files as a MaterialX image node reads them: <UDIM> for tiles, $F4 for frames."""
+    path, by = item["path"], numbered_by(item)
+    if by == "udim":
+        return re.sub(r"%0?\d*d", "<UDIM>", path)
+    if by == "frame":
+        return re.sub(r"%0?(\d*)d", lambda m: f"$F{int(m.group(1))}" if m.group(1) else "$F", path)
+    return path
+
+
+def material_name(job: dict, items: list) -> str:
+    """The material's node name: the maps' folder (<source>.chord_v001 -> source_chord_v001),
+    else the job's short id."""
+    folder = os.path.basename(os.path.dirname(items[0]["path"])) if items else ""
+    return re.sub(r"\W", "_", folder or f"job_{job.get('short_id', '')}").strip("_") or "material"
+
+
+def plan(job: dict) -> dict:
+    """What a material from this job holds: {name, maps: {role: {path, channel, item}}, skipped:
+    [(item, why)]}. Only a finished job's maps count; a second map of a role is left out."""
+    if job.get("status") != "done":
+        return {"name": "", "maps": {}, "skipped": []}
+    items = [i for i in farm.outputs_of(job) if i["kind"] == "map"]
+    maps, skipped = {}, []
+    for item in items:
+        role = role_of(item["name"])
+        if role is None:
+            skipped.append((item, "no input of the material takes it"))
+        elif role in maps:
+            skipped.append((item, f"the material reads {maps[role]['channel']} as its {role}"))
+        else:
+            maps[role] = {"path": houdini_path(item), "channel": item["name"], "item": item}
+    ordered = {r: maps[r] for r in ORDER if r in maps}
+    return {"name": material_name(job, items), "maps": ordered, "skipped": skipped}
+
+
+def has_maps(job: dict) -> bool:
+    """The job wrote texture maps: the panel offers a material for it."""
+    return bool((job.get("outputs") or {}).get("maps"))
+
+
+def material_text(job: dict, result: dict) -> str:
+    """What making a material did, for the panel's message line and the menu's dialog."""
+    short = job.get("short_id")
+    if job.get("status") != "done":
+        return f"Job {short} has no finished maps ({job.get('status')})."
+    if result.get("why"):
+        return f"{short}: no material was made. {result['why']}"
+    node = result.get("node")
+    where = node.path() if node is not None else ""
+    used = result.get("wired") or []
+    text = (f"{short}: made {where}" if result.get("made") else f"{short}: {where} already reads these maps, selected it")
+    if result.get("made") and used:
+        text += ", with " + (used[0] if len(used) == 1 else ", ".join(used[:-1]) + " and " + used[-1])
+    text += "."
+    if result.get("made") and "height" in (result.get("maps") or {}):
+        text += " The height map is on a Displacement node, not connected: set its scale for the asset first."
+    if result.get("made") and "ao" in (result.get("maps") or {}):
+        text += " The AO map is read but not connected: Standard Surface has no input for it."
+    if result.get("made") and result.get("stage") == "after":
+        text += f" It is on the stage after {result.get('after')}: assign it with an Assign Material LOP."
+    elif result.get("made") and result.get("stage") == "unwired":
+        text += " It is not wired into the stage: put it in the chain, then assign it with an Assign Material LOP."
+    if result.get("skipped"):
+        text += " Left out: " + "; ".join(f"{i['name']} ({why})" for i, why in result["skipped"]) + "."
+    return text
+
+
+# ============================================================== the host (needs Houdini)
+def _hou():
+    import hou   # only inside Houdini; the core above runs anywhere
+    return hou
+
+
+class _Refused(Exception):
+    """Houdini wouldn't make the material; the text is why, for the artist."""
+
+
+def _network_editor_pwd():
+    """The network the artist is looking at: the current Network Editor tab's, else any's."""
+    hou = _hou()
+    editors = [t for t in hou.ui.paneTabs() if t.type() == hou.paneTabType.NetworkEditor]
+    editors.sort(key=lambda t: not t.isCurrentTab())
+    return editors[0].pwd() if editors else None
+
+
+def _home(node):
+    """Where a material can go from `node`: ('vop', the network) for /mat, a Material Network or
+    a Material Library; ('lop', the network) for a LOP network; None for anything else. From
+    inside a material (a builder's subnet) it is the network that holds the material."""
+    hou = _hou()
+    while node is not None and node.type().category() == hou.vopNodeTypeCategory():
+        node = node.parent()
+    if node is None:
+        return None
+    kids = node.childTypeCategory()
+    if kids == hou.vopNodeTypeCategory():
+        return "vop", node
+    if kids == hou.lopNodeTypeCategory():
+        return "lop", node
+    return None
+
+
+def _choose(parm, wanted: tuple) -> None:
+    """Set a menu parameter to the first of `wanted` its menu has (a Houdini's names differ:
+    a float image is 'default' in some, 'float' in others), case aside. None there: left alone."""
+    if parm is None:
+        return
+    try:
+        items = list(parm.menuItems())
+    except Exception:   # noqa: BLE001 - not a menu
+        items = []
+    for want in wanted:
+        hit = next((i for i in items if i.lower() == want.lower()), None)
+        if hit is not None:
+            parm.set(hit)
+            return
+
+
+def _image(net, name: str, role: str, path: str):
+    node = net.createNode("mtlximage", name)
+    file_parm = node.parm("file")
+    if file_parm is None:
+        node.destroy()
+        raise _Refused("this Houdini's MaterialX Image node has no file parameter")
+    file_parm.set(path)
+    signature = SIGNATURE.get(role)
+    _choose(node.parm("signature"), (signature,) if signature else ("default", "float"))
+    if role != "basecolor":   # data: no colour conversion
+        _choose(node.parm("filecolorspace"), ("Raw", "raw", "Utility - Raw"))
+    node.setComment(role)
+    node.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+    return node
+
+
+def _builder(net, name: str):
+    """A Karma Material Builder named `name` in `net` and the Standard Surface inside it, made as
+    the Tab menu makes one (voptoolutils). (builder, surface); (None, None) when this Houdini
+    can't make one here, and the material is a Standard Surface on its own instead."""
+    try:
+        import voptoolutils
+        made = voptoolutils._setupMtlXBuilderSubnet(destination_node=net, name=name,
+                                                    mask=voptoolutils.KARMAMTLX_TAB_MASK,
+                                                    folder_label="Karma Material Builder")
+    except Exception:   # noqa: BLE001 - an older or newer Houdini without it, or one that refuses
+        return None, None
+    builder = made if hasattr(made, "createNode") else net.node(name)
+    if builder is None:
+        return None, None
+    surface = next((n for n in builder.children() if n.type().name() == "mtlxstandard_surface"), None)
+    if surface is None:
+        surface = builder.createNode("mtlxstandard_surface", "mtlxstandard_surface")
+        out = next((n for n in builder.children() if n.type().name() == "subnetconnector"
+                    and (n.parm("parmname") is not None and n.parm("parmname").eval() == "surface")), None)
+        if out is not None:
+            out.setInput(0, surface)
+    return builder, surface
+
+
+def _reading(net, paths: list, name: str = ""):
+    """The material in `net` with an image node reading one of `paths`: the builder holding it,
+    or, for an image node beside its Standard Surface, that surface (named `name`) when it's there."""
+    for top in net.children():
+        for n in [top] + list(top.children()):
+            parm = n.parm("file") if n.type().name() == "mtlximage" else None
+            if parm is not None and parm.unexpandedString() in paths:
+                return (net.node(name) or top) if n is top and name else top
+    return None
+
+
+def _build(net, p: dict, job: dict):
+    """The material in the VOP network `net`: (its node, whether it was made, roles wired)."""
+    paths = [m["path"] for m in p["maps"].values()]
+    found = _reading(net, paths, p["name"])
+    if found is not None:
+        return found, False, []
+    builder, surface = _builder(net, p["name"])
+    inside = builder if builder is not None else net
+    if surface is None:
+        try:
+            surface = net.createNode("mtlxstandard_surface", p["name"])
+        except Exception as e:   # noqa: BLE001
+            raise _Refused(f"Houdini couldn't make a MaterialX Standard Surface in {net.path()}: "
+                           f"{farm.error_text(e)}") from None
+    material = builder if builder is not None else surface
+    prefix = "" if builder is not None else p["name"] + "_"
+    wired = []
+    try:
+        for role, m in p["maps"].items():
+            image = _image(inside, f"{prefix}{role}", role, m["path"])
+            if role == "normal":
+                normal = inside.createNode("mtlxnormalmap", f"{prefix}normalmap")
+                normal.setNamedInput("in", image, "out")
+                surface.setNamedInput("normal", normal, "out")
+            elif role == "height":
+                disp = inside.createNode("mtlxdisplacement", f"{prefix}displacement")
+                disp.setNamedInput("displacement", image, "out")
+                disp.setComment("not connected: set the scale for the asset, then wire it to the displacement output")
+                disp.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+                continue
+            elif role == "ao":
+                continue
+            else:
+                surface.setNamedInput(SURFACE_INPUT[role], image, "out")
+            wired.append(role)
+    except _Refused:
+        material.destroy()
+        raise
+    except Exception as e:   # noqa: BLE001 - leave nothing half made
+        material.destroy()
+        raise _Refused(f"Houdini couldn't wire the maps: {farm.error_text(e)}") from None
+    label = f"comfyfarm {job.get('short_id')}\n{job.get('workflow', '')}"
+    material.setComment(label)
+    material.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+    if builder is not None:
+        builder.layoutChildren()
+    else:
+        net.layoutChildren(items=[material] + [n for n in net.children() if n.name().startswith(prefix)])
+    material.moveToGoodPosition()
+    return material, True, wired
+
+
+def _library(lops, p: dict, job: dict):
+    """A Material Library LOP in the LOP network `lops` holding the material. When the stage's
+    display node ends its chain, the library is put after it and shown, so the material is on
+    the stage; else it is left unwired, where the artist puts it."""
+    for lib in lops.children():
+        if lib.type().name() == "materiallibrary" and _reading(lib, [m["path"] for m in p["maps"].values()]):
+            return lib, False, [], None
+    try:
+        lib = lops.createNode("materiallibrary", p["name"])
+    except Exception as e:   # noqa: BLE001
+        raise _Refused(f"Houdini couldn't make a Material Library in {lops.path()}: {farm.error_text(e)}") from None
+    try:
+        _node, _made, wired = _build(lib, p, job)
+    except _Refused:
+        lib.destroy()
+        raise
+    lib.setComment(f"comfyfarm {job.get('short_id')}\n{job.get('workflow', '')}")
+    lib.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+    shown = getattr(lops, "displayNode", lambda: None)()
+    after = None
+    if shown is not None and shown != lib and not shown.outputs():
+        lib.setInput(0, shown)
+        lib.setDisplayFlag(True)
+        after = shown.name()
+    lib.moveToGoodPosition()
+    return lib, True, wired, after
+
+
+def make(job: dict, where: str = "here") -> dict:
+    """A material from a finished texture job's maps. where='here': in the network the artist is
+    in (/mat, a Material Network or a Material Library), a Material Library when that is a LOP
+    network, else in /mat; where='stage': a Material Library in the LOP network the artist is in,
+    else in /stage. Returns {node, made, wired, maps, skipped, why, stage, after}: material_text
+    says it in words."""
+    hou = _hou()
+    p = plan(job)
+    result = {"node": None, "made": False, "wired": [], "maps": p["maps"], "skipped": p["skipped"], "why": "",
+              "stage": None}
+    if job.get("status") != "done":
+        return result
+    if not p["maps"]:
+        result["why"] = "The job wrote no maps a material takes: Import outputs brings them in as File COPs."
+        return result
+    try:
+        home = _home(_network_editor_pwd())
+    except Exception:   # noqa: BLE001 - no UI (hython): the defaults below
+        home = None
+    try:
+        if where == "stage" or (home is not None and home[0] == "lop"):
+            lops = home[1] if home is not None and home[0] == "lop" else hou.node(STAGE)
+            if lops is None:
+                raise _Refused(f"this scene has no {STAGE} to make it in")
+            node, made, wired, after = _library(lops, p, job)
+            result.update(stage="after" if after else "unwired", after=after)
+        else:
+            net = home[1] if home is not None else hou.node(MATERIALS)
+            if net is None:
+                raise _Refused(f"this scene has no {MATERIALS} to make it in")
+            node, made, wired = _build(net, p, job)
+    except _Refused as e:
+        result["why"] = str(e)[:1].upper() + str(e)[1:] + "."
+        return result
+    except Exception as e:   # noqa: BLE001 - the DCC's own errors, of any kind
+        result["why"] = f"Houdini refused it: {farm.error_text(e)}."
+        return result
+    result.update(node=node, made=made, wired=wired)
+    for n in hou.selectedNodes():
+        n.setSelected(False)
+    node.setSelected(True)
+    return result
