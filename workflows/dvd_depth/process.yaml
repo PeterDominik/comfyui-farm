@@ -1,4 +1,4 @@
-# DVD depth (decision 0337 to be renamed): Deterministic Video Depth (EnVision Research, HKUST(GZ);
+# DVD depth (decision 0337): Deterministic Video Depth (EnVision Research, HKUST(GZ);
 # github.com/EnVision-Research/DVD), Wan 2.1 T2V 1.3B made into a one-pass video depth model, as a process. Peter
 # asked for it on 16 December 2026, as a process or through its ComfyUI node pack (spiritform/comfy-dvd), whichever
 # is better: a process, for the reasons in the decision record. A shot's frames go in, a window of up to 81 at a

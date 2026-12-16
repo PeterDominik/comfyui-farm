@@ -1,4 +1,4 @@
-# DVD's environment (decision 0337 to be renamed): Deterministic Video Depth (github.com/EnVision-Research/DVD,
+# DVD's environment (decision 0337): Deterministic Video Depth (github.com/EnVision-Research/DVD,
 # Apache-2.0 code), Wan 2.1 made into a one-pass video depth model, with the DiffSynth-Studio fork it ships. The
 # process workflows/dvd_depth runs in it. Linux only, like environments/nedo: PyPI's Linux torch is the CUDA 13
 # build, and a Windows build would need the PyTorch index. A uv project, built by `python -m comfyfarm env install

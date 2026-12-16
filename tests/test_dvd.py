@@ -1,4 +1,4 @@
-"""DVD depth (workflows/dvd_depth, decision 0337 to be renamed): the definition, its environment and what its
+"""DVD depth (workflows/dvd_depth, decision 0337): the definition, its environment and what its
 process does around the model.
 
 DVD itself needs a GPU, torch and 4.5 GB of weights, so nothing here runs it: a stand-in model gives each window the
