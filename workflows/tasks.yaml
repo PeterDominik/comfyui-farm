@@ -30,6 +30,9 @@ utility:
 simulation:
   label: Simulation
   description: Cloth moved by a solver, from geometry you give it.
+motion:
+  label: Motion
+  description: A character's motion made from a prompt, as a skeleton's animation.
 tests:
   label: Tests
   description: The farm's own tests, hidden from artists.

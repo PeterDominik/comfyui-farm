@@ -32,6 +32,8 @@ where it was already known (ViTMatte).
 | sam-license | SAM 3 / 3.1, MultiMatte | cleared | Meta's SAM License: commercial use with conditions, no cap |
 | bsd-3-clause | RealESRGAN, RAFT | cleared | open |
 | llama-3.1-community | HiDream I1's Llama text encoder | cleared | cap at 700M monthly users; acceptable-use policy |
+| nvidia-open-model-license | Kimodo-SOMA-RP-v1.2, text to motion (added after this review, 17 December 2026) | cleared | NVIDIA Open Model License: "models are commercially usable", no cap; it ends if the model's guardrails are bypassed or Rodeo sues over the model's patents or copyright; NVIDIA claims no outputs. Trained on Bones Rigplay, motion capture NVIDIA licensed ([licence](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/), [model card](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2)). Not Kimodo-SMPLX-RP, under NVIDIA's R&D licence |
+| llama-3-community | Kimodo's text encoder, Meta Llama 3 8B Instruct (17 December 2026) | cleared | as Llama 3.1's: a licence only past 700M monthly users; acceptable-use policy; "Built with Meta Llama 3" where it is distributed |
 | gemma-terms | Gemma 2 / 3 text encoders | cleared | Google's prohibited-use policy, no cap |
 | creativeml-openrail-m, openrail++ | SD 1.5 VAE, SDXL base | cleared | use-based restrictions, no cap |
 | minimax-h3-license | MiniMax H3, FastH3, Pika H3, H3 Image | **no** | self-hosted use is excluded in the US, EU, UK and South Korea, and needs MiniMax's written consent above US$20M revenue ([licence Q&A](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/docs/QA-about-License.md), [request form](https://platform.minimax.io/h3-license)) |

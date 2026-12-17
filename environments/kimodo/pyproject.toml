@@ -1,0 +1,43 @@
+# Kimodo's environment: NVIDIA's text-to-motion model (github.com/nv-tlabs/kimodo, Apache-2.0 code), with torch,
+# Hugging Face transformers for its LLM2Vec text encoder (Llama 3 8B), and its C++ foot-skate clean-up
+# (motion_correction, built from Kimodo's own sources). The process workflows/kimodo_motion runs in it. Linux only,
+# like environments/nedo and environments/dvd: PyPI's Linux torch is the CUDA 13 build. A uv project, built by
+# `python -m comfyfarm env install kimodo` (docs/decisions/0024). After changing it, run
+# `python -m comfyfarm env lock kimodo` on a machine that reaches pypi.org and github.com, and commit uv.lock with it.
+#
+# Building it compiles motion_correction: the machine needs a C++ compiler (g++) and reaches github.com and
+# gitlab.com while it builds (Kimodo's CMakeLists fetches pybind11 and Eigen). CMake itself comes from PyPI (below).
+[project]
+name = "kimodo-env"             # not "kimodo": that is the model's own package, below
+version = "1"
+requires-python = "==3.12.*"
+dependencies = [
+    "torch==2.14.1",            # PyPI's Linux wheel is the CUDA 13.0 build, the CUDA the farm's ComfyUI has
+    "numpy==2.5.3",
+    "kimodo",                   # Kimodo itself, at one commit (below), with its own pins (transformers 5.1.0)
+]
+
+[tool.uv]
+package = false                 # an environment, not a package to install
+environments = ["sys_platform == 'linux'"]
+# Kimodo's dependencies are for its web demo too. What the process never imports is left out (a marker no machine
+# matches): Gradio (the demo; its client stays, Kimodo's text encoder service imports it) and scenepic (the demo's
+# viewer).
+override-dependencies = [
+    "torch==2.14.1",
+    "gradio ; sys_platform == 'never'",
+    "scenepic ; sys_platform == 'never'",
+]
+
+[tool.uv.extra-build-dependencies]
+kimodo = ["cmake==4.2.1"]       # its setup.py runs cmake to build motion_correction; this one, not the machine's
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true                  # never the studio's mirror, whatever pip is told
+
+[tool.uv.sources]
+# The commit of 15 October 2026: the v1.2 models (Kimodo-SOMA-RP-v1.2, the default since). Its package holds the
+# model, its exports (BVH) and motion_correction; the process calls them (workflows/kimodo_motion/run.py).
+kimodo = { git = "https://github.com/nv-tlabs/kimodo", rev = "e1c219c99b4b94ba48be1fb6a1cbc64ecee4c954" }
