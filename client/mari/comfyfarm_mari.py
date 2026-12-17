@@ -147,12 +147,15 @@ def channel_size(size: tuple[int, int] | None) -> int:
     return next((s for s in SIZES if s >= edge), SIZES[-1])
 
 
-def plan(job: dict, udims: list[int] | None = None, size_of=image_size) -> dict:
+def plan(job: dict, udims: list[int] | None = None, size_of=None) -> dict:
     """What Mari makes of a finished texture job: {name, maps: {role: {channel, template, tiles, missing,
-    size, colour, scalar, item}}, skipped: [(item, why)]}. `udims`: the current object's patches; a tile
-    it has none for is `missing`, a map with no tile on it is skipped. A second map of a role is skipped."""
+    size, shape, stretch, colour, scalar, item}}, skipped: [(item, why)]}. `shape`: the map's (width, height);
+    `stretch`: it isn't square, so it is stretched onto the square patch after the import (see _stretch).
+    `udims`: the current object's patches; a tile it has none for is `missing`, a map with no tile on it is
+    skipped. A second map of a role is skipped."""
     if job.get("status") != "done":
         return {"name": "", "maps": {}, "skipped": []}
+    size_of = size_of or image_size
     items = [i for i in farm.outputs_of(job) if i["kind"] == "map"]
     name = material_name(job, items)
     maps, skipped = {}, []
@@ -169,8 +172,10 @@ def plan(job: dict, udims: list[int] | None = None, size_of=image_size) -> dict:
         if not on:
             skipped.append((item, f"the object has no patch for its {_tiles_text(tiles)}"))
             continue
+        shape = size_of(first_file(item))
         maps[role] = {"channel": f"{name}_{role}", "template": mari_template(item), "tiles": on,
-                      "missing": [t for t in tiles if t not in on], "size": channel_size(size_of(first_file(item))),
+                      "missing": [t for t in tiles if t not in on], "size": channel_size(shape),
+                      "shape": shape, "stretch": bool(shape) and shape[0] != shape[1],
                       "colour": role == "basecolor", "scalar": role in SCALAR, "item": item}
     return {"name": name, "maps": {r: maps[r] for r in ORDER if r in maps}, "skipped": skipped}
 
@@ -293,6 +298,46 @@ def _import(channel, m: dict) -> None:
     channel.importImages(m["template"], mari.ImageSet.SCALE_THE_IMAGE)
     if len(channel.layerList()) == before:
         raise _Refused(f"Mari read no image from {m['template']}: check the file is there and readable")
+    if m.get("stretch"):
+        _stretch(channel.layerList()[0], m)
+
+
+def _qsize(w: int, h: int):
+    try:
+        from PySide6.QtCore import QSize
+    except ImportError:
+        from PySide2.QtCore import QSize
+    return QSize(w, h)
+
+
+def _first(opened):
+    """mari.images.open gives a list of images; older Mari versions gave the image."""
+    return opened[0] if isinstance(opened, (list, tuple)) else opened
+
+
+def _stretch(layer, m: dict) -> None:
+    """A map that isn't square onto the new layer's square patches. Mari's import leaves such a patch empty
+    (a 480 x 640 Tatami map came in black, Peter's Mari 7.1, 17 December), so each tile is opened, stretched
+    to the patch, given the patch's bit depth (copyFrom needs both to match) and copied in."""
+    mari = _mari()
+    w, h = m["shape"]
+    for udim in m["tiles"]:
+        target = layer.imageSet().image(udim)
+        image = None
+        try:
+            image = _first(mari.images.open(m["template"].replace("$UDIM", str(udim))))
+            image.resize(_qsize(*target.size()))
+            image.convertDepth(target.depth())
+            target.copyFrom(image)
+        except Exception as e:  # noqa: BLE001 - Mari raises ValueError and RuntimeError alike
+            raise _Refused(f"the map is {w} x {h} and Mari's patches are square; Mari could not stretch it onto "
+                           f"patch {udim} ({e}). Make the texture square, or import it by hand") from e
+        finally:
+            if image is not None:
+                try:
+                    image.close()           # out of the Image Manager again: it was only the source
+                except Exception:   # noqa: BLE001
+                    pass
 
 
 def _imported(channel) -> bool:

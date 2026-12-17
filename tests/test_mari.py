@@ -62,6 +62,39 @@ class Config:
         self.scalar = on
 
 
+class Image:
+    def __init__(self, path="", size=(1024, 1024), depth="half"):
+        self.path, self._size, self._depth, self.copied, self.closed = path, list(size), depth, None, False
+
+    def size(self):
+        return list(self._size)
+
+    def depth(self):
+        return self._depth
+
+    def resize(self, qsize):
+        self._size = [qsize.width(), qsize.height()]
+
+    def convertDepth(self, depth):  # noqa: N802
+        self._depth = depth
+
+    def copyFrom(self, other):  # noqa: N802
+        if other.size() != self.size() or other.depth() != self.depth():   # as Mari 7.1 refuses it
+            raise ValueError("Cannot copy from an image which has different dimensions or format.")
+        self.copied = other.path
+
+    def close(self):
+        self.closed = True
+
+
+class Layer(str):
+    """A layer: its name (the tests compare names) and its images, one per patch."""
+    def imageSet(self):  # noqa: N802
+        if not hasattr(self, "images"):
+            self.images = {}
+        return types.SimpleNamespace(image=lambda udim: self.images.setdefault(udim, Image()))
+
+
 class Channel:
     def __init__(self, name, w, h, depth):
         self._name, self.size, self.depth, self.config, self.imported = name, (w, h), depth, Config(), []
@@ -79,7 +112,7 @@ class Channel:
     def importImages(self, *args):  # noqa: N802
         self.imported.append(args)
         if self.reads and "$UDIM" in args[0]:          # Mari 7.1 puts an image on a patch only through a template
-            self.layers.insert(0, "Layer")
+            self.layers.insert(0, Layer("Layer"))
 
     def layerList(self):  # noqa: N802
         return list(self.layers)
@@ -152,7 +185,13 @@ def fake_mari(geo=None, project=True):
     m.ImageSet = types.SimpleNamespace(SCALE_THE_IMAGE="scale image")
     m.LayerStack = types.SimpleNamespace(CREATE_NEW_LAYERS="new layers")
     m.opened = []
-    m.images = types.SimpleNamespace(open=lambda path: m.opened.append(path), selected=lambda: [])
+    m.sources = []
+
+    def open_image(path):
+        m.opened.append(path)
+        m.sources.append(Image(path, (480, 640), "float"))
+        return [m.sources[-1]]
+    m.images = types.SimpleNamespace(open=open_image, selected=lambda: [])
     return m
 
 
@@ -256,6 +295,9 @@ class Host(unittest.TestCase):
         sizes = mock.patch.object(M, "image_size", return_value=(2048, 2048))
         sizes.start()
         self.addCleanup(sizes.stop)
+        qsize = mock.patch.object(M, "_qsize", lambda w, h: types.SimpleNamespace(width=lambda: w, height=lambda: h))
+        qsize.start()                                   # no Qt here
+        self.addCleanup(qsize.stop)
 
     def test_import_outputs_makes_a_channel_per_map(self):
         job = texture_job()
@@ -299,6 +341,29 @@ class Host(unittest.TestCase):
         empty = self.geo.createChannel("rock_diffuse_chord_v001_basecolor", 1024, 1024, 16)
         M.import_outputs(texture_job())
         self.assertEqual(empty.layers, ["Layer", "Base"])
+
+    def test_a_map_that_isnt_square_is_stretched_onto_each_patch(self):
+        """Mari's import leaves a patch black for a 480 x 640 map (Peter's Mari 7.1, 17 December)."""
+        with mock.patch.object(M, "image_size", return_value=(480, 640)):
+            result = M.import_outputs(texture_job(("color01",)))
+        self.assertEqual(len(result["imported"]), 1)
+        layer = self.geo.channels["rock_diffuse_chord_v001_basecolor"].layers[0]
+        self.assertEqual(sorted(layer.images), [1001, 1002, 1003])
+        self.assertEqual(layer.images[1002].copied, f"{FOLDER}/acescg_map1_noTile_defState_color01.1002.0000.exr")
+        self.assertTrue(all(s.closed for s in self.mari.sources))
+
+    def test_a_square_map_is_left_to_the_import(self):
+        with mock.patch.object(M, "image_size", return_value=(2048, 2048)):
+            M.import_outputs(texture_job(("color01",)))
+        self.assertEqual(self.mari.opened, [])
+
+    def test_a_map_mari_cant_stretch_is_said(self):
+        with mock.patch.object(M, "image_size", return_value=(480, 640)), \
+                mock.patch.object(Image, "convertDepth", lambda self, d: None):
+            job = texture_job(("color01",))
+            result = M.import_outputs(job)
+        self.assertEqual(result["imported"], [])
+        self.assertIn("480 x 640 and Mari's patches are square", result["skipped"][0][1])
 
     def test_a_still_opens_in_the_image_manager_and_a_movie_is_said(self):
         job = texture_job(more={"frame_pattern": "/o/x.%04d.exr"})
