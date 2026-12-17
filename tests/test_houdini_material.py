@@ -50,8 +50,14 @@ class NodeType:
 
 
 class Parm:
-    def __init__(self, value="", menu=()):
-        self.value, self.menu = value, tuple(menu)
+    def __init__(self, value="", menu=(), name=""):
+        self.value, self.menu, self._name, self.expression = value, tuple(menu), name, None
+
+    def name(self):
+        return self._name
+
+    def setExpression(self, text):  # noqa: N802
+        self.expression = text
 
     def set(self, v):
         self.value = v
@@ -68,14 +74,17 @@ class Parm:
 
 # What each node type's network holds, and the parameters a node of the type has.
 KIDS = {"mat": "vop", "stage": "lop", "lopnet": "lop", "materiallibrary": "vop", "obj": "obj", "geo": "sop",
-        "subnet": "vop"}
+        "subnet": "vop", "arnold_materialbuilder": "vop"}
 PARMS = {"mtlximage": lambda: {"file": Parm(), "signature": Parm("color3", ("default", "color3", "vector3")),
                                "filecolorspace": Parm("", ("auto", "ACEScg", "Raw"))},
          "mtlxtriplanarprojection": lambda: {f: Parm() for f in ("filex", "filey", "filez")},
          "mtlxposition": lambda: {"space": Parm("world", ("world", "object", "model"))},
          "mtlxmultiply": lambda: {"signature": Parm("default", ("default", "vector3", "vector3FA")),
                                   "in2": Parm(0.0)},
-         "subnetconnector": lambda: {"parmname": Parm("")}}
+         "subnetconnector": lambda: {"parmname": Parm("")},
+         "arnold::image": lambda: {"filename": Parm(), "color_space": Parm("auto", ("auto", "ACEScg", "Raw"))},
+         "arnold::triplanar": lambda: {"coord_space": Parm("world", ("world", "object", "pref"))}}
+TUPLES = {"arnold::triplanar": lambda: {"scale": tuple(Parm(1.0, name=f"scale{a}") for a in "xyz")}}
 
 
 class Node:
@@ -86,6 +95,7 @@ class Node:
         category = hou.vop if vop else hou.lop if lop else hou.manager
         self._type = NodeType(type_name, category)
         self.parms = PARMS.get(type_name, dict)()
+        self.tuples = TUPLES.get(type_name, dict)()
         self.kids, self.ins, self.named, self.comment = [], {}, {}, ""
         self.selected = self.shown = False
         hou.nodes[path] = self
@@ -109,7 +119,7 @@ class Node:
         return self.parms.get(name)
 
     def parmTuple(self, name):  # noqa: N802
-        return None
+        return self.tuples.get(name)
 
     def node(self, rel):
         return self.hou.nodes.get(f"{self._path}/{rel}")
@@ -122,6 +132,9 @@ class Node:
             raise RuntimeError("Invalid node type name")
         n = Node(self.hou, f"{self._path}/{name}", type_name, self)
         self.kids.append(n)
+        if type_name == "arnold_materialbuilder":   # as HtoA makes one: its output, a Standard Surface into it
+            out = n.createNode("arnold_material", "OUT_material")
+            out.setNamedInput("surface", n.createNode("arnold::standard_surface", "standard_surface1"), 0)
         return n
 
     def destroy(self):
@@ -363,6 +376,59 @@ class MaterialHost(unittest.TestCase):
         self.assertNotIn("bumped", text)
         self.assertNotIn("UDIM", text)                                        # one file: nothing said
 
+    def test_an_arnold_material_by_uv(self):
+        hou = self.host()
+        job = texture_job()
+        got = M.make(job, "arnold here")
+        builder = got["node"]
+        self.assertEqual((builder.path(), builder.type().name()),
+                         ("/mat/rock_diffuse_chord_v001_arnold", "arnold_materialbuilder"))
+        out = builder.node("OUT_material")
+        surface = out.named["surface"]
+        self.assertEqual(surface.name(), "standard_surface1")              # HtoA's own, not a second one
+        self.assertTrue(surface.named["base_color"].parm("filename").value.endswith("_color01.<udim>.0000.exr"))
+        self.assertEqual(surface.named["base_color"].parm("color_space").value, "auto")
+        self.assertEqual(surface.named["specular_roughness"].parm("color_space").value, "Raw")
+        self.assertIs(surface.named["metalness"], builder.node("metalness"))
+        self.assertEqual(surface.named["normal"].type().name(), "arnold::normal_map")
+        self.assertIs(surface.named["normal"].named["input"], builder.node("normal"))
+        self.assertIs(out.named["displacement"], builder.node("height"))
+        text = M.material_text(job, got)
+        self.assertIn("with basecolor, roughness, metalness, normal and height.", text)
+        self.assertIn("set its height on the object (Arnold's disp_height)", text)
+        self.assertIs(M.make(job, "arnold here")["node"], builder)          # not twice
+        self.assertEqual(M.make(job)["node"].path(), "/mat/rock_diffuse_chord_v001")   # Karma's beside it
+
+    def test_an_arnold_triplanar_material_in_the_stage(self):
+        hou = self.host()
+        job = texture_job(TATAMI, workflow="tatami_pbr")
+        got = M.make(job, "arnold stage triplanar")
+        lib = got["node"]
+        self.assertEqual(lib.path(), "/stage/rock_diffuse_chord_v001_arnold_triplanar")
+        builder = lib.node("rock_diffuse_chord_v001_arnold_triplanar")
+        surface = builder.node("OUT_material").named["surface"]
+        color = surface.named["base_color"]
+        self.assertEqual((color.name(), color.type().name()), ("basecolor_triplanar", "arnold::triplanar"))
+        self.assertEqual(color.parm("coord_space").value, "object")
+        self.assertTrue(color.named["input"].parm("filename").value.endswith("_color01.1001.0000.exr"))
+        rough = surface.named["specular_roughness"]
+        self.assertEqual([p.expression for p in rough.parmTuple("scale")],
+                         [f'ch("../basecolor_triplanar/scale{a}")' for a in "xyz"])
+        self.assertIsNone(color.parmTuple("scale")[0].expression)           # the one to edit
+        self.assertEqual(surface.named["normal"].type().name(), "arnold::bump2d")
+        self.assertIs(surface.named["normal"].named["bump_map"], builder.node("height_triplanar"))
+        self.assertIs(builder.node("OUT_material").named["displacement"], builder.node("height_triplanar"))
+        text = M.material_text(job, got)
+        self.assertIn("Scale the textures on basecolor_triplanar's Scale (the other triplanars follow it).", text)
+        self.assertIn("nrm02 (a triplanar material bumps its normal from the height map)", text)
+
+    def test_without_arnold_it_says_so_and_leaves_nothing(self):
+        hou = self.host()
+        hou.missing = {"arnold_materialbuilder"}
+        got = M.make(texture_job(), "arnold here")
+        self.assertIn("is Arnold, HtoA, loaded in this Houdini?", got["why"])
+        self.assertEqual(hou.node("/mat").children(), [])
+
     def test_an_older_builder_of_connectors_gets_a_displacement_node_wired_to_its_output(self):
         hou = self.host(style="connectors")
         builder = M.make(texture_job())["node"]
@@ -459,12 +525,16 @@ class MaterialHost(unittest.TestCase):
     def test_the_houdini_adapter_offers_it_to_the_panel(self):
         self.host()
         h = importlib.import_module("comfyfarm_houdini")
-        # The job menu's submenus (Peter, 17 December): Import material > Triplanar or UV > where.
-        self.assertEqual(list(h.MATERIAL_ACTIONS),
-                         [("here triplanar", "Import material/Triplanar/This network"),
-                          ("stage triplanar", "Import material/Triplanar/Solaris Stage"),
-                          ("here", "Import material/UV/This network"),
-                          ("stage", "Import material/UV/Solaris Stage")])
+        # The job menu's submenus (Peter, 17 December): Import material > engine > Triplanar or UV > where.
+        self.assertEqual(list(h.MATERIAL_ACTIONS), [
+            ("karma here triplanar", "Import material/Karma/Triplanar/This network"),
+            ("karma stage triplanar", "Import material/Karma/Triplanar/Solaris Stage"),
+            ("karma here", "Import material/Karma/UV/This network"),
+            ("karma stage", "Import material/Karma/UV/Solaris Stage"),
+            ("arnold here triplanar", "Import material/Arnold/Triplanar/This network"),
+            ("arnold stage triplanar", "Import material/Arnold/Triplanar/Solaris Stage"),
+            ("arnold here", "Import material/Arnold/UV/This network"),
+            ("arnold stage", "Import material/Arnold/UV/Solaris Stage")])
         for name in ("has_maps", "make_material", "material_text"):
             self.assertTrue(callable(getattr(h, name)), name)
         menu = (REPO / "client/houdini/MainMenuCommon.xml").read_text()

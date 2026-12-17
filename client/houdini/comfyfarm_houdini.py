@@ -13,7 +13,7 @@ job is done its outputs are imported (Import outputs): a File
 COP reads its frames in /img/comfyfarm, a Sublayer in /stage each USD (a camera, a mesh, a
 cache), a File SOP in /obj an OBJ or a PLY; and "Open in RV" plays the frames. A texture job's
 maps (CHORD, Tatami) can also become a MaterialX material, in the network the artist is in or in
-the Solaris stage (comfyfarm_material.py, decisions 0340, 0343 and 0344).
+the Solaris stage (comfyfarm_material.py, decisions 0340, 0343, 0344 and 0348).
 
 Layout of this file:
   the core     everything that doesn't need Houdini: frame patterns from two evaluated
@@ -518,10 +518,11 @@ def material_job() -> None:
         hou.ui.displayMessage(farm.describe(job) if job["status"] != "done"
                               else f"Job {job['short_id']} wrote no texture maps.")
         return
-    labels = [", ".join(label.split("/")[1:]) for _key, label in MATERIAL_ACTIONS]   # "Triplanar, This network"
-    choice = hou.ui.displayMessage("Import the material how and where?", buttons=tuple(labels) + ("Cancel",),
-                                   close_choice=len(labels))
-    if choice >= len(labels):
+    labels = [" > ".join(label.split("/")[1:]) for _key, label in MATERIAL_ACTIONS]   # "Arnold > UV > This network"
+    picked = hou.ui.selectFromList(labels, exclusive=True, title="AI Farm: import material",
+                                   message="Which render engine, triplanar or UV, and where?")
+    if not picked:
         return
+    choice = picked[0]
     result = make_material(job, MATERIAL_ACTIONS[choice][0])
     hou.ui.displayMessage("AI Farm: " + material_text(job, result))

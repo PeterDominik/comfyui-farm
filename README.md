@@ -1186,7 +1186,7 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   in `/img/comfyfarm` (one per map for texture jobs), each USD it wrote (a camera, a mesh, a
   cache) a Sublayer in `/stage`, and an OBJ or a PLY a File SOP in a geo object in `/obj`. The
   job's menu in the Queue also has **Open in RV**, which plays the frames.
-- **Import material ▸ UV ▸ This network / Solaris Stage** (a texture job's menu in the Queue,
+- **Import material ▸ Karma ▸ UV ▸ This network / Solaris Stage** (a texture job's menu in the Queue,
   CHORD or Tatami; or *AI Farm ▸ Import a texture job's material...*) wires the maps into
   a Karma Material Builder (MaterialX Standard Surface; decisions 0340 and 0343): base colour, roughness,
   metalness, and the normal through a Normal Map. UDIM tiles are read with `<UDIM>`. The height map
@@ -1195,9 +1195,13 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   the Network Editor is: `/mat`, a Material Network or a Material Library (a LOP network gets a
   Material Library; anything else `/mat`). *Solaris Stage* makes a Material Library in `/stage`,
   after the display node when it ends the chain. Assign the material yourself.
-  **Import material ▸ Triplanar ▸ …** reads each map with a MaterialX Triplanar
+  **Import material ▸ Karma ▸ Triplanar ▸ …** reads each map with a MaterialX Triplanar
   Projection instead, projected in object space through one `texture_scale` node (decision 0344).
   It reads the first UDIM tile, and bumps its normal from the height map, leaving the normal map out.
+  **Import material ▸ Arnold ▸ …** makes the same in an Arnold Material Builder (HtoA; decision 0348):
+  Arnold Images (`<udim>` tiles), an Arnold Normal Map, the height into the material's displacement
+  (set its height on the object, `disp_height`), and for triplanar an Arnold Triplanar a map whose
+  Scale follows the first one's.
 - **Create node** makes an AI Farm dispatch node in the ROP network, wired from the selected
   node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
