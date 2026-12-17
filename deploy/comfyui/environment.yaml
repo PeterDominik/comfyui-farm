@@ -8,7 +8,7 @@ reference: {machine: wrk1125l-3090, os: linux, date: '2026-12-16'}
 comfyui:
   version: 0.49.2
   commit: 7eab59be245c66aeed421b7999020c748e44399a
-  url: https://github.com/comfy-org/comfyui
+  url: https://github.com/Comfy-Org/ComfyUI.git
   flags: []
 python: '3.12'
 driver_min: 580
