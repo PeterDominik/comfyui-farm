@@ -887,6 +887,7 @@ Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Clou
   the frames the agent prepared, held by its seconds; Kling O3 Pro's video edit, reviewed from
   fal.ai's page. Next: the upscalers and other edits Peter picks, from his live drafts.
   Peter tested it on the pilot on 2 December, and updated the farm's ComfyUI to 0.46.4 (#175).
+  On 16 December the farm's ComfyUI went to 0.49.2, snapshot from the 3090 (#341), for Comfy Tatami's seamless tiling.
 
   Depth Anything 3's 3D half (item 7), its spike on rnd (0078): `da3_shot_camera` runs DA3-Base
   in multi-view mode on a whole shot, writing its steady raw depth as float EXRs and its camera
