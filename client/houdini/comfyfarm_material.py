@@ -7,7 +7,9 @@ Surface inside) when this Houdini can make one, else a Standard Surface node on 
 
   basecolor (color01)  -> base_color             roughness (spcr01) -> specular_roughness
   normal (nrm02)       -> a Normal Map -> normal  metalness (metal01) -> metalness
-  height (bmp02)       -> a Displacement node, made but not connected: its scale is the asset's
+  height (bmp02)       -> the builder's Displacement node, wired to its displacement output (at
+                          the node's own scale); beside a bare Standard Surface, a Displacement node
+                          that isn't connected, as there is no output to wire it to
   ao (ao01)            -> an image node, not connected: Standard Surface has no input for it
 
 UDIM tiles are read with <UDIM>, an animated texture with $F4. The maps are linear EXRs (the
@@ -126,8 +128,10 @@ def material_text(job: dict, result: dict) -> str:
     if result.get("made") and used:
         text += ", with " + (used[0] if len(used) == 1 else ", ".join(used[:-1]) + " and " + used[-1])
     text += "."
-    if result.get("made") and "height" in (result.get("maps") or {}):
-        text += " The height map is on a Displacement node, not connected: set its scale for the asset first."
+    if result.get("made") and "height" in used:
+        text += " The height map drives displacement at the Displacement node's scale: check it for the asset."
+    elif result.get("made") and "height" in (result.get("maps") or {}):
+        text += " The height map is on a Displacement node that isn't connected: there is no displacement output."
     if result.get("made") and "ao" in (result.get("maps") or {}):
         text += " The AO map is read but not connected: Standard Surface has no input for it."
     if result.get("made") and result.get("stage") == "after":
@@ -206,6 +210,29 @@ def _image(net, name: str, role: str, path: str):
     return node
 
 
+def _output(builder, kind: str):
+    """What inside a builder takes its `kind` ('surface', 'displacement') and how to wire into it:
+    (node, input name or index). Houdini 21's Karma Material Builder has one Subnet Outputs node
+    (Material_Outputs_and_AOVs, inputs surface, displacement, properties); older ones a Subnet
+    Connector per output, named by its parmname. (None, None): none."""
+    for n in builder.children():
+        if n.type().name() == "subnetoutput":
+            return n, kind
+    for n in builder.children():
+        parm = n.parm("parmname") if n.type().name() == "subnetconnector" else None
+        if parm is not None and parm.eval() == kind:
+            return n, 0
+    return None, None
+
+
+def _wire(node, into, src) -> None:
+    """src's output into `node` at an input named or numbered by `into`."""
+    if isinstance(into, str):
+        node.setNamedInput(into, src, "out")
+    else:
+        node.setInput(into, src)
+
+
 def _builder(net, name: str):
     """A Karma Material Builder named `name` in `net` and the Standard Surface inside it, made as
     the Tab menu makes one (voptoolutils). (builder, surface); (None, None) when this Houdini
@@ -223,11 +250,24 @@ def _builder(net, name: str):
     surface = next((n for n in builder.children() if n.type().name() == "mtlxstandard_surface"), None)
     if surface is None:
         surface = builder.createNode("mtlxstandard_surface", "mtlxstandard_surface")
-        out = next((n for n in builder.children() if n.type().name() == "subnetconnector"
-                    and (n.parm("parmname") is not None and n.parm("parmname").eval() == "surface")), None)
+        out, into = _output(builder, "surface")
         if out is not None:
-            out.setInput(0, surface)
+            _wire(out, into, surface)
     return builder, surface
+
+
+def _displacement(builder):
+    """The builder's Displacement node, wired to its displacement output: the one the Tab menu made
+    (Peter's Houdini 21, 17 December: mtlxdisplacement into Material_Outputs_and_AOVs), else a new
+    one wired there. None: the builder has no displacement output to wire one to."""
+    out, into = _output(builder, "displacement")
+    if out is None:
+        return None
+    disp = next((n for n in builder.children() if n.type().name() == "mtlxdisplacement"), None)
+    if disp is None:
+        disp = builder.createNode("mtlxdisplacement", "mtlxdisplacement")
+        _wire(out, into, disp)
+    return disp
 
 
 def _reading(net, paths: list, name: str = ""):
@@ -266,11 +306,14 @@ def _build(net, p: dict, job: dict):
                 normal.setNamedInput("in", image, "out")
                 surface.setNamedInput("normal", normal, "out")
             elif role == "height":
-                disp = inside.createNode("mtlxdisplacement", f"{prefix}displacement")
+                disp = _displacement(builder) if builder is not None else None
+                if disp is None:     # a bare Standard Surface: no output to wire displacement to
+                    disp = inside.createNode("mtlxdisplacement", f"{prefix}displacement")
+                    disp.setNamedInput("displacement", image, "out")
+                    disp.setComment("not connected: a Standard Surface on its own has no displacement output")
+                    disp.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+                    continue
                 disp.setNamedInput("displacement", image, "out")
-                disp.setComment("not connected: set the scale for the asset, then wire it to the displacement output")
-                disp.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
-                continue
             elif role == "ao":
                 continue
             else:
