@@ -53,6 +53,11 @@ class ThePage(unittest.TestCase):
         self.assertLess(html.index('<script src="/gateway.js"></script>'), html.index("function renderWorkers"))
         self.assertIn("isGateway(w) ? `<td title=\"${esc(laneTip(w))}\">${esc(laneText(w))}</td>", html)
         self.assertIn("w.online && !isGateway(w) ? `<button", html)                  # no Free VRAM: no GPU
+        # No Restart ComfyUI either: it has none. A machine whose ComfyUI hangs gets it while its agent
+        # checks in, and not while it is already restarting (decision 0338).
+        self.assertIn('(w.alive ?? w.online) && !isGateway(w) && w.farm_nodes?.state !== "restarting" ? `<button '
+                      'class="small" type="button" data-restart=', html)
+        self.assertIn("/api/v1/workers/${encodeURIComponent(restart)}/restart", html)
         envs = (STATIC / "environments.js").read_text(encoding="utf-8")
         self.assertIn('filter(w => !(typeof isGateway === "function" && isGateway(w)))', envs)
 

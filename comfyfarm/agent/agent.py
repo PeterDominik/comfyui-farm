@@ -133,6 +133,8 @@ class Agent:
         self.environments: dict | None = None   # what it has built (envs/build.report), as last read
         self.envman = EnvManager(self)          # makes them what the manager wants (decision 0030)
         self._releasing = False
+        self.restarted: dict | None = None      # the last time its runner restarted its backend, as asked
+        self._restarting = False
         self.synced: dict | None = None         # the last sync of its runner the manager asked for (decision 0033)
         self._syncing = False
 
@@ -295,6 +297,8 @@ class Agent:
             self.spawn(refresh() if refresh else self.send_nodes())
         if reply.get("release_vram") and not self._releasing:
             self.spawn(self.release_vram())
+        if reply.get("restart_runner") and not self._restarting:
+            self.spawn(self.restart_runner())
         if isinstance(reply.get("environments"), dict):
             self.envman.want(reply["environments"])
         if isinstance(reply.get("sync"), dict):
@@ -373,6 +377,40 @@ class Agent:
         await self._record_release(self.runner, result)
         return self.released
 
+    async def restart_runner(self) -> dict:
+        """The manager asked (the Machines tab's Restart ComfyUI, decision 0338): the runner
+        restarts its backend, when the farm has nothing running in it. Reported with the status
+        (`restarted`). The claim lock keeps a run from starting while it goes; once the backend
+        is back, the runner takes runs again."""
+        self._ensure_sync()
+        self._restarting = True
+        try:
+            async with self._claim_lock:
+                busy = sum(1 for h in self.held.values() if h.slot and h.runner is self.runner)
+                run = getattr(self.runner, "restart", None)
+                if run is None:
+                    result = {"ok": False, "error": f"{self.runner.label} on {self.name} can't be restarted "
+                                                    f"by the manager"}
+                elif busy:
+                    result = {"ok": False, "error": f"{busy} job(s) in {self.runner.label}: drain the machine and "
+                                                    f"wait for them, then restart it"}
+                else:
+                    result = await run()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.exception("restarting %s on %s failed", self.runner.label, self.name)
+            result = {"ok": False, "error": f"Restarting {self.runner.label} failed: {e}"}
+        finally:
+            self._restarting = False
+        self.restarted = {"at": now(), "ok": bool(result.get("ok")), "error": result.get("error")}
+        if self.restarted["ok"]:
+            log.info("agent %s: %s restarted, as asked", self.name, self.runner.label)
+        else:
+            log.warning("agent %s: %s not restarted: %s", self.name, self.runner.label, self.restarted["error"])
+        await self.send_status()
+        return self.restarted
+
     async def _record_release(self, runner: Runner, result: dict, quiet: bool = False) -> None:
         """Kept for the Machines tab (status `released`), with the GPUs read again when gpu_probe is on."""
         if self.cfg.gpu_probe.enabled:
@@ -438,6 +476,8 @@ class Agent:
             msg.update(gpus=self.gpus, gpu_error=self.gpu_error)
         if self.released is not None:
             msg["released"] = self.released
+        if self.restarted is not None:
+            msg["restarted"] = self.restarted
         if self.synced is not None:
             msg["sync"] = self.synced
         try:

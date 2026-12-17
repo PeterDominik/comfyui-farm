@@ -5075,6 +5075,13 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   unload its models and empty its cache, when the farm has no job on it (drain it first) and
   ComfyUI has no prompt queued. The memory cell's tooltip then says what ComfyUI held
   before and after, or why it wasn't freed. The next job there loads its models again.
+- **Restart ComfyUI:** *Restart ComfyUI* on the Machines page asks that machine's agent to stop
+  its ComfyUI and start it again (`POST /api/v1/workers/<name>/restart`, admins only once API
+  keys exist), also when ComfyUI hangs and doesn't answer. It does so only when the farm has no
+  job on it (drain it first), ComfyUI has no prompt queued by hand, no sync is updating it, and
+  the agent started that ComfyUI itself (`comfyui_launch` in its `agent.yaml`). The machine
+  shows *restarting* and takes no jobs until ComfyUI is back; when it couldn't, a line under the
+  machine says why (decision 0338).
 - **GPU probe:** set `gpu_probe: {enabled: true}` in an agent's `agent.yaml` to have it read
   its GPUs with `nvidia-smi` (it comes with the NVIDIA driver) every 30 s. The Machines page
   then shows each card's memory in use by any program, not only ComfyUI, with its driver
