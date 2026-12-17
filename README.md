@@ -90,6 +90,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `client/comfyfarm_picture.py` | The job's record a picture carries, read from the file's own bytes: a PNG's text chunk, an EXR's header (decision 0331) |
 | `client/comfyfarm_maps.py` | A texture job's maps as a DCC reads them: each map's role in a material, UDIM tiles or frames, a name for what is made of them (Houdini's material, Mari's channels) |
 | `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
+| `client/mari/` | Mari's side of the panel, its menu and install: a texture job's maps as channels and a shader (decision 0350) |
 | `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install; `comfyfarm_export.py`: a SOP, a camera or a LOP written as the USD a job reads |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
 | `deploy/comfyui/` | The farm's ComfyUI: `environment.yaml` (versions, node packs, models) and `extra_model_paths.yaml` (see *The farm's ComfyUI*) |
@@ -323,6 +324,18 @@ python3 /rdo/bank/comfy_farm/client/houdini/install_for_me.py
 It writes a Houdini package, `comfyfarm.json`, into each of their Houdini preference folders
 (`--version 20.0` names one; `--remove` takes it out again). AI Farm is then in the main menu
 bar, and the panel is also a Python Panel tab. A Rez package can set the same instead.
+
+### Artists (Mari)
+
+Each artist runs this once, then restarts Mari:
+
+```bash
+python3 /rdo/bank/comfy_farm/client/mari/install_for_me.py
+```
+
+It writes a start-up script, `comfyfarm_ai_farm.py`, into their Mari Scripts folder (`~/Mari/Scripts`,
+`Documents\Mari\Scripts` on Windows; `--remove` takes it out again). AI Farm is then in Mari's menu bar.
+Where a studio sets `MARI_SCRIPT_PATH`, put the script in one of its folders instead.
 
 ### One machine (standalone, Windows)
 
@@ -1494,6 +1507,23 @@ same in Houdini's panel.
 
 Movies: a Read of a `movhistory` `.mov` sends the whole movie. The farm numbers its frames
 from the timecode and drops the slate, as it does from the dashboard.
+
+### Mari panel
+
+The same panel in Mari (**AI Farm ▸ Open panel**, a palette that docks like any), for texture
+artists (decision 0350). *From selected* takes the images selected in Mari's Image Manager.
+
+- **Import outputs** on a texture job (CHORD, Tatami) makes each map a channel of the current
+  object, named `<maps' folder>_<role>` (`rock_diffuse.chord_v001` gives
+  `rock_diffuse_chord_v001_basecolor`), its UDIM tiles imported onto the object's patches of the same
+  number at the map's own size (the smallest Mari size that holds it). The colour map's channel is
+  scene linear (ACEScg), the others Raw. A tile the object has no patch for is left out and said; a
+  channel already on the object is used as it is. A still or frames open in the Image Manager.
+- **Import material ▸ Arnold Standard Surface / USD Preview Surface** (a texture job's menu in the
+  Queue, or *AI Farm ▸ Import a texture job's material...*) makes the same channels and a shader of
+  that kind reading them, made current: base colour, roughness, metalness, normal, the height as
+  displacement (check its scale), and the AO where the shader takes one (USD Preview Surface's
+  occlusion). A shader of that name already there is made current, not made again.
 
 ### AI Farm node
 
