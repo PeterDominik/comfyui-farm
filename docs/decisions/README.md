@@ -221,4 +221,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0345](0345-a-texture-workflow-with-no-input-is-one-1001-tile.md) | A texture workflow with no input is one 1001 tile | accepted |
 | [0346](0346-tatami-from-a-prompt-with-qwen-image-for-production.md) | Tatami from a prompt with Qwen-Image 2512, for production | accepted |
 | [0348](0348-arnold-materials-from-a-texture-jobs-maps.md) | Arnold materials from a texture job's maps | accepted |
-| [0350](0350-mari-imports-a-texture-jobs-maps-as-channels-and-a-shader.md) | Mari imports a texture job's maps as channels and a shader | proposed |
+| [0350](0350-mari-imports-a-texture-jobs-maps-as-channels-and-a-shader.md) | Mari imports a texture job's maps as channels and a shader | accepted |

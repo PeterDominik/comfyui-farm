@@ -1,6 +1,6 @@
 # 0350. Mari imports a texture job's maps as channels and a shader
 
-Date: 2026-12-17. Status: proposed.
+Date: 2026-12-17. Status: accepted.
 
 ## Context
 
