@@ -36,10 +36,12 @@ import re
 
 import comfyfarm_client as farm
 
-# The panel's job menu (comfyfarm_panel.load_host): where to make it, in its words.
-ACTIONS = (("here", "Make a material in this network"), ("stage", "Make a material in the Solaris stage"),
-           ("here triplanar", "Make a triplanar material in this network"),
-           ("stage triplanar", "Make a triplanar material in the Solaris stage"))
+# The panel's job menu (comfyfarm_panel.load_host): where to make it, as its place in the menu,
+# a submenu a '/' (Peter, 17 December: Import material > Triplanar or UV > where).
+ACTIONS = (("here triplanar", "Import material/Triplanar/This network"),
+           ("stage triplanar", "Import material/Triplanar/Solaris Stage"),
+           ("here", "Import material/UV/This network"),
+           ("stage", "Import material/UV/Solaris Stage"))
 STAGE = "/stage"
 MATERIALS = "/mat"
 

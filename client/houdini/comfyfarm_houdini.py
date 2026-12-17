@@ -518,10 +518,8 @@ def material_job() -> None:
         hou.ui.displayMessage(farm.describe(job) if job["status"] != "done"
                               else f"Job {job['short_id']} wrote no texture maps.")
         return
-    short = {"here": "In this network", "stage": "In the stage", "here triplanar": "Triplanar, in this network",
-             "stage triplanar": "Triplanar, in the stage"}
-    labels = [short.get(key, label) for key, label in MATERIAL_ACTIONS]
-    choice = hou.ui.displayMessage("Make the material where?", buttons=tuple(labels) + ("Cancel",),
+    labels = [", ".join(label.split("/")[1:]) for _key, label in MATERIAL_ACTIONS]   # "Triplanar, This network"
+    choice = hou.ui.displayMessage("Import the material how and where?", buttons=tuple(labels) + ("Cancel",),
                                    close_choice=len(labels))
     if choice >= len(labels):
         return

@@ -1186,16 +1186,16 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   in `/img/comfyfarm` (one per map for texture jobs), each USD it wrote (a camera, a mesh, a
   cache) a Sublayer in `/stage`, and an OBJ or a PLY a File SOP in a geo object in `/obj`. The
   job's menu in the Queue also has **Open in RV**, which plays the frames.
-- **Make a material in this network** / **in the Solaris stage** (a texture job's menu in the
-  Queue, CHORD or Tatami; or *AI Farm ▸ Make a material from a texture job...*) wires the maps into
+- **Import material ▸ UV ▸ This network / Solaris Stage** (a texture job's menu in the Queue,
+  CHORD or Tatami; or *AI Farm ▸ Import a texture job's material...*) wires the maps into
   a Karma Material Builder (MaterialX Standard Surface; decisions 0340 and 0343): base colour, roughness,
   metalness, and the normal through a Normal Map. UDIM tiles are read with `<UDIM>`. The height map
   drives the builder's Displacement node, wired to its displacement output at that node's scale
   (check it for the asset); the AO is on an image node, not connected. *This network* is where
   the Network Editor is: `/mat`, a Material Network or a Material Library (a LOP network gets a
-  Material Library; anything else `/mat`). *The Solaris stage* makes a Material Library in `/stage`,
+  Material Library; anything else `/mat`). *Solaris Stage* makes a Material Library in `/stage`,
   after the display node when it ends the chain. Assign the material yourself.
-  **Make a triplanar material…** (the same two places) reads each map with a MaterialX Triplanar
+  **Import material ▸ Triplanar ▸ …** reads each map with a MaterialX Triplanar
   Projection instead, projected in object space through one `texture_scale` node (decision 0344).
   It reads the first UDIM tile, and bumps its normal from the height map, leaving the normal map out.
 - **Create node** makes an AI Farm dispatch node in the ROP network, wired from the selected

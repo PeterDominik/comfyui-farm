@@ -17,7 +17,7 @@
         <scriptCode><![CDATA[import comfyfarm_houdini; comfyfarm_houdini.load_job()]]></scriptCode>
       </scriptItem>
       <scriptItem id="comfyfarm_material_job">
-        <label>Make a material from a texture job...</label>
+        <label>Import a texture job's material...</label>
         <scriptCode><![CDATA[import comfyfarm_houdini; comfyfarm_houdini.material_job()]]></scriptCode>
       </scriptItem>
     </subMenu>

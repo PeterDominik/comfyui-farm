@@ -459,8 +459,12 @@ class MaterialHost(unittest.TestCase):
     def test_the_houdini_adapter_offers_it_to_the_panel(self):
         self.host()
         h = importlib.import_module("comfyfarm_houdini")
-        self.assertEqual([w for w, _label in h.MATERIAL_ACTIONS],
-                         ["here", "stage", "here triplanar", "stage triplanar"])
+        # The job menu's submenus (Peter, 17 December): Import material > Triplanar or UV > where.
+        self.assertEqual(list(h.MATERIAL_ACTIONS),
+                         [("here triplanar", "Import material/Triplanar/This network"),
+                          ("stage triplanar", "Import material/Triplanar/Solaris Stage"),
+                          ("here", "Import material/UV/This network"),
+                          ("stage", "Import material/UV/Solaris Stage")])
         for name in ("has_maps", "make_material", "material_text"):
             self.assertTrue(callable(getattr(h, name)), name)
         menu = (REPO / "client/houdini/MainMenuCommon.xml").read_text()
