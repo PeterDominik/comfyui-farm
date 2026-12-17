@@ -518,10 +518,11 @@ def material_job() -> None:
         hou.ui.displayMessage(farm.describe(job) if job["status"] != "done"
                               else f"Job {job['short_id']} wrote no texture maps.")
         return
-    labels = [", ".join(label.split("/")[1:]) for _key, label in MATERIAL_ACTIONS]   # "Triplanar, This network"
-    choice = hou.ui.displayMessage("Import the material how and where?", buttons=tuple(labels) + ("Cancel",),
-                                   close_choice=len(labels))
-    if choice >= len(labels):
+    labels = [" > ".join(label.split("/")[1:]) for _key, label in MATERIAL_ACTIONS]   # "Arnold > UV > This network"
+    picked = hou.ui.selectFromList(labels, exclusive=True, title="AI Farm: import material",
+                                   message="Which render engine, triplanar or UV, and where?")
+    if not picked:
         return
+    choice = picked[0]
     result = make_material(job, MATERIAL_ACTIONS[choice][0])
     hou.ui.displayMessage("AI Farm: " + material_text(job, result))

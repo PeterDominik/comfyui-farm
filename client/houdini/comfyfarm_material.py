@@ -23,6 +23,12 @@ a projection, so where there is a height map the normal comes from it through a 
 normal map is left out; with no height map the normal map goes through a Normal Map node as for
 UVs, which is only close.
 
+An Arnold material (HtoA, decision 0348) is the same maps in an Arnold Material Builder: an
+Arnold Standard Surface, an Arnold Image a map (UDIM tiles as <udim>), the normal through an Arnold
+Normal Map, the height straight into the material's displacement (its height is the object's,
+Arnold's disp_height), and for a triplanar one an Arnold Triplanar after each image, every one's
+scale following the first's, and the normal bumped from the height (Bump 2D).
+
 Layout of this file:
   the core     the plan: which map is which, its path as Houdini reads it, the material's name,
                and the words for the panel (unit-tested, no Houdini)
@@ -36,12 +42,14 @@ import re
 
 import comfyfarm_client as farm
 
-# The panel's job menu (comfyfarm_panel.load_host): where to make it, as its place in the menu,
-# a submenu a '/' (Peter, 17 December: Import material > Triplanar or UV > where).
-ACTIONS = (("here triplanar", "Import material/Triplanar/This network"),
-           ("stage triplanar", "Import material/Triplanar/Solaris Stage"),
-           ("here", "Import material/UV/This network"),
-           ("stage", "Import material/UV/Solaris Stage"))
+# The panel's job menu (comfyfarm_panel.load_host): what to make and where, as its place in the
+# menu, a submenu a '/' (Peter, 17 December: Import material > render engine > Triplanar or UV >
+# where). The key's words: the engine (karma when none), triplanar or not, here or stage.
+ENGINES = (("karma", "Karma"), ("arnold", "Arnold"))
+ACTIONS = tuple((f"{engine} {place}{' triplanar' if tri else ''}", f"Import material/{label}/{kind}/{where}")
+                for engine, label in ENGINES
+                for tri, kind in ((True, "Triplanar"), (False, "UV"))
+                for place, where in (("here", "This network"), ("stage", "Solaris Stage")))
 STAGE = "/stage"
 MATERIALS = "/mat"
 
@@ -109,13 +117,14 @@ def triplanar_path(item: dict) -> str:
     return path.replace("<UDIM>", str(item.get("first") or 1001))
 
 
-def plan(job: dict, triplanar: bool = False) -> dict:
+def plan(job: dict, triplanar: bool = False, engine: str = "karma") -> dict:
     """What a material from this job holds: {name, triplanar, maps: {role: {path, channel, item}},
     skipped: [(item, why)]}. Only a finished job's maps count; a second map of a role is left out.
     A triplanar material is named <name>_triplanar, reads the first UDIM tile, and leaves the normal
-    map out when there is a height map (the normal is bumped from it)."""
+    map out when there is a height map (the normal is bumped from it). An Arnold one is named
+    <name>_arnold[_triplanar] and reads UDIM tiles as Arnold does, <udim>."""
     if job.get("status") != "done":
-        return {"name": "", "maps": {}, "skipped": [], "triplanar": triplanar}
+        return {"name": "", "maps": {}, "skipped": [], "triplanar": triplanar, "engine": engine}
     items = [i for i in farm.outputs_of(job) if i["kind"] == "map"]
     maps, skipped = {}, []
     for item in items:
@@ -126,12 +135,14 @@ def plan(job: dict, triplanar: bool = False) -> dict:
             skipped.append((item, f"the material reads {maps[role]['channel']} as its {role}"))
         else:
             path = triplanar_path(item) if triplanar else houdini_path(item)
+            if engine == "arnold":
+                path = path.replace("<UDIM>", "<udim>")
             maps[role] = {"path": path, "channel": item["name"], "item": item}
     if triplanar and "normal" in maps and "height" in maps:
         skipped.append((maps.pop("normal")["item"], "a triplanar material bumps its normal from the height map"))
     ordered = {r: maps[r] for r in ORDER if r in maps}
-    name = material_name(job, items) + ("_triplanar" if triplanar else "")
-    return {"name": name, "maps": ordered, "skipped": skipped, "triplanar": triplanar,
+    name = material_name(job, items) + ("_arnold" if engine == "arnold" else "") + ("_triplanar" if triplanar else "")
+    return {"name": name, "maps": ordered, "skipped": skipped, "triplanar": triplanar, "engine": engine,
             "tiles": triplanar and any(numbered_by(m["item"]) == "udim" for m in ordered.values())}
 
 
@@ -154,14 +165,17 @@ def material_text(job: dict, result: dict) -> str:
     if result.get("made") and used:
         text += ", with " + (used[0] if len(used) == 1 else ", ".join(used[:-1]) + " and " + used[-1])
     text += "."
-    if result.get("made") and "height" in used:
+    if result.get("made") and "height" in used and result.get("engine") == "arnold":
+        text += " The height map drives displacement: set its height on the object (Arnold's disp_height)."
+    elif result.get("made") and "height" in used:
         text += " The height map drives displacement at the Displacement node's scale: check it for the asset."
     elif result.get("made") and "height" in (result.get("maps") or {}):
         text += " The height map is on a Displacement node that isn't connected: there is no displacement output."
+    scale_at = result.get("scale_at") or "the texture_scale node"
     if result.get("made") and result.get("bumped"):
-        text += " Its normal is bumped from the height map. Scale the textures on the texture_scale node."
+        text += f" Its normal is bumped from the height map. Scale the textures on {scale_at}."
     elif result.get("made") and result.get("triplanar"):
-        text += " Scale the textures on the texture_scale node."
+        text += f" Scale the textures on {scale_at}."
     if result.get("made") and result.get("tiles"):
         text += " A triplanar projection has no UDIM tiles: it reads the first."
     if result.get("made") and "ao" in (result.get("maps") or {}):
@@ -310,12 +324,17 @@ def _displacement(builder):
     return disp
 
 
-def _reading(net, paths: list, name: str = "", triplanar: bool = False):
+ARNOLD_IMAGE = ("arnold::image", ("filename",))
+
+
+def _reading(net, paths: list, name: str = "", triplanar: bool = False, engine: str = "karma"):
     """The material in `net` with an image node (a triplanar projection, for a triplanar one)
     reading one of `paths`: the builder holding it, or, for an image node beside its Standard
-    Surface, that surface (named `name`) when it's there."""
-    type_name, files = IMAGE[triplanar]
-    for top in net.children():
+    Surface, that surface (named `name`) when it's there. Arnold's UV and triplanar materials both
+    read with Arnold Images, so an Arnold one is only the builder named `name`."""
+    type_name, files = ARNOLD_IMAGE if engine == "arnold" else IMAGE[triplanar]
+    tops = [net.node(name)] if engine == "arnold" and name else net.children()
+    for top in [t for t in tops if t is not None]:
         for n in [top] + list(top.children()):
             parm = n.parm(files[0]) if n.type().name() == type_name else None
             if parm is not None and parm.unexpandedString() in paths:
@@ -324,7 +343,9 @@ def _reading(net, paths: list, name: str = "", triplanar: bool = False):
 
 
 def _build(net, p: dict, job: dict):
-    """The material in the VOP network `net`: (its node, whether it was made, roles wired)."""
+    """The material in the VOP network `net`: (its node, whether it was made, roles wired, bumped)."""
+    if p["engine"] == "arnold":
+        return _build_arnold(net, p, job)
     paths = [m["path"] for m in p["maps"].values()]
     found = _reading(net, paths, p["name"], p["triplanar"])
     if found is not None:
@@ -410,13 +431,111 @@ def _bump(net, prefix: str, height, surface) -> bool:
     return True
 
 
+def _arnold_output(builder):
+    """The Arnold Material Builder's output: its OUT_material (an Arnold Material, inputs surface and
+    displacement), made when the builder came without one. (node, surface input, displacement input)."""
+    for n in builder.children():
+        if n.type().name() == "arnold_material":
+            return n, "surface", "displacement"
+    for n in builder.children():
+        if n.type().name() == "suboutput":      # an older HtoA's builder
+            return n, 0, 1
+    return builder.createNode("arnold_material", "OUT_material"), "surface", "displacement"
+
+
+def _build_arnold(net, p: dict, job: dict):
+    """An Arnold material (HtoA) in the VOP network `net`: an Arnold Material Builder holding an
+    Arnold Standard Surface and an Arnold Image a map; for a triplanar one, an Arnold Triplanar after
+    each image, all scaled as the first. (its node, made, roles wired, bumped)."""
+    paths = [m["path"] for m in p["maps"].values()]
+    found = _reading(net, paths, p["name"], p["triplanar"], "arnold")
+    if found is not None:
+        return found, False, [], False
+    try:
+        builder = net.createNode("arnold_materialbuilder", p["name"])
+    except Exception as e:   # noqa: BLE001 - no HtoA here
+        raise _Refused(f"Houdini couldn't make an Arnold Material Builder in {net.path()} (is Arnold, HtoA, "
+                       f"loaded in this Houdini?): {farm.error_text(e)}") from None
+    wired, bumped, first = [], False, None
+    try:
+        out, surface_in, disp_in = _arnold_output(builder)
+        surface = next((n for n in builder.children() if n.type().name() == "arnold::standard_surface"), None)
+        if surface is None:
+            surface = builder.createNode("arnold::standard_surface", "standard_surface")
+        _wire_arnold(out, surface_in, surface)
+        for role, m in p["maps"].items():
+            image = builder.createNode("arnold::image", role)
+            if image.parm("filename") is None:
+                raise _Refused("this Houdini's Arnold Image node has no filename parameter")
+            image.parm("filename").set(m["path"])
+            if role != "basecolor":   # data: no colour conversion
+                _choose(image.parm("color_space"), ("Raw", "raw", "Utility - Raw", "linear"))
+            image.setComment(role)
+            image.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+            source = image
+            if p["triplanar"]:
+                source = builder.createNode("arnold::triplanar", f"{role}_triplanar")
+                source.setNamedInput("input", image, 0)
+                _choose(source.parm("coord_space"), ("object",))
+                if first is None:
+                    first = source
+                else:
+                    _follow(source, first, "scale")
+            if role == "height":
+                _wire_arnold(out, disp_in, source)
+                if p["triplanar"]:      # the normal: bumped from the projected height
+                    bump = builder.createNode("arnold::bump2d", "bump")
+                    bump.setNamedInput("bump_map", source, 0)
+                    surface.setNamedInput("normal", bump, 0)
+                    bumped = True
+            elif role == "normal":
+                normal = builder.createNode("arnold::normal_map", "normal_map")
+                normal.setNamedInput("input", source, 0)
+                surface.setNamedInput("normal", normal, 0)
+            elif role == "ao":
+                continue
+            else:
+                surface.setNamedInput(SURFACE_INPUT[role], source, 0)
+            wired.append(role)
+    except _Refused:
+        builder.destroy()
+        raise
+    except Exception as e:   # noqa: BLE001 - leave nothing half made
+        builder.destroy()
+        raise _Refused(f"Houdini couldn't wire the maps: {farm.error_text(e)}") from None
+    if first is not None:
+        p["scale_at"] = f"{first.name()}'s Scale (the other triplanars follow it)"
+    builder.setComment(f"comfyfarm {job.get('short_id')}\n{job.get('workflow', '')}")
+    builder.setGenericFlag(_hou().nodeFlag.DisplayComment, True)
+    builder.layoutChildren()
+    builder.moveToGoodPosition()
+    return builder, True, wired, bumped
+
+
+def _wire_arnold(node, into, src) -> None:
+    if isinstance(into, str):
+        node.setNamedInput(into, src, 0)
+    else:
+        node.setInput(into, src, 0)
+
+
+def _follow(node, leader, name: str) -> None:
+    """Each of node's `name` parameters follows leader's (an expression), so one edit scales all."""
+    mine, theirs = node.parmTuple(name), leader.parmTuple(name)
+    if mine is None or theirs is None:
+        return
+    for a, b in zip(mine, theirs):
+        a.setExpression(f'ch("../{leader.name()}/{b.name()}")')
+
+
 def _library(lops, p: dict, job: dict):
     """A Material Library LOP in the LOP network `lops` holding the material. When the stage's
     display node ends its chain, the library is put after it and shown, so the material is on
     the stage; else it is left unwired, where the artist puts it."""
     for lib in lops.children():
-        if lib.type().name() == "materiallibrary" and _reading(lib, [m["path"] for m in p["maps"].values()], "",
-                                                               p["triplanar"]):
+        named = p["name"] if p["engine"] == "arnold" else ""
+        if lib.type().name() == "materiallibrary" and _reading(lib, [m["path"] for m in p["maps"].values()], named,
+                                                               p["triplanar"], p["engine"]):
             return lib, False, [], None, False
     try:
         lib = lops.createNode("materiallibrary", p["name"])
@@ -443,15 +562,17 @@ def make(job: dict, where: str = "here") -> dict:
     """A material from a finished texture job's maps. where='here': in the network the artist is
     in (/mat, a Material Network or a Material Library), a Material Library when that is a LOP
     network, else in /mat; where='stage': a Material Library in the LOP network the artist is in,
-    else in /stage. Either with ' triplanar' ('here triplanar'): the maps projected along X, Y and Z
-    instead of read by UV (decision 0344). Returns {node, made, wired, maps, skipped, why, stage,
-    after, triplanar, tiles, bumped}: material_text says it in words."""
+    else in /stage. With 'triplanar' ('here triplanar'): the maps projected along X, Y and Z instead
+    of read by UV (decision 0344). With 'arnold' ('arnold stage'): an Arnold material instead of
+    Karma's MaterialX (decision 0348); 'karma' or no engine: Karma's. Returns {node, made, wired, maps,
+    skipped, why, stage, after, triplanar, tiles, bumped, engine, scale_at}: material_text says it."""
     hou = _hou()
-    triplanar = where.endswith("triplanar")
-    where = where.split()[0] if where.split() else "here"
-    p = plan(job, triplanar)
+    words = where.split()
+    triplanar, engine = "triplanar" in words, "arnold" if "arnold" in words else "karma"
+    where = "stage" if "stage" in words else "here"
+    p = plan(job, triplanar, engine)
     result = {"node": None, "made": False, "wired": [], "maps": p["maps"], "skipped": p["skipped"], "why": "",
-              "stage": None, "triplanar": triplanar, "tiles": p.get("tiles"), "bumped": False}
+              "stage": None, "triplanar": triplanar, "tiles": p.get("tiles"), "bumped": False, "engine": engine}
     if job.get("status") != "done":
         return result
     if not p["maps"]:
@@ -479,7 +600,7 @@ def make(job: dict, where: str = "here") -> dict:
     except Exception as e:   # noqa: BLE001 - the DCC's own errors, of any kind
         result["why"] = f"Houdini refused it: {farm.error_text(e)}."
         return result
-    result.update(node=node, made=made, wired=wired, bumped=bumped)
+    result.update(node=node, made=made, wired=wired, bumped=bumped, scale_at=p.get("scale_at"))
     for n in hou.selectedNodes():
         n.setSelected(False)
     node.setSelected(True)
