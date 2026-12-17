@@ -71,6 +71,10 @@ KIDS = {"mat": "vop", "stage": "lop", "lopnet": "lop", "materiallibrary": "vop",
         "subnet": "vop"}
 PARMS = {"mtlximage": lambda: {"file": Parm(), "signature": Parm("color3", ("default", "color3", "vector3")),
                                "filecolorspace": Parm("", ("auto", "ACEScg", "Raw"))},
+         "mtlxtriplanarprojection": lambda: {f: Parm() for f in ("filex", "filey", "filez")},
+         "mtlxposition": lambda: {"space": Parm("world", ("world", "object", "model"))},
+         "mtlxmultiply": lambda: {"signature": Parm("default", ("default", "vector3", "vector3FA")),
+                                  "in2": Parm(0.0)},
          "subnetconnector": lambda: {"parmname": Parm("")}}
 
 
@@ -103,6 +107,9 @@ class Node:
 
     def parm(self, name):
         return self.parms.get(name)
+
+    def parmTuple(self, name):  # noqa: N802
+        return None
 
     def node(self, rel):
         return self.hou.nodes.get(f"{self._path}/{rel}")
@@ -187,9 +194,11 @@ def fake_hou():
     return h
 
 
-def fake_voptoolutils(hou, works=True):
-    """As the Tab menu makes a Karma Material Builder: a subnet holding a Standard Surface wired to
-    its surface output, and a displacement output."""
+def fake_voptoolutils(hou, works=True, style="h21"):
+    """As the Tab menu makes a Karma Material Builder. h21, as in Peter's Houdini (17 December): one
+    Subnet Outputs node, Material_Outputs_and_AOVs, its surface from a Standard Surface, its
+    displacement from a MaterialX Displacement, its properties from Karma Material Properties.
+    connectors, as older ones: a Subnet Connector per output, only the surface wired."""
     v = types.ModuleType("voptoolutils")
     v.KARMAMTLX_TAB_MASK = "karma"
 
@@ -198,6 +207,13 @@ def fake_voptoolutils(hou, works=True):
             raise RuntimeError("Cannot delete nodes while cooking.")
         b = destination_node.createNode("subnet", name)
         surface = b.createNode("mtlxstandard_surface", "mtlxstandard_surface")
+        if style == "h21":
+            out = b.createNode("subnetoutput", "Material_Outputs_and_AOVs")
+            out.setNamedInput("surface", surface, "out")
+            out.setNamedInput("displacement", b.createNode("mtlxdisplacement", "mtlxdisplacement"), "out")
+            out.setNamedInput("properties", b.createNode("kma_material_properties", "material_properties"), "out")
+            b.createNode("subnet_inputs", "inputs")
+            return b
         out = b.createNode("subnetconnector", "surface_output")
         out.parms["parmname"].set("surface")
         out.setInput(0, surface)
@@ -248,11 +264,11 @@ class MaterialCore(unittest.TestCase):
 
 
 class MaterialHost(unittest.TestCase):
-    def host(self, builder=True, builder_works=True):
+    def host(self, builder=True, builder_works=True, style="h21"):
         hou = fake_hou()
         mods = {"hou": hou}
         if builder:
-            mods["voptoolutils"] = fake_voptoolutils(hou, builder_works)
+            mods["voptoolutils"] = fake_voptoolutils(hou, builder_works, style)
         patchers = [mock.patch.dict(sys.modules, mods), mock.patch.object(farm, "POSIX", True)]
         if not builder:
             patchers.append(mock.patch.dict(sys.modules, {"voptoolutils": None}))
@@ -282,18 +298,77 @@ class MaterialHost(unittest.TestCase):
         self.assertEqual(normal_image.parm("filecolorspace").value, "Raw")
         self.assertEqual(builder.node("basecolor").parm("filecolorspace").value, "")     # scene_linear: as read
         self.assertEqual(builder.node("roughness").parm("signature").value, "default")  # a float
-        disp = builder.node("displacement")
+        # The height map drives the builder's own Displacement node, which feeds the material's output
+        # (Peter, 17 December: it went to a second Displacement node that nothing read).
+        disp = builder.node("mtlxdisplacement")
         self.assertIs(disp.named["displacement"], builder.node("height"))
-        self.assertEqual(disp.outputs(), [])                                  # its scale is the asset's
+        self.assertIs(builder.node("Material_Outputs_and_AOVs").named["displacement"], disp)
+        self.assertEqual([n.type().name() for n in builder.children()].count("mtlxdisplacement"), 1)
         self.assertEqual(M.material_text(job, got),
-                         "ab12: made /mat/rock_diffuse_chord_v001, with basecolor, roughness, metalness and normal. "
-                         "The height map is on a Displacement node, not connected: set its scale for the asset first.")
+                         "ab12: made /mat/rock_diffuse_chord_v001, with basecolor, roughness, metalness, normal and "
+                         "height. The height map drives displacement at the Displacement node's scale: check it for "
+                         "the asset.")
         again = M.make(job)                                                   # already there: selected, not made again
         self.assertIs(again["node"], builder)
         self.assertFalse(again["made"])
         self.assertEqual(len(hou.node("/mat").children()), 1)
         self.assertEqual(M.material_text(job, again),
                          "ab12: /mat/rock_diffuse_chord_v001 already reads these maps, selected it.")
+
+    def test_a_triplanar_material_projects_every_map_through_one_texture_scale(self):
+        hou = self.host()
+        job = texture_job()
+        got = M.make(job, "here triplanar")
+        builder = got["node"]
+        self.assertEqual(builder.path(), "/mat/rock_diffuse_chord_v001_triplanar")
+        scale = builder.node("texture_scale")
+        self.assertEqual((scale.parm("signature").value, scale.parm("in2").value), ("vector3FA", 1.0))
+        self.assertEqual(scale.named["in1"].parm("space").value, "object")
+        surface = builder.node("mtlxstandard_surface")
+        color = surface.named["base_color"]
+        self.assertEqual(color.type().name(), "mtlxtriplanarprojection")
+        first_tile = ("/rdo/shows/bri3/assets/rock/rock_diffuse.chord_v001/"
+                      "acescg_map1_noTile_defState_color01.1001.0000.exr")
+        self.assertEqual({color.parm(f).value for f in ("filex", "filey", "filez")}, {first_tile})
+        self.assertIs(color.named["position"], scale)
+        self.assertIs(surface.named["specular_roughness"].named["position"], scale)
+        # The normal is bumped from the projected height, which also drives displacement; nrm02 is left out.
+        bump = surface.named["normal"]
+        self.assertEqual(bump.type().name(), "mtlxbump")
+        self.assertIs(bump.named["height"], builder.node("height"))
+        self.assertIs(builder.node("mtlxdisplacement").named["displacement"], builder.node("height"))
+        self.assertIsNone(builder.node("normal"))
+        text = M.material_text(job, got)
+        self.assertIn("with basecolor, roughness, metalness and height.", text)
+        self.assertIn("Its normal is bumped from the height map. Scale the textures on the texture_scale node.", text)
+        self.assertIn("A triplanar projection has no UDIM tiles: it reads the first.", text)
+        self.assertIn("nrm02 (a triplanar material bumps its normal from the height map)", text)
+        # Beside the UV material, not mistaken for it, and not made twice.
+        uv = M.make(job)["node"]
+        self.assertEqual(uv.path(), "/mat/rock_diffuse_chord_v001")
+        self.assertIs(M.make(job, "here triplanar")["node"], builder)
+        self.assertEqual(len(hou.node("/mat").children()), 2)
+
+    def test_a_triplanar_material_with_no_height_reads_its_normal_map_and_in_the_stage(self):
+        hou = self.host()
+        job = texture_job(("color01", "nrm02"), tiles=False)
+        got = M.make(job, "stage triplanar")
+        lib = got["node"]
+        self.assertEqual(lib.path(), "/stage/rock_diffuse_chord_v001_triplanar")
+        builder = lib.node("rock_diffuse_chord_v001_triplanar")
+        normal = builder.node("mtlxstandard_surface").named["normal"]
+        self.assertEqual(normal.type().name(), "mtlxnormalmap")
+        self.assertEqual(normal.named["in"].type().name(), "mtlxtriplanarprojection")
+        text = M.material_text(job, got)
+        self.assertNotIn("bumped", text)
+        self.assertNotIn("UDIM", text)                                        # one file: nothing said
+
+    def test_an_older_builder_of_connectors_gets_a_displacement_node_wired_to_its_output(self):
+        hou = self.host(style="connectors")
+        builder = M.make(texture_job())["node"]
+        disp = builder.node("mtlxdisplacement")
+        self.assertIs(disp.named["displacement"], builder.node("height"))
+        self.assertIs(builder.node("displacement_output").ins[0], disp)
 
     def test_in_a_material_network_the_artist_is_in_and_from_inside_a_builder(self):
         hou = self.host()
@@ -355,6 +430,9 @@ class MaterialHost(unittest.TestCase):
                                  ("/mat/rock_diffuse_chord_v001", "mtlxstandard_surface"))
                 self.assertTrue(self.surface_inputs(surface)["base_color"][1].endswith("<UDIM>.0000.exr"))
                 self.assertIsNotNone(hou.node("/mat/rock_diffuse_chord_v001_basecolor"))
+                disp = hou.node("/mat/rock_diffuse_chord_v001_displacement")    # nothing to wire it to
+                self.assertEqual(disp.outputs(), [])
+                self.assertIn("isn't connected: there is no displacement output", M.material_text(texture_job(), got))
                 self.assertIs(M.make(texture_job())["node"], surface)             # found again by its images
 
     def test_what_houdini_refuses_is_said_and_nothing_is_left_half_made(self):
@@ -381,7 +459,8 @@ class MaterialHost(unittest.TestCase):
     def test_the_houdini_adapter_offers_it_to_the_panel(self):
         self.host()
         h = importlib.import_module("comfyfarm_houdini")
-        self.assertEqual([w for w, _label in h.MATERIAL_ACTIONS], ["here", "stage"])
+        self.assertEqual([w for w, _label in h.MATERIAL_ACTIONS],
+                         ["here", "stage", "here triplanar", "stage triplanar"])
         for name in ("has_maps", "make_material", "material_text"):
             self.assertTrue(callable(getattr(h, name)), name)
         menu = (REPO / "client/houdini/MainMenuCommon.xml").read_text()

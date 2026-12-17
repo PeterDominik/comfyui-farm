@@ -215,3 +215,6 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0339](0339-comfy-tatami-as-a-texture-port-without-seamless-tiling.md) | Comfy Tatami as a texture workflow ported from its template, without seamless tiling | accepted |
 | [0340](0340-houdini-makes-a-materialx-material-from-a-texture-jobs-maps.md) | Houdini makes a MaterialX material from a texture job's maps | accepted |
 | [0342](0342-tatami-seamless-tiling-is-a-param-off-by-default.md) | Comfy Tatami's seamless tiling is a param, off by default | accepted |
+| [0343](0343-a-texture-jobs-height-map-drives-the-materials-displacement.md) | A texture job's height map drives the material's displacement | accepted |
+| [0344](0344-a-triplanar-material-from-a-texture-jobs-maps.md) | A triplanar material from a texture job's maps | accepted |
+
