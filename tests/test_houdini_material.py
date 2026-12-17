@@ -187,9 +187,11 @@ def fake_hou():
     return h
 
 
-def fake_voptoolutils(hou, works=True):
-    """As the Tab menu makes a Karma Material Builder: a subnet holding a Standard Surface wired to
-    its surface output, and a displacement output."""
+def fake_voptoolutils(hou, works=True, style="h21"):
+    """As the Tab menu makes a Karma Material Builder. h21, as in Peter's Houdini (17 December): one
+    Subnet Outputs node, Material_Outputs_and_AOVs, its surface from a Standard Surface, its
+    displacement from a MaterialX Displacement, its properties from Karma Material Properties.
+    connectors, as older ones: a Subnet Connector per output, only the surface wired."""
     v = types.ModuleType("voptoolutils")
     v.KARMAMTLX_TAB_MASK = "karma"
 
@@ -198,6 +200,13 @@ def fake_voptoolutils(hou, works=True):
             raise RuntimeError("Cannot delete nodes while cooking.")
         b = destination_node.createNode("subnet", name)
         surface = b.createNode("mtlxstandard_surface", "mtlxstandard_surface")
+        if style == "h21":
+            out = b.createNode("subnetoutput", "Material_Outputs_and_AOVs")
+            out.setNamedInput("surface", surface, "out")
+            out.setNamedInput("displacement", b.createNode("mtlxdisplacement", "mtlxdisplacement"), "out")
+            out.setNamedInput("properties", b.createNode("kma_material_properties", "material_properties"), "out")
+            b.createNode("subnet_inputs", "inputs")
+            return b
         out = b.createNode("subnetconnector", "surface_output")
         out.parms["parmname"].set("surface")
         out.setInput(0, surface)
@@ -248,11 +257,11 @@ class MaterialCore(unittest.TestCase):
 
 
 class MaterialHost(unittest.TestCase):
-    def host(self, builder=True, builder_works=True):
+    def host(self, builder=True, builder_works=True, style="h21"):
         hou = fake_hou()
         mods = {"hou": hou}
         if builder:
-            mods["voptoolutils"] = fake_voptoolutils(hou, builder_works)
+            mods["voptoolutils"] = fake_voptoolutils(hou, builder_works, style)
         patchers = [mock.patch.dict(sys.modules, mods), mock.patch.object(farm, "POSIX", True)]
         if not builder:
             patchers.append(mock.patch.dict(sys.modules, {"voptoolutils": None}))
@@ -282,18 +291,29 @@ class MaterialHost(unittest.TestCase):
         self.assertEqual(normal_image.parm("filecolorspace").value, "Raw")
         self.assertEqual(builder.node("basecolor").parm("filecolorspace").value, "")     # scene_linear: as read
         self.assertEqual(builder.node("roughness").parm("signature").value, "default")  # a float
-        disp = builder.node("displacement")
+        # The height map drives the builder's own Displacement node, which feeds the material's output
+        # (Peter, 17 December: it went to a second Displacement node that nothing read).
+        disp = builder.node("mtlxdisplacement")
         self.assertIs(disp.named["displacement"], builder.node("height"))
-        self.assertEqual(disp.outputs(), [])                                  # its scale is the asset's
+        self.assertIs(builder.node("Material_Outputs_and_AOVs").named["displacement"], disp)
+        self.assertEqual([n.type().name() for n in builder.children()].count("mtlxdisplacement"), 1)
         self.assertEqual(M.material_text(job, got),
-                         "ab12: made /mat/rock_diffuse_chord_v001, with basecolor, roughness, metalness and normal. "
-                         "The height map is on a Displacement node, not connected: set its scale for the asset first.")
+                         "ab12: made /mat/rock_diffuse_chord_v001, with basecolor, roughness, metalness, normal and "
+                         "height. The height map drives displacement at the Displacement node's scale: check it for "
+                         "the asset.")
         again = M.make(job)                                                   # already there: selected, not made again
         self.assertIs(again["node"], builder)
         self.assertFalse(again["made"])
         self.assertEqual(len(hou.node("/mat").children()), 1)
         self.assertEqual(M.material_text(job, again),
                          "ab12: /mat/rock_diffuse_chord_v001 already reads these maps, selected it.")
+
+    def test_an_older_builder_of_connectors_gets_a_displacement_node_wired_to_its_output(self):
+        hou = self.host(style="connectors")
+        builder = M.make(texture_job())["node"]
+        disp = builder.node("mtlxdisplacement")
+        self.assertIs(disp.named["displacement"], builder.node("height"))
+        self.assertIs(builder.node("displacement_output").ins[0], disp)
 
     def test_in_a_material_network_the_artist_is_in_and_from_inside_a_builder(self):
         hou = self.host()
@@ -355,6 +375,9 @@ class MaterialHost(unittest.TestCase):
                                  ("/mat/rock_diffuse_chord_v001", "mtlxstandard_surface"))
                 self.assertTrue(self.surface_inputs(surface)["base_color"][1].endswith("<UDIM>.0000.exr"))
                 self.assertIsNotNone(hou.node("/mat/rock_diffuse_chord_v001_basecolor"))
+                disp = hou.node("/mat/rock_diffuse_chord_v001_displacement")    # nothing to wire it to
+                self.assertEqual(disp.outputs(), [])
+                self.assertIn("isn't connected: there is no displacement output", M.material_text(texture_job(), got))
                 self.assertIs(M.make(texture_job())["node"], surface)             # found again by its images
 
     def test_what_houdini_refuses_is_said_and_nothing_is_left_half_made(self):
