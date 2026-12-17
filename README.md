@@ -338,7 +338,7 @@ It writes a start-up script, `comfyfarm_ai_farm.py`, into their Mari Scripts fol
 
 Mari reads that folder only when `MARI_SCRIPT_PATH` is not set, and Rodeo's launcher sets it (Extension Pack,
 `rdo_mari_tools`). There the installer writes nothing and says what to do instead: append the client's start-up
-folder to the variable, in Mari's rez package or the environment Mari starts in (decision NNNN):
+folder to the variable, in Mari's rez package or the environment Mari starts in (decision 0351):
 
 ```bash
 MARI_SCRIPT_PATH=$MARI_SCRIPT_PATH:/rdo/bank/comfy_farm/client/mari/startup
