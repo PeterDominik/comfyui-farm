@@ -47,7 +47,8 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
   matches none of them, the gateway asks for an output folder instead of guessing.
 - **Texture workflows.** `chord_pbr` turns a diffuse texture (or its UDIM tiles) into
   PBR maps with Ubisoft's CHORD, written as linear EXRs named by the TEX naming
-  convention: `acescg_map1_noTile_defState_color01.1001.0000.exr`. See *Texture workflows*.
+  convention: `acescg_map1_noTile_defState_color01.1001.0000.exr`. `tatami_pbr` does the same
+  with Comfy Tatami (base colour, normal, height, roughness and AO, no metalness). See *Texture workflows*.
 - **One-image workflows.** `wan22_i2i` reworks one image with Wan 2.2 (image to image,
   steered by a prompt). It takes a still, or one frame of a sequence or movie, named after
   the path (`…/plate.%04d.exr 1050`), or by where it is: `first`, `middle` or `last`
@@ -108,7 +109,11 @@ lists them, and `comfyui sync` installs them; see The farm's ComfyUI): WAS Node 
 Easy-Use, KJNodes, RES4LYF and ComfyUI-LTXVideo, plus
 [ComfyUI-Chord](https://github.com/ubisoft/ComfyUI-Chord) with `chord_v1.safetensors` in
 `ComfyUI/models/checkpoints` for `chord_pbr`. CHORD's weights are under Ubisoft's
-research-only licence. The farm's own nodes (`comfyui_nodes/`: *AI Farm Load Images*,
+research-only licence. `tatami_pbr` needs no node pack, only ComfyUI's own nodes, and Comfy Tatami's five LoRAs
+(`comfy_tatami_{basecolor,roughness,height,ao,normal}.safetensors`, Apache-2.0, from
+[Comfy-Org/Comfy-Tatami](https://huggingface.co/Comfy-Org/Comfy-Tatami)) in `models/loras` of the network model
+library, beside the Qwen-Image-Edit-2509 model and Marigold v2 embeddings and VAEs the Marigold v2 workflows
+already load. The farm's own nodes (`comfyui_nodes/`: *AI Farm Load Images*,
 *AI Farm Load Image*, *AI Farm Save Image*, *AI Farm Pro Alpha*, *AI Farm DA3 Head Chunks*, *AI Farm Sample Frames*, *AI Farm DA3 Metres*, *AI Farm Save DA3 Geometry*) come with this repo; the setup scripts link
 them into ComfyUI (`--comfyui` on Linux, `-ComfyUIDir` on Windows). The tools for EXR and movie inputs come with the Python
 requirements: `oiiotool` (OpenImageIO, with OpenColorIO) and `ffmpeg` (imageio-ffmpeg).
@@ -3387,6 +3392,32 @@ acescg_map1_noTile_defState_color01.1001.0000.exr
     then have 1024² worth of detail, scaled up.
 - **Nuke:** *Import outputs* on a texture job makes one Read per map, in a row. UDIM
   tiles read as frames (1001, 1002, 1011, …), missing tiles show black.
+
+### Comfy Tatami (`tatami_pbr`)
+
+`tatami_pbr` is set up as `chord_pbr` is: the same input, naming params, output folder and EXR conversion. It
+runs Comfy Tatami, ported from ComfyUI's *Comfy Tatami: Image to Material* template: five LoRAs on
+Qwen-Image-Edit-2509, one per map, each with Marigold v2's conditioning and VAE. Its weights are Apache-2.0, so
+`policy.yaml` clears it for production.
+
+| Tatami output | Channel | EXR |
+|---|---|---|
+| base colour | `color01` | half, converted from color_picking to scene_linear (ACEScg) |
+| normal | `nrm02` | half, values kept |
+| height | `bmp02` | 32-bit float, values kept |
+| roughness | `spcr01` | half, values kept |
+| ambient occlusion | `ao01` | half, values kept |
+
+- **No metalness.** Tatami doesn't estimate it; Comfy says to paint it by hand.
+- **2048, not 1024.** Tatami works best at 2K (it was trained on 1024 px crops of 2048 px renders), so its
+  `work_resolution` is 2048. Its maps are saved as 16-bit PNGs between ComfyUI and the farm, not 8-bit.
+- **No seamless tiling yet.** The template wraps attention and the VAE around the image's edges so a tileable
+  texture's maps tile too. Those nodes (*Seamless Tiling*, *Seamless Tiling (VAE)*) came in ComfyUI 0.49.0 and the
+  farm runs 0.46.4, so the port leaves them out: a tileable texture's maps may show a seam at the edges. UDIM tiles
+  are no worse off, as a tile's edges meet its neighbours, not each other.
+- **One tile per run** (`per_run: 1`) until it has been measured on a farm GPU: each tile goes through the 20B
+  model five times at up to 2048 px.
+- **Flat, top-down textures only.** For a photo of a scene, use the Marigold v2 workflows.
 
 ### Large textures: sets of batches
 
