@@ -218,3 +218,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0343](0343-a-texture-jobs-height-map-drives-the-materials-displacement.md) | A texture job's height map drives the material's displacement | accepted |
 | [0344](0344-a-triplanar-material-from-a-texture-jobs-maps.md) | A triplanar material from a texture job's maps | accepted |
 
+| [0345](0345-a-texture-workflow-with-no-input-is-one-1001-tile.md) | A texture workflow with no input is one 1001 tile | accepted |
