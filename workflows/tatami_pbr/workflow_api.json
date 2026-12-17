@@ -14,7 +14,7 @@
       "shift": 1.73,
       "sampling": "img_to_img_velocity",
       "model": [
-        "1",
+        "50",
         0
       ]
     },
@@ -144,7 +144,7 @@
         0
       ],
       "vae": [
-        "12",
+        "51",
         0
       ]
     },
@@ -218,7 +218,7 @@
         0
       ],
       "vae": [
-        "12",
+        "51",
         0
       ]
     },
@@ -324,7 +324,7 @@
         0
       ],
       "vae": [
-        "12",
+        "51",
         0
       ]
     },
@@ -377,7 +377,7 @@
         0
       ],
       "vae": [
-        "26",
+        "52",
         0
       ]
     },
@@ -451,7 +451,7 @@
         0
       ],
       "vae": [
-        "26",
+        "52",
         0
       ]
     },
@@ -557,7 +557,7 @@
         0
       ],
       "vae": [
-        "26",
+        "52",
         0
       ]
     },
@@ -610,7 +610,7 @@
         0
       ],
       "vae": [
-        "40",
+        "53",
         0
       ]
     },
@@ -684,7 +684,7 @@
         0
       ],
       "vae": [
-        "40",
+        "53",
         0
       ]
     },
@@ -723,6 +723,95 @@
     "class_type": "ComfyFarmSaveImage",
     "_meta": {
       "title": "ComfyFarm Save Image (nrm02)"
+    }
+  },
+  "49": {
+    "inputs": {
+      "value": false
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "INPUT Seamless"
+    }
+  },
+  "50": {
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "tile_x": [
+        "49",
+        0
+      ],
+      "tile_y": [
+        "49",
+        0
+      ]
+    },
+    "class_type": "SeamlessTiling",
+    "_meta": {
+      "title": "Seamless Tiling"
+    }
+  },
+  "51": {
+    "inputs": {
+      "vae": [
+        "12",
+        0
+      ],
+      "tile_x": [
+        "49",
+        0
+      ],
+      "tile_y": [
+        "49",
+        0
+      ]
+    },
+    "class_type": "SeamlessTilingVAE",
+    "_meta": {
+      "title": "Seamless Tiling (VAE)"
+    }
+  },
+  "52": {
+    "inputs": {
+      "vae": [
+        "26",
+        0
+      ],
+      "tile_x": [
+        "49",
+        0
+      ],
+      "tile_y": [
+        "49",
+        0
+      ]
+    },
+    "class_type": "SeamlessTilingVAE",
+    "_meta": {
+      "title": "Seamless Tiling (VAE)"
+    }
+  },
+  "53": {
+    "inputs": {
+      "vae": [
+        "40",
+        0
+      ],
+      "tile_x": [
+        "49",
+        0
+      ],
+      "tile_y": [
+        "49",
+        0
+      ]
+    },
+    "class_type": "SeamlessTilingVAE",
+    "_meta": {
+      "title": "Seamless Tiling (VAE)"
     }
   }
 }

@@ -3419,10 +3419,10 @@ Qwen-Image-Edit-2509, one per map, each with Marigold v2's conditioning and VAE.
 - **No metalness.** Tatami doesn't estimate it; Comfy says to paint it by hand.
 - **2048, not 1024.** Tatami works best at 2K (it was trained on 1024 px crops of 2048 px renders), so its
   `work_resolution` is 2048. Its maps are saved as 16-bit PNGs between ComfyUI and the farm, not 8-bit.
-- **No seamless tiling yet.** The template wraps attention and the VAE around the image's edges so a tileable
-  texture's maps tile too. Those nodes (*Seamless Tiling*, *Seamless Tiling (VAE)*) came in ComfyUI 0.49.0 and the
-  farm runs 0.46.4, so the port leaves them out: a tileable texture's maps may show a seam at the edges. UDIM tiles
-  are no worse off, as a tile's edges meet its neighbours, not each other.
+- **Seamless (tileable texture)**, off by default. On, the model and its VAEs wrap around the image's edges
+  (ComfyUI's *Seamless Tiling* and *Seamless Tiling (VAE)*, from ComfyUI 0.49.0), so a texture that repeats gives
+  maps that repeat too. Leave it off for UDIM tiles, whose edges meet their neighbours, not each other, and for a
+  texture that doesn't repeat.
 - **One tile per run** (`per_run: 1`) until it has been measured on a farm GPU: each tile goes through the 20B
   model five times at up to 2048 px.
 - **Flat, top-down textures only.** For a photo of a scene, use the Marigold v2 workflows.
