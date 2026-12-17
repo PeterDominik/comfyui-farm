@@ -13,7 +13,7 @@ job is done its outputs are imported (Import outputs): a File
 COP reads its frames in /img/comfyfarm, a Sublayer in /stage each USD (a camera, a mesh, a
 cache), a File SOP in /obj an OBJ or a PLY; and "Open in RV" plays the frames. A texture job's
 maps (CHORD, Tatami) can also become a MaterialX material, in the network the artist is in or in
-the Solaris stage (comfyfarm_material.py, decisions 0340 and 0343).
+the Solaris stage (comfyfarm_material.py, decisions 0340, 0343 and 0344).
 
 Layout of this file:
   the core     everything that doesn't need Houdini: frame patterns from two evaluated
@@ -503,7 +503,7 @@ def load_job() -> None:
 
 def material_job() -> None:
     """Menu command: a material from a finished texture job's maps, by its id, in the network the
-    artist is in or in the Solaris stage."""
+    artist is in or in the Solaris stage, read by UV or triplanar."""
     hou = _hou()
     button, job_id = hou.ui.readInput("AI Farm texture job id (CHORD, Tatami)", buttons=("OK", "Cancel"),
                                       close_choice=1)
@@ -518,7 +518,9 @@ def material_job() -> None:
         hou.ui.displayMessage(farm.describe(job) if job["status"] != "done"
                               else f"Job {job['short_id']} wrote no texture maps.")
         return
-    labels = [label.replace("Make a material ", "").capitalize() for _key, label in MATERIAL_ACTIONS]
+    short = {"here": "In this network", "stage": "In the stage", "here triplanar": "Triplanar, in this network",
+             "stage triplanar": "Triplanar, in the stage"}
+    labels = [short.get(key, label) for key, label in MATERIAL_ACTIONS]
     choice = hou.ui.displayMessage("Make the material where?", buttons=tuple(labels) + ("Cancel",),
                                    close_choice=len(labels))
     if choice >= len(labels):
