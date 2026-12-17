@@ -136,7 +136,7 @@ class Errors(unittest.TestCase):
 
     def test_textures(self):
         textures = A.by_kind("textures")
-        plan = {"wf": SimpleNamespace(textures=object()), "values": {}, "seq": None}
+        plan = {"wf": SimpleNamespace(textures=object(), port=object()), "values": {}, "seq": None}
         with self.assertRaisesRegex(A.PlanError, "This workflow needs an input texture."):
             textures.plan(plan, A.PlanContext(cfg=SimpleNamespace(paths=PathsConfig()), job_id="j",
                                               scratch_root="/s", reserved=lambda key: False))
@@ -153,6 +153,27 @@ class Errors(unittest.TestCase):
         (tmp / "maps" / "old.png").write_text("")             # a first attempt's: emptied
         asyncio.run(textures.prepare(ctx))
         self.assertEqual(list((tmp / "maps").iterdir()), [])
+
+
+class TexturesWithNoInput(unittest.TestCase):
+    """A texture workflow with no input (tatami_t2m, a material from a prompt; decision 0343): one texture,
+    UDIM 1001, frame 0, every map named for it, in a versioned folder like any texture set's."""
+
+    def test_one_1001_tile(self):
+        wf = DefinitionRegistry(REPO / "workflows").workflows["tatami_t2m"]
+        self.assertIsNone(wf.port)
+        plan = {"wf": wf, "values": wf.validate({"prompt": "moss", "output_path": "//server/share/shows/xyz/comfyui/renders"}), "seq": None, "show": "xyz", "shot": "sh010",
+                "seq_name": "sq01", "source": "sh010", "notes": []}
+        ctx = A.PlanContext(cfg=SimpleNamespace(paths=PathsConfig(validate_inputs=False), ocio=None),
+                            job_id="j1234567", scratch_root="/scratch", reserved=lambda key: False)
+        plan = A.by_kind("textures").plan(plan, ctx)
+        tex = plan["textures"]
+        self.assertEqual((tex["items"], tex["has_udim"], tex["tokens"]["tile"]), ([[1001, 0]], False, "tile"))
+        self.assertEqual(sorted(m["channel"] for m in tex["maps"]), ["ao01", "bmp02", "color01", "color02", "nrm02",
+                                                                     "spcr01"])
+        self.assertEqual((plan["version"], plan["first_frame"], plan["units"], plan["batches"]), (1, None, 1, None))
+        self.assertTrue(plan["out_dir"].endswith("/sh010.tatamit2m_v001"), plan["out_dir"])
+        self.assertEqual(plan["first_file"], "acescg_map1_tile_defState_color01.1001.0000.exr")
 
 
 class GenericRoute(unittest.TestCase):
