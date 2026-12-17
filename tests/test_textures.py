@@ -229,6 +229,46 @@ class TatamiSeamlessTests(unittest.TestCase):
                 self.assertEqual((n["inputs"]["tile_x"], n["inputs"]["tile_y"]), (["49", 0], ["49", 0]))
 
 
+class TatamiQwenTests(unittest.TestCase):
+    """tatami_qwen_t2m (decision 0346): tatami_t2m with Qwen-Image 2512 making the texture, so every weight is
+    cleared for production; Seamless wraps Qwen-Image's model and VAE too, and Fast mode picks the Lightning LoRA."""
+
+    def setUp(self):
+        self.wf = Workflow(REPO / "workflows" / "tatami_qwen_t2m")
+        self.tex = {"raw_dir": "C:/farm/scratch/j1/maps",
+                    "maps": [{"channel": m.channel, "prefix": f"_cfj1_{m.channel}"} for m in self.wf.textures.maps]}
+
+    def build(self, **values):
+        return self.wf.build(self.wf.validate({"prompt": "moss", "output_path": "//srv/out", **values}), None,
+                             "//srv/out/xyz.tatamiqwen_v001", textures=self.tex)
+
+    def test_only_apache_weights_and_no_minimax(self):
+        self.assertEqual(self.wf.static_check(), [])
+        self.assertEqual({m["licence"] for m in self.wf.models}, {"apache-2.0"})
+        self.assertNotIn("minimax", json.dumps(self.build()).lower())
+
+    def test_seamless_wraps_every_model_and_vae(self):
+        p = self.build()
+        cls = lambda ref: p[ref[0]]["class_type"]  # noqa: E731
+        self.assertIs(p["45"]["inputs"]["value"], True)
+        self.assertEqual(cls(p["68"]["inputs"]["model"]), "SeamlessTiling")          # Qwen-Image
+        self.assertEqual(cls(p["2"]["inputs"]["model"]), "SeamlessTiling")           # Tatami
+        coders = [n for n in p.values() if n["class_type"] in ("VAEEncode", "VAEDecode")]
+        self.assertEqual(len(coders), 9)                       # 3 encodes, 5 decodes for Tatami, 1 for Qwen-Image
+        self.assertEqual({cls(n["inputs"]["vae"]) for n in coders}, {"SeamlessTilingVAE"})
+        self.assertIs(self.build(seamless=False)["45"]["inputs"]["value"], False)
+
+    def test_fast_mode_and_tatami_reads_the_scaled_texture(self):
+        self.assertIs(self.build()["52"]["inputs"]["value"], False)
+        self.assertIs(self.build(fast=True)["52"]["inputs"]["value"], True)
+        p = self.build()
+        for n in p.values():
+            if n["class_type"] == "VAEEncode":
+                self.assertEqual(n["inputs"]["pixels"], ["72", 0])
+        self.assertEqual((p["72"]["inputs"]["width"], p["72"]["inputs"]["height"]), (2048, 2048))
+        self.assertEqual(p["73"]["inputs"]["images"], ["72", 0])
+
+
 class InputTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
