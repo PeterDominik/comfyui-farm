@@ -4,10 +4,10 @@
 # Machines tab. A machine that differs keeps taking jobs; the differences are shown.
 # Node packs and models: only those the farm's workflows use. See README, "The farm's ComfyUI".
 
-reference: {machine: wrk59467w-5090, os: windows, date: '2026-12-02'}
+reference: {machine: wrk1125l-3090, os: linux, date: '2026-12-16'}
 comfyui:
-  version: 0.46.4
-  commit: 4fcb66254e833ef1f22a81f8bcdd033b57579618
+  version: 0.49.2
+  commit: 7eab59be245c66aeed421b7999020c748e44399a
   url: https://github.com/Comfy-Org/ComfyUI.git
   flags: []
 python: '3.12'
@@ -16,6 +16,7 @@ packages:
   torch: 2.13.0+cu130
   torchvision: 0.28.0+cu130
   torchaudio: 2.11.0+cu130
+  triton: {linux: 3.7.1}
   triton-windows: {windows: 3.7.1.post27}
   transformers: 5.15.1
   diffusers: 0.39.0
@@ -34,9 +35,10 @@ packages:
   opencv-python: 5.0.0.93
   opencv-python-headless: 5.0.0.93
   onnxruntime: 1.29.0
+  onnxruntime-gpu: 1.32.0
   bitsandbytes: 0.50.1
   pillow: 12.3.0
-  comfyui-frontend-package: 1.59.6
+  comfyui-frontend-package: 1.61.21
   clip-interrogator: 0.6.0
   cmake: 4.4.2
   color-matcher: 0.6.0
@@ -47,6 +49,7 @@ packages:
   fairscale: 0.4.13
   ftfy: 6.3.1
   gitpython: 3.1.59
+  groundingdino-py: 0.4.0
   hydra-core: 1.3.8
   imageio: 2.37.4
   iopath: 0.1.10
@@ -55,6 +58,7 @@ packages:
   matplotlib: 3.11.1
   mss: 10.2.0
   ninja: 1.11.1.4
+  nobg: 0.3.2
   numba: 0.67.0
   omegaconf: 2.3.1
   openimageio: 3.1.16.0
@@ -67,6 +71,7 @@ packages:
   scikit-learn: 1.9.0
   segment-anything: '1.0'
   tqdm: 4.70.0
+  transparent-background: 1.3.4
   typing-extensions: 4.16.0
 libraries:
 - {path: /rdo/bank/comfyui, windows: 'B:\comfyui'}
@@ -166,31 +171,321 @@ node_packs:
       rembg, scikit-image, scikit-learn, scipy, timm, tqdm, transformers]
     for: [ltx25_alpha_gen]
 models:
+  anima-base-v1.0.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 4182218328
+    for: [anima_base_v1, anima_lllite_any_control_to_image, anima_lllite_depth_control_to_image, anima_lllite_image_inpainting]
+  anima-lllite-any-test-like-v2.safetensors:
+    folder: model_patches
+    library: /rdo/bank/comfyui
+    size: 16403008
+    for: [anima_lllite_any_control_to_image]
+  anima-lllite-depth-1.safetensors:
+    folder: model_patches
+    library: /rdo/bank/comfyui
+    size: 7864128
+    for: [anima_lllite_depth_control_to_image]
+  anima-lllite-inpainting-v2.safetensors:
+    folder: model_patches
+    library: /rdo/bank/comfyui
+    size: 65772872
+    for: [anima_lllite_image_inpainting]
+  anima-preview3-base.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 4182218360
+    for: [anima_preview]
+  anima-turbo-lora-v0.2.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 148902616
+    for: [anima_base_v1, anima_lllite_any_control_to_image, anima_lllite_depth_control_to_image, anima_lllite_image_inpainting]
   birefnet.safetensors:
     folder: background_removal
     library: /rdo/bank/comfy_farm/comfyui
     size: 444473596
     for: [birefnet_comfy]
+  boogu_image_edit_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 10313835784
+    for: [boogu_image_0_1_edit]
+  boogu_image_turbo_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 10313835784
+    for: [boogu_image_0_1_turbo_t2i]
+  capybara_v0.1.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 16653435264
+    for: [capybara_v0_1_image_edit, capybara_v0_1_image_to_video, capybara_v0_1_text_to_image, capybara_v0_1_video_edit]
+  causal_forcing-framewise.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 5676070464
+    for: [causal_forcing_i2v]
   chord_v1.safetensors:
     folder: checkpoints
     library: /rdo/bank/comfy_farm/comfyui
     size: 2761211350
     for: [chord_pbr]
+  Chroma/chroma-radiance-x0.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 19012346326
+    for: [chroma1_radiance_text_to_image]
+  Chroma/Chroma1-HD-fp8mixed.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 9193379316
+    for: [chroma_text_to_image]
+  chrono_edit_14B_fp16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 32789892720
+    for: [chrono_edit_14b]
+  chronoedit_distill_lora.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 375905424
+    for: [chrono_edit_14b]
+  clip_l.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 246144152
+    for: [flux1_krea_dev, flux_1_fill_dev_onereward, flux_depth_lora_example, flux_dev_checkpoint_example, flux_dev_full_text_to_image,
+      flux_fill_inpaint_example, flux_kontext_dev_basic, flux_schnell_full_text_to_image, kandinsky5_i2v, kandinsky5_t2i,
+      kandinsky5_t2v]
+  clip_vision_h.safetensors:
+    folder: clip_vision
+    library: /rdo/bank/comfyui
+    size: 1264219396
+    for: [chrono_edit_14b, wan21_scail2_character_replacement, wan_animate2, wan_animate2_distilled, wanmove_480p]
+  CogVideo/cogvideox_vae.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 431221142
+    for: [void_video_inpainting]
+  depth_anything_3_base.safetensors:
+    folder: geometry_estimation
+    library: /rdo/bank/comfy_farm/comfyui
+    size: 541524124
+    for: [da3_multi_plate, da3_shot_camera]
+  depth_anything_3_metric_large.safetensors:
+    folder: geometry_estimation
+    library: /rdo/bank/comfy_farm/comfyui
+    size: 1336748056
+    for: [da3_multi_plate, da3_shot_camera]
   depth_anything_3_mono_large.safetensors:
     folder: geometry_estimation
     library: /rdo/bank/comfy_farm/comfyui
     size: 1336748056
-    for: [depth_anything3_normalized, depth_anything3_raw]
+    for: [anima_lllite_depth_control_to_image, depth_anything3_normalized, depth_anything3_raw]
+  ernie-image-prompt-enhancer.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 6877439999
+    for: [ernie_image, ernie_image_turbo]
+  ernie-image-turbo.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 16067025480
+    for: [ernie_image_turbo]
+  ernie-image.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 16067025480
+    for: [ernie_image]
+  fasth3_omniref_8step_pruned_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 22213723064
+    for: [fasth3_ominiref_r2v]
+  fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 22128378696
+    for: [fastvideo_fasth3_i2v, fastvideo_fasth3_t2v]
+  fibo2_dev_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 8408562474
+    for: [fibo2_edit_dev_pe]
+  fibo2_edit_turbo_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 8408562474
+    for: [fibo2_edit_turbo_pe]
+  FireRed-Image-Edit-1.0-Lightning-8steps-v1.0.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 849542744
+    for: [firered_image_edit1_1]
+  FireRed-Image-Edit-1.1-transformer.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 40861031488
+    for: [firered_image_edit1_1]
+  Flux/ae.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 335304388
+    for: [boogu_image_0_1_edit, boogu_image_0_1_turbo_t2i, chroma_text_to_image, flux1_krea_dev, flux_1_fill_dev_onereward,
+      flux_depth_lora_example, flux_dev_checkpoint_example, flux_dev_full_text_to_image, flux_fill_inpaint_example, flux_kontext_dev_basic,
+      flux_schnell_full_text_to_image, hidream_e1_1, hidream_e1_full, hidream_i1_dev, hidream_i1_fast, hidream_i1_full, kandinsky5_t2i,
+      longcat_image_edit, longcat_text_to_image, newbieimage_exp0_1_t2i, omnigen2_image_edit, omnigen2_t2i, z_image, z_image_turbo,
+      z_image_turbo_2k_upscaler, z_image_turbo_fun_union_controlnet]
+  Flux/flux.1-fill-dev-OneReward-transformer_fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 11902532704
+    for: [flux_1_fill_dev_onereward]
+  FLUX/flux1-depth-dev-lora.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1244440512
+    for: [flux_depth_lora_example]
+  Flux/flux1-dev-fp8.safetensors:
+    folder: checkpoints
+    library: /rdo/bank/comfyui
+    size: 17246524772
+    for: [flux1_dev_uso_reference_image_gen]
+  FLUX/flux1-dev-fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 11901525888
+    for: [flux_depth_lora_example]
+  Flux/flux1-dev-kontext_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 11904640136
+    for: [flux_kontext_dev_basic]
+  FLUX/flux1-dev.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 23802932552
+    for: [flux_dev_checkpoint_example, flux_dev_full_text_to_image]
+  FLUX/flux1-fill-dev.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 23804922408
+    for: [flux_fill_inpaint_example]
+  Flux/flux1-krea-dev_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 11904639672
+    for: [flux1_krea_dev]
+  FLUX/flux1-schnell.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 23782506688
+    for: [flux_schnell_full_text_to_image]
+  Flux/flux2_dev_fp8mixed.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 35455599592
+    for: [flux2, flux2_fp8, flux2_text_to_image]
+  FLUX/Flux2TurboComfyv2.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 2760814872
+    for: [flux2_fp8]
+  FLUX/removal_timestep_alpha-2-1740.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 89746016
+    for: [flux_1_fill_dev_onereward]
+  FLUX/uso-flux1-dit-lora-v1.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 478187816
+    for: [flux1_dev_uso_reference_image_gen]
+  flux2-vae_small.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 249521340
+    for: [moss_image_base_t2i, moss_image_base_t2i_bboxes, moss_image_color_depth_control, moss_image_edit, moss_image_t2i,
+      moss_image_t2i_bboxes]
+  Flux2/flux-2-klein-4b-fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 4070624520
+    for: [flux2_klein_image_edit_4b_distilled]
+  Flux2/flux-2-klein-9b-fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 9433061528
+    for: [flux2_klein_image_edit_9b_distilled]
+  Flux2/flux-2-klein-9b-kv-fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 9818935984
+    for: [flux2_klein_9b_kv_image_edit]
   Flux2/flux-2-klein-base-4b-fp8.safetensors:
     folder: diffusion_models
     library: /rdo/bank/comfyui
     size: 4089498488
     for: [flux2_klein_edit]
+  Flux2/flux-2-klein-base-4b.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 7751105712
+    for: [flux2_klein_text_to_image]
+  Flux2/flux-2-klein-base-9b-fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 9567278472
+    for: [flux2_klein_image_edit_9b_base, flux2_text_to_image_9b]
+  Flux2/flux2-vae.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 336213556
+    for: [ernie_image, ernie_image_turbo, fibo2_edit_dev_pe, fibo2_edit_turbo_pe, flux2_fp8, flux2_klein_9b_kv_image_edit,
+      flux2_klein_image_edit_4b_distilled, flux2_klein_text_to_image, flux3_klein_distilled_image_edit, flux3_klein_distilled_t2i,
+      flux3_klein_image_edit, flux3_klein_t2i, ideogram4_t2i, ideogram4_t2i_int8, lens_t2i, lens_turbo_t2i, rmbg3_remove_background]
+  Flux2/Flux_2-Turbo-LoRA_comfyui.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 2760814880
+    for: [flux2, flux2_text_to_image]
+  flux3-image-klein-base-int8-convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 5807427339
+    for: [flux3_klein_image_edit, flux3_klein_t2i]
+  flux3-image-klein-int8-convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 5827874779
+    for: [flux3_klein_distilled_image_edit, flux3_klein_distilled_t2i]
   full_encoder_small_decoder.safetensors:
     folder: vae
     library: /rdo/bank/comfyui
     size: 249519092
-    for: [flux2_klein_edit]
+    for: [flux2, flux2_klein_edit, flux2_klein_image_edit_9b_base, flux2_klein_image_edit_9b_distilled, flux2_text_to_image,
+      flux2_text_to_image_9b]
+  Gemma/gemma4_e4b_it_fp8_scaled.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 9057782194
+    for: [hidream_o1, hidream_o1_dev]
+  Gemma/gemma_2_2b_it_elm_bf16.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 5232958571
+    for: [pixeldit_t2i]
+  Gemma/gemma_2_2b_it_elm_fp8_scaled.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 2618902308
+    for: [pid_latent_upscale_dit]
+  Gemma/gemma_3_4b_it_bf16.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 7765267250
+    for: [newbieimage_exp0_1_t2i]
   gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors:
     folder: text_encoders
     library: /rdo/bank/comfyui
@@ -201,6 +496,166 @@ models:
     library: /rdo/bank/comfyui
     size: 5199997904
     for: [ltx25_alpha_gen]
+  gpt_oss_20b_nvfp4.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 13236981318
+    for: [lens_t2i, lens_turbo_t2i]
+  HiDream/clip_g_hidream.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 1389743104
+    for: [hidream_e1_1, hidream_e1_full, hidream_i1_dev, hidream_i1_fast, hidream_i1_full]
+  HiDream/clip_l_hidream.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 247586528
+    for: [hidream_e1_1, hidream_e1_full, hidream_i1_dev, hidream_i1_fast, hidream_i1_full]
+  HiDream/hidream_e1_1_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 34211675392
+    for: [hidream_e1_1]
+  HiDream/hidream_e1_full_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 34211675392
+    for: [hidream_e1_full]
+  HiDream/hidream_i1_dev_fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 17105946040
+    for: [hidream_i1_dev]
+  HiDream/hidream_i1_fast_fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 17105946040
+    for: [hidream_i1_fast]
+  HiDream/hidream_i1_full_fp8.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 17105946040
+    for: [hidream_i1_full]
+  HiDream/hidream_o1_image_bf16.safetensors:
+    folder: checkpoints
+    library: /rdo/bank/comfyui
+    size: 16365209824
+    for: [hidream_o1]
+  HiDream/hidream_o1_image_dev_fp8_scaled.safetensors:
+    folder: checkpoints
+    library: /rdo/bank/comfyui
+    size: 8067535296
+    for: [hidream_o1_dev]
+  Hunyuan/hunyuan_video_vae_bf16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 492984198
+    for: [kandinsky5_i2v, kandinsky5_t2v]
+  Hunyuan/hunyuanvideo1.5_720p_t2v_fp16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 16653368128
+    for: [hunyuan_video_1_5_720p_t2v]
+  Hunyuan/hunyuanvideo15_vae_fp16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 2521292758
+    for: [capybara_v0_1_image_edit, capybara_v0_1_image_to_video, capybara_v0_1_text_to_image, capybara_v0_1_video_edit, hunyuan_video_1_5_720p_t2v]
+  Ideogram/ideogram4_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 9280741285
+    for: [ideogram4_t2i]
+  Ideogram/ideogram4_unconditional_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 9280741293
+    for: [ideogram4_t2i]
+  ideogram4_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 9583465712
+    for: [ideogram4_t2i_int8]
+  ideogram4_unconditional_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 9583465712
+    for: [ideogram4_t2i_int8]
+  jina_clip_v2_bf16.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 1121730691
+    for: [newbieimage_exp0_1_t2i]
+  joyai_image_edit_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 16433221208
+    for: [joyai_image_edit]
+  Kandinsky/kandinsky5lite_i2v_5s.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 4573130528
+    for: [kandinsky5_i2v]
+  Kandinsky/kandinsky5lite_t2i.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 12044328816
+    for: [kandinsky5_t2i]
+  Kandinsky/kandinsky5lite_t2v_sft_5s.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 4573130528
+    for: [kandinsky5_t2v]
+  krea2_darkbrush.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 469291992
+    for: [krea2_turbo_t2i]
+  krea2_style_reference.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 457111760
+    for: [krea2_turbo_int8_image_style_reference]
+  krea2_turbo_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 13141730784
+    for: [krea2_turbo_t2i]
+  krea2_turbo_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 13492686496
+    for: [krea2_turbo_int8_image_style_reference]
+  lens_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 8208595784
+    for: [lens_t2i]
+  lens_turbo_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 8208595784
+    for: [lens_turbo_t2i]
+  Llama/llama_3.1_8b_instruct_fp8_scaled.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 9081258056
+    for: [hidream_e1_1, hidream_e1_full, hidream_i1_dev, hidream_i1_fast, hidream_i1_full]
+  longcat_image_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 12541383144
+    for: [longcat_text_to_image]
+  longcat_image_edit_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 12541383144
+    for: [longcat_image_edit]
+  lotus-depth-d-v1-1.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 1735197352
+    for: [flux_depth_lora_example, lotus_depth_v1_1]
   ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors:
     folder: diffusion_models
     library: /rdo/bank/comfyui
@@ -228,31 +683,717 @@ models:
     for: [sam3_ltx_alpha]
   LTX/ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors:
     folder: loras
-    library: /rdo/bank/comfyui
+    library: /rdo/bank/comfy_farm/comfyui
     size: 1308787472
     for: [ltx25_alpha_gen, sam3_ltx_alpha]
+  mage_flow_edit_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 4159146848
+    for: [mage_flow_edit_int8]
+  mage_flow_edit_turbo_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 4159146840
+    for: [mage_flow_edit_turbo_int8]
+  mage_flow_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 4159146848
+    for: [mage_flow_t2i_int8]
+  mage_flow_vae_bf16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 345053056
+    for: [mage_flow_edit_int8, mage_flow_edit_turbo_int8, mage_flow_t2i_int8]
+  marigold_v2_albedo.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1703764632
+    for: [marigold_v2_albedo_estimation]
+  marigold_v2_albedo_conditioning.safetensors:
+    folder: embeddings
+    library: /rdo/bank/comfyui
+    size: 2573432
+    for: [marigold_v2_albedo_estimation]
+  marigold_v2_albedo_vae.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 253806278
+    for: [marigold_v2_albedo_estimation]
+  marigold_v2_depth_conditioning.safetensors:
+    folder: embeddings
+    library: /rdo/bank/comfyui
+    size: 2422904
+    for: [marigold_v2_depth_estimation]
+  marigold_v2_depth_log_stage2.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1703764632
+    for: [marigold_v2_depth_estimation]
+  marigold_v2_depth_log_stage2_vae.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 253806278
+    for: [marigold_v2_depth_estimation]
+  marigold_v2_normals.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1703764632
+    for: [marigold_v2_surface_normal_estimation]
+  marigold_v2_normals_conditioning.safetensors:
+    folder: embeddings
+    library: /rdo/bank/comfyui
+    size: 2537592
+    for: [marigold_v2_surface_normal_estimation]
+  marigold_v2_normals_vae.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 253806278
+    for: [marigold_v2_surface_normal_estimation]
+  ming_image_0.2_design_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 6175239953
+    for: [ming_image_01_design_image_edit, ming_image_01_design_t2i]
+  ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 19507670525
+    for: [ming_image_01_design_image_edit, ming_image_01_design_t2i]
+  ming_image_vae_bf16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 253816696
+    for: [ming_image_01_design_image_edit, ming_image_01_design_t2i]
+  minimax_h3_audio_vae_fp32.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 605254808
+    for: [fasth3_ominiref_r2v, minimax_h3_fun_controlnet_union, minimax_h3_multiframe_reference, minimax_h3_r2v, pika_h3_flex_ref2va]
+  minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1956193000
+    for: [minimax_h3_i2v, minimax_h3_i2v_continuation, minimax_h3_t2v]
+  minimax_h3_fl2va_pruned_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20970379616
+    for: [minimax_h3_i2v, minimax_h3_i2v_continuation, minimax_h3_t2i, minimax_h3_t2v, pika_h3_flex_fl2va, pika_h3_flex_t2v]
+  minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors:
+    folder: model_patches
+    library: /rdo/bank/comfyui
+    size: 2296635360
+    for: [minimax_h3_fun_controlnet_union]
+  minimax_h3_image_pruned_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20979314802
+    for: [minimax_h3_image_edit, minimax_h3_image_t2i]
+  minimax_h3_image_vae_fp16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 1168505312
+    for: [minimax_h3_image_edit, minimax_h3_image_t2i]
+  minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1956193000
+    for: [minimax_h3_fun_controlnet_union, minimax_h3_multiframe_reference, minimax_h3_r2v]
+  minimax_h3_ref2va_pruned_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20970379616
+    for: [minimax_h3_fun_controlnet_union, minimax_h3_multiframe_reference, minimax_h3_r2v, pika_h3_flex_ref2va]
+  minimax_h3_video_vae_fp16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 5207808496
+    for: [minimax_h3_t2i]
+  minimax_h3_video_vae_int8_convrot.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 2811065184
+    for: [fasth3_ominiref_r2v, fastvideo_fasth3_i2v, fastvideo_fasth3_t2v, minimax_h3_fun_controlnet_union, minimax_h3_i2v,
+      minimax_h3_i2v_continuation, minimax_h3_multiframe_reference, minimax_h3_r2v, minimax_h3_t2v, pika_h3_flex_fl2va, pika_h3_flex_ref2va,
+      pika_h3_flex_t2v]
+  Mistral/ministral-3-3b.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 7717637511
+    for: [ernie_image, ernie_image_turbo]
+  Mistral/mistral_3_small_flux2_bf16.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 35584897447
+    for: [flux2, flux2_text_to_image]
+  Mistral/mistral_3_small_flux2_fp8.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 18034640095
+    for: [flux2_fp8]
+  moss_image_base_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 5413698958
+    for: [moss_image_base_t2i, moss_image_base_t2i_bboxes]
+  moss_image_color_depth_control.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 313063368
+    for: [moss_image_color_depth_control]
+  moss_image_edit_lora_rank_64_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 297382216
+    for: [moss_image_edit]
+  moss_image_sft_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 5413698958
+    for: [moss_image_color_depth_control, moss_image_edit, moss_image_t2i, moss_image_t2i_bboxes]
+  NetaYumev35_pretrained_all_in_one.safetensors:
+    folder: checkpoints
+    library: /rdo/bank/comfyui
+    size: 10620231237
+    for: [netayume_lumina_t2i]
+  NewBie-Image-Exp0.1-bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 6973329400
+    for: [newbieimage_exp0_1_t2i]
+  omnigen2_fp16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 7934384176
+    for: [omnigen2_image_edit, omnigen2_t2i]
+  pika_h3_flex_fl2va_v1_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1956172304
+    for: [pika_h3_flex_fl2va, pika_h3_flex_t2v]
+  pika_h3_flex_ref2va_v1_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1956172304
+    for: [pika_h3_flex_ref2va]
+  PixelDiT/pid_flux1_1024_to_4096_4step_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 2724747428
+    for: [pid_latent_upscale_dit]
+  PixelDiT/pixeldit_1300m_1024px_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 2604985230
+    for: [pixeldit_t2i]
+  Qwen/gummycandy_qwen.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 590154464
+    for: [sugar_coated_gummy_style_qwen]
+  Qwen/illustration-1.0-qwen-image.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 774377312
+    for: [qwen_image_illustration_lora]
+  Qwen/qwen-360-diffusion-2512-int8-bf16-v2.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 755039336
+    for: [qwen_image_2512_360_lora]
+  Qwen/Qwen-Image-2512-Fun-Controlnet-Union-2602.safetensors:
+    folder: controlnet
+    library: /rdo/bank/comfyui
+    size: 3512432536
+    for: [qwen_image_2512_controlnet]
+  Qwen/Qwen-Image-2512-Lightning-4steps-V1.0-fp32.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1698951104
+    for: [qwen_image_2512, qwen_image_2512_360_lora]
+  Qwen/Qwen-Image-Edit-2509-Anything2RealAlpha.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 609646608
+    for: [to_real]
+  Qwen/Qwen-Image-Edit-2509-Light-Migration.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 236117032
+    for: [portrait_light_migration]
+  Qwen/Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 849608296
+    for: [portrait_light_migration, qwen_image_edit_2509]
+  Qwen/Qwen-Image-Edit-2509-Lightning-8steps-V1.0-bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 849608296
+    for: [to_real]
+  Qwen/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 849608296
+    for: [1_click_multiple_character_angles_v1_0, qwen_image_edit_2511, qwen_image_edit_2511_systms_action, qwen_multiangle]
+  Qwen/qwen-image-edit-2511-multiple-angles-lora.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 295140688
+    for: [1_click_multiple_character_angles_v1_0, qwen_multiangle]
+  Qwen/Qwen-Image-Edit-Lightning-4steps-V1.0-bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 849608296
+    for: [qwen_image_edit]
+  Qwen/Qwen-Image-Lightning-4steps-V1.0.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1698951104
+    for: [qwen_image_2512_controlnet, qwen_image_union_control_lora]
+  Qwen/Qwen-Image-Lightning-8steps-V1.0.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1698951104
+    for: [qwen_image]
+  Qwen/qwen3vl_8b_fp8_scaled.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 10588637512
+    for: [boogu_image_0_1_edit, boogu_image_0_1_turbo_t2i, ideogram4_t2i, ideogram4_t2i_int8]
+  Qwen/qwen_2.5_vl_7b.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 16584415576
+    for: [capybara_v0_1_image_edit, capybara_v0_1_image_to_video, capybara_v0_1_text_to_image, capybara_v0_1_video_edit]
+  Qwen/qwen_2.5_vl_7b_fp8_scaled.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 9384670680
+    for: [1_click_multiple_character_angles_v1_0, firered_image_edit1_1, hunyuan_video_1_5_720p_t2v, kandinsky5_i2v, kandinsky5_t2i,
+      kandinsky5_t2v, longcat_image_edit, longcat_text_to_image, portrait_light_migration, qwen_image, qwen_image_2512, qwen_image_2512_360_lora,
+      qwen_image_2512_controlnet, qwen_image_2512_with_2steps_lora, qwen_image_edit, qwen_image_edit_2509, qwen_image_edit_2511,
+      qwen_image_edit_2511_lora_inflation, qwen_image_edit_2511_systms_action, qwen_image_illustration_lora, qwen_image_layered,
+      qwen_image_layered_control, qwen_image_union_control_lora, qwen_multiangle, sugar_coated_gummy_style_qwen, to_real]
+  Qwen/qwen_2.5_vl_fp16.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 7509337224
+    for: [omnigen2_image_edit, omnigen2_t2i]
+  Qwen/qwen_3_06b_base.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 1192135096
+    for: [anima_base_v1, anima_lllite_any_control_to_image, anima_lllite_depth_control_to_image, anima_lllite_image_inpainting,
+      anima_preview]
   Qwen/qwen_3_4b.safetensors:
     folder: text_encoders
     library: /rdo/bank/comfyui
     size: 8044982048
-    for: [flux2_klein_edit]
+    for: [flux2_klein_edit, flux2_klein_image_edit_4b_distilled, flux2_klein_text_to_image, pid_latent_upscale_dit, z_image,
+      z_image_turbo, z_image_turbo_2k_upscaler, z_image_turbo_fun_union_controlnet]
+  Qwen/qwen_3_8b_fp8mixed.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 8664848742
+    for: [flux2_klein_9b_kv_image_edit, flux2_klein_image_edit_9b_base, flux2_klein_image_edit_9b_distilled, flux2_text_to_image_9b]
+  Qwen/QWEN_EDIT_ACTION_V1.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 295146192
+    for: [qwen_image_edit_2511_systms_action]
+  Qwen/qwen_image_2512_fp8_e4m3fn.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20430679144
+    for: [qwen_image_2512, qwen_image_2512_360_lora, qwen_image_2512_controlnet, qwen_image_2512_with_2steps_lora]
+  Qwen/qwen_image_edit_2509_fp8_e4m3fn.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20430698424
+    for: [portrait_light_migration, qwen_image_edit_2509, to_real]
+  Qwen/Qwen_Image_Edit_2511-SYSTMS_INFL8.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 295146200
+    for: [qwen_image_edit_2511_lora_inflation]
+  Qwen/qwen_image_edit_2511_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 40861031560
+    for: [1_click_multiple_character_angles_v1_0, qwen_image_edit_2511_lora_inflation, qwen_image_edit_2511_systms_action]
+  Qwen/qwen_image_edit_fp8_e4m3fn.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20430635136
+    for: [qwen_image_edit]
+  Qwen/qwen_image_fp8_e4m3fn.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20430635136
+    for: [qwen_image, qwen_image_illustration_lora, qwen_image_union_control_lora, sugar_coated_gummy_style_qwen]
+  Qwen/qwen_image_layered_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 40861043888
+    for: [qwen_image_layered]
+  Qwen/qwen_image_layered_control_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 40861043888
+    for: [qwen_image_layered_control]
+  Qwen/qwen_image_layered_vae.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 253816616
+    for: [qwen_image_layered, qwen_image_layered_control]
+  Qwen/qwen_image_union_diffsynth_lora.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 943906720
+    for: [qwen_image_union_control_lora]
+  Qwen/qwen_image_vae.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 253806246
+    for: [1_click_multiple_character_angles_v1_0, anima_base_v1, anima_lllite_any_control_to_image, anima_lllite_depth_control_to_image,
+      anima_lllite_image_inpainting, anima_preview, firered_image_edit1_1, krea2_turbo_int8_image_style_reference, krea2_turbo_t2i,
+      portrait_light_migration, qwen_image, qwen_image_2512, qwen_image_2512_360_lora, qwen_image_2512_controlnet, qwen_image_2512_with_2steps_lora,
+      qwen_image_edit, qwen_image_edit_2509, qwen_image_edit_2511, qwen_image_edit_2511_lora_inflation, qwen_image_edit_2511_systms_action,
+      qwen_image_illustration_lora, qwen_image_union_control_lora, qwen_multiangle, sugar_coated_gummy_style_qwen, to_real]
+  Qwen/Wuli-Qwen-Image-2512-Turbo-LoRA-2steps-V1.0-bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 2359534464
+    for: [qwen_image_2512_with_2steps_lora]
+  qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 6724090780
+    for: [flux3_klein_distilled_image_edit, flux3_klein_distilled_t2i, flux3_klein_image_edit, flux3_klein_t2i]
+  qwen3.5_9b_int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 9748121532
+    for: [moss_image_color_depth_control]
+  qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 9471072252
+    for: [sensenova_u16_image_edit]
+  qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 9471072252
+    for: [sensenova_u16_t2i]
+  qwen3.5_9b_w4a8_gptq.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 7343591088
+    for: [minimax_h3_image_edit, minimax_h3_image_t2i, moss_image_base_t2i, moss_image_base_t2i_bboxes, moss_image_edit, moss_image_t2i,
+      moss_image_t2i_bboxes]
+  qwen3.8_27b_w4a8.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 17286101500
+    for: [ming_image_01_design_t2i]
+  qwen3vl_32b_minimax_h3_int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 27141342152
+    for: [minimax_h3_image_edit, minimax_h3_image_t2i]
+  qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 15687142551
+    for: [fasth3_ominiref_r2v, fastvideo_fasth3_i2v, fastvideo_fasth3_t2v, minimax_h3_fun_controlnet_union, minimax_h3_i2v,
+      minimax_h3_i2v_continuation, minimax_h3_multiframe_reference, minimax_h3_r2v, minimax_h3_t2i, minimax_h3_t2v, pika_h3_flex_fl2va,
+      pika_h3_flex_ref2va, pika_h3_flex_t2v]
+  qwen3vl_4b_bf16.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 8875719384
+    for: [fibo2_edit_dev_pe, fibo2_edit_turbo_pe, mage_flow_edit_int8, mage_flow_edit_turbo_int8, mage_flow_t2i_int8]
+  qwen3vl_4b_fp8_scaled.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 5242467968
+    for: [krea2_turbo_int8_image_style_reference, krea2_turbo_t2i]
+  qwen3vl_4b_int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 4858559240
+    for: [flux3_klein_distilled_image_edit, flux3_klein_distilled_t2i, flux3_klein_image_edit, flux3_klein_t2i, rmbg3_remove_background]
+  qwen3vl_8b_int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 9350798360
+    for: [fibo2_edit_dev_pe, fibo2_edit_turbo_pe, qwen_image_2_1_background_removal, qwen_image_2_1_image_edit, qwen_image_2_1_t2i,
+      qwen_image_2_1_turbo_image_edit, qwen_image_2_1_turbo_t2i]
+  qwen3vl_8b_joyimage_edit_int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 10064089100
+    for: [joyai_image_edit]
+  qwen_image_2.1_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 7256783064
+    for: [qwen_image_2_1_background_removal, qwen_image_2_1_image_edit, qwen_image_2_1_t2i]
+  qwen_image_2.1_turbo_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 7256787829
+    for: [qwen_image_2_1_turbo_image_edit, qwen_image_2_1_turbo_t2i]
+  qwen_image_2.1_vae_bf16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 675509688
+    for: [qwen_image_2_1_background_removal, qwen_image_2_1_image_edit, qwen_image_2_1_t2i, qwen_image_2_1_turbo_image_edit,
+      qwen_image_2_1_turbo_t2i]
+  qwen_image_edit_2509_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20499083752
+    for: [marigold_v2_albedo_estimation, marigold_v2_depth_estimation, marigold_v2_surface_normal_estimation]
+  qwen_image_edit_2511_fp8mixed.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20533762817
+    for: [qwen_image_edit_2511]
+  qwen_image_edit_2511_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 20499083824
+    for: [qwen_multiangle]
+  RealESRGAN_x4plus.safetensors:
+    folder: upscale_models
+    library: /rdo/bank/comfyui
+    size: 66857836
+    for: [gan_upscaler, z_image_turbo_2k_upscaler]
+  relayvsr_flash_vae_x2_fp32.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 127759464
+    for: [relayvsr_video_x2_upscale]
+  relayvsr_flash_vae_x4_fp32.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 127759784
+    for: [relayvsr_video_x4_upscale]
+  relayvsr_x2_lightx2v_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 5163295248
+    for: [relayvsr_video_x2_upscale]
+  relayvsr_x4_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 5164179952
+    for: [relayvsr_video_x4_upscale]
+  rmbg3_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 8408562474
+    for: [rmbg3_remove_background]
+  rt_detr_v4-x-hgnet_fp16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 123968978
+    for: [minimax_h3_fun_controlnet_union, sdpose_multi_person, sdpose_multi_person_video]
   sam3.1_multiplex_fp16.safetensors:
     folder: checkpoints
     library: /rdo/bank/comfyui
     size: 1745546848
-    for: [sam31_mask]
+    for: [sam31_mask, void_video_inpainting, wan21_scail2_character_replacement, wan_vace_inpainting]
+  SD1.5/vae-ft-mse-840000-ema-pruned.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 334641190
+    for: [flux_depth_lora_example, lotus_depth_v1_1]
+  sdpose_wholebody_fp16.safetensors:
+    folder: checkpoints
+    library: /rdo/bank/comfyui
+    size: 1916645792
+    for: [minimax_h3_fun_controlnet_union, sdpose_multi_person, sdpose_multi_person_video, sdpose_ood_image_to_pose, sdpose_ood_video_to_pose_map]
+  SDXL/sd_xl_base_1.0.safetensors:
+    folder: checkpoints
+    library: /rdo/bank/comfyui
+    size: 6938078334
+    for: [sdxl_simple]
+  seedvr2_3b_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 3458259704
+    for: [seedvr2_3b_int8_upscale_video]
+  seedvr2_7b_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 8334897976
+    for: [seedvr2_7b_int8_upscale_image]
+  seedvr2_ema_vae_fp16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 501324814
+    for: [seedvr2_3b_int8_upscale_video, seedvr2_7b_int8_upscale_image]
+  sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 814855596
+    for: [sensenova_u16_image_edit, sensenova_u16_t2i]
+  sensenova_u1.6_8b_mot_int8_convrot.safetensors:
+    folder: checkpoints
+    library: /rdo/bank/comfyui
+    size: 17628895236
+    for: [sensenova_u16_image_edit, sensenova_u16_t2i]
+  sigclip_vision_patch14_384.safetensors:
+    folder: clip_vision
+    library: /rdo/bank/comfyui
+    size: 856505640
+    for: [capybara_v0_1_image_edit, capybara_v0_1_image_to_video, capybara_v0_1_video_edit]
+  T5/byt5_small_glyphxl_fp16.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 438643184
+    for: [capybara_v0_1_image_edit, capybara_v0_1_image_to_video, capybara_v0_1_text_to_image, capybara_v0_1_video_edit, hunyuan_video_1_5_720p_t2v]
+  T5/t5xxl_fp16.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 9787841024
+    for: [flux1_krea_dev, flux_1_fill_dev_onereward, flux_depth_lora_example, flux_dev_checkpoint_example, flux_dev_full_text_to_image,
+      flux_fill_inpaint_example, flux_schnell_full_text_to_image, void_video_inpainting]
+  T5/t5xxl_fp8_e4m3fn_scaled.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 5157348688
+    for: [chroma1_radiance_text_to_image, chroma_text_to_image, flux_kontext_dev_basic, hidream_e1_1, hidream_e1_full, hidream_i1_dev,
+      hidream_i1_fast, hidream_i1_full]
   umt5_xxl_fp8_e4m3fn_scaled.safetensors:
     folder: text_encoders
     library: /rdo/bank/comfyui
     size: 6735906897
-    for: [wan22_i2i]
+    for: [6_key_frames, bernini_r_image_editing, bernini_r_video_editing, causal_forcing_i2v, chrono_edit_14b, wan21_scail2_character_replacement,
+      wan22_i2i, wan2_2_14b_i2v, wan_animate2, wan_animate2_distilled, wan_vace_flf2v, wan_vace_inpainting, wanmove_480p]
+  void_pass1.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 11143025952
+    for: [void_video_inpainting]
+  void_pass2.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 11143025952
+    for: [void_video_inpainting]
+  WAN/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 738005744
+    for: [wan21_scail2_character_replacement, wan_animate2, wan_vace_flf2v, wanmove_480p]
+  WAN/lightx2v_T2V_14B_cfg_step_distill_v2_lora_rank64_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 630697104
+    for: [bernini_r_image_editing, bernini_r_video_editing]
+  WAN/wan2.1_vace_14B_fp16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 34675323640
+    for: [wan_vace_flf2v, wan_vace_inpainting]
+  WAN/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 14294742832
+    for: [6_key_frames, wan2_2_14b_i2v]
+  WAN/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1226977424
+    for: [6_key_frames, wan2_2_14b_i2v]
+  WAN/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1226977424
+    for: [6_key_frames, wan2_2_14b_i2v]
+  WAN/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 14294742832
+    for: [6_key_frames, wan2_2_14b_i2v]
   WAN/wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors:
     folder: diffusion_models
     library: /rdo/bank/comfyui
     size: 14293923632
     for: [wan22_i2i]
+  WAN/Wan21-WanMove_fp8_scaled_e4m3fn_KJ.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 16402832658
+    for: [wanmove_480p]
+  WAN/Wan21_CausVid_14B_T2V_lora_rank32.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 319116504
+    for: [wan_vace_inpainting]
+  WAN/Wan2_1_VAE_bf16.safetensors:
+    folder: vae
+    library: /rdo/bank/comfyui
+    size: 253806278
+    for: [bernini_r_image_editing, bernini_r_video_editing, wan21_scail2_character_replacement, wan_animate2, wan_animate2_distilled]
   WAN/wan_2.1_vae.safetensors:
     folder: vae
     library: /rdo/bank/comfyui
     size: 253815318
-    for: [wan22_i2i]
+    for: [6_key_frames, causal_forcing_i2v, chrono_edit_14b, joyai_image_edit, wan22_i2i, wan2_2_14b_i2v, wan_vace_flf2v,
+      wan_vace_inpainting, wanmove_480p]
+  wan2.1_14B_SCAIL_2_fp16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 32794040328
+    for: [wan21_scail2_character_replacement]
+  wan2.1_SCAIL_2_DPO_lora_bf16.safetensors:
+    folder: loras
+    library: /rdo/bank/comfyui
+    size: 1226936552
+    for: [wan21_scail2_character_replacement]
+  wan2.2_bernini_r_high_noise_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 15574833216
+    for: [bernini_r_image_editing, bernini_r_video_editing]
+  wan2.2_bernini_r_low_noise_fp8_scaled.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 15574833216
+    for: [bernini_r_image_editing, bernini_r_video_editing]
+  wan_animate_2_distill_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 16653175528
+    for: [wan_animate2_distilled]
+  wan_animate_2_int8_convrot.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 16653175528
+    for: [wan_animate2]
+  wevisone_vl_2b_int8_convrot.safetensors:
+    folder: text_encoders
+    library: /rdo/bank/comfyui
+    size: 2890564784
+    for: [segment_wevisone_vl]
+  Z-Image-Turbo-Fun-Controlnet-Union.safetensors:
+    folder: model_patches
+    library: /rdo/bank/comfyui
+    size: 3101572408
+    for: [z_image_turbo_fun_union_controlnet]
+  Z-Image/z_image_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 12309866400
+    for: [z_image]
+  Z-Image/z_image_turbo_bf16.safetensors:
+    folder: diffusion_models
+    library: /rdo/bank/comfyui
+    size: 12309866400
+    for: [pid_latent_upscale_dit, z_image_turbo, z_image_turbo_2k_upscaler, z_image_turbo_fun_union_controlnet]
