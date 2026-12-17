@@ -65,6 +65,7 @@ class Config:
 class Channel:
     def __init__(self, name, w, h, depth):
         self._name, self.size, self.depth, self.config, self.imported = name, (w, h), depth, Config(), []
+        self.layers, self.reads = ["Base"], True       # as Mari makes a channel; reads: the import finds its file
 
     def name(self):
         return self._name
@@ -77,6 +78,11 @@ class Channel:
 
     def importImages(self, *args):  # noqa: N802
         self.imported.append(args)
+        if self.reads and "$UDIM" in args[0]:          # Mari 7.1 puts an image on a patch only through a template
+            self.layers.insert(0, "Layer")
+
+    def layerList(self):  # noqa: N802
+        return list(self.layers)
 
 
 class Shader:
@@ -158,14 +164,17 @@ class Core(unittest.TestCase):
         self.assertEqual(M.tiles_of(item), [1001, 1002, 1003])
         self.assertEqual(M.first_file(item), f"{FOLDER}/acescg_map1_noTile_defState_color01.1001.0000.exr")
 
-    def test_one_file_is_tile_1001(self):
+    def test_one_file_is_a_template_for_its_tile(self):
+        """Mari imports onto a patch only through a $UDIM template (Peter's Mari 7.1, 17 December)."""
         item = farm.outputs_of(texture_job(tiles=False))[0]
-        self.assertEqual(M.mari_template(item), item["path"])
+        self.assertEqual(M.mari_template(item), f"{FOLDER}/acescg_map1_noTile_defState_color01.$UDIM.0000.exr")
         self.assertEqual(M.tiles_of(item), [1001])
+        plain = {"kind": "map", "name": "color01", "path": "/o/v1001_x/rock_color.exr", "first": None}
+        self.assertEqual(M.mari_template(plain), "/o/v1001_x/rock_color.exr")
 
     def test_frames_take_the_first(self):
         item = {"kind": "map", "name": "color01", "path": "/o/tex.1001.%04d.exr", "first": 5, "last": 9}
-        self.assertEqual(M.mari_template(item), "/o/tex.1001.0005.exr")
+        self.assertEqual(M.mari_template(item), "/o/tex.$UDIM.0005.exr")
         self.assertEqual(M.tiles_of(item), [1001])
 
     def test_channel_size_holds_the_map(self):
@@ -256,7 +265,8 @@ class Host(unittest.TestCase):
         base = self.geo.channels["rock_diffuse_chord_v001_basecolor"]
         self.assertEqual((base.size, base.depth), ((2048, 2048), 16))
         self.assertEqual(base.imported, [(f"{FOLDER}/acescg_map1_noTile_defState_color01.$UDIM.0000.exr",
-                                          "scale image", "new layers", "new layers", [0, 1, 2])])
+                                          "scale image")])
+        self.assertEqual(base.layers, ["Layer", "Base"])
         self.assertEqual((base.config.space, base.config.raw, base.config.scalar), ("acescg", False, False))
         rough = self.geo.channels["rock_diffuse_chord_v001_roughness"]
         self.assertEqual((rough.config.raw, rough.config.scalar), (True, True))
@@ -268,6 +278,27 @@ class Host(unittest.TestCase):
         M.import_outputs(texture_job())
         self.assertIs(self.geo.channels["rock_diffuse_chord_v001_basecolor"], before)
         self.assertEqual(len(before.imported), 1)
+
+    def test_an_import_mari_reads_nothing_from_is_said(self):
+        geo = self.geo
+        real = geo.createChannel
+
+        def silent(*a):
+            ch = real(*a)
+            ch.reads = False
+            return ch
+        geo.createChannel = silent
+        job = texture_job()
+        result = M.import_outputs(job)
+        self.assertEqual(result["imported"], [])
+        self.assertEqual(len(result["skipped"]), 5)
+        self.assertIn("Mari read no image from", result["skipped"][0][1])
+        self.assertIn("nothing was imported", farm.import_text(job, result))
+
+    def test_an_empty_channel_left_by_a_failed_import_is_filled(self):
+        empty = self.geo.createChannel("rock_diffuse_chord_v001_basecolor", 1024, 1024, 16)
+        M.import_outputs(texture_job())
+        self.assertEqual(empty.layers, ["Layer", "Base"])
 
     def test_a_still_opens_in_the_image_manager_and_a_movie_is_said(self):
         job = texture_job(more={"frame_pattern": "/o/x.%04d.exr"})

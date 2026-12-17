@@ -75,14 +75,17 @@ def _letters(name: str) -> str:
 
 
 def mari_template(item: dict) -> str:
-    """A map's files as Mari imports them: $UDIM for tiles; a map with frames, its first frame (a
-    channel holds one texture); one file, itself."""
+    """A map's files as Mari imports them: always a $UDIM template where the name has a tile, since Mari puts an
+    image on a patch only through one (a plain path with tiles is refused, and imports nothing without them; Peter's
+    test in Mari 7.1, 17 December). Tiles: the pattern's number. One file or a map with frames (its first frame: a
+    channel holds one texture): the tile in its name, .1001. -> .$UDIM.; a name with none, the path itself."""
     by = numbered_by(item)
     if by == "udim":
         return re.sub(r"%0?\d*d", "$UDIM", item["path"])
-    if by == "frame":
-        return frame_file(item["path"], int(item.get("first") or 1))
-    return item["path"]
+    path = frame_file(item["path"], int(item.get("first") or 1)) if by == "frame" else item["path"]
+    folder, name = os.path.split(path)
+    name = re.sub(r"(?<=[._])1\d{3}(?=[._])", "$UDIM", name, count=1)
+    return f"{folder}/{name}" if folder else name
 
 
 def tiles_of(item: dict) -> list[int]:
@@ -282,27 +285,32 @@ def _colour(channel, m: dict) -> None:
 
 
 def _import(channel, m: dict) -> None:
-    """The map's files into the channel, each tile onto its patch, scaled to the channel's size."""
+    """The map's files into the channel as a new layer, each tile onto the patch of its number (Mari reads the
+    $UDIM template; a tile the object has no patch for is not read), scaled to the channel's size. Mari says
+    nothing when it reads no file, so the layers are counted: none added, and the artist is told."""
     mari = _mari()
-    uvs = [t - 1001 for t in m["tiles"]]
-    scale = mari.ImageSet.SCALE_THE_IMAGE
-    new = getattr(mari.LayerStack, "CREATE_NEW_LAYERS", None)
-    try:
-        channel.importImages(m["template"], scale, new, new, uvs)
-    except TypeError:                     # an older Mari's signature: the path, the scaling, the tiles
-        channel.importImages(m["template"], scale, uvs)
+    before = len(channel.layerList())
+    channel.importImages(m["template"], mari.ImageSet.SCALE_THE_IMAGE)
+    if len(channel.layerList()) == before:
+        raise _Refused(f"Mari read no image from {m['template']}: check the file is there and readable")
+
+
+def _imported(channel) -> bool:
+    """The channel holds an import: more than the empty layer Mari makes it with."""
+    return len(channel.layerList()) > 1
 
 
 def _channel(geo, m: dict):
-    """The map's channel on the object: (channel, True) made and imported now, (channel, False) already there."""
+    """The map's channel on the object: (channel, True) imported now, (channel, False) already there with its
+    import. A channel of that name with nothing imported (an import that failed) gets the import now."""
     found = None
     try:
         found = geo.findChannel(m["channel"])
     except Exception:   # noqa: BLE001 - Mari raises for a name it hasn't
         found = None
-    if found is not None:
+    if found is not None and _imported(found):
         return found, False
-    channel = geo.createChannel(m["channel"], m["size"], m["size"], DEPTH)
+    channel = found if found is not None else geo.createChannel(m["channel"], m["size"], m["size"], DEPTH)
     _colour(channel, m)
     _import(channel, m)
     return channel, True
@@ -314,7 +322,15 @@ def _channels(job: dict) -> tuple:
     if not p["maps"]:
         raise _Refused("None of the job's maps fits the object." + (
             " " + "; ".join(f"{i['name']}: {why}" for i, why in p["skipped"]) if p["skipped"] else ""))
-    made = {role: _channel(geo, m) for role, m in p["maps"].items()}
+    made = {}
+    for role, m in list(p["maps"].items()):
+        try:
+            made[role] = _channel(geo, m)
+        except _Refused as e:           # one map Mari can't read: said, the others still come in
+            p["skipped"].append((m["item"], str(e)))
+            del p["maps"][role]
+    if not made:
+        raise _Refused("Mari imported none of the maps. " + "; ".join(f"{i['name']}: {why}" for i, why in p["skipped"]))
     return geo, p, made
 
 
