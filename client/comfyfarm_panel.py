@@ -881,8 +881,9 @@ def load_host():
                                                   "Import outputs": the node each of a finished job's
                                                   files needs (comfyfarm_client.import_text says it)
       MATERIAL_ACTIONS, has_maps(job), make_material(job, where), material_text(job, result) (optional)
-                                                  a material from a texture job's maps, where each
-                                                  of MATERIAL_ACTIONS says (Houdini, decision 0340)
+                                                  a material from a texture job's maps: MATERIAL_ACTIONS
+                                                  are (where, its place in the job menu, a submenu a
+                                                  '/') (Houdini, decision 0340)
       log(text)                                   the DCC's console
       create_node(...) or None                    "Create node", where the DCC has a farm node
       create_placeholders(wf, raw, near), placeholders_text(wf, result), PLACEHOLDERS_LABEL/_TIP
@@ -3590,8 +3591,14 @@ if QtWidgets is not None:
             read.setEnabled(job["status"] == "done" and host is not None)
             read.triggered.connect(lambda *_: self._import(job))
             if getattr(host, "make_material", None) is not None and host.has_maps(job):   # Houdini (decision 0340)
-                for where, label in host.MATERIAL_ACTIONS:
-                    act = menu.addAction(label)
+                menus = {"": menu}
+                for where, label in host.MATERIAL_ACTIONS:     # "Import material/Triplanar/This network"
+                    *subs, last = label.split("/")
+                    for n in range(1, len(subs) + 1):         # each submenu once, in the order listed
+                        path = "/".join(subs[:n])
+                        if path not in menus:
+                            menus[path] = menus["/".join(subs[:n - 1])].addMenu(subs[n - 1])
+                    act = menus["/".join(subs)].addAction(last)
                     act.setEnabled(job["status"] == "done")
                     act.triggered.connect(lambda *_, w=where: self._make_material(job, w))
             if getattr(host, "open_in_rv", None) is not None:   # Houdini: play it, as dispatch_nuke_rdo does
