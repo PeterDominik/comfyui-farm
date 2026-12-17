@@ -197,6 +197,38 @@ class ManifestTests(unittest.TestCase):
         self.assertNotIn("uvset", json.dumps(p))   # naming params never reach ComfyUI
 
 
+class TatamiSeamlessTests(unittest.TestCase):
+    """tatami_pbr's Seamless param (decision 0342): off by default, and when on, the model and each of its three
+    VAEs wrap around the image's edges, on both axes, from one switch."""
+
+    def setUp(self):
+        self.wf = Workflow(REPO / "workflows" / "tatami_pbr")
+        self.seq = Sequence(raw="x", farm_path="//srv/t/rock.%04d.png", directory="//srv/t/", filename="rock.%04d.png",
+                            first=1001, last=1001, frame_count=1, skip=0, cap=0, show="xyz", shot=None)
+        self.tex = {"raw_dir": "C:/farm/scratch/j1/maps",
+                    "maps": [{"channel": m.channel, "prefix": f"_cfj1_{m.channel}"} for m in self.wf.textures.maps]}
+
+    def build(self, **values):
+        return self.wf.build(self.wf.validate({"input": "x", **values}), self.seq, "//srv/out/rock.tatami_v001",
+                             textures=self.tex)
+
+    def test_off_by_default_and_on_when_asked(self):
+        self.assertEqual(self.wf.static_check(), [])
+        self.assertIs(self.build()["49"]["inputs"]["value"], False)
+        self.assertIs(self.build(seamless=True)["49"]["inputs"]["value"], True)
+
+    def test_the_model_and_every_vae_go_through_the_switch(self):
+        p = self.build(seamless=True)
+        cls = lambda ref: p[ref[0]]["class_type"]  # noqa: E731
+        self.assertEqual(cls(p["2"]["inputs"]["model"]), "SeamlessTiling")
+        coders = [n for n in p.values() if n["class_type"] in ("VAEEncode", "VAEDecode")]
+        self.assertEqual(len(coders), 8)                       # 3 encodes, 5 decodes
+        self.assertEqual({cls(n["inputs"]["vae"]) for n in coders}, {"SeamlessTilingVAE"})
+        for n in p.values():
+            if n["class_type"].startswith("SeamlessTiling"):
+                self.assertEqual((n["inputs"]["tile_x"], n["inputs"]["tile_y"]), (["49", 0], ["49", 0]))
+
+
 class InputTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
