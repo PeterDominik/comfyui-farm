@@ -341,7 +341,50 @@ class Installer(unittest.TestCase):
             self.assertEqual(Path(path).read_text(), text)
             self.assertEqual(inst.main(["--remove"], home=home, env={}), 0)
             self.assertFalse(os.path.exists(path))
+        with tempfile.TemporaryDirectory() as home, mock.patch("builtins.print") as said:
+            self.assertEqual(inst.main([], home=home, env={"MARI_SCRIPT_PATH": "/pipe/a"}), 1)
+            self.assertFalse(os.path.exists(os.path.join(inst.scripts_dir(home), inst.SCRIPT)))
+            text = said.call_args[0][0]
+            self.assertIn("/client/mari/startup", text)
+            self.assertIn("MARI_SCRIPT_PATH=$MARI_SCRIPT_PATH", text)
         self.assertTrue(inst.scripts_dir("/h", windows=True).replace("\\", "/").endswith("Documents/Mari/Scripts"))
+
+
+class StartupFolder(unittest.TestCase):
+    """client/mari/startup/comfyfarm_ai_farm.py, which Mari runs from MARI_SCRIPT_PATH: it finds the client by its own
+    path, or by the variable where Mari runs it with no __file__, and adds the menu once."""
+
+    def run_script(self, with_file: bool):
+        script = REPO / "client/mari/startup/comfyfarm_ai_farm.py"
+        calls = []
+        fake = types.ModuleType("comfyfarm_mari")
+        fake.install_menu = lambda: calls.append(1)
+        env = {"MARI_SCRIPT_PATH": os.pathsep.join(["/pipe/a", str(script.parent)])}
+        scope = {"__name__": "__main__"}
+        if with_file:
+            scope["__file__"] = str(script)
+        with mock.patch.dict(sys.modules, {"comfyfarm_mari": fake}), mock.patch.dict(os.environ, env), \
+                mock.patch.object(sys, "path", list(sys.path)):
+            exec(compile(script.read_text(), str(script), "exec"), scope)
+            self.assertIn(str(REPO / "client"), sys.path)
+            self.assertIn(str(REPO / "client" / "mari"), sys.path)
+        return calls
+
+    def test_by_its_own_path(self):
+        self.assertEqual(self.run_script(True), [1])
+
+    def test_by_the_variable(self):
+        self.assertEqual(self.run_script(False), [1])
+
+    def test_the_menu_is_added_once(self):
+        actions = []
+        mari = fake_mari(Geo())
+        mari.actions = types.SimpleNamespace(create=lambda name, script: actions.append(name) or name)
+        mari.menus = types.SimpleNamespace(addAction=lambda action, path: None)
+        with mock.patch.dict(sys.modules, {"mari": mari}), mock.patch.object(M, "_menu_installed", False):
+            M.install_menu()
+            M.install_menu()
+        self.assertEqual(len(actions), len(M.COMMANDS))
 
 
 if __name__ == "__main__":
