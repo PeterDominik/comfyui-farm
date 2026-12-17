@@ -1188,7 +1188,7 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   job's menu in the Queue also has **Open in RV**, which plays the frames.
 - **Make a material in this network** / **in the Solaris stage** (a texture job's menu in the
   Queue, CHORD or Tatami; or *AI Farm ▸ Make a material from a texture job...*) wires the maps into
-  a Karma Material Builder (MaterialX Standard Surface; decision 0340): base colour, roughness,
+  a Karma Material Builder (MaterialX Standard Surface; decisions 0340 and 0343): base colour, roughness,
   metalness, and the normal through a Normal Map. UDIM tiles are read with `<UDIM>`. The height map
   drives the builder's Displacement node, wired to its displacement output at that node's scale
   (check it for the asset); the AO is on an image node, not connected. *This network* is where

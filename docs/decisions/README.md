@@ -214,3 +214,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0338](0338-a-person-restarts-comfyui-from-the-machines-tab-when-idle.md) | A person restarts ComfyUI from the Machines tab, when the farm has nothing on it | accepted |
 | [0339](0339-comfy-tatami-as-a-texture-port-without-seamless-tiling.md) | Comfy Tatami as a texture workflow ported from its template, without seamless tiling | accepted |
 | [0340](0340-houdini-makes-a-materialx-material-from-a-texture-jobs-maps.md) | Houdini makes a MaterialX material from a texture job's maps | accepted |
+| [0343](0343-a-texture-jobs-height-map-drives-the-materials-displacement.md) | A texture job's height map drives the material's displacement | accepted |

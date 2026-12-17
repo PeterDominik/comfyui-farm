@@ -21,10 +21,10 @@ material in the Solaris stage, on the Houdini client only.
 - A map's role comes from its TEX channel's letters (`color` base colour, `nrm` normal, `bmp`/`dsp`
   height, `spcr` roughness, `metal` metalness, `ao`), so a new workflow's maps need no list here. The
   first map of a role is used; the others are said and left out.
-- Wiring: base colour to `base_color`, roughness to `specular_roughness`, metalness to `metalness`,
-  the normal through a Normal Map to `normal`. Height goes to a Displacement node that is not
-  connected, since its scale is the asset's and a wrong one ruins the render. AO is read but not
-  connected: Standard Surface has no input for it.
+- Wiring (the height map is connected since decision 0343): base colour to `base_color`, roughness
+  to `specular_roughness`, metalness to `metalness`, the normal through a Normal Map to `normal`.
+  Height goes to a Displacement node that is not connected, since its scale is the asset's and a
+  wrong one ruins the render. AO is read but not connected: Standard Surface has no input for it.
 - UDIM tiles are read with `<UDIM>`, an animated texture (`numbering: frame`) with `$F4`. Data maps
   are read Raw; the colour map as the file is (linear EXR, scene_linear).
 - *This network* is the current Network Editor's: `/mat`, a Material Network, or a Material Library
