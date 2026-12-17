@@ -31,7 +31,8 @@ Queue. The rules are comfyfarm_publish.py's, which a test holds to the dashboard
 Layout of this file:
   PanelModel      everything the panel does, without Qt or a DCC (unit-tested)
   OutputsTable, DispatchFields, PublishFields   a publish's fields (their rules: comfyfarm_publish.py)
-  load_host       the DCC's adapter: client/nuke/comfyfarm_nuke.py, client/houdini/comfyfarm_houdini.py
+  load_host       the DCC's adapter: client/nuke/comfyfarm_nuke.py, client/houdini/comfyfarm_houdini.py,
+                  client/mari/comfyfarm_mari.py
   ComfyFarmPanel  the Qt widget (PySide6 in Nuke 16 and Houdini 20.5+, PySide2 before)
 
 Outside a DCC, `python comfyfarm_panel.py` opens it as a window (needs PySide).
@@ -866,7 +867,7 @@ except ImportError:   # no Qt: the model above is still importable (tests, scrip
 
 
 def load_host():
-    """The DCC the panel runs in, as its adapter module (comfyfarm_nuke, comfyfarm_houdini),
+    """The DCC the panel runs in, as its adapter module (comfyfarm_nuke, comfyfarm_houdini, comfyfarm_mari),
     or None outside any (a plain window: Browse… only). An adapter gives the panel:
 
       LOAD_LABEL, AUTO_LOAD_LABEL, SELECT_TIP   the words of its buttons and menus
@@ -883,7 +884,7 @@ def load_host():
       MATERIAL_ACTIONS, has_maps(job), make_material(job, where), material_text(job, result) (optional)
                                                   a material from a texture job's maps: MATERIAL_ACTIONS
                                                   are (where, its place in the job menu, a submenu a
-                                                  '/') (Houdini, decision 0340)
+                                                  '/') (Houdini, decision 0340; Mari)
       log(text)                                   the DCC's console
       create_node(...) or None                    "Create node", where the DCC has a farm node
       create_placeholders(wf, raw, near), placeholders_text(wf, result), PLACEHOLDERS_LABEL/_TIP
@@ -903,6 +904,13 @@ def load_host():
         if hasattr(hou, "node"):
             import comfyfarm_houdini
             return comfyfarm_houdini
+    except ImportError:
+        pass
+    try:
+        import mari
+        if hasattr(mari, "geo"):
+            import comfyfarm_mari
+            return comfyfarm_mari
     except ImportError:
         pass
     return None
@@ -3590,7 +3598,7 @@ if QtWidgets is not None:
             read = menu.addAction(host.LOAD_LABEL if host else "Load")
             read.setEnabled(job["status"] == "done" and host is not None)
             read.triggered.connect(lambda *_: self._import(job))
-            if getattr(host, "make_material", None) is not None and host.has_maps(job):   # Houdini (decision 0340)
+            if getattr(host, "make_material", None) is not None and host.has_maps(job):   # Houdini, Mari (0340)
                 menus = {"": menu}
                 for where, label in host.MATERIAL_ACTIONS:     # "Import material/Triplanar/This network"
                     *subs, last = label.split("/")
