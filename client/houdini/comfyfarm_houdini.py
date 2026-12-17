@@ -11,7 +11,9 @@ the ROP's frame range. On an input that takes geometry, a cache or a camera it e
 selected SOP, geo object, camera or LOP as a USD beside the scene (comfyfarm_export.py). When a
 job is done its outputs are imported (Import outputs): a File
 COP reads its frames in /img/comfyfarm, a Sublayer in /stage each USD (a camera, a mesh, a
-cache), a File SOP in /obj an OBJ or a PLY; and "Open in RV" plays the frames.
+cache), a File SOP in /obj an OBJ or a PLY; and "Open in RV" plays the frames. A texture job's
+maps (CHORD, Tatami) can also become a MaterialX material, in the network the artist is in or in
+the Solaris stage (comfyfarm_material.py, decision 0340).
 
 Layout of this file:
   the core     everything that doesn't need Houdini: frame patterns from two evaluated
@@ -27,6 +29,7 @@ import shutil
 import subprocess
 
 import comfyfarm_client as farm
+import comfyfarm_material as material
 
 # What the panel calls this DCC's things (the host adapter, comfyfarm_panel.load_host).
 LOAD_LABEL = "Import outputs"
@@ -432,6 +435,14 @@ def open_in_rv(job: dict) -> str | None:
     return None
 
 
+# A material from a texture job's maps (comfyfarm_material, decision 0340): the panel's job menu
+# offers MATERIAL_ACTIONS on a job that has_maps.
+MATERIAL_ACTIONS = material.ACTIONS
+has_maps = material.has_maps
+make_material = material.make
+material_text = material.material_text
+
+
 def log(text: str) -> None:
     print(text)
 
@@ -488,3 +499,29 @@ def load_job() -> None:
     result = import_outputs(job)
     if result["skipped"] or not result["imported"]:     # all of it came in: the nodes say so themselves
         hou.ui.displayMessage("AI Farm: " + farm.import_text(job, result))
+
+
+def material_job() -> None:
+    """Menu command: a material from a finished texture job's maps, by its id, in the network the
+    artist is in or in the Solaris stage."""
+    hou = _hou()
+    button, job_id = hou.ui.readInput("AI Farm texture job id (CHORD, Tatami)", buttons=("OK", "Cancel"),
+                                      close_choice=1)
+    if button != 0 or not job_id.strip():
+        return
+    try:
+        job = farm.get(job_id.strip())
+    except farm.FarmError as e:
+        hou.ui.displayMessage(str(e))
+        return
+    if job["status"] != "done" or not has_maps(job):
+        hou.ui.displayMessage(farm.describe(job) if job["status"] != "done"
+                              else f"Job {job['short_id']} wrote no texture maps.")
+        return
+    labels = [label.replace("Make a material ", "").capitalize() for _key, label in MATERIAL_ACTIONS]
+    choice = hou.ui.displayMessage("Make the material where?", buttons=tuple(labels) + ("Cancel",),
+                                   close_choice=len(labels))
+    if choice >= len(labels):
+        return
+    result = make_material(job, MATERIAL_ACTIONS[choice][0])
+    hou.ui.displayMessage("AI Farm: " + material_text(job, result))

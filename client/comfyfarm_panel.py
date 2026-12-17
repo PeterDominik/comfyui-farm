@@ -880,6 +880,9 @@ def load_host():
       import_outputs(job, near) -> {nodes, imported, skipped}
                                                   "Import outputs": the node each of a finished job's
                                                   files needs (comfyfarm_client.import_text says it)
+      MATERIAL_ACTIONS, has_maps(job), make_material(job, where), material_text(job, result) (optional)
+                                                  a material from a texture job's maps, where each
+                                                  of MATERIAL_ACTIONS says (Houdini, decision 0340)
       log(text)                                   the DCC's console
       create_node(...) or None                    "Create node", where the DCC has a farm node
       create_placeholders(wf, raw, near), placeholders_text(wf, result), PLACEHOLDERS_LABEL/_TIP
@@ -3561,6 +3564,18 @@ if QtWidgets is not None:
             if job and job["status"] == "done" and host is not None:
                 self._import(job)
 
+        def _make_material(self, job, where):
+            """A material from a texture job's maps (the adapter's make_material): what it made, or why
+            not, on the message line. Whatever the DCC raises is said, not thrown at the queue."""
+            try:
+                result = host.make_material(job, where)
+            except Exception as e:   # noqa: BLE001 - the DCC's own errors, of any kind
+                said = farm.error_text(e)
+                host.log(f"[comfyfarm] Making a material failed for {job.get('short_id')}: {type(e).__name__}: {said}")
+                self._message(f"{job.get('short_id')}: no material was made. {said}", True)
+                return
+            self._message(host.material_text(job, result), not result.get("node"))
+
         def _open_in_rv(self, job):
             why = host.open_in_rv(job)
             if why:
@@ -3574,6 +3589,11 @@ if QtWidgets is not None:
             read = menu.addAction(host.LOAD_LABEL if host else "Load")
             read.setEnabled(job["status"] == "done" and host is not None)
             read.triggered.connect(lambda *_: self._import(job))
+            if getattr(host, "make_material", None) is not None and host.has_maps(job):   # Houdini (decision 0340)
+                for where, label in host.MATERIAL_ACTIONS:
+                    act = menu.addAction(label)
+                    act.setEnabled(job["status"] == "done")
+                    act.triggered.connect(lambda *_, w=where: self._make_material(job, w))
             if getattr(host, "open_in_rv", None) is not None:   # Houdini: play it, as dispatch_nuke_rdo does
                 rv = menu.addAction("Open in RV")
                 rv.setEnabled(job["status"] == "done")
