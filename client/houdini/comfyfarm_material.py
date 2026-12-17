@@ -41,6 +41,7 @@ import os
 import re
 
 import comfyfarm_client as farm
+from comfyfarm_maps import ORDER, has_maps, material_name, numbered_by, role_of  # noqa: F401 - shared with Mari
 
 # The panel's job menu (comfyfarm_panel.load_host): what to make and where, as its place in the
 # menu, a submenu a '/' (Peter, 17 December: Import material > render engine > Triplanar or UV >
@@ -53,14 +54,6 @@ ACTIONS = tuple((f"{engine} {place}{' triplanar' if tri else ''}", f"Import mate
 STAGE = "/stage"
 MATERIALS = "/mat"
 
-# A map's role from its TEX channel's letters (color01, nrm02 ...) or a map's own name.
-CHANNELS = {"color": "basecolor", "diff": "basecolor", "nrm": "normal", "bmp": "height", "dsp": "height",
-            "spcr": "roughness", "rgh": "roughness", "metal": "metalness", "ao": "ao"}
-NAMES = {"basecolor": "basecolor", "base_color": "basecolor", "albedo": "basecolor", "diffuse": "basecolor",
-         "normal": "normal", "height": "height", "bump": "height", "displacement": "height",
-         "roughness": "roughness", "metalness": "metalness", "metallic": "metalness", "ao": "ao",
-         "occlusion": "ao"}
-ORDER = ("basecolor", "roughness", "metalness", "normal", "height", "ao")
 # What each role's image node reads as (its signature) and where it goes on the Standard Surface.
 SIGNATURE = {"basecolor": "color3", "normal": "vector3"}          # the rest are floats
 SURFACE_INPUT = {"basecolor": "base_color", "roughness": "specular_roughness", "metalness": "metalness",
@@ -68,31 +61,6 @@ SURFACE_INPUT = {"basecolor": "base_color", "roughness": "specular_roughness", "
 
 
 # ============================================================== the core (no Houdini)
-def role_of(channel: str) -> str | None:
-    """'color01' -> 'basecolor', 'nrm02' -> 'normal', 'normal' -> 'normal'; None: not a map a
-    material takes."""
-    name = (channel or "").lower()
-    if name in NAMES:
-        return NAMES[name]
-    m = re.match(r"([a-z]+)\d+", name)
-    return CHANNELS.get(m.group(1)) if m else None
-
-
-def numbered_by(item: dict) -> str | None:
-    """What the number in a map's pattern is: 'udim', 'frame', or None for one file. The TEX
-    names end .<UDIM>.<frame>.exr, so which of the two is the pattern's says it; a name of
-    another kind is read as UDIM tiles when its numbers are UDIMs (1001 to 1999)."""
-    base = os.path.basename(item["path"])
-    if not re.search(r"%0?\d*d", base):
-        return None
-    if re.search(r"%0?\d*d\.\d+\.[^.]+$", base):
-        return "udim"
-    if re.search(r"\.\d+\.%0?\d*d\.[^.]+$", base):
-        return "frame"
-    first = item.get("first") or 0
-    return "udim" if 1001 <= first <= 1999 else "frame"
-
-
 def houdini_path(item: dict) -> str:
     """A map's files as a MaterialX image node reads them: <UDIM> for tiles, $F4 for frames."""
     path, by = item["path"], numbered_by(item)
@@ -101,13 +69,6 @@ def houdini_path(item: dict) -> str:
     if by == "frame":
         return re.sub(r"%0?(\d*)d", lambda m: f"$F{int(m.group(1))}" if m.group(1) else "$F", path)
     return path
-
-
-def material_name(job: dict, items: list) -> str:
-    """The material's node name: the maps' folder (<source>.chord_v001 -> source_chord_v001),
-    else the job's short id."""
-    folder = os.path.basename(os.path.dirname(items[0]["path"])) if items else ""
-    return re.sub(r"\W", "_", folder or f"job_{job.get('short_id', '')}").strip("_") or "material"
 
 
 def triplanar_path(item: dict) -> str:
@@ -144,11 +105,6 @@ def plan(job: dict, triplanar: bool = False, engine: str = "karma") -> dict:
     name = material_name(job, items) + ("_arnold" if engine == "arnold" else "") + ("_triplanar" if triplanar else "")
     return {"name": name, "maps": ordered, "skipped": skipped, "triplanar": triplanar, "engine": engine,
             "tiles": triplanar and any(numbered_by(m["item"]) == "udim" for m in ordered.values())}
-
-
-def has_maps(job: dict) -> bool:
-    """The job wrote texture maps: the panel offers a material for it."""
-    return bool((job.get("outputs") or {}).get("maps"))
 
 
 def material_text(job: dict, result: dict) -> str:

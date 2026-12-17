@@ -88,6 +88,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/comfyfarm_publish.py` | The panel's rules for a publish by the farm's own graph, the dashboard's own in Python: the outputs and Dispatch template (decision 0326) |
 | `client/comfyfarm_picture.py` | The job's record a picture carries, read from the file's own bytes: a PNG's text chunk, an EXR's header (decision 0331) |
+| `client/comfyfarm_maps.py` | A texture job's maps as a DCC reads them: each map's role in a material, UDIM tiles or frames, a name for what is made of them (Houdini's material, Mari's channels) |
 | `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
 | `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install; `comfyfarm_export.py`: a SOP, a camera or a LOP written as the USD a job reads |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
