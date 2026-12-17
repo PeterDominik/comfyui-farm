@@ -512,6 +512,26 @@ convert:
         with self.assertRaisesRegex(farm.FarmError, "Missing frames"):
             farm.submit("ltx25_alpha_gen", {"input": f"{base}.plate.v1.%04d.exr 1001-1009"})
 
+    def test_0494_tatami_material_from_a_prompt(self):
+        """tatami_t2m: no input, a prompt in, the texture and five maps out as TEX-named EXRs, one 1001 tile each,
+        in a versioned folder named for the Output folder's shot or show (decision 0345)."""
+        out = "/rdo/shows/xyz/_asset/rockA/cg/textures/made"
+        params = {"prompt": "Seamless tileable texture, mossy stones", "output_path": out, "description": "moss"}
+        plan = farm._request("POST", "/api/v1/plan", {"workflow": "tatami_t2m", "params": params})
+        self.assertEqual((plan["what"], plan["asset"]), ("6 EXRs (6 maps × 1 texture)", "rockA"))
+        self.assertEqual(plan["first_file"], "acescg_map1_tile_defState_color01-moss.1001.0000.exr")
+        job = farm.submit("tatami_t2m", params)
+        done = self.wait_for(job["id"], ("done", "failed"))
+        self.assertEqual(done["status"], "done", done.get("error"))
+        self.assertTrue(done["info"]["output_dir_posix"].endswith("/made/rockA/xyz.tatamit2m_v001"),
+                        done["info"]["output_dir_posix"])
+        self.assertEqual(sorted(os.listdir(done["info"]["output_dir"])),
+                         sorted(f"acescg_map1_tile_defState_{c}-moss.1001.0000.exr"
+                                for c in ("color01", "color02", "nrm02", "bmp02", "spcr01", "ao01")))
+        prompt = farm._request("GET", f"/api/v1/jobs/{job['id']}/prompt")
+        self.assertEqual(prompt["52"]["inputs"]["value"], params["prompt"])
+        self.assertIs(prompt["45"]["inputs"]["value"], True)                 # Seamless: on by default here
+
     def test_0495_chord_texture_maps(self):
         """CHORD: a folder of UDIM tiles in, five maps out as TEX-named EXRs in a versioned folder."""
         tex = "/rdo/shows/xyz/_asset/rockA/cg/textures"

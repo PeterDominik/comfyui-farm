@@ -36,10 +36,13 @@ class Textures:
         pc, wf, values, seq = ctx.cfg.paths, plan["wf"], plan["values"], plan["seq"]
         job_id = ctx.job_id
         spec = wf.textures
-        if seq is None:
+        if seq is None and wf.port is not None:
             raise PlanError("This workflow needs an input texture.")
         numbering = values.get("numbering") or T.DEFAULTS["numbering"]
-        if pc.validate_inputs:
+        if seq is None:
+            # No input (a material made from a prompt, decision 0345): one texture, UDIM 1001, frame 0.
+            names = ["texture.png"]
+        elif pc.validate_inputs:
             names = I.loaded_names(seq)
         else:   # can't list the input: go by the frame numbers alone
             nums = seq.frames or (range(seq.first, seq.last + 1) if seq.first is not None else [None])
@@ -50,7 +53,9 @@ class Textures:
         picked = values.get(wf.output_folder_param) if wf.output_folder_param else None
         root = N.resolve_output_folder(picked, pc) if picked else \
             N.output_root(pc, plan["show"], plan["seq_name"], plan["shot"])
-        asset = P.context_from_path(seq.farm_path, pc.context_patterns, pc.shot_name).get("asset")
+        # The asset is the input's, or with no input, the Output folder's (in an asset's folder).
+        where = seq.farm_path if seq is not None else (picked or root)
+        asset = P.context_from_path(where, pc.context_patterns, pc.shot_name).get("asset")
         base = {"root": root, "show": plan["show"], "seq": plan["seq_name"], "shot": plan["shot"],
                 "asset": asset, "source": plan["source"], "tag": wf.tag}
 
@@ -89,7 +94,7 @@ class Textures:
                 batches = ranges
                 what += f" in {len(ranges)} batches of up to {max(b - a for a, b in ranges)}"
         plan.update(out_dir=out_dir, version=v, picked=bool(picked), output_key=out_dir + "/", textures=textures,
-                    first_frame=seq.first,
+                    first_frame=seq.first if seq is not None else None,
                     first_file=T.file_name(spec.name, shown, tokens, *items[0]),
                     last_file=T.file_name(spec.name, shown, tokens, *items[-1]) if len(items) > 1 else None,
                     what=what, asset=asset, batches=batches, units=len(items))

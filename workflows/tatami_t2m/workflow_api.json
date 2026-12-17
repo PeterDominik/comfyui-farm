@@ -1,0 +1,955 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "qwen_image_edit_2509_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "2": {
+    "inputs": {
+      "shift": 1.73,
+      "sampling": "img_to_img_velocity",
+      "model": [
+        "46",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingAuraFlow",
+    "_meta": {
+      "title": "ModelSamplingAuraFlow"
+    }
+  },
+  "3": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect"
+    }
+  },
+  "4": {
+    "inputs": {},
+    "class_type": "DisableNoise",
+    "_meta": {
+      "title": "DisableNoise"
+    }
+  },
+  "5": {
+    "inputs": {
+      "sigmas": "0.5, 0"
+    },
+    "class_type": "ManualSigmas",
+    "_meta": {
+      "title": "ManualSigmas"
+    }
+  },
+  "6": {
+    "inputs": {
+      "value": ""
+    },
+    "class_type": "PrimitiveString",
+    "_meta": {
+      "title": "OUTPUT_PATH"
+    }
+  },
+  "7": {
+    "inputs": {
+      "string": [
+        "6",
+        0
+      ],
+      "find": "/rdo/shows",
+      "replace": "//rodeofx.com/smb/shows"
+    },
+    "class_type": "StringReplace",
+    "_meta": {
+      "title": "Replace Text"
+    }
+  },
+  "8": {
+    "inputs": {
+      "vae_name": "marigold_v2_albedo_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "9": {
+    "inputs": {
+      "conditioning_name": "marigold_v2_albedo_conditioning.safetensors"
+    },
+    "class_type": "ConditioningLoader",
+    "_meta": {
+      "title": "Load Conditioning"
+    }
+  },
+  "10": {
+    "inputs": {
+      "pixels": [
+        "60",
+        0
+      ],
+      "vae": [
+        "47",
+        0
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE Encode"
+    }
+  },
+  "11": {
+    "inputs": {
+      "lora_name": "comfy_tatami_basecolor.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (color01)"
+    }
+  },
+  "12": {
+    "inputs": {
+      "model": [
+        "11",
+        0
+      ],
+      "conditioning": [
+        "9",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "13": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "12",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "10",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "14": {
+    "inputs": {
+      "samples": [
+        "13",
+        0
+      ],
+      "vae": [
+        "47",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "15": {
+    "inputs": {
+      "prediction": "albedo",
+      "image": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "MarigoldV2PostProcess",
+    "_meta": {
+      "title": "Marigold V2 Post-Process"
+    }
+  },
+  "16": {
+    "inputs": {
+      "output_path": [
+        "7",
+        0
+      ],
+      "filename_prefix": "color01",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (color01)"
+    }
+  },
+  "17": {
+    "inputs": {
+      "lora_name": "comfy_tatami_roughness.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (spcr01)"
+    }
+  },
+  "18": {
+    "inputs": {
+      "model": [
+        "17",
+        0
+      ],
+      "conditioning": [
+        "9",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "19": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "18",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "10",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "20": {
+    "inputs": {
+      "samples": [
+        "19",
+        0
+      ],
+      "vae": [
+        "47",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "21": {
+    "inputs": {
+      "output_path": [
+        "7",
+        0
+      ],
+      "filename_prefix": "spcr01",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "20",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (spcr01)"
+    }
+  },
+  "22": {
+    "inputs": {
+      "vae_name": "marigold_v2_depth_log_stage2_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "23": {
+    "inputs": {
+      "conditioning_name": "marigold_v2_depth_conditioning.safetensors"
+    },
+    "class_type": "ConditioningLoader",
+    "_meta": {
+      "title": "Load Conditioning"
+    }
+  },
+  "24": {
+    "inputs": {
+      "pixels": [
+        "60",
+        0
+      ],
+      "vae": [
+        "48",
+        0
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE Encode"
+    }
+  },
+  "25": {
+    "inputs": {
+      "lora_name": "comfy_tatami_height.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (bmp02)"
+    }
+  },
+  "26": {
+    "inputs": {
+      "model": [
+        "25",
+        0
+      ],
+      "conditioning": [
+        "23",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "27": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "26",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "24",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "28": {
+    "inputs": {
+      "samples": [
+        "27",
+        0
+      ],
+      "vae": [
+        "48",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "29": {
+    "inputs": {
+      "prediction": "depth",
+      "image": [
+        "28",
+        0
+      ]
+    },
+    "class_type": "MarigoldV2PostProcess",
+    "_meta": {
+      "title": "Marigold V2 Post-Process"
+    }
+  },
+  "30": {
+    "inputs": {
+      "output_path": [
+        "7",
+        0
+      ],
+      "filename_prefix": "bmp02",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "29",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (bmp02)"
+    }
+  },
+  "31": {
+    "inputs": {
+      "lora_name": "comfy_tatami_ao.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (ao01)"
+    }
+  },
+  "32": {
+    "inputs": {
+      "model": [
+        "31",
+        0
+      ],
+      "conditioning": [
+        "23",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "33": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "32",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "24",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "34": {
+    "inputs": {
+      "samples": [
+        "33",
+        0
+      ],
+      "vae": [
+        "48",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "35": {
+    "inputs": {
+      "output_path": [
+        "7",
+        0
+      ],
+      "filename_prefix": "ao01",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "34",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (ao01)"
+    }
+  },
+  "36": {
+    "inputs": {
+      "vae_name": "marigold_v2_normals_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "37": {
+    "inputs": {
+      "conditioning_name": "marigold_v2_normals_conditioning.safetensors"
+    },
+    "class_type": "ConditioningLoader",
+    "_meta": {
+      "title": "Load Conditioning"
+    }
+  },
+  "38": {
+    "inputs": {
+      "pixels": [
+        "60",
+        0
+      ],
+      "vae": [
+        "49",
+        0
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE Encode"
+    }
+  },
+  "39": {
+    "inputs": {
+      "lora_name": "comfy_tatami_normal.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA (nrm02)"
+    }
+  },
+  "40": {
+    "inputs": {
+      "model": [
+        "39",
+        0
+      ],
+      "conditioning": [
+        "37",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "41": {
+    "inputs": {
+      "noise": [
+        "4",
+        0
+      ],
+      "guider": [
+        "40",
+        0
+      ],
+      "sampler": [
+        "3",
+        0
+      ],
+      "sigmas": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "38",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "42": {
+    "inputs": {
+      "samples": [
+        "41",
+        0
+      ],
+      "vae": [
+        "49",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "43": {
+    "inputs": {
+      "prediction": "normals",
+      "image": [
+        "42",
+        0
+      ]
+    },
+    "class_type": "MarigoldV2PostProcess",
+    "_meta": {
+      "title": "Marigold V2 Post-Process"
+    }
+  },
+  "44": {
+    "inputs": {
+      "output_path": [
+        "7",
+        0
+      ],
+      "filename_prefix": "nrm02",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "43",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (nrm02)"
+    }
+  },
+  "45": {
+    "inputs": {
+      "value": true
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "INPUT Seamless"
+    }
+  },
+  "46": {
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "tile_x": [
+        "45",
+        0
+      ],
+      "tile_y": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "SeamlessTiling",
+    "_meta": {
+      "title": "Seamless Tiling"
+    }
+  },
+  "47": {
+    "inputs": {
+      "vae": [
+        "8",
+        0
+      ],
+      "tile_x": [
+        "45",
+        0
+      ],
+      "tile_y": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "SeamlessTilingVAE",
+    "_meta": {
+      "title": "Seamless Tiling (VAE)"
+    }
+  },
+  "48": {
+    "inputs": {
+      "vae": [
+        "22",
+        0
+      ],
+      "tile_x": [
+        "45",
+        0
+      ],
+      "tile_y": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "SeamlessTilingVAE",
+    "_meta": {
+      "title": "Seamless Tiling (VAE)"
+    }
+  },
+  "49": {
+    "inputs": {
+      "vae": [
+        "36",
+        0
+      ],
+      "tile_x": [
+        "45",
+        0
+      ],
+      "tile_y": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "SeamlessTilingVAE",
+    "_meta": {
+      "title": "Seamless Tiling (VAE)"
+    }
+  },
+  "50": {
+    "inputs": {
+      "unet_name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model (MiniMax H3 Image)"
+    }
+  },
+  "51": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "52": {
+    "inputs": {
+      "value": "Seamless tileable texture, flat top-down orthographic view of a lush tropical forest floor completely covered in dense low vegetation with no bare ground showing, short tufts of fine grass, small fern fronds 10 to 25 cm long with finely divided leaflets and broad glossy tropical leaves 5 to 20 cm across in rounded, heart-shaped and split forms, all overlapping at different angles over cushions of velvety moss, in deep emerald, bright lime and dark bluish green with yellow-green new growth, with visible leaf veins, a few fallen brown leaves and thin twigs caught between the plants, small clusters of tiny mushrooms 1 to 3 cm across with pale cream and tan caps poking through the moss, fine water droplets on some leaves and deep dark shadowed gaps between the foliage, even soft lighting, no vignette, no perspective, photorealistic, highly detailed."
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "INPUT Prompt"
+    }
+  },
+  "53": {
+    "inputs": {
+      "clip": [
+        "51",
+        0
+      ],
+      "prompt": [
+        "52",
+        0
+      ],
+      "width": 2048,
+      "height": 2048
+    },
+    "class_type": "MiniMaxH3ImageConditioning",
+    "_meta": {
+      "title": "MiniMax H3 Image Conditioning"
+    }
+  },
+  "54": {
+    "inputs": {
+      "model": [
+        "50",
+        0
+      ],
+      "tile_x": [
+        "45",
+        0
+      ],
+      "tile_y": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "SeamlessTiling",
+    "_meta": {
+      "title": "Seamless Tiling"
+    }
+  },
+  "55": {
+    "inputs": {
+      "conditioning": [
+        "53",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "ConditioningZeroOut"
+    }
+  },
+  "56": {
+    "inputs": {
+      "value": 662572492757660
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Seed"
+    }
+  },
+  "57": {
+    "inputs": {
+      "seed": [
+        "56",
+        0
+      ],
+      "steps": 6,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "54",
+        0
+      ],
+      "positive": [
+        "53",
+        0
+      ],
+      "negative": [
+        "55",
+        0
+      ],
+      "latent_image": [
+        "53",
+        1
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "58": {
+    "inputs": {
+      "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE (MiniMax H3 Image)"
+    }
+  },
+  "59": {
+    "inputs": {
+      "vae": [
+        "58",
+        0
+      ],
+      "tile_x": [
+        "45",
+        0
+      ],
+      "tile_y": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "SeamlessTilingVAE",
+    "_meta": {
+      "title": "Seamless Tiling (VAE)"
+    }
+  },
+  "60": {
+    "inputs": {
+      "samples": [
+        "57",
+        0
+      ],
+      "vae": [
+        "59",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode (texture)"
+    }
+  },
+  "61": {
+    "inputs": {
+      "output_path": [
+        "7",
+        0
+      ],
+      "filename_prefix": "color02",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "60",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image (color02)"
+    }
+  }
+}

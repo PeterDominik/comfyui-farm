@@ -3431,6 +3431,22 @@ Qwen-Image-Edit-2509, one per map, each with Marigold v2's conditioning and VAE.
   model five times at up to 2048 px.
 - **Flat, top-down textures only.** For a photo of a scene, use the Marigold v2 workflows.
 
+### Tatami from a prompt (`tatami_t2m`)
+
+`tatami_t2m` makes a material from nothing but a prompt, ported from Comfy's *Comfy Tatami: Text to Material*
+template: MiniMax H3 Image makes a seamless, top-down 2048 px texture, and Tatami makes its maps, as `tatami_pbr`
+does. It is on rnd (and bri3) only: MiniMax H3's licence is not cleared for production.
+
+- **What it writes:** the texture itself as `color02` (as made, lit) beside Tatami's five maps (`color01` base
+  colour, `nrm02`, `bmp02`, `spcr01`, `ao01`), one 1001 tile each, named by the TEX convention like any texture set.
+- **Where:** the Output folder is required (it says the show, and the asset when it's in an asset's folder); the
+  maps go into `<asset or shot>/<shot or show>.tatamit2m_vNNN/` inside it. Name the material with *Channel
+  description* (`color01-mossyStones`).
+- **Seamless** is on by default here: the texture is made to repeat.
+- **Prompt:** describe a surface seen from straight above. Comfy's own advice: start with *Seamless tileable
+  texture, flat top-down orthographic view of …* and end with *even soft lighting, no vignette, no perspective*.
+- A texture workflow with no input is one 1001 tile, frame 0 (decision 0345).
+
 ### Large textures: sets of batches
 
 CHORD estimates every tile of a run in one pass on the GPU, so its memory grows with
