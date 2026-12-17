@@ -191,6 +191,13 @@ def pick(names: list[str], wanted: tuple) -> str | None:
     for w in wanted:
         if w in by:
             return by[w]
+    # Then a name that only adds a word to one of them ('BaseColorInput', 'inputs:normal'), for the longer,
+    # unambiguous ones: 'color' alone would find 'SubsurfaceColor'.
+    for w in wanted:
+        if len(w) >= 6:
+            found = [n for key, n in by.items() if key.startswith(w) or key.endswith(w)]
+            if len(found) == 1:
+                return found[0]
     return None
 
 
@@ -232,7 +239,9 @@ def material_text(job: dict, result: dict) -> str:
             text += ", reading " + farm._listed(wired)
         text += "."
     else:
-        text = f"{short}: the shader {shader} was already there; made it current."
+        text = f"{short}: the shader {shader} was already there"
+        wired = result.get("wired") or []
+        text += f"; plugged in {farm._listed(wired)} and made it current." if wired else "; made it current."
     if made_channels:
         text += f" New channels: {farm._listed(made_channels)}."
     if kept:
@@ -240,6 +249,8 @@ def material_text(job: dict, result: dict) -> str:
     if result.get("unwired"):
         text += (f" Not connected (the shader has no input for {farm._listed(result['unwired'])}): "
                  "the channels are there.")
+        if result.get("inputs"):
+            text += f" Its inputs: {', '.join(result['inputs'])}."
     if result.get("made") and "height" in (result.get("wired") or []):
         text += " The height map drives displacement: check its scale for the asset."
     text += tiles_note(result.get("maps") or {})
@@ -449,15 +460,25 @@ def make_material(job: dict, where: str) -> dict:
         shader = None
     if shader is None:
         shader = geo.createStandaloneShader(name, kind)
-        inputs = list(shader.inputNameList())
-        for role, (channel, _new) in made.items():
-            port = pick(inputs, INPUTS.get(role, ()))
-            if port is None:
-                result["unwired"].append(role)
-                continue
-            shader.setInput(port, channel)
-            result["wired"].append(role)
         result["made"] = True
+    # Plugged in every time, a shader already there too: one made by an earlier import (before its channels
+    # held pixels, say) was otherwise left empty (Peter's Mari 7.1, 17 December).
+    inputs = list(shader.inputNameList())
+    for role, (channel, _new) in made.items():
+        port = pick(inputs, INPUTS.get(role, ()))
+        if port is None:
+            result["unwired"].append(role)
+            continue
+        try:
+            shader.setInput(port, channel)
+        except Exception as e:  # noqa: BLE001 - Mari raises ValueError and RuntimeError alike
+            result["unwired"].append(role)
+            log(f"AI Farm: Mari refused {channel.name()} on {name}'s {port}: {e}")
+            continue
+        result["wired"].append(role)
+    if result["unwired"]:
+        result["inputs"] = inputs
+        log(f"AI Farm: {name}'s inputs are {', '.join(inputs)}")
     geo.setCurrentShader(shader)
     return result
 

@@ -410,6 +410,24 @@ class Host(unittest.TestCase):
         self.assertTrue(all(not new for _name, new in again["channels"]))
         self.assertIn("already there", M.material_text(texture_job(), again))
 
+    def test_a_shader_already_there_gets_the_maps_plugged_in(self):
+        """A shader left empty by an earlier import is filled (Peter's Mari 7.1, 17 December)."""
+        self.geo.createStandaloneShader("rock_diffuse_chord_v001_arnold", "Lighting/Standalone/Arnold Standard Surface")
+        again = M.make_material(texture_job(), "arnold")
+        shader = self.geo.shaders["rock_diffuse_chord_v001_arnold"]
+        self.assertFalse(again.get("made"))
+        self.assertIn("DiffuseColor", shader.wired)
+        self.assertIn("plugged in", M.material_text(texture_job(), again))
+
+    def test_inputs_named_with_an_extra_word_are_found(self):
+        self.assertEqual(M.pick(["inputs:base_color", "SubsurfaceColor"], M.INPUTS["basecolor"]), "inputs:base_color")
+        self.assertEqual(M.pick(["SubsurfaceColor", "CoatColor"], M.INPUTS["basecolor"]), None)
+        self.assertEqual(M.pick(["NormalCamera", "Normal"], M.INPUTS["normal"]), "Normal")
+
+    def test_the_shaders_inputs_are_said_when_a_map_has_none(self):
+        result = M.make_material(texture_job(TATAMI), "arnold")
+        self.assertIn("Its inputs: DiffuseWeight, DiffuseColor", M.material_text(texture_job(TATAMI), result))
+
     def test_a_mari_without_the_shader_says_so(self):
         self.geo.shader_types = {"Lighting/Standalone/Principled BRDF": ()}
         result = M.make_material(texture_job(), "arnold")

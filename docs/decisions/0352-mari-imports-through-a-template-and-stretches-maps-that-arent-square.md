@@ -18,6 +18,10 @@ Tatami job on a non-square input) came in as a uniform transparent layer. Mari's
   converted to the patch's bit depth (`Image.copyFrom` refuses a different size or depth) and copied in, then
   closed. If Mari refuses, the artist is told the map isn't square and to make it square or import it by hand.
 
+- Import material plugs the maps into its shader every time, a shader of that name already there too (one made
+  by an earlier, empty import was left unplugged). An input is also found when its name only adds a word to a
+  known one (`inputs:base_color`); when a map finds no input, the shader's input names are said in the panel.
+
 Stretching, not padding or cropping: the job's maps already cover the whole input, and a texture made from a
 non-square photo is laid out on the UVs the artist chose; a pad would leave a border in every tile.
 
