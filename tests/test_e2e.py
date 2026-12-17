@@ -514,7 +514,7 @@ convert:
 
     def test_0494_tatami_material_from_a_prompt(self):
         """tatami_t2m: no input, a prompt in, the texture and five maps out as TEX-named EXRs, one 1001 tile each,
-        in a versioned folder named for the Output folder's shot or show (decision 0343)."""
+        in a versioned folder named for the Output folder's shot or show (decision 0345)."""
         out = "/rdo/shows/xyz/_asset/rockA/cg/textures/made"
         params = {"prompt": "Seamless tileable texture, mossy stones", "output_path": out, "description": "moss"}
         plan = farm._request("POST", "/api/v1/plan", {"workflow": "tatami_t2m", "params": params})

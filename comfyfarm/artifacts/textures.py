@@ -40,7 +40,7 @@ class Textures:
             raise PlanError("This workflow needs an input texture.")
         numbering = values.get("numbering") or T.DEFAULTS["numbering"]
         if seq is None:
-            # No input (a material made from a prompt, decision 0343): one texture, UDIM 1001, frame 0.
+            # No input (a material made from a prompt, decision 0345): one texture, UDIM 1001, frame 0.
             names = ["texture.png"]
         elif pc.validate_inputs:
             names = I.loaded_names(seq)

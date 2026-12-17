@@ -156,7 +156,7 @@ class Errors(unittest.TestCase):
 
 
 class TexturesWithNoInput(unittest.TestCase):
-    """A texture workflow with no input (tatami_t2m, a material from a prompt; decision 0343): one texture,
+    """A texture workflow with no input (tatami_t2m, a material from a prompt; decision 0345): one texture,
     UDIM 1001, frame 0, every map named for it, in a versioned folder like any texture set's."""
 
     def test_one_1001_tile(self):

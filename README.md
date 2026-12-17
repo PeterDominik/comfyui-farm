@@ -3441,7 +3441,7 @@ does. It is on rnd (and bri3) only: MiniMax H3's licence is not cleared for prod
 - **Seamless** is on by default here: the texture is made to repeat.
 - **Prompt:** describe a surface seen from straight above. Comfy's own advice: start with *Seamless tileable
   texture, flat top-down orthographic view of …* and end with *even soft lighting, no vignette, no perspective*.
-- A texture workflow with no input is one 1001 tile, frame 0 (decision 0343).
+- A texture workflow with no input is one 1001 tile, frame 0 (decision 0345).
 
 ### Large textures: sets of batches
 
