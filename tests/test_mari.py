@@ -1,0 +1,348 @@
+"""Mari's side of the farm (client/mari/comfyfarm_mari.py, decision 0350): a CHORD or Tatami job's maps as
+channels of the current object and a shader reading them, the panel's adapter and the installer, with a
+stand-in `mari`.
+
+    python -m unittest tests.test_mari -v
+"""
+
+import importlib
+import importlib.util
+import os
+import struct
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parent.parent
+for sub in ("client", "client/mari"):
+    if str(REPO / sub) not in sys.path:
+        sys.path.insert(0, str(REPO / sub))
+farm = importlib.import_module("comfyfarm_client")
+M = importlib.import_module("comfyfarm_mari")
+
+CHORD = ("color01", "nrm02", "bmp02", "spcr01", "metal01")
+TATAMI = ("color01", "nrm02", "bmp02", "spcr01", "ao01")
+FOLDER = "/rdo/shows/bri3/assets/rock/rock_diffuse.chord_v001"
+
+
+def texture_job(channels=CHORD, short="ab12", tiles=True, last=1003, status="done", more=None):
+    number = "%04d.0000" if tiles else "1001.0000"
+    maps = {c: {"name": c, "pattern": f"{FOLDER}/acescg_map1_noTile_defState_{c}.{number}.exr",
+                "pattern_posix": f"{FOLDER}/acescg_map1_noTile_defState_{c}.{number}.exr",
+                "first": 1001, "last": last if tiles else 1001} for c in channels}
+    out = {"maps": maps}
+    out.update(more or {})
+    return {"id": "j" + short, "short_id": short, "status": status, "workflow": "chord_pbr", "outputs": out}
+
+
+def no_size(_path):
+    return None
+
+
+# ---------------------------------------------------------------- a small fake Mari
+class Config:
+    NATIVE = "native"
+
+    def __init__(self, spaces=("Raw", "acescg", "sRGB - Texture")):
+        self.spaces, self.space, self.raw, self.scalar = list(spaces), None, False, False
+
+    def availableColorspaces(self, stage=None):  # noqa: N802
+        return list(self.spaces)
+
+    def setColorspace(self, stage, name):  # noqa: N802
+        self.space = name
+
+    def setRaw(self, on):  # noqa: N802
+        self.raw = on
+
+    def setScalar(self, on):  # noqa: N802
+        self.scalar = on
+
+
+class Channel:
+    def __init__(self, name, w, h, depth):
+        self._name, self.size, self.depth, self.config, self.imported = name, (w, h), depth, Config(), []
+
+    def name(self):
+        return self._name
+
+    def colorspaceConfig(self):  # noqa: N802
+        return self.config
+
+    def setColorspaceConfig(self, config):  # noqa: N802
+        self.config = config
+
+    def importImages(self, *args):  # noqa: N802
+        self.imported.append(args)
+
+
+class Shader:
+    def __init__(self, name, kind, inputs):
+        self._name, self.kind, self.inputs, self.wired = name, kind, list(inputs), {}
+
+    def name(self):
+        return self._name
+
+    def inputNameList(self):  # noqa: N802
+        return list(self.inputs)
+
+    def setInput(self, name, channel):  # noqa: N802
+        self.wired[name] = channel
+
+
+# Each shader as Mari offers it, with its inputs as Mari names them (from Foundry's shader reference pages).
+SHADERS = {"Lighting/Standalone/Arnold Standard Surface": ("DiffuseWeight", "DiffuseColor", "Metalness",
+                                                          "SpecularRoughness", "NormalMap", "BumpMap",
+                                                          "DisplacementMap"),
+           "Lighting/Standalone/USD Preview Surface": ("diffuseColor", "metallic", "roughness", "normal",
+                                                      "displacement", "occlusion")}
+
+
+class Patch:
+    def __init__(self, udim):
+        self._udim = udim
+
+    def udim(self):
+        return self._udim
+
+
+class Geo:
+    def __init__(self, udims=(1001, 1002, 1003), shaders=SHADERS):
+        self.udims, self.shader_types = list(udims), dict(shaders)
+        self.channels, self.shaders, self.current = {}, {}, None
+
+    def patchList(self):  # noqa: N802
+        return [Patch(u) for u in self.udims]
+
+    def findChannel(self, name):  # noqa: N802
+        return self.channels.get(name)
+
+    def createChannel(self, name, w, h, depth):  # noqa: N802
+        self.channels[name] = Channel(name, w, h, depth)
+        return self.channels[name]
+
+    def shaderStandaloneTypeList(self):  # noqa: N802
+        return list(self.shader_types)
+
+    def findShader(self, name):  # noqa: N802
+        return self.shaders.get(name)
+
+    def createStandaloneShader(self, name, kind):  # noqa: N802
+        self.shaders[name] = Shader(name, kind, self.shader_types[kind])
+        return self.shaders[name]
+
+    def setCurrentShader(self, shader):  # noqa: N802
+        self.current = shader
+
+
+def fake_mari(geo=None, project=True):
+    m = types.ModuleType("mari")
+    m.geo = types.SimpleNamespace(current=lambda: geo)
+    m.projects = types.SimpleNamespace(current=lambda: object() if project else None)
+    m.ColorspaceConfig = types.SimpleNamespace(COLORSPACE_STAGE_NATIVE=Config.NATIVE)
+    m.ImageSet = types.SimpleNamespace(SCALE_THE_IMAGE="scale image")
+    m.LayerStack = types.SimpleNamespace(CREATE_NEW_LAYERS="new layers")
+    m.opened = []
+    m.images = types.SimpleNamespace(open=lambda path: m.opened.append(path), selected=lambda: [])
+    return m
+
+
+# ---------------------------------------------------------------- the core
+class Core(unittest.TestCase):
+    def test_tiles_become_mari_udim_templates(self):
+        item = farm.outputs_of(texture_job())[0]
+        self.assertEqual(M.mari_template(item), f"{FOLDER}/acescg_map1_noTile_defState_color01.$UDIM.0000.exr")
+        self.assertEqual(M.tiles_of(item), [1001, 1002, 1003])
+        self.assertEqual(M.first_file(item), f"{FOLDER}/acescg_map1_noTile_defState_color01.1001.0000.exr")
+
+    def test_one_file_is_tile_1001(self):
+        item = farm.outputs_of(texture_job(tiles=False))[0]
+        self.assertEqual(M.mari_template(item), item["path"])
+        self.assertEqual(M.tiles_of(item), [1001])
+
+    def test_frames_take_the_first(self):
+        item = {"kind": "map", "name": "color01", "path": "/o/tex.1001.%04d.exr", "first": 5, "last": 9}
+        self.assertEqual(M.mari_template(item), "/o/tex.1001.0005.exr")
+        self.assertEqual(M.tiles_of(item), [1001])
+
+    def test_channel_size_holds_the_map(self):
+        self.assertEqual(M.channel_size((2048, 2048)), 2048)
+        self.assertEqual(M.channel_size((3000, 1500)), 4096)
+        self.assertEqual(M.channel_size((100, 100)), 256)
+        self.assertEqual(M.channel_size((90000, 10)), 32768)
+        self.assertEqual(M.channel_size(None), M.DEFAULT_SIZE)
+
+    def test_image_size_from_an_exr_and_a_png_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            exr = os.path.join(d, "a.exr")
+            with open(exr, "wb") as f:
+                f.write(b"\x76\x2f\x31\x01" + struct.pack("<i", 2))
+                f.write(b"compression\0compression\0" + struct.pack("<i", 1) + b"\x03")
+                f.write(b"dataWindow\0box2i\0" + struct.pack("<i", 16) + struct.pack("<iiii", 0, 0, 2047, 1023))
+                f.write(b"\0")
+            png = os.path.join(d, "a.png")
+            with open(png, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 640, 480))
+            self.assertEqual(M.image_size(exr), (2048, 1024))
+            self.assertEqual(M.image_size(png), (640, 480))
+            self.assertIsNone(M.image_size(os.path.join(d, "missing.exr")))
+
+    def test_plan_names_a_channel_per_role(self):
+        p = M.plan(texture_job(TATAMI), [1001, 1002, 1003], size_of=lambda _p: (2048, 2048))
+        self.assertEqual(p["name"], "rock_diffuse_chord_v001")
+        self.assertEqual(list(p["maps"]), ["basecolor", "roughness", "normal", "height", "ao"])
+        base = p["maps"]["basecolor"]
+        self.assertEqual(base["channel"], "rock_diffuse_chord_v001_basecolor")
+        self.assertEqual((base["colour"], base["scalar"], base["size"]), (True, False, 2048))
+        self.assertEqual((p["maps"]["height"]["colour"], p["maps"]["height"]["scalar"]), (False, True))
+        self.assertEqual(p["maps"]["normal"]["scalar"], False)
+
+    def test_tiles_the_object_has_no_patch_for_are_left_out(self):
+        p = M.plan(texture_job(last=1004), [1001, 1002], size_of=no_size)
+        self.assertEqual(p["maps"]["basecolor"]["tiles"], [1001, 1002])
+        self.assertEqual(p["maps"]["basecolor"]["missing"], [1003, 1004])
+        self.assertIn("no patch for tiles 1003-1004", M.tiles_note(p["maps"]))
+        none = M.plan(texture_job(), [1010], size_of=no_size)
+        self.assertEqual(none["maps"], {})
+        self.assertIn("no patch for its tiles 1001-1003", none["skipped"][0][1])
+
+    def test_a_map_no_material_takes_or_a_second_of_a_role_is_skipped(self):
+        p = M.plan(texture_job(("color01", "color02", "mask01")), None, size_of=no_size)
+        self.assertEqual(list(p["maps"]), ["basecolor"])
+        self.assertEqual([i["name"] for i, _why in p["skipped"]], ["color02", "mask01"])
+
+    def test_an_unfinished_job_makes_nothing(self):
+        self.assertEqual(M.plan(texture_job(status="running"))["maps"], {})
+
+    def test_shader_types_and_inputs_found_by_their_letters(self):
+        types_ = ["Lighting/Standalone/Arnold Standard Surface", "Lighting/Standalone/USD Preview Surface",
+                  "Lighting/Standalone/Principled BRDF"]
+        self.assertEqual(M.shader_type(types_, "arnold"), types_[0])
+        self.assertEqual(M.shader_type(types_, "usd"), types_[1])
+        self.assertEqual(M.shader_type(["Ai Standard Surface"], "arnold"), "Ai Standard Surface")
+        self.assertIsNone(M.shader_type(types_[2:], "arnold"))
+        self.assertEqual(M.pick(["DiffuseWeight", "DiffuseColor"], M.INPUTS["basecolor"]), "DiffuseColor")
+        self.assertEqual(M.pick(["Normal Map", "Bump Map"], M.INPUTS["normal"]), "Normal Map")
+        self.assertIsNone(M.pick(["Opacity"], M.INPUTS["ao"]))
+
+    def test_the_menu_offers_a_material_per_shader(self):
+        self.assertEqual(list(M.MATERIAL_ACTIONS), [("arnold", "Import material/Arnold Standard Surface"),
+                                                    ("usd", "Import material/USD Preview Surface")])
+        for name in ("has_maps", "make_material", "material_text", "import_outputs", "selected_sequences",
+                     "selection_hint", "browse_sequence", "browse_folder", "log"):
+            self.assertTrue(callable(getattr(M, name)), name)
+
+
+# ---------------------------------------------------------------- with a stand-in Mari
+class Host(unittest.TestCase):
+    def setUp(self):
+        self.geo = Geo()
+        self.mari = fake_mari(self.geo)
+        patcher = mock.patch.dict(sys.modules, {"mari": self.mari})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        sizes = mock.patch.object(M, "image_size", return_value=(2048, 2048))
+        sizes.start()
+        self.addCleanup(sizes.stop)
+
+    def test_import_outputs_makes_a_channel_per_map(self):
+        job = texture_job()
+        result = M.import_outputs(job)
+        self.assertEqual(len(result["imported"]), 5)
+        self.assertEqual(result["skipped"], [])
+        base = self.geo.channels["rock_diffuse_chord_v001_basecolor"]
+        self.assertEqual((base.size, base.depth), ((2048, 2048), 16))
+        self.assertEqual(base.imported, [(f"{FOLDER}/acescg_map1_noTile_defState_color01.$UDIM.0000.exr",
+                                          "scale image", "new layers", "new layers", [0, 1, 2])])
+        self.assertEqual((base.config.space, base.config.raw, base.config.scalar), ("acescg", False, False))
+        rough = self.geo.channels["rock_diffuse_chord_v001_roughness"]
+        self.assertEqual((rough.config.raw, rough.config.scalar), (True, True))
+        self.assertIn("imported 5 maps", farm.import_text(job, result))
+
+    def test_a_channel_already_there_is_not_imported_again(self):
+        M.import_outputs(texture_job())
+        before = self.geo.channels["rock_diffuse_chord_v001_basecolor"]
+        M.import_outputs(texture_job())
+        self.assertIs(self.geo.channels["rock_diffuse_chord_v001_basecolor"], before)
+        self.assertEqual(len(before.imported), 1)
+
+    def test_a_still_opens_in_the_image_manager_and_a_movie_is_said(self):
+        job = texture_job(more={"frame_pattern": "/o/x.%04d.exr"})
+        job["outputs"] = {"image": "/o/ref.png", "first": 1, "last": 1}
+        with mock.patch.object(farm, "outputs_of", return_value=[
+                {"kind": "image", "name": "", "path": "/o/ref.png", "ext": "png", "first": None, "last": None},
+                {"kind": "movie", "name": "", "path": "/o/x.mov", "ext": "mov", "first": None, "last": None}]):
+            result = M.import_outputs(job)
+        self.assertEqual(self.mari.opened, ["/o/ref.png"])
+        self.assertEqual([i["ext"] for i, _why in result["skipped"]], ["mov"])
+
+    def test_no_project_says_what_to_open(self):
+        self.mari.projects.current = lambda: None
+        result = M.import_outputs(texture_job())
+        self.assertEqual(len(result["skipped"]), 5)
+        self.assertIn("Open a Mari project first", result["skipped"][0][1])
+        made = M.make_material(texture_job(), "arnold")
+        self.assertIn("Open a Mari project first", M.material_text(texture_job(), made))
+
+    def test_arnold_material_reads_each_map(self):
+        job = texture_job(TATAMI)
+        result = M.make_material(job, "arnold")
+        shader = self.geo.shaders["rock_diffuse_chord_v001_arnold"]
+        self.assertIs(self.geo.current, shader)
+        self.assertEqual(shader.kind, "Lighting/Standalone/Arnold Standard Surface")
+        self.assertEqual(sorted(shader.wired), ["DiffuseColor", "DisplacementMap", "NormalMap", "SpecularRoughness"])
+        self.assertEqual(shader.wired["DiffuseColor"].name(), "rock_diffuse_chord_v001_basecolor")
+        self.assertEqual(result["unwired"], ["ao"])
+        text = M.material_text(job, result)
+        self.assertIn("made the Arnold Standard Surface shader rock_diffuse_chord_v001_arnold", text)
+        self.assertIn("no input for ao", text)
+        self.assertIn("displacement", text)
+
+    def test_usd_preview_surface_takes_the_ao_too(self):
+        result = M.make_material(texture_job(TATAMI), "usd")
+        shader = self.geo.shaders["rock_diffuse_chord_v001_usd"]
+        self.assertEqual(sorted(shader.wired), ["diffuseColor", "displacement", "normal", "occlusion", "roughness"])
+        self.assertEqual(result["unwired"], [])
+
+    def test_a_second_import_makes_the_shader_current_and_reuses_the_channels(self):
+        M.make_material(texture_job(), "arnold")
+        again = M.make_material(texture_job(), "arnold")
+        self.assertFalse(again.get("made"))
+        self.assertTrue(all(not new for _name, new in again["channels"]))
+        self.assertIn("already there", M.material_text(texture_job(), again))
+
+    def test_a_mari_without_the_shader_says_so(self):
+        self.geo.shader_types = {"Lighting/Standalone/Principled BRDF": ()}
+        result = M.make_material(texture_job(), "arnold")
+        self.assertEqual(result["why"], "This Mari has no Arnold Standard Surface shader.")
+        self.assertEqual(self.geo.channels, {})
+
+    def test_the_panel_finds_mari(self):
+        panel = importlib.import_module("comfyfarm_panel")
+        self.assertIs(panel.load_host(), M)
+
+
+class Installer(unittest.TestCase):
+    def test_adds_and_removes_the_start_up_script(self):
+        spec = importlib.util.spec_from_file_location("mari_install", REPO / "client/mari/install_for_me.py")
+        inst = importlib.util.module_from_spec(spec)   # by path: Nuke and Houdini have an install_for_me.py too
+        spec.loader.exec_module(inst)
+        with tempfile.TemporaryDirectory() as home, mock.patch("builtins.print"):
+            self.assertEqual(inst.main([], home=home, env={}), 0)
+            path = os.path.join(inst.scripts_dir(home), inst.SCRIPT)
+            text = Path(path).read_text()
+            self.assertIn("comfyfarm_mari.install_menu()", text)
+            self.assertIn("/client/mari", text)
+            compile(text, path, "exec")
+            self.assertEqual(inst.main([], home=home, env={}), 0)             # again: rewritten, not doubled
+            self.assertEqual(Path(path).read_text(), text)
+            self.assertEqual(inst.main(["--remove"], home=home, env={}), 0)
+            self.assertFalse(os.path.exists(path))
+        self.assertTrue(inst.scripts_dir("/h", windows=True).replace("\\", "/").endswith("Documents/Mari/Scripts"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -422,7 +422,8 @@ class Install(unittest.TestCase):
         """Artists run them with the pipeline shell's python3, 3.6 on Rocky 8: no 3.7+ syntax, no
         `from __future__ import annotations` (3.7), no `X | None` evaluated at definition."""
         import ast
-        for path in ("client/houdini/install_for_me.py", "client/nuke/install_for_me.py"):
+        for path in ("client/houdini/install_for_me.py", "client/nuke/install_for_me.py",
+                     "client/mari/install_for_me.py"):
             text = (REPO / path).read_text(encoding="utf-8")
             with self.subTest(path=path):
                 self.assertFalse("from __future__ import annotations" in text, "needs Python 3.7")
