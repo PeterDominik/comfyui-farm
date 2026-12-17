@@ -1195,6 +1195,9 @@ same `client/comfyfarm_panel.py`; only what touches the scene differs (decision 
   the Network Editor is: `/mat`, a Material Network or a Material Library (a LOP network gets a
   Material Library; anything else `/mat`). *The Solaris stage* makes a Material Library in `/stage`,
   after the display node when it ends the chain. Assign the material yourself.
+  **Make a triplanar material…** (the same two places) reads each map with a MaterialX Triplanar
+  Projection instead, projected in object space through one `texture_scale` node (decision 0344).
+  It reads the first UDIM tile, and bumps its normal from the height map, leaving the normal map out.
 - **Create node** makes an AI Farm dispatch node in the ROP network, wired from the selected
   node (decision 0092). Select the slapcomp (`dispatch_nuke_rdo`) to run the AI job after it, or
   the renders' merge to run it beside the slapcomp; Tractor submits it with the renders. Needs
