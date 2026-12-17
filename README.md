@@ -3447,6 +3447,13 @@ does. It is on rnd (and bri3) only: MiniMax H3's licence is not cleared for prod
   texture, flat top-down orthographic view of …* and end with *even soft lighting, no vignette, no perspective*.
 - A texture workflow with no input is one 1001 tile, frame 0 (decision 0345).
 
+`tatami_qwen_t2m` (*Tatami PBR material from a prompt (Qwen-Image)*) is the same with Qwen-Image 2512 making the
+texture, so it runs on production shows: every weight it loads is Apache-2.0 (decision 0346). Qwen-Image makes the
+texture at 1328 px, its native size, and it is scaled to Tatami's 2048 px before the maps are made, so `color02` is
+softer than MiniMax's. *Seamless* wraps Qwen-Image's model and VAE as well as Tatami's, on by default. *Fast mode*
+(off by default) makes the texture in 4 steps with Qwen-Image's Lightning LoRA instead of 50; the maps take as long
+either way.
+
 ### Large textures: sets of batches
 
 CHORD estimates every tile of a run in one pass on the GPU, so its memory grows with

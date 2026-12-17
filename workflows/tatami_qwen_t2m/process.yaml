@@ -1,0 +1,167 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml", "Workflow manifests" and
+# "Texture workflows" in README.md.
+#
+# Ported from ComfyUI's template image_tatami_t2mat
+# (Comfy-Org/workflow_templates at 1e877c8e3544, 2026-12-16), Comfy Tatami: Text to Material, with
+# Qwen-Image 2512 in place of MiniMax H3 Image so that it may run on production shows (decision 0346).
+# Converted by hand on 17 December 2026 from tatami_t2m's graph and qwen_image_2512's (the template
+# image_qwen_Image_2512's settings, its Lightning LoRA behind Fast mode): Qwen-Image makes a 1328 px
+# texture from the prompt, wrapped around its edges when Seamless is on, it is scaled to Tatami's 2048 px,
+# and Tatami makes its maps. Not yet run on a farm GPU.
+
+id: tatami_qwen_t2m
+label: Tatami PBR material from a prompt (Qwen-Image)
+description: >
+  Qwen-Image 2512 makes a seamless, top-down texture from your prompt, and Comfy Tatami
+  turns it into base colour, normal, height, roughness and ambient occlusion maps. The texture and
+  the maps are written as linear EXRs named by the TEX naming convention, e.g.
+  acescg_map1_tile_defState_color01.1001.0000.exr, into a new versioned folder for each run.
+tag: tatamiqwen                 # in the output folder name: <shot or show>.tatamiqwen_v001
+task: textures                  # in the menus: Provider > Task > Workflow (workflows/tasks.yaml)
+shotgrid: {menu: false}         # nothing to start from a Version (decision 0068)
+# The weights it loads and their licence (decisions 0044, 0070). All Apache-2.0: cleared for production.
+models:
+  - {file: Qwen/qwen_image_2512_fp8_e4m3fn.safetensors, licence: apache-2.0}
+  - {file: Qwen/Qwen-Image-2512-Lightning-4steps-V1.0-fp32.safetensors, licence: apache-2.0}
+  - {file: Qwen/qwen_2.5_vl_7b_fp8_scaled.safetensors, licence: apache-2.0}
+  - {file: Qwen/qwen_image_vae.safetensors, licence: apache-2.0}
+  - {file: qwen_image_edit_2509_int8_convrot.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_basecolor.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_roughness.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_height.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_ao.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_normal.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_albedo_conditioning.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_depth_conditioning.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_normals_conditioning.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_albedo_vae.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_depth_log_stage2_vae.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_normals_vae.safetensors, licence: apache-2.0}
+
+params:
+  prompt:
+    type: text
+    label: Prompt
+    required: true
+    help: >
+      The material, seen from straight above. Start as Comfy's example does: "Seamless tileable texture,
+      flat top-down orthographic view of ...", and end with "even soft lighting, no vignette, no
+      perspective". Give sizes and colours (stones 5 to 20 cm across, dark grey with ochre lichen).
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and prompt give the same texture again. Leave empty for the workflow's
+      seed; change it for another take.
+
+  fast:
+    type: bool
+    label: Fast mode
+    default: false
+    help: >
+      Makes the texture with a speed-up LoRA in 4 steps instead of 50: much quicker, a little less
+      detail. The maps take as long either way.
+
+  seamless:
+    type: bool
+    label: Seamless (tileable texture)
+    default: true
+    help: >
+      On: the texture and its maps tile (the models and VAEs wrap around the image's edges). Off for a
+      surface that won't be repeated.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the maps go, on show storage: it also says the job's show (and asset or shot). They go into
+      <asset or shot>/<shot or show>.tatamiqwen_vNNN/ inside it; each run takes the next free version.
+      Never inside .published. Name the material with the Channel description (color01-mossyStones).
+
+  # Naming params: they only go into the file names, so they drive no node.
+  uvset:
+    type: string
+    label: UV set
+    default: map1
+    naming: true
+    pattern: '^map\d{1,2}(-[A-Za-z][A-Za-z0-9]*)?$'
+    invalid: map plus 1 or 2 digits (map1, map10), optionally -oneWord (map10-preview).
+
+  tile:
+    type: choice
+    label: Tile
+    choices: [auto, tile, noTile]
+    default: auto
+    naming: true
+    help: auto = tile (one tileable texture, UDIM 1001).
+
+  state:
+    type: string
+    label: State
+    default: defState
+    naming: true
+    pattern: '^[A-Za-z][A-Za-z0-9]*$'
+    invalid: one word, camelCase allowed (defState, damaged, burnedFace).
+
+  description:
+    type: string
+    label: Channel description (optional)
+    default: ''
+    naming: true
+    pattern: '^[A-Za-z][A-Za-z0-9]*$'
+    invalid: one word, camelCase allowed. It goes after the channel (color01-sand) and is not techchecked.
+
+writes:
+  # The texture and its maps, as EXRs named by the TEX convention, one 1001 tile each. The run writes
+  # uncompressed 16-bit PNGs into the job's scratch folder; the farm converts them to EXR with oiiotool
+  # and names them. color: true maps go color_picking -> scene_linear (ocio/config.ocio). color02 is
+  # Qwen-Image's texture as made, lit, scaled to 2048 px; color01 is Tatami's base colour, its light
+  # taken out.
+  textures:
+    name: '{colorspace}_{uvset}_{tile}_{state}_{channel}{description}.{udim:04d}.{frame:04d}.exr'
+    ext: png
+    maps:
+      - {name: basecolor, channel: color01, color: true, bits: half}
+      - {name: texture,   channel: color02, color: true, bits: half}
+      - {name: normal,    channel: nrm02,   bits: half}
+      - {name: height,    channel: bmp02,   bits: float}
+      - {name: roughness, channel: spcr01,  bits: half}
+      - {name: ao,        channel: ao01,    bits: half}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (Seamless Tiling needs 0.49.0 or later) and the farm's, so no node pack.
+  node_packs: []
+
+  params:
+    prompt:
+      targets:
+        - {node: "57", input: value, class: PrimitiveStringMultiline} # INPUT Prompt
+    seed:
+      targets:
+        - {node: "61", input: value, class: PrimitiveInt}             # INPUT Seed
+    fast:
+      targets:
+        - {node: "52", input: value, class: PrimitiveBoolean}         # INPUT Fast mode
+    seamless:
+      targets:
+        - {node: "45", input: value, class: PrimitiveBoolean}         # INPUT Seamless: every model and VAE
+
+  outputs:
+    root_node: {node: "6", input: value, class: PrimitiveString}     # OUTPUT_PATH, informational
+
+  textures:
+    path_input: output_path
+    prefix_input: filename_prefix
+    maps:
+      color01: {node: "16", class: ComfyFarmSaveImage}
+      color02: {node: "73", class: ComfyFarmSaveImage}
+      spcr01:  {node: "21", class: ComfyFarmSaveImage}
+      bmp02:   {node: "30", class: ComfyFarmSaveImage}
+      ao01:    {node: "35", class: ComfyFarmSaveImage}
+      nrm02:   {node: "44", class: ComfyFarmSaveImage}
