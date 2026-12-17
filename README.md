@@ -335,7 +335,17 @@ python3 /rdo/bank/comfy_farm/client/mari/install_for_me.py
 
 It writes a start-up script, `comfyfarm_ai_farm.py`, into their Mari Scripts folder (`~/Mari/Scripts`,
 `Documents\Mari\Scripts` on Windows; `--remove` takes it out again). AI Farm is then in Mari's menu bar.
-Where a studio sets `MARI_SCRIPT_PATH`, put the script in one of its folders instead.
+
+Mari reads that folder only when `MARI_SCRIPT_PATH` is not set, and Rodeo's launcher sets it (Extension Pack,
+`rdo_mari_tools`). There the installer writes nothing and says what to do instead: append the client's start-up
+folder to the variable, in Mari's rez package or the environment Mari starts in (decision NNNN):
+
+```bash
+MARI_SCRIPT_PATH=$MARI_SCRIPT_PATH:/rdo/bank/comfy_farm/client/mari/startup
+```
+
+Until then, `exec(open("/rdo/bank/comfy_farm/client/mari/startup/comfyfarm_ai_farm.py").read())` in Mari's Python
+console adds the menu for the session.
 
 ### One machine (standalone, Windows)
 

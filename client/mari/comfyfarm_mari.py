@@ -502,8 +502,16 @@ COMMANDS = (("Open panel", "show_panel"),
             ("Import a texture job's material...", "material_job"))
 
 
+_menu_installed = False
+
+
 def install_menu() -> None:
-    """The AI Farm menu in Mari's menu bar (the start-up script calls it)."""
+    """The AI Farm menu in Mari's menu bar (a start-up script calls it). Once a session: the user Scripts folder's
+    script and the startup folder's may both be there."""
+    global _menu_installed
+    if _menu_installed:
+        return
+    _menu_installed = True
     mari = _mari()
     for label, call in COMMANDS:
         script = f"import comfyfarm_mari; comfyfarm_mari.{call}()"
