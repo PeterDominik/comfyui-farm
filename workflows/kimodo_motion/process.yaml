@@ -1,4 +1,4 @@
-# Kimodo motion (decision record in this pull request): NVIDIA's text-to-motion model, Kimodo, as a process. Peter
+# Kimodo motion (decision 0353): NVIDIA's text-to-motion model, Kimodo, as a process. Peter
 # asked on 17 December 2026 for NVIDIA's newest open text-to-motion model, to reach Maya through the farm. A prompt
 # goes in, one action a line; a human skeleton's motion comes back as BVH, as a Maya ASCII scene of joints keyed on
 # every frame, and as Kimodo's own arrays.

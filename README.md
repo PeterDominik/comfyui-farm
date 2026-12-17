@@ -1956,7 +1956,7 @@ environment, and on `rnd` only, since DVD's weights are CC BY-NC 4.0 (see *Its w
 ### Parameters for `kimodo_motion`
 
 Python Local › Motion › Kimodo text to motion: a human motion from a sentence, with NVIDIA's
-[Kimodo](https://github.com/nv-tlabs/kimodo), a kinematic motion diffusion model (decision 0000). One action a line
+[Kimodo](https://github.com/nv-tlabs/kimodo), a kinematic motion diffusion model (decision 0353). One action a line
 makes one motion of several actions, which Kimodo joins. A process, not a ComfyUI workflow: it runs on a Linux machine
 with the `kimodo` runner environment. Its model, Kimodo-SOMA-RP-v1.2, is under the NVIDIA Open Model License and its
 text encoder under Llama 3's, both in `production-cleared-licences` (`docs/licences.md`): production shows may run it

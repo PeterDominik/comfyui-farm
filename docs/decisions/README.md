@@ -223,3 +223,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0348](0348-arnold-materials-from-a-texture-jobs-maps.md) | Arnold materials from a texture job's maps | accepted |
 | [0350](0350-mari-imports-a-texture-jobs-maps-as-channels-and-a-shader.md) | Mari imports a texture job's maps as channels and a shader | accepted |
 | [0351](0351-mari-starts-from-a-folder-on-mari-script-path.md) | Mari starts AI Farm from a folder on MARI_SCRIPT_PATH | accepted |
+| [0353](0353-kimodo-text-to-motion-as-a-process-with-a-maya-scene.md) | Kimodo text to motion as a process, its motion written as BVH and a Maya scene | accepted |
