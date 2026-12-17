@@ -132,10 +132,14 @@ class Shader:
         self.wired[name] = channel
 
 
-# Each shader as Mari offers it, with its inputs as Mari names them (from Foundry's shader reference pages).
-SHADERS = {"Lighting/Standalone/Arnold Standard Surface": ("DiffuseWeight", "DiffuseColor", "Metalness",
-                                                          "SpecularRoughness", "NormalMap", "BumpMap",
-                                                          "DisplacementMap"),
+# Each shader as Mari offers it, with its inputs as Mari names them: Arnold's as Peter's Mari 7.1 listed them
+# (17 December), USD Preview Surface's from Foundry's shader reference pages.
+ARNOLD = ("DiffuseWeight DiffuseColor DiffuseRoughness Metalness SpecularWeight SpecularColor SpecularRoughness "
+          "SpecularIOR Anisotropy Rotation TransmissionWeight TransmissionColor TransmissionDepth TransmissionScatter "
+          "TransmissionScatAnis TransmissionDisp TransmissionRoughness SSSWeight SSSColor SSSRadius SSSScale "
+          "CoatWeight CoatColor CoatRoughness CoatIOR SheenWeight SheenColor SheenRoughness ThinThick ThinIOR "
+          "EmissionWeight EmissionColor Opacity Normal Bump Vector Displacement").split()
+SHADERS = {"Lighting/Standalone/Arnold Standard Surface": tuple(ARNOLD),
            "Lighting/Standalone/USD Preview Surface": ("diffuseColor", "metallic", "roughness", "normal",
                                                       "displacement", "occlusion")}
 
@@ -389,7 +393,7 @@ class Host(unittest.TestCase):
         shader = self.geo.shaders["rock_diffuse_chord_v001_arnold"]
         self.assertIs(self.geo.current, shader)
         self.assertEqual(shader.kind, "Lighting/Standalone/Arnold Standard Surface")
-        self.assertEqual(sorted(shader.wired), ["DiffuseColor", "DisplacementMap", "NormalMap", "SpecularRoughness"])
+        self.assertEqual(sorted(shader.wired), ["DiffuseColor", "Displacement", "Normal", "SpecularRoughness"])
         self.assertEqual(shader.wired["DiffuseColor"].name(), "rock_diffuse_chord_v001_basecolor")
         self.assertEqual(result["unwired"], ["ao"])
         text = M.material_text(job, result)
@@ -426,7 +430,8 @@ class Host(unittest.TestCase):
 
     def test_the_shaders_inputs_are_said_when_a_map_has_none(self):
         result = M.make_material(texture_job(TATAMI), "arnold")
-        self.assertIn("Its inputs: DiffuseWeight, DiffuseColor", M.material_text(texture_job(TATAMI), result))
+        text = M.material_text(texture_job(TATAMI), result)
+        self.assertIn("Its inputs: DiffuseWeight, DiffuseColor, DiffuseRoughness", text)
 
     def test_a_mari_without_the_shader_says_so(self):
         self.geo.shader_types = {"Lighting/Standalone/Principled BRDF": ()}
