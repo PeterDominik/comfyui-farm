@@ -1,0 +1,154 @@
+# What the farm exposes for this workflow and what it writes (the head), and which ComfyUI
+# nodes do each (runner:). Full reference: "process.yaml", "Workflow manifests" and
+# "Texture workflows" in README.md.
+#
+# Ported from ComfyUI's template image_tatami_i2mat
+# (Comfy-Org/workflow_templates at 1e877c8e3544, 2026-12-16), Comfy Tatami: Image to Material, converted
+# for the farm by hand on 16 December 2026 and set up as chord_pbr is: a texture in, its maps out as EXRs
+# named by the TEX convention. The farm's loader and saver replace LoadImage and SaveImageAdvanced, and its Seamless
+# Tiling nodes are left out: ComfyUI 0.46.4, the farm's, doesn't have them (they came in 0.49.0).
+# Not yet run on a farm GPU.
+#
+# Every node is named with its class_type too, so a re-export that renumbers nodes fails
+# `python -m comfyfarm check` instead of writing into the wrong node.
+
+id: tatami_pbr
+label: Tatami PBR maps from a texture
+description: >
+  Comfy Tatami estimates base colour, normal, height, roughness and ambient occlusion from a flat,
+  top-down texture or its UDIM tiles (no metalness). The maps are written as linear EXRs named by the
+  TEX naming convention, e.g. acescg_map1_noTile_defState_color01.1001.0000.exr, into a new
+  versioned folder for each run.
+tag: tatami                     # in the output folder name: <source>.tatami_v001
+task: textures                  # in the menus: Provider > Task > Workflow (workflows/tasks.yaml)
+# Tatami was trained on 1024 px crops of 2048 px material renders and, Comfy says, works best at 2K.
+# Larger textures are scaled down (longer side, aspect kept) before the workflow, so the maps come
+# out at 2048. Textures of 2048 or less are used as they are.
+work_resolution: 2048
+# ShotGrid's right-click menu (README: ShotGrid right-click): Open only, as for chord_pbr. Versions
+# are mostly plates and precomps, whose frames it would read as UDIM tiles (decision 0339).
+shotgrid: {submit: false}
+# The weights it loads and their licence (decisions 0044, 0070), for the farm's policy. Comfy
+# Tatami's LoRAs, embeddings and VAEs are Apache-2.0 (huggingface.co/Comfy-Org/Comfy-Tatami), and
+# so is the base model, Qwen-Image-Edit-2509: cleared for production. The embeddings and VAEs
+# are Marigold v2's files, which the Marigold v2 workflows already load.
+models:
+  - {file: qwen_image_edit_2509_int8_convrot.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_basecolor.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_roughness.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_height.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_ao.safetensors, licence: apache-2.0}
+  - {file: comfy_tatami_normal.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_albedo_conditioning.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_depth_conditioning.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_normals_conditioning.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_albedo_vae.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_depth_log_stage2_vae.safetensors, licence: apache-2.0}
+  - {file: marigold_v2_normals_vae.safetensors, licence: apache-2.0}
+
+params:
+  input:
+    type: input
+    takes: images
+    label: Texture
+    required: true
+    # Tiles per run. Each tile goes through the 20B Qwen-Image-Edit model five times (one LoRA per
+    # map) at up to 2048 px, and a run's tiles go through it as one batch, so GPU memory grows with
+    # it. One until a farm GPU has been measured; raise it as chord_pbr's 4 was.
+    per_run: 1
+    help: >
+      A flat, top-down, evenly lit texture, its UDIM tiles (/rdo/shows/<show>/.../rock_diffuse.%04d.png,
+      gaps are fine), or a folder holding one texture. png, jpg, tif, or exr (converted to
+      color_picking first, like any EXR). Larger than 2048 px: scaled to 2048 first. Not for photos
+      of whole scenes. One texture per job.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Maps go into <asset or shot>/<source>.tatami_vNNN/ inside this folder; each run takes the
+      next free version. Its parent folder must exist. Leave empty for the show's renders folder.
+      Never inside .published.
+
+  # Naming params: they only go into the file names, so they drive no node.
+  uvset:
+    type: string
+    label: UV set
+    default: map1
+    naming: true
+    pattern: '^map\d{1,2}(-[A-Za-z][A-Za-z0-9]*)?$'
+    invalid: map plus 1 or 2 digits (map1, map10), optionally -oneWord (map10-preview).
+
+  tile:
+    type: choice
+    label: Tile
+    choices: [auto, tile, noTile]
+    default: noTile
+    naming: true
+    help: auto = noTile for UDIM tiles, tile for a single tileable texture (always UDIM 1001).
+
+  state:
+    type: string
+    label: State
+    default: defState
+    naming: true
+    pattern: '^[A-Za-z][A-Za-z0-9]*$'
+    invalid: one word, camelCase allowed (defState, damaged, burnedFace).
+
+  description:
+    type: string
+    label: Channel description (optional)
+    default: ''
+    naming: true
+    pattern: '^[A-Za-z][A-Za-z0-9]*$'
+    invalid: one word, camelCase allowed. It goes after the channel (color01-sand) and is not techchecked.
+
+  numbering:
+    type: choice
+    label: Numbering
+    choices: [udim, frame]
+    default: udim
+    naming: true
+    help: What the number in the input file names is. frame = an animated texture (UDIM 1001, frame from the name).
+
+writes:
+  # The maps, as EXRs named by the TEX convention. The run writes uncompressed 16-bit PNGs into
+  # the job's scratch folder; the farm converts them to EXR with oiiotool and names them.
+  # color: true maps go color_picking -> scene_linear (ocio/config.ocio); the others keep
+  # their values. bmp01/nrm01 are reserved for modeling's published maps, hence bmp02/nrm02.
+  textures:
+    name: '{colorspace}_{uvset}_{tile}_{state}_{channel}{description}.{udim:04d}.{frame:04d}.exr'
+    ext: png
+    maps:
+      - {name: basecolor, channel: color01, color: true, bits: half}
+      - {name: normal,    channel: nrm02,   bits: half}
+      - {name: height,    channel: bmp02,   bits: float}
+      - {name: roughness, channel: spcr01,  bits: half}
+      - {name: ao,        channel: ao01,    bits: half}
+
+runner:
+  type: comfyui
+  template: workflow_api.json
+  # Only ComfyUI's own nodes (in the farm's pinned ComfyUI 0.46.4) and the farm's, so no node pack.
+  node_packs: []
+
+  params:
+    input:
+      loader: {node: "9", class: ComfyFarmLoadImages}
+      path_node: {node: "6", input: value, class: PrimitiveString}   # INPUT_PATH, informational
+
+  outputs:
+    root_node: {node: "10", input: value, class: PrimitiveString}   # OUTPUT_PATH, informational
+
+  # Each map's save node (ComfyFarm Save Image, from comfyui_nodes/ in this repo). One LoRA per
+  # map on Qwen-Image-Edit-2509, each with its Marigold v2 conditioning and VAE: base colour and
+  # roughness with albedo's, height and AO with depth's, normal with normals'.
+  textures:
+    path_input: output_path
+    prefix_input: filename_prefix
+    maps:
+      color01: {node: "20", class: ComfyFarmSaveImage}
+      spcr01:  {node: "25", class: ComfyFarmSaveImage}
+      bmp02:   {node: "34", class: ComfyFarmSaveImage}
+      ao01:    {node: "39", class: ComfyFarmSaveImage}
+      nrm02:   {node: "48", class: ComfyFarmSaveImage}

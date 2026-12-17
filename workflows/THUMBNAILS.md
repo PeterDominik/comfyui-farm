@@ -237,6 +237,13 @@ Two are made from a clip instead:
 | `ltx_alpha_griptape` | `ltx_alpha.mp4`, a 6 s reel of LTX alpha generation (a plate, keyed on green, on a checkerboard, on black, and its matte), given by Peter on 3 December 2026: a 1080 px square cut from its middle, 8 frames a second (48 frames, looping), 256 px, WebP at quality 60 |
 | `ltx25_alpha_gen` | the same picture as `ltx_alpha_griptape`: the same LTX alpha generation model, run locally with its IC-LoRA |
 
+`tatami_pbr` takes the picture of the template it was converted from, Comfy Tatami's own Image to Material, at commit
+`1e877c8e3544b1e499fcaeb6c03bcc7778ee4d4a` of the same repository, made the same way:
+
+| Definition | From `templates/` |
+|---|---|
+| `tatami_pbr` | `image_tatami_i2mat-1.webp` |
+
 The rest have no template for their model and function and are drawn from code instead (noise, a small
 flat-shaded mesh renderer, no photograph or model output in them, nothing with a licence to keep):
 

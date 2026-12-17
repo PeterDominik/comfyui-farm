@@ -40,12 +40,14 @@ class Ported(unittest.TestCase):
 
     def test_in_artists_menus(self):
         # Shown before a first GPU job (decision 0259). Only the ones with no image to start from stay out of
-        # ShotGrid's right-click menu: there is nothing to start them from a Version (decision 0068).
+        # ShotGrid's right-click menu: there is nothing to start them from a Version (decision 0068). A texture
+        # port is Open only there, as chord_pbr: a Version's frames are not UDIM tiles (decision 0339).
         for name in sorted(PORTED):
             with self.subTest(definition=name):
                 wf = self.defs[name]
                 self.assertFalse(wf.hidden)
-                self.assertEqual(wf.shotgrid, {"menu": False} if not wf.ports else True)
+                shown = {"submit": False} if wf.task == "textures" else True
+                self.assertEqual(wf.shotgrid, {"menu": False} if not wf.ports else shown)
                 self.assertEqual(wf.problems, [])
 
     def test_models_with_their_licence(self):
