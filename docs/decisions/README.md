@@ -227,4 +227,5 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0353](0353-kimodo-text-to-motion-as-a-process-with-a-maya-scene.md) | Kimodo text to motion as a process, its motion written as BVH and a Maya scene | accepted |
 | [0354](0354-maya-imports-a-jobs-files-and-makes-a-motion-a-humanik-character.md) | Maya imports a job's files and makes a motion a HumanIK character | accepted |
 | [0355](0355-maya-starts-from-a-module-on-maya-module-path.md) | Maya starts AI Farm from a module on MAYA_MODULE_PATH | accepted |
+| [0356](0356-maya-start-up-runs-without-file-and-raises-nothing.md) | Maya's start-up script runs without __file__ and raises nothing | accepted |
 | [0357](0357-kimodo-resamples-with-its-own-slerp-and-euler-filters-the-scene.md) | Kimodo's takes are resampled with the farm's own slerp, and the Maya scene is Euler-filtered | accepted |
