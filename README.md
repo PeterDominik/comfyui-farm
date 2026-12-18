@@ -80,10 +80,10 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
-| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only. `dvd`: torch, DVD's video depth pipeline at one commit and OpenEXR, for `dvd_depth`; Linux only |
+| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only. `dvd`: torch, DVD's video depth pipeline at one commit and OpenEXR, for `dvd_depth`; Linux only. `kimodo`: torch, transformers and NVIDIA's Kimodo at one commit, for `kimodo_motion`; Linux only, and its build compiles Kimodo's C++ clean-up |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `dvd_depth`: a process, DVD's video depth (see *Parameters for `dvd_depth`*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `dvd_depth`: a process, DVD's video depth (see *Parameters for `dvd_depth`*). `kimodo_motion`: a process, NVIDIA's Kimodo text to motion (see *Parameters for `kimodo_motion`*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/comfyfarm_publish.py` | The panel's rules for a publish by the farm's own graph, the dashboard's own in Python: the outputs and Dispatch template (decision 0326) |
@@ -1952,6 +1952,57 @@ environment, and on `rnd` only, since DVD's weights are CC BY-NC 4.0 (see *Its w
   frames: the EXRs come back numbered like it, at its size, and in Nuke the depth is steady from frame to frame with
   no jump where windows meet (frames 61–81 and 121–141 with the defaults). Then a 720 working size, to see the card's
   memory. Not tried on a GPU yet: only with stand-in weights, on a CPU.
+
+### Parameters for `kimodo_motion`
+
+Python Local › Motion › Kimodo text to motion: a human motion from a sentence, with NVIDIA's
+[Kimodo](https://github.com/nv-tlabs/kimodo), a kinematic motion diffusion model (decision 0353). One action a line
+makes one motion of several actions, which Kimodo joins. A process, not a ComfyUI workflow: it runs on a Linux machine
+with the `kimodo` runner environment. Its model, Kimodo-SOMA-RP-v1.2, is under the NVIDIA Open Model License and its
+text encoder under Llama 3's, both in `production-cleared-licences` (`docs/licences.md`): production shows may run it
+once Rodeo's live `policy.yaml` has the two lines.
+
+| Param | Default | Notes |
+|---|---|---|
+| `prompt` | required | One action a line, up to 8: "A person walks forward and stops", "They wave with the right hand". The body's motion only: no props, no scenery, flat ground |
+| `seconds` | 5 | Each action's length: one number for all, or one a line (`4 3 5`), each 0.5–10 s, the longest Kimodo was trained on |
+| `takes` | 1 | 1–4 motions from the same prompt, each its own files (`_take2`...) |
+| `seed` | empty | The same seed and prompt give the same motion; takes after the first use the next seeds. Empty: one is picked and the report says it |
+| `fps` | 24 | 12–60, whole numbers (a rate Maya has). Kimodo makes 30; the motion is resampled with its own interpolation (quaternions) |
+| `start_frame` | 1001 | Where the Maya scene's keys start |
+| `steps` | 100 | Diffusion steps, 10–500: Kimodo's default is 100 |
+| `clean_feet` | on | Kimodo's own clean-up of foot sliding (its C++ `motion_correction`) |
+| `rest_pose` | T-pose | The skeleton's rest pose in the BVH and the Maya scene: T-pose (what HumanIK characterises) or Bones (the motion capture's own) |
+| `text_encoder_on_cpu` | off | Llama 3 on the CPU: under 3 GB of GPU memory instead of about 17, a little slower |
+| `output_path` | required | Where the files go: it says the show and shot too, as a text-to-image workflow's does |
+
+- **What it writes,** for each take, named as the farm names a job's files (`<shot>.kimodo_vNNN`): a `.bvh`, SOMA's
+  77 joints under a `Root` at the origin, centimetres, Y up; a `.ma`, the same as a Maya ASCII scene, joints keyed on
+  every frame from `start_frame` and the rest pose (the T-pose) on the frame before, at the job's frame rate (`workflows/kimodo_motion/maya_scene.py`: Maya has no BVH
+  importer and FBX needs Autodesk's SDK, which PyPI doesn't have); and a `.npz`, Kimodo's own arrays. One `.json`, the
+  job's report: the actions, each take's seed and frames, and the timings.
+- **In Maya,** with no farm client yet: File › Import the `.ma`, go to the frame before the motion (1000), where the
+  skeleton is in its T-pose, characterise `Hips` and its children with HumanIK and retarget onto the character. A Maya client is a step of its own.
+- **How:** `run.py` loads Kimodo and its text encoder from the farm's weights folder with nothing fetched (Hugging Face
+  offline); LLM2Vec's adapter names Meta's gated Llama 3 repository, so the run gives transformers a copy of the
+  adapter's folder whose `adapter_config.json` names the farm's own Llama 3 folder. It generates each take, cleans the
+  feet, resamples to `fps` and writes the BVH with Kimodo's own writer.
+- **Machines:** a Linux machine with an NVIDIA GPU and `python -m comfyfarm env install kimodo`: it needs pypi.org,
+  github.com and gitlab.com, git, and a C++ compiler (g++), since the build compiles `motion_correction` (CMake comes
+  from PyPI; Kimodo's CMakeLists fetches pybind11 and Eigen). About 17 GB of the card with the text encoder on it:
+  a 3090, an A6000 and a 5090 all have room.
+- **Its weights:** in the farm's weights folder (decision 0283), `<share.dir>/weights/kimodo/...`, each folder the
+  whole Hugging Face repository: `Kimodo-SOMA-RP-v1.2/` ([nvidia/Kimodo-SOMA-RP-v1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2),
+  1.1 GB), `text_encoders/meta-llama/Meta-Llama-3-8B-Instruct/` ([meta-llama/Meta-Llama-3-8B-Instruct](https://huggingface.co/meta-llama/Meta-Llama-3-8B-Instruct),
+  16 GB, gated: accept Meta's licence first), and `text_encoders/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/` and
+  `...-mntp-supervised/` (McGill-NLP's adapters, MIT). A job is refused at submit when a listed file isn't there; the
+  supervised adapter, which shares the first's file name, is checked by the run.
+- **What it can't do:** one human skeleton; no scene or props; up to 10 seconds an action; a jump between an action
+  and the next can show where Kimodo's transition is short. No constraints yet (keyframes, a path to follow), which
+  Kimodo takes; no publish type for a motion.
+- **Its gate, on the pilot:** `env install kimodo` passes its check on a Linux machine; a two-line prompt on `rnd`
+  gives a BVH and a `.ma` that Maya imports, plays at 24 fps from 1001, and HumanIK characterises. Not tried on a GPU
+  yet: only with stand-in models, on a CPU.
 
 ### Parameters for `nedo_cloth` (on rnd)
 

@@ -1,0 +1,149 @@
+# Kimodo motion (decision 0353): NVIDIA's text-to-motion model, Kimodo, as a process. Peter
+# asked on 17 December 2026 for NVIDIA's newest open text-to-motion model, to reach Maya through the farm. A prompt
+# goes in, one action a line; a human skeleton's motion comes back as BVH, as a Maya ASCII scene of joints keyed on
+# every frame, and as Kimodo's own arrays.
+#
+# The code is Apache-2.0 (github.com/nv-tlabs/kimodo, pinned to one commit by the `kimodo` environment). The model,
+# Kimodo-SOMA-RP-v1.2, is under the NVIDIA Open Model License: commercial use, no revenue cap, trained on Bones
+# Rigplay, motion capture NVIDIA licensed, so unlike NeDO's it carries no research-only data. Its text encoder is
+# LLM2Vec (MIT adapters) on Meta's Llama 3 8B Instruct (the Meta Llama 3 Community License: a licence only past 700M
+# monthly users). None of them is in this repo: the farm finds them in its weights folder (models: below, 0283).
+# Full reference: "Parameters for `kimodo_motion`" in README.md.
+
+id: kimodo_motion
+label: Kimodo text to motion
+description: >
+  A human motion from a sentence, with NVIDIA's Kimodo: "a person walks forward, stops and waves". One action a line
+  makes one motion of several actions, joined smoothly. Gives back each take as a BVH (77 joints, centimetres, Y up,
+  the rest pose a T-pose), as a Maya scene of joints keyed on every frame from frame 1001, to open, import or retarget
+  with HumanIK onto a character, and as Kimodo's own arrays. Up to 10 seconds an action, a person on flat ground,
+  no props or scenery.
+tag: kimodo                     # in the output file names: <shot or show>.kimodo_vNNN.bvh, .ma, .npz, .json
+task: motion                    # in the menus: Python Local > Motion > Kimodo text to motion
+class: interactive
+limits: {max_minutes: 30}
+requires: {tags: [linux]}       # the `kimodo` environment is locked for Linux only, as `nedo` and `dvd` are
+publish: {template: false}      # no publish type for a motion yet: its files stay in the output folder
+shotgrid: {menu: false}         # nothing to start from a Version
+
+# The weights it loads and their licence (decisions 0044, 0070), and where each is in the farm's weights folder,
+# <share.dir>/weights (decision 0283), so /rdo/bank/comfy_farm/weights/kimodo/... at Rodeo. Each file stands for the
+# folder it is in, which holds the whole Hugging Face repository it comes from:
+#   - kimodo/Kimodo-SOMA-RP-v1.2/: nvidia/Kimodo-SOMA-RP-v1.2 (model.safetensors, config.yaml, stats/), 1.1 GB;
+#   - kimodo/text_encoders/meta-llama/Meta-Llama-3-8B-Instruct/: meta-llama/Meta-Llama-3-8B-Instruct, its config,
+#     tokenizer and four model-*.safetensors (16 GB; Meta's gated repository: accept its licence on Hugging Face);
+#   - kimodo/text_encoders/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/ and, beside it,
+#     .../LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised/: McGill-NLP's two adapters (168 MB each, MIT). The
+#     second is not listed here, as both hold an adapter_model.safetensors: the run checks it is there.
+# A new Kimodo release is a new folder and a change here.
+models:
+  - {file: model.safetensors, licence: nvidia-open-model-license, at: kimodo/Kimodo-SOMA-RP-v1.2/model.safetensors}
+  - {file: model-00001-of-00004.safetensors, licence: llama-3-community,
+     at: kimodo/text_encoders/meta-llama/Meta-Llama-3-8B-Instruct/model-00001-of-00004.safetensors}
+  - {file: adapter_model.safetensors, licence: mit,
+     at: kimodo/text_encoders/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/adapter_model.safetensors}
+
+params:
+  prompt:
+    type: text
+    label: Motion
+    required: true
+    help: >
+      What the person does, in plain words, one action a line, e.g. "A person walks forward and stops" then "They
+      wave with the right hand". Describe the body, not the character or the scene: Kimodo knows nothing of props,
+      floors other than flat ground, or cartoon motion. Up to 8 lines.
+
+  seconds:
+    type: string
+    label: Seconds
+    default: "5"
+    help: >
+      How long each action lasts: one number for all of them, or one a line, e.g. 4 3 5. From 0.5 to 10 seconds an
+      action, the longest Kimodo was trained on.
+
+  takes:
+    type: int
+    label: Takes
+    default: 1
+    min: 1
+    max: 4
+    help: >
+      How many different motions to make from the same prompt, each its own file (_take2, _take3...). Each takes
+      about as long as the first.
+
+  seed:
+    type: int
+    label: Seed
+    min: 0
+    help: >
+      Optional: the same seed and prompt give the same motion again; takes after the first use the seeds after it.
+      Leave empty for a new one, which the job's report (the .json) says.
+
+  fps:
+    type: int
+    label: Frames a second
+    default: 24
+    min: 12
+    max: 60
+    help: >
+      The motion's frame rate. Kimodo makes it at 30; it is resampled to this one (rotations interpolated, never
+      dropped frames).
+
+  start_frame:
+    type: int
+    label: First frame
+    default: 1001
+    min: 0
+    help: The frame the Maya scene's keys start on. The BVH has no frame numbers.
+
+  steps:
+    type: int
+    label: Diffusion steps
+    default: 100
+    min: 10
+    max: 500
+    help: How many steps Kimodo refines the motion in. 100 is its own default; fewer is quicker and rougher.
+
+  clean_feet:
+    type: bool
+    label: Clean foot sliding
+    default: true
+    help: >
+      Runs Kimodo's own clean-up after it, which plants the feet where they touch the ground. Off gives the
+      model's motion as it is.
+
+  rest_pose:
+    type: choice
+    label: Rest pose
+    choices: [T-pose, Bones]
+    default: T-pose
+    help: >
+      The skeleton's pose at rest, which the BVH and the Maya scene start from. T-pose is what HumanIK wants to
+      characterise a skeleton. Bones is the rest pose of the motion capture Kimodo learned from.
+
+  text_encoder_on_cpu:
+    type: bool
+    label: Text encoder on CPU
+    default: false
+    help: >
+      Reads the prompt with Llama 3 on the CPU instead of the GPU: Kimodo then needs under 3 GB of GPU memory instead
+      of about 17, and takes a little longer. For a card with less than 20 GB.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      Where the files go, on show storage: it also says the job's show (and shot, in a shot's folder), which names
+      them <shot or show>.kimodo_vNNN.bvh, .ma, .npz and .json. Each run takes the next free version. Never inside
+      .published.
+
+# Every file the run writes into its folder, renamed to the job's names (decision 0036): the BVH, the Maya scene and
+# Kimodo's arrays of each take, and the job's report.
+writes:
+  file: {}
+
+runner:
+  type: process
+  environment: kimodo           # environments/kimodo: torch, transformers and Kimodo at one commit; Linux only
+  command: [python, "{definition}/run.py"]

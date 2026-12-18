@@ -859,7 +859,8 @@ convert:
         # to rnd).
         self.assertEqual([p["label"] for p in cat["providers"]], ["ComfyUI Local", "Python Local"])
         self.assertEqual([(t["label"], [w["name"] for w in t["workflows"]]) for t in cat["providers"][1]["tasks"]],
-                         [("Utility", ["dvd_depth"]), ("Simulation", ["nedo_cloth"])])
+                         [("Utility", ["dvd_depth"]), ("Simulation", ["nedo_cloth"]),
+                          ("Motion", ["kimodo_motion"])])
         tasks = {t["label"]: [w["name"] for w in t["workflows"]] for t in cat["providers"][0]["tasks"]}
         self.assertEqual(list(tasks), ["Masking", "Video", "Image create", "Image edit", "Image upscale", "Textures",
                                        "Upscale and retime", "Utility"])                  # the ports shown (0259)
@@ -869,8 +870,8 @@ convert:
         self.assertTrue(all(w["allowed"] for t in cat["providers"][0]["tasks"] for w in t["workflows"]))  # policy off
         everything = farm.catalog(hidden=True)
         self.assertEqual([p["label"] for p in everything["providers"]], ["ComfyUI Local", "Python Local"])
-        self.assertEqual([t["label"] for t in everything["providers"][1]["tasks"]], ["Utility", "Simulation", "Tests"])
-        gpu = everything["providers"][1]["tasks"][2]
+        self.assertEqual([t["label"] for t in everything["providers"][1]["tasks"]], ["Utility", "Simulation", "Motion", "Tests"])
+        gpu = everything["providers"][1]["tasks"][3]
         self.assertEqual((gpu["label"], [w["name"] for w in gpu["workflows"]], [w["hidden"] for w in gpu["workflows"]]),
                          ("Tests", ["batch_test", "geo_adapt_test", "geo_read_test", "geo_test", "gpu_test"],
                           [True] * 5))

@@ -75,6 +75,10 @@ licences:
       - gemma-terms             # Gemma 2 and 3 text encoders: Google's prohibited-use policy
       - creativeml-openrail-m   # Stable Diffusion 1.5 (its VAE): use-based restrictions
       - openrail++              # SDXL base: use-based restrictions
+      # Kimodo text to motion (17 December 2026): NVIDIA's own model licence, commercial with no cap, and the Llama 3
+      # (not 3.1) licence of its text encoder, the same terms as 3.1's.
+      - nvidia-open-model-license   # Kimodo-SOMA-RP: commercial; ends if its guardrails are bypassed
+      - llama-3-community       # Kimodo's text encoder (Llama 3 8B Instruct): a licence only past 700M monthly users
     reason: Production shows use only models whose licence is cleared for Rodeo; the others run on rnd only
 
   - name: no-licence-rodeo-lacks
