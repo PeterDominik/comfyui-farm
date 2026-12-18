@@ -266,6 +266,7 @@ flat-shaded mesh renderer, no photograph or model output in them, nothing with a
 | `nedo_cloth` | NeDO cloth simulation: a square of cloth draped over a ball, its corners hanging to the floor |
 | `dvd_depth` | DVD video depth: balls on a chequered floor, split on the diagonal into its depth (near white, far black) |
 | `tatami_qwen_t2m` | Tatami from a prompt with Qwen-Image: a prompt, the mossy stones texture made from it, and its base colour, normal and height maps |
+| `kimodo_motion` | Kimodo text to motion: a prompt (“walk, turn, squat”) and a skeleton's poses onion-skinned along its path, walking, stopping, turning and squatting (drawn, `kimodo_thumb.py`) |
 
 Every definition has one now; a new one without shows a blank card. To add or replace one, put a square picture of
 about 256–350 px in its folder as `thumbnail.webp` (or `.png`, `.jpg`) and add it here if it
