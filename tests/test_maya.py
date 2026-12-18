@@ -307,6 +307,35 @@ class Installer(unittest.TestCase):
         self.assertIn("executeDeferred(\"import comfyfarm_maya; comfyfarm_maya.install_menu()\")", text)
         compile(text, "userSetup.py", "exec")
 
+    def _run_as_maya_does(self, filename):
+        """Maya's executeUserSetup: execfile into __main__'s namespace, where __file__ is Maya's, not this file's."""
+        path = REPO / "client/maya/scripts/userSetup.py"
+        deferred = []
+        utils = types.ModuleType("maya.utils")
+        utils.executeDeferred = deferred.append
+        maya = types.ModuleType("maya")
+        maya.utils = utils
+        saved = list(sys.path)
+        try:
+            client = {str(REPO / "client"), str(REPO / "client/maya")}   # as a fresh Maya has them: not there
+            sys.path[:] = [p for p in sys.path if os.path.normpath(os.path.abspath(p)) not in client]
+            with mock.patch.dict(sys.modules, {"maya": maya, "maya.utils": utils}), mock.patch("builtins.print"):
+                base = list(sys.path)
+                sys.path.append(str(path.parent))
+                exec(compile(path.read_text(), filename, "exec"), {"__name__": "__main__", "__file__": "/maya/bin/x"})
+            added = [p for p in sys.path if p not in base]
+        finally:
+            sys.path[:] = saved
+        return added, deferred
+
+    def test_the_start_up_script_finds_its_folder_without_file(self):
+        path = REPO / "client/maya/scripts/userSetup.py"
+        for filename in (str(path), "<string>"):     # its own code object, then Python's path
+            added, deferred = self._run_as_maya_does(filename)
+            self.assertIn(str(REPO / "client"), [os.path.normpath(p) for p in added], filename)
+            self.assertIn(str(REPO / "client/maya"), [os.path.normpath(p) for p in added], filename)
+            self.assertEqual(deferred, ["import comfyfarm_maya; comfyfarm_maya.install_menu()"])
+
 
 if __name__ == "__main__":
     unittest.main()
