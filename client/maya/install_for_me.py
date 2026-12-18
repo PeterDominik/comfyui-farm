@@ -8,8 +8,9 @@ AI Farm menu. Run it once, from the farm's shared folder:
 Restart Maya afterwards: AI Farm is in the main menu bar. Safe to run again: the file is rewritten in place.
 
 Maya reads ~/maya/modules (Documents\\maya\\modules on Windows, ~/Library/Preferences/Autodesk/maya/modules on macOS),
-or $MAYA_APP_DIR/modules where that is set. Where a launcher sets MAYA_MODULE_PATH without the user's folder, add this
-folder to it instead, as this prints. Standard library only, and Python 3.6 syntax: the pipeline shell's python3 is
+or $MAYA_APP_DIR/modules where that is set. Where a launcher sets MAYA_MODULE_PATH, Rodeo's does, add this folder's
+modules/ to it instead, in Maya's rez package (decision 0355): its comfyfarm.mod names this folder by a relative path,
+so it works wherever the bank is mounted. Standard library only, and Python 3.6 syntax: the pipeline shell's python3 is
 3.6 (Rocky 8), like the Nuke, Houdini and Mari installers'."""
 
 import os
@@ -35,16 +36,18 @@ def modules_dir(home: str, env=os.environ, platform: str = sys.platform) -> str:
 
 
 def module_path_note(here: str, folder: str, env=os.environ) -> str:
-    """What to say where MAYA_MODULE_PATH is set and doesn't hold the user's modules folder: Maya won't see the
-    file there. '' when it will."""
-    paths = [p for p in (env.get("MAYA_MODULE_PATH") or "").split(os.pathsep) if p]
-    if not paths or os.path.normpath(folder) in {os.path.normpath(p) for p in paths}:
+    """What to say where a launcher sets MAYA_MODULE_PATH: its Maya may not read the user's folder, and the farm's own
+    modules folder, which holds the same module, can be put on the variable instead. '' where it is already there,
+    or where the variable isn't set."""
+    paths = {os.path.normpath(p) for p in (env.get("MAYA_MODULE_PATH") or "").split(os.pathsep) if p}
+    ours = os.path.join(here, "modules")
+    if not paths or os.path.normpath(folder) in paths or os.path.normpath(ours) in paths:
         return ""
-    return ("MAYA_MODULE_PATH is set ({}) without {}, so Maya may not read the module written there.\n"
-            "If AI Farm isn't in the menu bar after a restart, add this folder to it, in Maya's rez package or the\n"
-            "environment Maya starts in:\n\n"
+    return ("MAYA_MODULE_PATH is set ({}), so a launcher starts this Maya and it may not read {}.\n"
+            "If AI Farm isn't in the menu bar after a restart, append the farm's modules folder to it, in Maya's rez\n"
+            "package or the environment Maya starts in:\n\n"
             "    MAYA_MODULE_PATH=$MAYA_MODULE_PATH{}{}\n").format(env["MAYA_MODULE_PATH"], folder, os.pathsep,
-                                                                  folder)
+                                                                  ours.replace("\\", "/"))
 
 
 def main(argv: list, home: str = None, env=os.environ) -> int:
