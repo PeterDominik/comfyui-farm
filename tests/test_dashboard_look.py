@@ -82,11 +82,26 @@ class AsTheMockupDrawsIt(unittest.TestCase):
         self.assertIn('$("#queueKicker").textContent', self.html)
         self.assertIn('$("#machinesKicker").textContent', self.html)
 
+    def test_fewer_lines_on_the_submit_form(self):
+        """Peter, 18 December: fewer informative lines on the submission forms. Help lines are their fields'
+        tooltips, what a workflow does is two lines, the machines it isn't ready on a word, and the preview's
+        details are folded."""
+        self.assertIn('helpAsTips(document.getElementById("tab-submit"));', self.html)
+        self.assertIn("#tab-submit .help.tipped { display: none; }", self.html)
+        self.assertIn('h.matches(".warn, .err, .bad, [role=status], [role=cell]")', self.html)  # kept: to act on
+        self.assertIn("Not ready on ${esc(sick.length > 2 ? sick.length + \" machines\" : sick.join(\", \"))} "
+                      "(hover for why)", self.html)
+        self.assertNotIn("Preflight:", self.html)
+        self.assertIn('<details class="destmore"><summary', self.html)
+        self.assertNotIn(".wfpicked .wfdesc { display: block;", self.html)              # clamped to two lines
+        catalog = (STATIC / "catalog.js").read_text(encoding="utf-8")
+        self.assertIn('<span class="wfdesc" title="${esc(w.description || "")}">', catalog)
+
     def test_labelled_pickers_and_the_submit_form(self):
         for el in ("wfSearch", "provSelect", "taskSelect", "wfSelect", "bSearch", "bProv", "bTask", "batchWf"):
             self.assertIn(f'<label class="lbl" for="{el}">', self.html)
         self.assertIn('<div class="wfpicked" id="wfPicked" aria-live="polite"></div>', self.html)
-        for part in ('<div class="jobmain">` + (where ? (needs ? `<div class="jobhead bare">',
+        for part in ('<div class="jobmain">` + (where ? ""',
                      ': `<div class="jobhead"><h3>',
                      '<aside class="jobside" aria-label="What it writes">',
                      '<div class="dest" id="dest" aria-live="polite">',

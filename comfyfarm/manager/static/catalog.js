@@ -161,7 +161,7 @@ function catalogPicker(tree, ids, onPick) {
         : ""}${w.hidden ? '<span class="lbl hidtag">Hidden from artists</span>' : ""}</span></span>
       <span class="wftext"><span class="lbl">${esc(`${catalogProviderLabel(p)} › ${t.label}`)}</span>
       <span class="wfname">${esc(w.label + (w.enabled === false ? " (turned off)" : ""))}</span>
-      <span class="wfdesc">${esc(w.description || "")}</span></span>`
+      <span class="wfdesc" title="${esc(w.description || "")}">${esc(w.description || "")}</span></span>`
       : "";
   }
   function show(name) {

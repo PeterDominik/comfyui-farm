@@ -457,7 +457,8 @@
   .wfpicked .wfthumb { width: 200px; flex: none; aspect-ratio: 16 / 10; border: 1px solid var(--line); }
   .wfpicked .wftext { padding: 0; gap: 6px; }
   .wfpicked .wfname { font-weight: 600; font-size: 18px; }
-  .wfpicked .wfdesc { display: block; font-size: 13px; max-width: 900px; }
+  /* Two lines of what it does; the rest on hover (Peter, 18 December: fewer informative lines on the forms) */
+  .wfpicked .wfdesc { font-size: 13px; max-width: 900px; }
   .wfthumb { position: relative; display: flex; align-items: center; justify-content: center; border-radius: 0;
              background: var(--thumb) repeating-linear-gradient(135deg, transparent 0 10px, var(--hatch) 10px 11px); }
   .wfthumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -480,6 +481,7 @@
   .jobhead .lbl { color: var(--accent-text); }
   .jobhead h3 { margin: 0; font: 500 26px/1.2 var(--font-wide); letter-spacing: .02em; }
   .jobhead p { margin: 0; color: var(--text2); max-width: 760px; }
+  .jobhead p.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; align-items: start; }
   form label, .inslot label { display: flex; flex-direction: column; gap: 8px; min-width: 0; font: 600 11px/1.3 var(--font-wide); letter-spacing: .16em;
                text-transform: uppercase; color: var(--label); }
@@ -493,9 +495,12 @@
   .dest { border: 0; padding: 0; font-size: 13px; line-height: 1.6; color: var(--text2); }
   .dest code { color: var(--text2); }
   .dest .destdir { display: block; font-size: 13px; color: var(--text); word-break: break-all; margin-bottom: 6px; }
-  .destmore { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
-  .destmore:empty { display: none; }
-  .destmore > br:first-child { display: none; }
+  .destmore { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+  .destmore summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .destmore summary.warn { color: var(--accent-text); }
+  .destmore > div > br:first-child { display: none; }
+  /* Help lines on the Submit form are its fields' tooltips (helpAsTips); a line stays for what has to be acted on */
+  #tab-submit .help.tipped { display: none; }
   .msg:empty { display: none; }
   .pubbox { border-left-color: var(--accent); }
   /* What follows a job (publish.js): the outputs the farm's own graph publishes, then Dispatch template */
@@ -1731,6 +1736,27 @@ $("#machines").addEventListener("click", async e => {
 });
 
 // ------------------------------------------------------------- submit form
+// Help lines as tooltips (Peter, 18 December: fewer informative lines on the submission panels). A .help line of
+// the Submit tab is said on hover over its field (its label, else what holds it), not under it. A line stays where
+// it is to be acted on or read as the form's state: a warning, an error, a status, a table's cell, and the preview.
+function helpAsTips(root) {
+  if (!root) return;
+  const keep = h => h.matches(".warn, .err, .bad, [role=status], [role=cell]") || !!h.closest(".dest, .pgoptname, .insum");
+  const sync = () => {
+    for (const h of root.querySelectorAll(".help")) {
+      const text = h.textContent.trim(), host = h.closest("label") || h.parentElement;
+      const tip = !!(text && host && !keep(h));
+      if (h.classList.contains("tipped") !== tip) h.classList.toggle("tipped", tip);
+      if (tip && host.title !== text) host.title = text;
+      else if (!tip && host && h.dataset.tipped && host.title === h.dataset.tipped) host.title = "";
+      if (tip) h.dataset.tipped = text; else delete h.dataset.tipped;
+    }
+  };
+  new MutationObserver(sync).observe(root, { childList: true, subtree: true, characterData: true,
+                                            attributes: true, attributeFilter: ["class"] });
+  sync();
+}
+helpAsTips(document.getElementById("tab-submit"));
 // Which machines may run it (the manifest's requires).
 function requiresText(r) {
   if (!r || (!r.vram_gb && !(r.tags || []).length)) return "";
@@ -1809,10 +1835,14 @@ function renderForm() {
   // workflow panel above, as on Batch (decision 0253): only what it needs stays here.
   const where = window.catalogPath?.(wf.name) || "";
   const needs = requiresText(wf.requires);
-  f.innerHTML = `<div class="jobmain">` + (where ? (needs ? `<div class="jobhead bare"><p>${needs.trim()}</p></div>` : "")
-      : `<div class="jobhead"><h3>${esc(wf.label || wf.name)}</h3><p>${esc(wf.description)}${needs}</p></div>`)
-    + (wf.enabled ? "" : `<div class="msg err">Workflow disabled: ${esc(wf.problems.join("; "))}</div>`)
-    + (Object.keys(wf.worker_problems || {}).length ? `<div class="msg err">Preflight: ${esc(Object.entries(wf.worker_problems).map(([w, p]) => w + ": " + p.join("; ")).join(" | "))}</div>` : "")
+  // Which machines may run it, the machines it isn't ready on and why it is turned off are said in a word, the
+  // whole of it on hover (Peter, 18 December: fewer informative lines on the submission forms).
+  const sick = Object.keys(wf.worker_problems || {}).sort();
+  const sickWhy = Object.entries(wf.worker_problems || {}).map(([w, p]) => w + ": " + p.join("; ")).join("\n");
+  f.innerHTML = `<div class="jobmain">` + (where ? ""
+      : `<div class="jobhead"><h3>${esc(wf.label || wf.name)}</h3><p class="clamp" title="${esc([wf.description, needs.trim()].filter(Boolean).join("\n\n"))}">${esc(wf.description)}</p></div>`)
+    + (wf.enabled ? "" : `<div class="msg err" title="${esc(wf.problems.join("\n"))}">Turned off (hover for why)</div>`)
+    + (sick.length ? `<div class="msg err" title="${esc(sickWhy)}">Not ready on ${esc(sick.length > 2 ? sick.length + " machines" : sick.join(", "))} (hover for why)</div>` : "")
     + `<div class="fields">` + wf.params.map(field).join("")
     + `<label>Job name (optional)<input id="jobname" placeholder="defaults to the shot"></label>`
     + (wf.publish ? '<div id="pubSlot" style="grid-column:1/-1"></div>' : "") + `</div></div>`
@@ -1822,6 +1852,8 @@ function renderForm() {
     + `<div class="dest" id="dest" aria-live="polite"><span class="muted">${destAfter ? "Fill in the input to see where the frames go." : ""}</span></div>`
     + `<div class="actions"><button class="primary" type="submit">Submit job</button></div><span class="msg" id="formMsg"></span></aside>`;
   for (const slot of Object.values(state.inputs)) slot.wire();
+  const desc = $("#wfPicked .wfdesc");             // which machines may run it: on hover, with what it does
+  if (desc) desc.title = [wf.description, needs.trim()].filter(Boolean).join("\n\n");
   drawInputSummary(wf);
   // Every field re-runs the preview, as in the Nuke panel: a choice can change what it costs.
   for (const p of wf.params)
@@ -1947,8 +1979,9 @@ async function updateDest(wf, seqP, outP) {
       ? `<code>${esc(r.first_file)}</code> … <code>${esc(r.last_file)}</code>` : `<code>${esc(r.first_file)}</code>`;
     el.className = "dest";
     const what = r.what || (r.frames ? r.frames + " frames" : "frames");
-    el.innerHTML = `<code class="destdir">${esc(dir)}/</code><div class="help">${esc(what)}, as ${files}</div><div class="destmore">`
-      + (r.maps ? `<br>Maps: ${r.maps.map(m => `<code>${esc(m)}</code>`).join(" ")}` : "")
+    // Where, as what, what it costs and how long it takes; the rest folded under Details, amber when a note is in it
+    // (Peter, 18 December: fewer informative lines on the submission forms).
+    const more = (r.maps ? `<br>Maps: ${r.maps.map(m => `<code>${esc(m)}</code>`).join(" ")}` : "")
       // Other kinds of output beside them (a report: file), named after the job (decision 0036).
       + (r.artifacts || []).map(a => `<br>And ${esc(a.kind)}: <code>${esc(a.name)}</code>`).join("")
       + (r.version > 1 ? `<br><span class="warn">Earlier versions already exist there (or are queued), so this run is v${String(r.version).padStart(3, "0")}.</span>` : "")
@@ -1965,14 +1998,19 @@ async function updateDest(wf, seqP, outP) {
         `<br>${esc(wf.params.find(p => p.name === name)?.label || name)}: ${versionText(s)}`).join("")
       + Object.entries(r.placeholders || {}).map(([name, x]) =>      // looked up now (decisions 0295 and 0299)
         `<br>${esc(wf.params.find(p => p.name === name)?.label || name)}: ${esc(placeholderLine(x))}`).join("")
-      // At an outside provider: the estimate (decision 0059), and what its show's cap has left (0060).
-      + (r.cost ? `<br><b>Cost</b> ${esc(r.cost.text)}${r.cost.budget ? " " + esc(r.cost.budget.text) : ""}`
-                  + (r.cost.confirm ? ` <span class="warn">You are asked to confirm it when you submit.</span>` : "") : "")
       + etaLine(r.eta)
       + (r.notes || []).map(n => `<br><span class="warn">${esc(n)}</span>`).join("")
       + (!r.picked && r.shot ? `<br>Shot <code>${esc(r.shot)}</code>, show <code>${esc(r.show)}</code>, ${r.sources?.[seqP?.name] ? "from the ShotGrid Version" : "read from the input path"}.` : "")
-      + (!r.picked && !r.shot && r.asset ? `<br>Asset <code>${esc(r.asset)}</code>, show <code>${esc(r.show)}</code>, read from the input path.` : "")
-      + "</div>";
+      + (!r.picked && !r.shot && r.asset ? `<br>Asset <code>${esc(r.asset)}</code>, show <code>${esc(r.show)}</code>, read from the input path.` : "");
+    el.innerHTML = `<code class="destdir">${esc(dir)}/</code><div class="help">${esc(what)}, as ${files}</div>`
+      // At an outside provider: the estimate (decision 0059), and what its show's cap has left (0060).
+      + (r.cost ? `<div><b>Cost</b> ${esc(r.cost.text)}${r.cost.budget ? " " + esc(r.cost.budget.text) : ""}`
+                  + (r.cost.confirm ? ` <span class="warn">You are asked to confirm it when you submit.</span>` : "") + "</div>" : "")
+      + (r.eta?.run != null ? `<div class="help">About ${about(r.eta.run)}`
+                              + (Math.abs(r.eta.done_in - r.eta.run) > 30 ? `, done in about ${about(r.eta.done_in)}` : "") + ".</div>" : "")
+      + (more ? `<details class="destmore"><summary${(r.notes || []).length ? ' class="warn"' : ""}>Details</summary><div>${more}</div></details>` : "");
+    const details = el.querySelector("details");     // stays open or shut as the artist left it, while they type
+    if (details) { details.open = !!state.destOpen; details.ontoggle = () => { state.destOpen = details.open; }; }
   } catch (err) {
     if (n !== destSeq) return;
     el.className = "dest err"; el.textContent = err.message;

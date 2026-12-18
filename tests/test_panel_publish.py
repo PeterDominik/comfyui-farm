@@ -932,7 +932,8 @@ class TheFields(unittest.TestCase):
         self.assertFalse(f.tpl_host.isVisible())                                   # no Nuke template on this road
         self.assertTrue(d.isVisible())                                             # in sight, greyed until Publish
         self.assertFalse(d.tick.isEnabled())
-        self.assertIn("Needs Publish when done", self.said(d.tick_help))           # why it can't be set: a line
+        self.assertIn("Needs Publish when done", d.tick.toolTip())                 # why it can't be set: on hover
+        self.assertTrue(d.tick_help.isHidden())                                    # and no line of it (Peter, 18 Dec)
         self.assertFalse(f.dry_check.isVisible())                                  # goes with Publish when done
         p.pub_check.setChecked(True)
         self.spin(0.2)
@@ -1117,7 +1118,7 @@ class TheFields(unittest.TestCase):
             tick.setChecked(False)
         self.assertIn("No output is ticked", self.said(f.outs.why))
         self.assertFalse(d.tick.isEnabled())                                       # nothing for a template to read
-        self.assertIn("Tick an output above", self.said(d.tick_help))
+        self.assertIn("Tick an output above", d.tick.toolTip())
         p._submit()
         self.spin(0.3)
         self.assertEqual(self.fake.sent, [])
@@ -1302,7 +1303,7 @@ class TheFields(unittest.TestCase):
         self.spin(0.3)
         d = dlg.findChild(m.DispatchFields)
         self.assertFalse(d.tick.isEnabled())
-        self.assertIn("Needs Publish when done", self.said(d.tick_help))
+        self.assertIn("Needs Publish when done", d.tick.toolTip())
         ok(dlg)
         self.assertEqual(got[-1], {"outputs": None, "dispatch_template": None, "daily": False, "dispatch_on": None})
 
