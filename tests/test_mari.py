@@ -62,9 +62,43 @@ class Config:
         self.scalar = on
 
 
+class Image:
+    def __init__(self, path="", size=(1024, 1024), depth="half"):
+        self.path, self._size, self._depth, self.copied, self.closed = path, list(size), depth, None, False
+
+    def size(self):
+        return list(self._size)
+
+    def depth(self):
+        return self._depth
+
+    def resize(self, qsize):
+        self._size = [qsize.width(), qsize.height()]
+
+    def convertDepth(self, depth):  # noqa: N802
+        self._depth = depth
+
+    def copyFrom(self, other):  # noqa: N802
+        if other.size() != self.size() or other.depth() != self.depth():   # as Mari 7.1 refuses it
+            raise ValueError("Cannot copy from an image which has different dimensions or format.")
+        self.copied = other.path
+
+    def close(self):
+        self.closed = True
+
+
+class Layer(str):
+    """A layer: its name (the tests compare names) and its images, one per patch."""
+    def imageSet(self):  # noqa: N802
+        if not hasattr(self, "images"):
+            self.images = {}
+        return types.SimpleNamespace(image=lambda udim: self.images.setdefault(udim, Image()))
+
+
 class Channel:
     def __init__(self, name, w, h, depth):
         self._name, self.size, self.depth, self.config, self.imported = name, (w, h), depth, Config(), []
+        self.layers, self.reads = ["Base"], True       # as Mari makes a channel; reads: the import finds its file
 
     def name(self):
         return self._name
@@ -77,6 +111,11 @@ class Channel:
 
     def importImages(self, *args):  # noqa: N802
         self.imported.append(args)
+        if self.reads and "$UDIM" in args[0]:          # Mari 7.1 puts an image on a patch only through a template
+            self.layers.insert(0, Layer("Layer"))
+
+    def layerList(self):  # noqa: N802
+        return list(self.layers)
 
 
 class Shader:
@@ -93,10 +132,14 @@ class Shader:
         self.wired[name] = channel
 
 
-# Each shader as Mari offers it, with its inputs as Mari names them (from Foundry's shader reference pages).
-SHADERS = {"Lighting/Standalone/Arnold Standard Surface": ("DiffuseWeight", "DiffuseColor", "Metalness",
-                                                          "SpecularRoughness", "NormalMap", "BumpMap",
-                                                          "DisplacementMap"),
+# Each shader as Mari offers it, with its inputs as Mari names them: Arnold's as Peter's Mari 7.1 listed them
+# (17 December), USD Preview Surface's from Foundry's shader reference pages.
+ARNOLD = ("DiffuseWeight DiffuseColor DiffuseRoughness Metalness SpecularWeight SpecularColor SpecularRoughness "
+          "SpecularIOR Anisotropy Rotation TransmissionWeight TransmissionColor TransmissionDepth TransmissionScatter "
+          "TransmissionScatAnis TransmissionDisp TransmissionRoughness SSSWeight SSSColor SSSRadius SSSScale "
+          "CoatWeight CoatColor CoatRoughness CoatIOR SheenWeight SheenColor SheenRoughness ThinThick ThinIOR "
+          "EmissionWeight EmissionColor Opacity Normal Bump Vector Displacement").split()
+SHADERS = {"Lighting/Standalone/Arnold Standard Surface": tuple(ARNOLD),
            "Lighting/Standalone/USD Preview Surface": ("diffuseColor", "metallic", "roughness", "normal",
                                                       "displacement", "occlusion")}
 
@@ -146,7 +189,13 @@ def fake_mari(geo=None, project=True):
     m.ImageSet = types.SimpleNamespace(SCALE_THE_IMAGE="scale image")
     m.LayerStack = types.SimpleNamespace(CREATE_NEW_LAYERS="new layers")
     m.opened = []
-    m.images = types.SimpleNamespace(open=lambda path: m.opened.append(path), selected=lambda: [])
+    m.sources = []
+
+    def open_image(path):
+        m.opened.append(path)
+        m.sources.append(Image(path, (480, 640), "float"))
+        return [m.sources[-1]]
+    m.images = types.SimpleNamespace(open=open_image, selected=lambda: [])
     return m
 
 
@@ -158,14 +207,17 @@ class Core(unittest.TestCase):
         self.assertEqual(M.tiles_of(item), [1001, 1002, 1003])
         self.assertEqual(M.first_file(item), f"{FOLDER}/acescg_map1_noTile_defState_color01.1001.0000.exr")
 
-    def test_one_file_is_tile_1001(self):
+    def test_one_file_is_a_template_for_its_tile(self):
+        """Mari imports onto a patch only through a $UDIM template (Peter's Mari 7.1, 17 December)."""
         item = farm.outputs_of(texture_job(tiles=False))[0]
-        self.assertEqual(M.mari_template(item), item["path"])
+        self.assertEqual(M.mari_template(item), f"{FOLDER}/acescg_map1_noTile_defState_color01.$UDIM.0000.exr")
         self.assertEqual(M.tiles_of(item), [1001])
+        plain = {"kind": "map", "name": "color01", "path": "/o/v1001_x/rock_color.exr", "first": None}
+        self.assertEqual(M.mari_template(plain), "/o/v1001_x/rock_color.exr")
 
     def test_frames_take_the_first(self):
         item = {"kind": "map", "name": "color01", "path": "/o/tex.1001.%04d.exr", "first": 5, "last": 9}
-        self.assertEqual(M.mari_template(item), "/o/tex.1001.0005.exr")
+        self.assertEqual(M.mari_template(item), "/o/tex.$UDIM.0005.exr")
         self.assertEqual(M.tiles_of(item), [1001])
 
     def test_channel_size_holds_the_map(self):
@@ -247,6 +299,9 @@ class Host(unittest.TestCase):
         sizes = mock.patch.object(M, "image_size", return_value=(2048, 2048))
         sizes.start()
         self.addCleanup(sizes.stop)
+        qsize = mock.patch.object(M, "_qsize", lambda w, h: types.SimpleNamespace(width=lambda: w, height=lambda: h))
+        qsize.start()                                   # no Qt here
+        self.addCleanup(qsize.stop)
 
     def test_import_outputs_makes_a_channel_per_map(self):
         job = texture_job()
@@ -256,7 +311,8 @@ class Host(unittest.TestCase):
         base = self.geo.channels["rock_diffuse_chord_v001_basecolor"]
         self.assertEqual((base.size, base.depth), ((2048, 2048), 16))
         self.assertEqual(base.imported, [(f"{FOLDER}/acescg_map1_noTile_defState_color01.$UDIM.0000.exr",
-                                          "scale image", "new layers", "new layers", [0, 1, 2])])
+                                          "scale image")])
+        self.assertEqual(base.layers, ["Layer", "Base"])
         self.assertEqual((base.config.space, base.config.raw, base.config.scalar), ("acescg", False, False))
         rough = self.geo.channels["rock_diffuse_chord_v001_roughness"]
         self.assertEqual((rough.config.raw, rough.config.scalar), (True, True))
@@ -268,6 +324,50 @@ class Host(unittest.TestCase):
         M.import_outputs(texture_job())
         self.assertIs(self.geo.channels["rock_diffuse_chord_v001_basecolor"], before)
         self.assertEqual(len(before.imported), 1)
+
+    def test_an_import_mari_reads_nothing_from_is_said(self):
+        geo = self.geo
+        real = geo.createChannel
+
+        def silent(*a):
+            ch = real(*a)
+            ch.reads = False
+            return ch
+        geo.createChannel = silent
+        job = texture_job()
+        result = M.import_outputs(job)
+        self.assertEqual(result["imported"], [])
+        self.assertEqual(len(result["skipped"]), 5)
+        self.assertIn("Mari read no image from", result["skipped"][0][1])
+        self.assertIn("nothing was imported", farm.import_text(job, result))
+
+    def test_an_empty_channel_left_by_a_failed_import_is_filled(self):
+        empty = self.geo.createChannel("rock_diffuse_chord_v001_basecolor", 1024, 1024, 16)
+        M.import_outputs(texture_job())
+        self.assertEqual(empty.layers, ["Layer", "Base"])
+
+    def test_a_map_that_isnt_square_is_stretched_onto_each_patch(self):
+        """Mari's import leaves a patch black for a 480 x 640 map (Peter's Mari 7.1, 17 December)."""
+        with mock.patch.object(M, "image_size", return_value=(480, 640)):
+            result = M.import_outputs(texture_job(("color01",)))
+        self.assertEqual(len(result["imported"]), 1)
+        layer = self.geo.channels["rock_diffuse_chord_v001_basecolor"].layers[0]
+        self.assertEqual(sorted(layer.images), [1001, 1002, 1003])
+        self.assertEqual(layer.images[1002].copied, f"{FOLDER}/acescg_map1_noTile_defState_color01.1002.0000.exr")
+        self.assertTrue(all(s.closed for s in self.mari.sources))
+
+    def test_a_square_map_is_left_to_the_import(self):
+        with mock.patch.object(M, "image_size", return_value=(2048, 2048)):
+            M.import_outputs(texture_job(("color01",)))
+        self.assertEqual(self.mari.opened, [])
+
+    def test_a_map_mari_cant_stretch_is_said(self):
+        with mock.patch.object(M, "image_size", return_value=(480, 640)), \
+                mock.patch.object(Image, "convertDepth", lambda self, d: None):
+            job = texture_job(("color01",))
+            result = M.import_outputs(job)
+        self.assertEqual(result["imported"], [])
+        self.assertIn("480 x 640 and Mari's patches are square", result["skipped"][0][1])
 
     def test_a_still_opens_in_the_image_manager_and_a_movie_is_said(self):
         job = texture_job(more={"frame_pattern": "/o/x.%04d.exr"})
@@ -293,7 +393,7 @@ class Host(unittest.TestCase):
         shader = self.geo.shaders["rock_diffuse_chord_v001_arnold"]
         self.assertIs(self.geo.current, shader)
         self.assertEqual(shader.kind, "Lighting/Standalone/Arnold Standard Surface")
-        self.assertEqual(sorted(shader.wired), ["DiffuseColor", "DisplacementMap", "NormalMap", "SpecularRoughness"])
+        self.assertEqual(sorted(shader.wired), ["DiffuseColor", "Displacement", "Normal", "SpecularRoughness"])
         self.assertEqual(shader.wired["DiffuseColor"].name(), "rock_diffuse_chord_v001_basecolor")
         self.assertEqual(result["unwired"], ["ao"])
         text = M.material_text(job, result)
@@ -313,6 +413,25 @@ class Host(unittest.TestCase):
         self.assertFalse(again.get("made"))
         self.assertTrue(all(not new for _name, new in again["channels"]))
         self.assertIn("already there", M.material_text(texture_job(), again))
+
+    def test_a_shader_already_there_gets_the_maps_plugged_in(self):
+        """A shader left empty by an earlier import is filled (Peter's Mari 7.1, 17 December)."""
+        self.geo.createStandaloneShader("rock_diffuse_chord_v001_arnold", "Lighting/Standalone/Arnold Standard Surface")
+        again = M.make_material(texture_job(), "arnold")
+        shader = self.geo.shaders["rock_diffuse_chord_v001_arnold"]
+        self.assertFalse(again.get("made"))
+        self.assertIn("DiffuseColor", shader.wired)
+        self.assertIn("plugged in", M.material_text(texture_job(), again))
+
+    def test_inputs_named_with_an_extra_word_are_found(self):
+        self.assertEqual(M.pick(["inputs:base_color", "SubsurfaceColor"], M.INPUTS["basecolor"]), "inputs:base_color")
+        self.assertEqual(M.pick(["SubsurfaceColor", "CoatColor"], M.INPUTS["basecolor"]), None)
+        self.assertEqual(M.pick(["NormalCamera", "Normal"], M.INPUTS["normal"]), "Normal")
+
+    def test_the_shaders_inputs_are_said_when_a_map_has_none(self):
+        result = M.make_material(texture_job(TATAMI), "arnold")
+        text = M.material_text(texture_job(TATAMI), result)
+        self.assertIn("Its inputs: DiffuseWeight, DiffuseColor, DiffuseRoughness", text)
 
     def test_a_mari_without_the_shader_says_so(self):
         self.geo.shader_types = {"Lighting/Standalone/Principled BRDF": ()}
