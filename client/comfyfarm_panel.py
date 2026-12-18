@@ -44,6 +44,7 @@ import getpass
 import html
 import json
 import os
+import re
 import threading
 import time
 
@@ -301,6 +302,30 @@ class PanelModel:
         if problems:
             parts.append(f"<span style='color:#f0a59c'>Problems: {html.escape('; '.join(problems))}</span>")
         return "<br><br>".join(parts)
+
+    @staticmethod
+    def card_short(wf: dict, tree: list | None = None) -> str:
+        """What the card says on the panel, card_html being its tooltip (Peter, 18 December: fewer informative
+        lines on the submission panels): the description's first sentence, then one line of short flags, each
+        explained on hover: Off-site, Not on this show, the machines it isn't ready on, a workflow turned off."""
+        p, _, w = PanelModel.entry(tree, wf["name"])
+        desc = (wf.get("description") or "").strip()
+        first = re.match(r"(.+?[.!?])(\s|$)", desc, re.S)
+        parts = [html.escape(first.group(1) if first else desc)] if desc else []
+        flags = []
+        if p is not None and p.get("offsite"):
+            flags.append("<span style='color:#ecc98a'>Off-site</span>")
+        if w is not None and not w.get("allowed", True):
+            flags.append("<span style='color:#f0a59c'>Not on this show</span>")
+        if wf.get("problems"):
+            flags.append("<span style='color:#f0a59c'>Can't run</span>")
+        machines = sorted(wf.get("worker_problems") or {})
+        if machines:
+            named = ", ".join(machines) if len(machines) <= 2 else f"{len(machines)} machines"
+            flags.append(f"<span style='color:#f0a59c'>Not ready on {html.escape(named)}</span>")
+        if flags:
+            parts.append(" · ".join(flags) + " <span style='color:#a3a9b0'>(hover for why)</span>")
+        return "<br>".join(parts)
 
     @staticmethod
     def inputs(wf: dict) -> list[dict]:
@@ -810,6 +835,30 @@ class PanelModel:
             out += f"<br>Shot <code>{e(plan['shot'])}</code>, show <code>{e(plan.get('show') or '')}</code>."
         elif not plan.get("picked") and plan.get("asset"):
             out += f"<br>Asset <code>{e(plan['asset'])}</code>, show <code>{e(plan.get('show') or '')}</code>."
+        return out
+
+    @staticmethod
+    def destination_short(plan: dict) -> str:
+        """What the preview says on the panel, destination_html being its tooltip (Peter, 18 December): where it
+        writes and as what, what it costs (a paid job's cost always shows), and about how long it takes. A mark
+        says there is more on hover: grey, or amber when a note is among it."""
+        e = html.escape
+        frames = plan.get("what") or (f"{plan['frames']} frames" if plan.get("frames") else "frames")
+        mark = "#e0a24a" if plan.get("notes") else "#a3a9b0"
+        out = (f"<b style='color:#93d6a6'>Will write</b> {e(frames)} to "
+               f"<code>{e(plan.get('output_dir_posix') or plan.get('output_dir') or '')}/</code> as "
+               f"<code>{e(plan.get('first_file') or '')}</code> <span style='color:{mark}'>&#9432;</span>")
+        cost = plan.get("cost")
+        if cost:
+            out += f"<br><b>Cost</b> {e(cost.get('text') or '')}"
+            if cost.get("confirm"):
+                out += " <span style='color:#e0a24a'>You are asked to confirm it when you submit.</span>"
+        eta = plan.get("eta") or {}
+        if eta.get("run") is not None:
+            out += f"<br><span style='color:#a3a9b0'>About {_about(eta['run'])}"
+            if abs((eta.get("done_in") or 0) - eta["run"]) > 30:
+                out += f", done in about {_about(eta['done_in'])}"
+            out += ".</span>"
         return out
 
     def labels(self) -> dict[str, str]:
@@ -1440,7 +1489,11 @@ if QtWidgets is not None:
             """Whether the tick can be set now, said beside it; the fields open with it."""
             why = "" if self.state.only else self.why()
             self.tick.setEnabled(not why)
-            _line(self.tick_help, why)
+            # Why the tick is greyed is said on hover, as what it does is (Peter, 18 December): no line under it.
+            self._why = why
+            self.tick.setToolTip(" ".join(x for x in (why, self.TICK) if x))
+            self.heading.setToolTip(self.tick.toolTip())
+            _line(self.tick_help, "")
             is_open = not why and (self.state.only or self.tick.isChecked())
             if is_open != self._open:
                 self._open = is_open
@@ -1693,7 +1746,7 @@ if QtWidgets is not None:
             """What Tractor is asked once the publish is done is said on the tick and on the job's chunk; a line
             only where it is a dry run for now, which an artist has to know before waiting for a render."""
             said = self.state.said(self.ask())
-            self.tick.setToolTip(" ".join(x for x in (self.TICK, said) if x))
+            self.tick.setToolTip(" ".join(x for x in (getattr(self, "_why", ""), self.TICK, said) if x))
             self.job.title.setToolTip(" ".join(x for x in (
                 "What the template's job is asked for: its frames, its description, and Batchquiri's other columns "
                 "behind More….", said) if x))
@@ -3120,7 +3173,8 @@ if QtWidgets is not None:
             if not wf:
                 return
             self.settings.setValue("workflow", wf["name"])
-            self.desc_label.setText(self._crumb_html(wf) + PanelModel.card_html(wf, self.model.catalog))
+            self.desc_label.setText(self._crumb_html(wf) + PanelModel.card_short(wf, self.model.catalog))
+            self.desc_label.setToolTip(PanelModel.card_html(wf, self.model.catalog))
             self._draw_picture(wf)
             # As a Houdini node's folders (decision 0302): a section for each input, the main one first, then
             # Settings (the rest and the job's name), then Publish.
@@ -3378,16 +3432,19 @@ if QtWidgets is not None:
                     self.dest_label.setText(f"<span style='color:#e0675b'>{html.escape(str(error))}</span>")
                 else:
                     self._plan = result
-                    self.dest_label.setText(PanelModel.destination_html(
+                    self.dest_label.setText(PanelModel.destination_short(result))
+                    self.dest_label.setToolTip(PanelModel.destination_html(
                         result, {i["name"]: i.get("label") or i["name"] for i in PanelModel.inputs(wf)}))
                     if self.pub_fields is not None:
                         self.pub_fields.prefill(result)     # the input path's show and shot
             self._async(lambda: self.model.plan(wf["name"], raw), done)
 
         # -------------------------------------------------------- submit
-        def _message(self, text, error=False):
+        def _message(self, text, error=False, tip=""):
+            """A line beside Submit; `tip`, what more there is to it, said on hover."""
             color = "#e0675b" if error else "#93d6a6"
             self.msg_label.setText(f"<span style='color:{color}'>{html.escape(text)}</span>")
+            self.msg_label.setToolTip(tip)
             self._msg_error = error
 
         def _submit(self):
@@ -3551,7 +3608,9 @@ if QtWidgets is not None:
                 left = ""
                 if self.autoread_check.isChecked() and host is not None:
                     left = farm.skipped_text(self._imported(job))
-                self._message(f"{job['short_id']} finished: {where}" + (f". {left}" if left else ""))
+                # What wasn't imported, and why, is on hover: a finished job is said in a line.
+                self._message(f"{job['short_id']} finished: {where}" + (" (some files not imported)" if left else ""),
+                              tip=left)
             elif job["status"] == "failed":
                 self._message(f"{job['short_id']} failed: {job.get('error')}", True)
             if host is not None:

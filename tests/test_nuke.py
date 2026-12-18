@@ -1003,6 +1003,41 @@ class PanelMenus(unittest.TestCase):
         self.assertEqual(plain, "Reworks one image.<br><br>"
                                 "<span style='color:#f0a59c'>Problems: no GPU; too small</span>")
 
+    def test_the_card_short_on_the_panel(self):
+        """The panel shows a short card, the whole one on hover (Peter, 18 December: fewer informative lines)."""
+        sam3 = {"name": "sam3_ltx_alpha", "description": "Mattes one <subject>. Gives back a matte per frame.",
+                "problems": []}
+        short = self.PM.card_short(sam3, TREE)
+        self.assertEqual(short, "Mattes one &lt;subject&gt;.<br><span style='color:#f0a59c'>Not on this show</span>"
+                                " <span style='color:#a3a9b0'>(hover for why)</span>")
+        self.assertNotIn("Runs on", short)
+        fal = self.PM.card_short({"name": "nano_banana2_edit_fal", "description": ""}, TREE)
+        self.assertIn("Off-site", fal)
+        machines = {"m1": ["its copy of the workflow differs"], "m2": ["x"], "m3": ["y"]}
+        sick = self.PM.card_short({"name": "wan22_i2i", "description": "Reworks one image", "worker_problems": machines},
+                                  None)
+        self.assertIn("Reworks one image<br>", sick)
+        self.assertIn("Not ready on 3 machines", sick)
+        self.assertNotIn("differs", sick)                                   # the why: on hover (card_html)
+        two = self.PM.card_short({"name": "w", "problems": ["no GPU"], "worker_problems": {"b": ["x"], "a": ["y"]}})
+        self.assertIn("Can't run</span> · <span style='color:#f0a59c'>Not ready on a, b</span>", two)
+        self.assertEqual(self.PM.card_short({"name": "w", "description": "Plain."}), "Plain.")
+
+    def test_the_destination_short_on_the_panel(self):
+        plan = {"frames": 12, "output_dir_posix": "/rdo/out", "first_file": "a.1001.png", "last_file": "a.1012.png",
+                "version": 6, "notes": ["No shot in the input path"],
+                "eta": {"run": 45, "done_in": 130, "workers": ["wrk1125l-3090"]}}
+        short = self.panel.PanelModel.destination_short(plan)
+        self.assertIn("12 frames to <code>/rdo/out/</code> as <code>a.1001.png</code>", short)
+        self.assertIn("color:#e0a24a'>&#9432;", short)                    # a note is among what's on hover
+        self.assertIn("About 45s, done in about 2 min.", short)
+        for gone in ("No shot", "Earlier versions", "wrk1125l-3090", "a.1012.png"):
+            self.assertNotIn(gone, short)
+        cost = {"text": "About $6.00 at fal.ai.", "confirm": True, "budget": {"text": "Show rnd has $44.00 left."}}
+        short = self.panel.PanelModel.destination_short({"frames": 1, "first_file": "a.png", "cost": cost})
+        self.assertIn("<b>Cost</b> About $6.00 at fal.ai. <span style='color:#e0a24a'>You are asked to confirm", short)
+        self.assertIn("color:#a3a9b0'>&#9432;", short)
+
 
 if __name__ == "__main__":
     unittest.main()

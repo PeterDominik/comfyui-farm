@@ -1134,6 +1134,13 @@ without the WebP image plugin (Houdini's) asks for them as PNGs (`?format=png`, 
 `thumbnail(name, fmt="png")`); the manager makes those with OpenImageIO. With a farm too old for the
 menus, the panel lists the workflows plainly, as before. Houdini's panel is the same.
 
+**Few lines, the rest on hover** (decision 0359): the card under the menus shows the workflow's first sentence and a
+word for what is wrong (*Off-site*, *Not on this show*, *Not ready on* the machines that can't run it yet); the whole
+of it, each machine's problem included, is the card's tooltip. *Will write* is one line and the run's time; earlier
+versions, conversions, the other inputs and the plan's notes are its tooltip (the ⓘ is amber when a note is among
+them). A paid job's cost stays in sight. The dashboard's Submit tab does the same: help lines are their fields'
+tooltips, and the preview's details fold under *Details*.
+
 **Every input is A path or A placeholder** (decision 0297), as on Houdini's node: a menu before
 each input that takes images, geometry, a cache or a camera. Nuke starts each input as A path,
 Houdini's panel as A placeholder; the panel remembers each input's choice and rows per workflow.

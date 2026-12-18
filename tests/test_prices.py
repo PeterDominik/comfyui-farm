@@ -210,8 +210,9 @@ class WhenPlanned(Manager):
 
     def test_the_dashboard_shows_it(self):
         html = (REPO / "comfyfarm/manager/static/index.html").read_text(encoding="utf-8")
-        self.assertIn("(r.cost ? `<br><b>Cost</b> ${esc(r.cost.text)}${r.cost.budget ? \" \" + esc(r.cost.budget.text) "
-                      ": \"\"}`", html)       # with what its show's cap has left (decision 0060)
+        # In sight, not folded under Details (decision 0359), with what its show's cap has left (decision 0060)
+        self.assertIn("(r.cost ? `<div><b>Cost</b> ${esc(r.cost.text)}${r.cost.budget ? \" \" + esc(r.cost.budget.text) "
+                      ": \"\"}`", html)
 
 
 if __name__ == "__main__":
