@@ -90,6 +90,7 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `client/comfyfarm_picture.py` | The job's record a picture carries, read from the file's own bytes: a PNG's text chunk, an EXR's header (decision 0331) |
 | `client/comfyfarm_maps.py` | A texture job's maps as a DCC reads them: each map's role in a material, UDIM tiles or frames, a name for what is made of them (Houdini's material, Mari's channels) |
 | `client/nuke/` | Nuke's side of the panel, the farm node and the menus |
+| `client/maya/` | Maya's side of the panel, its menu and install: a job's files imported, a motion made a HumanIK character (decision 0354) |
 | `client/mari/` | Mari's side of the panel, its menu and install: a texture job's maps as channels and a shader (decision 0350) |
 | `client/houdini/` | Houdini's side of the panel, its menu, Python Panel and install; `comfyfarm_export.py`: a SOP, a camera or a LOP written as the USD a job reads |
 | `deploy/linux/`, `deploy/windows/` | Setup, running and keeping it running on each kind of machine (see *Deploying*) |
@@ -346,6 +347,19 @@ MARI_SCRIPT_PATH=$MARI_SCRIPT_PATH:/rdo/bank/comfy_farm/client/mari/startup
 
 Until then, `exec(open("/rdo/bank/comfy_farm/client/mari/startup/comfyfarm_ai_farm.py").read())` in Mari's Python
 console adds the menu for the session.
+
+### Artists (Maya)
+
+Each artist runs this once, then restarts Maya:
+
+```bash
+python3 /rdo/bank/comfy_farm/client/maya/install_for_me.py
+```
+
+It writes a Maya module, `comfyfarm.mod`, into their modules folder (`~/maya/modules`, `Documents\maya\modules`
+on Windows, or `$MAYA_APP_DIR/modules`; `--remove` takes it out again). The module puts the client's
+`scripts/userSetup.py` on Maya's path, and AI Farm is then in the main menu bar. Where `MAYA_MODULE_PATH` is set
+without that folder, the installer says so and what to add; a Rez package can name the module's folder instead.
 
 ### One machine (standalone, Windows)
 
@@ -1535,6 +1549,24 @@ artists (decision 0350). *From selected* takes the images selected in Mari's Ima
   displacement (check its scale), and the AO where the shader takes one (USD Preview Surface's
   occlusion). A shader of that name already there is made current, not made again.
 
+### Maya panel
+
+The same panel in Maya (**AI Farm ▸ Open panel**, a window that docks like any), first for animators and
+the motion jobs (decision 0354). *From selected* takes the image files of the selected file textures and
+image planes.
+
+- **Import outputs** (the panel, a job's menu in the Queue, or *AI Farm ▸ Import a finished job's outputs...*)
+  imports each file Maya reads into a namespace of its own, named after the file (`sh0100.kimodo_v001_take2.ma`
+  gives `sh0100_kimodo_v001_take2`; two outputs of one name keep their extension, `rock_usd` and `rock_obj`):
+  `.ma`, `.mb`, `.obj`, `.fbx`, `.abc` and USD, each importer's plug-in loaded first. A namespace already in the
+  scene is skipped and said, so a second import adds nothing. A BVH beside a `.ma` of the same motion is left
+  out; pictures, movies and files a frame are said, not imported.
+- **A motion** (a `.ma` with a skeleton, as `kimodo_motion` writes): the playback range becomes the motion's,
+  and the skeleton is made a HumanIK character, `<namespace>_hik`, defined on its rest frame (the T-pose, the
+  frame before the motion) and locked. Pick it as your character's *Source* in Character Controls to retarget.
+  A skeleton without HumanIK's minimum joints, or a HumanIK error, is said, and the joints stay imported to
+  characterise by hand.
+
 ### AI Farm node
 
 A workflow can also be a node in the script: a Group with the workflow's fields as knobs,
@@ -1981,8 +2013,9 @@ once Rodeo's live `policy.yaml` has the two lines.
   every frame from `start_frame` and the rest pose (the T-pose) on the frame before, at the job's frame rate (`workflows/kimodo_motion/maya_scene.py`: Maya has no BVH
   importer and FBX needs Autodesk's SDK, which PyPI doesn't have); and a `.npz`, Kimodo's own arrays. One `.json`, the
   job's report: the actions, each take's seed and frames, and the timings.
-- **In Maya,** with no farm client yet: File › Import the `.ma`, go to the frame before the motion (1000), where the
-  skeleton is in its T-pose, characterise `Hips` and its children with HumanIK and retarget onto the character. A Maya client is a step of its own.
+- **In Maya,** the panel's *Import outputs* imports each take's `.ma` and makes its skeleton a HumanIK character
+  (see *Maya panel*). By hand: File › Import the `.ma`, go to the frame before the motion (1000), where the
+  skeleton is in its T-pose, characterise `Hips` and its children with HumanIK and retarget onto the character.
 - **How:** `run.py` loads Kimodo and its text encoder from the farm's weights folder with nothing fetched (Hugging Face
   offline); LLM2Vec's adapter names Meta's gated Llama 3 repository, so the run gives transformers a copy of the
   adapter's folder whose `adapter_config.json` names the farm's own Llama 3 folder. It generates each take, cleans the
