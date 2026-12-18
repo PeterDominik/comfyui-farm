@@ -226,3 +226,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0352](0352-mari-imports-through-a-template-and-stretches-maps-that-arent-square.md) | Mari imports through a $UDIM template and stretches maps that aren't square | accepted |
 | [0353](0353-kimodo-text-to-motion-as-a-process-with-a-maya-scene.md) | Kimodo text to motion as a process, its motion written as BVH and a Maya scene | accepted |
 | [0354](0354-maya-imports-a-jobs-files-and-makes-a-motion-a-humanik-character.md) | Maya imports a job's files and makes a motion a HumanIK character | accepted |
+| [0355](0355-maya-starts-from-a-module-on-maya-module-path.md) | Maya starts AI Farm from a module on MAYA_MODULE_PATH | accepted |
