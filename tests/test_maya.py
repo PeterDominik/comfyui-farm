@@ -290,8 +290,17 @@ class Installer(unittest.TestCase):
         i = self.i
         self.assertEqual(i.module_path_note("/c/maya", "/h/maya/modules", {}), "")
         self.assertEqual(i.module_path_note("/c/maya", "/h/maya/modules", {"MAYA_MODULE_PATH": "/h/maya/modules"}), "")
-        self.assertIn("MAYA_MODULE_PATH=$MAYA_MODULE_PATH", i.module_path_note("/c/maya", "/h/maya/modules",
-                                                                                {"MAYA_MODULE_PATH": "/rez/mods"}))
+        self.assertEqual(i.module_path_note("/c/maya", "/h/maya/modules",
+                                            {"MAYA_MODULE_PATH": os.pathsep.join(["/rez/mods", "/c/maya/modules"])}), "")
+        note = i.module_path_note("/c/maya", "/h/maya/modules", {"MAYA_MODULE_PATH": "/rez/mods"})
+        self.assertIn("MAYA_MODULE_PATH=$MAYA_MODULE_PATH" + os.pathsep + "/c/maya/modules", note)
+
+    def test_the_farms_own_module_names_the_client_folder_relatively(self):
+        # Appended to MAYA_MODULE_PATH by a launcher (decision 0355): the module must find client/maya from wherever
+        # the bank is mounted, so its path is relative to the .mod file.
+        text = (REPO / "client/maya/modules/comfyfarm.mod").read_text()
+        self.assertEqual(text.split(), ["+", "AIFarm", "1.0", ".."])
+        self.assertTrue((REPO / "client/maya/modules/../scripts/userSetup.py").is_file())
 
     def test_the_start_up_script_puts_the_client_on_the_path(self):
         text = (REPO / "client/maya/scripts/userSetup.py").read_text()

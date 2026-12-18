@@ -358,8 +358,22 @@ python3 /rdo/bank/comfy_farm/client/maya/install_for_me.py
 
 It writes a Maya module, `comfyfarm.mod`, into their modules folder (`~/maya/modules`, `Documents\maya\modules`
 on Windows, or `$MAYA_APP_DIR/modules`; `--remove` takes it out again). The module puts the client's
-`scripts/userSetup.py` on Maya's path, and AI Farm is then in the main menu bar. Where `MAYA_MODULE_PATH` is set
-without that folder, the installer says so and what to add; a Rez package can name the module's folder instead.
+`scripts/userSetup.py` on Maya's path, and AI Farm is then in the main menu bar.
+
+Where a launcher starts Maya with `MAYA_MODULE_PATH` set, as Rodeo's rez does, that Maya may not read the user's
+folder, and the installer says so. Append the farm's own modules folder to the variable instead, in Maya's rez
+package or the environment Maya starts in (decision 0355); its `comfyfarm.mod` names the client by a relative path:
+
+```bash
+MAYA_MODULE_PATH=$MAYA_MODULE_PATH:/rdo/bank/comfy_farm/client/maya/modules
+```
+
+Until then, this in the Script Editor (Python) adds the menu for the session:
+
+```python
+import sys; sys.path[:0] = ["/rdo/bank/comfy_farm/client", "/rdo/bank/comfy_farm/client/maya"]
+import comfyfarm_maya; comfyfarm_maya.install_menu()
+```
 
 ### One machine (standalone, Windows)
 
