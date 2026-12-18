@@ -16,11 +16,17 @@ What it keeps of the BVH:
     T-pose by default); the playback range starts after it;
   - the BVH's unit, centimetres for Kimodo's: Maya converts on import into a scene of another unit.
 
-End sites are not joints. Rotations are the BVH's Euler angles as they are: a flip from 180 to -180 between two
-frames stays (Maya's Euler filter takes it out)."""
+End sites are not joints. A BVH with a value that isn't a number (NaN, inf) is refused: Maya would draw those joints
+nowhere, so bones come and go (decision 0357).
+
+Rotations are Euler-filtered, as Maya's Euler filter does: of the angles that give a frame's rotation (each plus or
+minus 360, and the other solution, first + 180, 180 - second, third + 180, in the channels' order), the ones nearest
+the frame before, from the rest pose's zeros on. A BVH writes each frame's angles alone, so a forearm near a turn
+flips from 175 to -6 degrees between two frames, and Maya's curves spin the joint through every frame between."""
 
 from __future__ import annotations
 
+import math
 import re
 
 # Maya's names for a frame rate (currentUnit -t). Another whole rate is "<n>fps", which Maya 2017 and later know.
@@ -114,6 +120,8 @@ def read(text: str) -> Bvh:
     if frame_time <= 0:
         raise BvhError(f"its Frame Time is {frame_time}")
     values = [float(t) for t in tokens[i:]]
+    if not all(math.isfinite(v) for v in values):
+        raise BvhError("its motion has values that aren't numbers (NaN or infinite)")
     if len(values) != count * column:
         raise BvhError(f"it says {count} frames of {column} channels, and has {len(values)} values")
     frames = [values[f * column:(f + 1) * column] for f in range(count)]
@@ -153,6 +161,26 @@ def _num(v: float) -> str:
     return "0" if s in ("-0", "") else s
 
 
+def _nearest(v: float, ref: float) -> float:
+    return v + 360.0 * round((ref - v) / 360.0)
+
+
+def euler_filter(rows: list[tuple[float, float, float]], first=(0.0, 0.0, 0.0)) -> list[tuple[float, float, float]]:
+    """Three rotation channels' values, frame by frame in the channels' order, each frame as near the one before
+    (`first` before the first) as an equal rotation can be."""
+    out, prev = [], tuple(first)
+    for a, b, c in rows:
+        best = None
+        for x, y, z in ((a, b, c), (a + 180.0, 180.0 - b, c + 180.0)):
+            cand = (_nearest(x, prev[0]), _nearest(y, prev[1]), _nearest(z, prev[2]))
+            cost = sum(abs(p - q) for p, q in zip(cand, prev))
+            if best is None or cost < best[0]:
+                best = (cost, cand)
+        prev = best[1]
+        out.append(prev)
+    return out
+
+
 def write(bvh: Bvh, start: int = 1001, unit: str = "centimeter", notes: str = "") -> str:
     """The Maya ASCII scene of a BVH, keyed from frame `start`, its rest pose on the frame before."""
     tu = time_unit(bvh.fps)
@@ -172,13 +200,19 @@ def write(bvh: Bvh, start: int = 1001, unit: str = "centimeter", notes: str = ""
             out.append(f'\tsetAttr ".ro" {order};')
     curves = []
     for j in bvh.joints:
+        values = {k: [frame[j.column + k] for frame in bvh.frames] for k in range(len(j.channels))}
+        turns = [k for k, ch in enumerate(j.channels) if ch.endswith("rotation")]
+        if len(turns) == 3:
+            filtered = euler_filter(list(zip(*(values[k] for k in turns))))
+            for n, k in enumerate(turns):
+                values[k] = [row[n] for row in filtered]
         for k, channel in enumerate(j.channels):
             attr = ATTR[channel]
             node = f"{names[id(j)]}_{attr}"
             kind = "animCurveTA" if attr.startswith("r") else "animCurveTL"
             rest = j.offset[AXES.index(channel[0])] if attr.startswith("t") else 0.0
             keys = " ".join([f"{start - 1} {_num(rest)}"] +
-                            [f"{start + f} {_num(frame[j.column + k])}" for f, frame in enumerate(bvh.frames)])
+                            [f"{start + f} {_num(v)}" for f, v in enumerate(values[k])])
             count = len(bvh.frames) + 1
             out.append(f'createNode {kind} -n "{node}";')
             out.append(f'\tsetAttr -s {count} ".ktv[0:{count - 1}]" {keys};')
