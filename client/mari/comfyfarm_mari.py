@@ -75,14 +75,17 @@ def _letters(name: str) -> str:
 
 
 def mari_template(item: dict) -> str:
-    """A map's files as Mari imports them: $UDIM for tiles; a map with frames, its first frame (a
-    channel holds one texture); one file, itself."""
+    """A map's files as Mari imports them: always a $UDIM template where the name has a tile, since Mari puts an
+    image on a patch only through one (a plain path with tiles is refused, and imports nothing without them; Peter's
+    test in Mari 7.1, 17 December). Tiles: the pattern's number. One file or a map with frames (its first frame: a
+    channel holds one texture): the tile in its name, .1001. -> .$UDIM.; a name with none, the path itself."""
     by = numbered_by(item)
     if by == "udim":
         return re.sub(r"%0?\d*d", "$UDIM", item["path"])
-    if by == "frame":
-        return frame_file(item["path"], int(item.get("first") or 1))
-    return item["path"]
+    path = frame_file(item["path"], int(item.get("first") or 1)) if by == "frame" else item["path"]
+    folder, name = os.path.split(path)
+    name = re.sub(r"(?<=[._])1\d{3}(?=[._])", "$UDIM", name, count=1)
+    return f"{folder}/{name}" if folder else name
 
 
 def tiles_of(item: dict) -> list[int]:
@@ -144,12 +147,15 @@ def channel_size(size: tuple[int, int] | None) -> int:
     return next((s for s in SIZES if s >= edge), SIZES[-1])
 
 
-def plan(job: dict, udims: list[int] | None = None, size_of=image_size) -> dict:
+def plan(job: dict, udims: list[int] | None = None, size_of=None) -> dict:
     """What Mari makes of a finished texture job: {name, maps: {role: {channel, template, tiles, missing,
-    size, colour, scalar, item}}, skipped: [(item, why)]}. `udims`: the current object's patches; a tile
-    it has none for is `missing`, a map with no tile on it is skipped. A second map of a role is skipped."""
+    size, shape, stretch, colour, scalar, item}}, skipped: [(item, why)]}. `shape`: the map's (width, height);
+    `stretch`: it isn't square, so it is stretched onto the square patch after the import (see _stretch).
+    `udims`: the current object's patches; a tile it has none for is `missing`, a map with no tile on it is
+    skipped. A second map of a role is skipped."""
     if job.get("status") != "done":
         return {"name": "", "maps": {}, "skipped": []}
+    size_of = size_of or image_size
     items = [i for i in farm.outputs_of(job) if i["kind"] == "map"]
     name = material_name(job, items)
     maps, skipped = {}, []
@@ -166,8 +172,10 @@ def plan(job: dict, udims: list[int] | None = None, size_of=image_size) -> dict:
         if not on:
             skipped.append((item, f"the object has no patch for its {_tiles_text(tiles)}"))
             continue
+        shape = size_of(first_file(item))
         maps[role] = {"channel": f"{name}_{role}", "template": mari_template(item), "tiles": on,
-                      "missing": [t for t in tiles if t not in on], "size": channel_size(size_of(first_file(item))),
+                      "missing": [t for t in tiles if t not in on], "size": channel_size(shape),
+                      "shape": shape, "stretch": bool(shape) and shape[0] != shape[1],
                       "colour": role == "basecolor", "scalar": role in SCALAR, "item": item}
     return {"name": name, "maps": {r: maps[r] for r in ORDER if r in maps}, "skipped": skipped}
 
@@ -183,6 +191,13 @@ def pick(names: list[str], wanted: tuple) -> str | None:
     for w in wanted:
         if w in by:
             return by[w]
+    # Then a name that only adds a word to one of them ('BaseColorInput', 'inputs:normal'), for the longer,
+    # unambiguous ones: 'color' alone would find 'SubsurfaceColor'.
+    for w in wanted:
+        if len(w) >= 6:
+            found = [n for key, n in by.items() if key.startswith(w) or key.endswith(w)]
+            if len(found) == 1:
+                return found[0]
     return None
 
 
@@ -224,7 +239,9 @@ def material_text(job: dict, result: dict) -> str:
             text += ", reading " + farm._listed(wired)
         text += "."
     else:
-        text = f"{short}: the shader {shader} was already there; made it current."
+        text = f"{short}: the shader {shader} was already there"
+        wired = result.get("wired") or []
+        text += f"; plugged in {farm._listed(wired)} and made it current." if wired else "; made it current."
     if made_channels:
         text += f" New channels: {farm._listed(made_channels)}."
     if kept:
@@ -232,6 +249,8 @@ def material_text(job: dict, result: dict) -> str:
     if result.get("unwired"):
         text += (f" Not connected (the shader has no input for {farm._listed(result['unwired'])}): "
                  "the channels are there.")
+        if result.get("inputs"):
+            text += f" Its inputs: {', '.join(result['inputs'])}."
     if result.get("made") and "height" in (result.get("wired") or []):
         text += " The height map drives displacement: check its scale for the asset."
     text += tiles_note(result.get("maps") or {})
@@ -282,27 +301,72 @@ def _colour(channel, m: dict) -> None:
 
 
 def _import(channel, m: dict) -> None:
-    """The map's files into the channel, each tile onto its patch, scaled to the channel's size."""
+    """The map's files into the channel as a new layer, each tile onto the patch of its number (Mari reads the
+    $UDIM template; a tile the object has no patch for is not read), scaled to the channel's size. Mari says
+    nothing when it reads no file, so the layers are counted: none added, and the artist is told."""
     mari = _mari()
-    uvs = [t - 1001 for t in m["tiles"]]
-    scale = mari.ImageSet.SCALE_THE_IMAGE
-    new = getattr(mari.LayerStack, "CREATE_NEW_LAYERS", None)
+    before = len(channel.layerList())
+    channel.importImages(m["template"], mari.ImageSet.SCALE_THE_IMAGE)
+    if len(channel.layerList()) == before:
+        raise _Refused(f"Mari read no image from {m['template']}: check the file is there and readable")
+    if m.get("stretch"):
+        _stretch(channel.layerList()[0], m)
+
+
+def _qsize(w: int, h: int):
     try:
-        channel.importImages(m["template"], scale, new, new, uvs)
-    except TypeError:                     # an older Mari's signature: the path, the scaling, the tiles
-        channel.importImages(m["template"], scale, uvs)
+        from PySide6.QtCore import QSize
+    except ImportError:
+        from PySide2.QtCore import QSize
+    return QSize(w, h)
+
+
+def _first(opened):
+    """mari.images.open gives a list of images; older Mari versions gave the image."""
+    return opened[0] if isinstance(opened, (list, tuple)) else opened
+
+
+def _stretch(layer, m: dict) -> None:
+    """A map that isn't square onto the new layer's square patches. Mari's import leaves such a patch empty
+    (a 480 x 640 Tatami map came in black, Peter's Mari 7.1, 17 December), so each tile is opened, stretched
+    to the patch, given the patch's bit depth (copyFrom needs both to match) and copied in."""
+    mari = _mari()
+    w, h = m["shape"]
+    for udim in m["tiles"]:
+        target = layer.imageSet().image(udim)
+        image = None
+        try:
+            image = _first(mari.images.open(m["template"].replace("$UDIM", str(udim))))
+            image.resize(_qsize(*target.size()))
+            image.convertDepth(target.depth())
+            target.copyFrom(image)
+        except Exception as e:  # noqa: BLE001 - Mari raises ValueError and RuntimeError alike
+            raise _Refused(f"the map is {w} x {h} and Mari's patches are square; Mari could not stretch it onto "
+                           f"patch {udim} ({e}). Make the texture square, or import it by hand") from e
+        finally:
+            if image is not None:
+                try:
+                    image.close()           # out of the Image Manager again: it was only the source
+                except Exception:   # noqa: BLE001
+                    pass
+
+
+def _imported(channel) -> bool:
+    """The channel holds an import: more than the empty layer Mari makes it with."""
+    return len(channel.layerList()) > 1
 
 
 def _channel(geo, m: dict):
-    """The map's channel on the object: (channel, True) made and imported now, (channel, False) already there."""
+    """The map's channel on the object: (channel, True) imported now, (channel, False) already there with its
+    import. A channel of that name with nothing imported (an import that failed) gets the import now."""
     found = None
     try:
         found = geo.findChannel(m["channel"])
     except Exception:   # noqa: BLE001 - Mari raises for a name it hasn't
         found = None
-    if found is not None:
+    if found is not None and _imported(found):
         return found, False
-    channel = geo.createChannel(m["channel"], m["size"], m["size"], DEPTH)
+    channel = found if found is not None else geo.createChannel(m["channel"], m["size"], m["size"], DEPTH)
     _colour(channel, m)
     _import(channel, m)
     return channel, True
@@ -314,7 +378,15 @@ def _channels(job: dict) -> tuple:
     if not p["maps"]:
         raise _Refused("None of the job's maps fits the object." + (
             " " + "; ".join(f"{i['name']}: {why}" for i, why in p["skipped"]) if p["skipped"] else ""))
-    made = {role: _channel(geo, m) for role, m in p["maps"].items()}
+    made = {}
+    for role, m in list(p["maps"].items()):
+        try:
+            made[role] = _channel(geo, m)
+        except _Refused as e:           # one map Mari can't read: said, the others still come in
+            p["skipped"].append((m["item"], str(e)))
+            del p["maps"][role]
+    if not made:
+        raise _Refused("Mari imported none of the maps. " + "; ".join(f"{i['name']}: {why}" for i, why in p["skipped"]))
     return geo, p, made
 
 
@@ -388,15 +460,25 @@ def make_material(job: dict, where: str) -> dict:
         shader = None
     if shader is None:
         shader = geo.createStandaloneShader(name, kind)
-        inputs = list(shader.inputNameList())
-        for role, (channel, _new) in made.items():
-            port = pick(inputs, INPUTS.get(role, ()))
-            if port is None:
-                result["unwired"].append(role)
-                continue
-            shader.setInput(port, channel)
-            result["wired"].append(role)
         result["made"] = True
+    # Plugged in every time, a shader already there too: one made by an earlier import (before its channels
+    # held pixels, say) was otherwise left empty (Peter's Mari 7.1, 17 December).
+    inputs = list(shader.inputNameList())
+    for role, (channel, _new) in made.items():
+        port = pick(inputs, INPUTS.get(role, ()))
+        if port is None:
+            result["unwired"].append(role)
+            continue
+        try:
+            shader.setInput(port, channel)
+        except Exception as e:  # noqa: BLE001 - Mari raises ValueError and RuntimeError alike
+            result["unwired"].append(role)
+            log(f"AI Farm: Mari refused {channel.name()} on {name}'s {port}: {e}")
+            continue
+        result["wired"].append(role)
+    if result["unwired"]:
+        result["inputs"] = inputs
+        log(f"AI Farm: {name}'s inputs are {', '.join(inputs)}")
     geo.setCurrentShader(shader)
     return result
 
