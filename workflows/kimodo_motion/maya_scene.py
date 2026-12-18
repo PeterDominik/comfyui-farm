@@ -11,6 +11,9 @@ What it keeps of the BVH:
   - each joint's rotation order from its CHANNELS: Zrotation Yrotation Xrotation turns about X first, then Y, then Z,
     which Maya calls xyz;
   - each channel's value on each frame, keyed from the first frame the job asked for, at the BVH's frame rate;
+  - the rest pose keyed on the frame before (1000 for a motion from 1001): every rotation 0, every joint at its
+    OFFSET. HumanIK characterises a skeleton in the pose it is in, so that frame is where the artist does it (the
+    T-pose by default); the playback range starts after it;
   - the BVH's unit, centimetres for Kimodo's: Maya converts on import into a scene of another unit.
 
 End sites are not joints. Rotations are the BVH's Euler angles as they are: a flip from 180 to -180 between two
@@ -151,7 +154,7 @@ def _num(v: float) -> str:
 
 
 def write(bvh: Bvh, start: int = 1001, unit: str = "centimeter", notes: str = "") -> str:
-    """The Maya ASCII scene of a BVH, keyed from frame `start`."""
+    """The Maya ASCII scene of a BVH, keyed from frame `start`, its rest pose on the frame before."""
     tu = time_unit(bvh.fps)
     taken: set = set()
     names = {id(j): maya_name(j.name, taken) for j in bvh.joints}
@@ -173,9 +176,12 @@ def write(bvh: Bvh, start: int = 1001, unit: str = "centimeter", notes: str = ""
             attr = ATTR[channel]
             node = f"{names[id(j)]}_{attr}"
             kind = "animCurveTA" if attr.startswith("r") else "animCurveTL"
-            keys = " ".join(f"{start + f} {_num(frame[j.column + k])}" for f, frame in enumerate(bvh.frames))
+            rest = j.offset[AXES.index(channel[0])] if attr.startswith("t") else 0.0
+            keys = " ".join([f"{start - 1} {_num(rest)}"] +
+                            [f"{start + f} {_num(frame[j.column + k])}" for f, frame in enumerate(bvh.frames)])
+            count = len(bvh.frames) + 1
             out.append(f'createNode {kind} -n "{node}";')
-            out.append(f'\tsetAttr -s {len(bvh.frames)} ".ktv[0:{len(bvh.frames) - 1}]" {keys};')
+            out.append(f'\tsetAttr -s {count} ".ktv[0:{count - 1}]" {keys};')
             curves.append((node, names[id(j)], attr))
     for node, joint, attr in curves:
         out.append(f'connectAttr "{node}.o" "{joint}.{attr}";')

@@ -1978,11 +1978,11 @@ once Rodeo's live `policy.yaml` has the two lines.
 
 - **What it writes,** for each take, named as the farm names a job's files (`<shot>.kimodo_vNNN`): a `.bvh`, SOMA's
   77 joints under a `Root` at the origin, centimetres, Y up; a `.ma`, the same as a Maya ASCII scene, joints keyed on
-  every frame from `start_frame`, at the job's frame rate (`workflows/kimodo_motion/maya_scene.py`: Maya has no BVH
+  every frame from `start_frame` and the rest pose (the T-pose) on the frame before, at the job's frame rate (`workflows/kimodo_motion/maya_scene.py`: Maya has no BVH
   importer and FBX needs Autodesk's SDK, which PyPI doesn't have); and a `.npz`, Kimodo's own arrays. One `.json`, the
   job's report: the actions, each take's seed and frames, and the timings.
-- **In Maya,** with no farm client yet: File › Import the `.ma`, then characterise `Hips` and its children with
-  HumanIK (the T-pose is its rest pose) and retarget onto the character. A Maya client is a step of its own.
+- **In Maya,** with no farm client yet: File › Import the `.ma`, go to the frame before the motion (1000), where the
+  skeleton is in its T-pose, characterise `Hips` and its children with HumanIK and retarget onto the character. A Maya client is a step of its own.
 - **How:** `run.py` loads Kimodo and its text encoder from the farm's weights folder with nothing fetched (Hugging Face
   offline); LLM2Vec's adapter names Meta's gated Llama 3 repository, so the run gives transformers a copy of the
   adapter's folder whose `adapter_config.json` names the farm's own Llama 3 folder. It generates each take, cleans the

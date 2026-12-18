@@ -314,12 +314,13 @@ class MayaScene(unittest.TestCase):
         self.assertIn('createNode joint -n "Left_Up_Leg" -p "Hips";', ma)
         self.assertIn('setAttr ".ro" 2;', ma)                   # Y X Z channels: Z first, then X, then Y: zxy
         self.assertEqual(ma.count("createNode joint"), 3)       # no joint for the end site
-        self.assertIn('createNode animCurveTL -n "Hips_ty";\n\tsetAttr -s 2 ".ktv[0:1]" 1001 95 1002 94;', ma)
-        self.assertIn('createNode animCurveTA -n "Left_Up_Leg_rz";\n\tsetAttr -s 2 ".ktv[0:1]" 1001 7 1002 7;', ma)
-        self.assertIn('".ktv[0:1]" 1001 5 1002 0;', ma)          # -0.0000001 is written 0
+        self.assertIn('createNode animCurveTL -n "Hips_ty";\n\tsetAttr -s 3 ".ktv[0:2]" 1000 100 1001 95 1002 94;', ma)
+        self.assertIn('createNode animCurveTA -n "Left_Up_Leg_rz";\n\tsetAttr -s 3 ".ktv[0:2]" 1000 0 1001 7 1002 7;', ma)
+        self.assertIn('".ktv[0:2]" 1000 0 1001 5 1002 0;', ma)    # -0.0000001 is written 0
         self.assertIn('connectAttr "Left_Up_Leg_ry.o" "Left_Up_Leg.ry";', ma)
         self.assertEqual(len(re.findall(r"^connectAttr", ma, re.M)), 15)
-        self.assertIn("playbackOptions -min 1001 -max 1002 -ast 1001 -aet 1002", ma)
+        self.assertIn("playbackOptions -min 1001 -max 1002 -ast 1001 -aet 1002", ma)   # the rest pose before it
+        self.assertIn('".ktv[0:2]" 1000 0 1001 1 1002 1.5;', ma)     # Hips' tx at rest: its OFFSET's x, 0
 
     def test_a_broken_bvh_is_said(self):
         with self.assertRaisesRegex(self.m.BvhError, "says 2 frames"):
