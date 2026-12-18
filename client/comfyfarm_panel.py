@@ -867,7 +867,8 @@ except ImportError:   # no Qt: the model above is still importable (tests, scrip
 
 
 def load_host():
-    """The DCC the panel runs in, as its adapter module (comfyfarm_nuke, comfyfarm_houdini, comfyfarm_mari),
+    """The DCC the panel runs in, as its adapter module (comfyfarm_nuke, comfyfarm_houdini, comfyfarm_mari,
+    comfyfarm_maya),
     or None outside any (a plain window: Browse… only). An adapter gives the panel:
 
       LOAD_LABEL, AUTO_LOAD_LABEL, SELECT_TIP   the words of its buttons and menus
@@ -881,6 +882,8 @@ def load_host():
       import_outputs(job, near) -> {nodes, imported, skipped}
                                                   "Import outputs": the node each of a finished job's
                                                   files needs (comfyfarm_client.import_text says it)
+      import_more_text(result) (optional)         what else Import outputs made, after import_text (Maya's
+                                                  HumanIK characters, decision 0354)
       MATERIAL_ACTIONS, has_maps(job), make_material(job, where), material_text(job, result) (optional)
                                                   a material from a texture job's maps: MATERIAL_ACTIONS
                                                   are (where, its place in the job menu, a submenu a
@@ -911,6 +914,13 @@ def load_host():
         if hasattr(mari, "geo"):
             import comfyfarm_mari
             return comfyfarm_mari
+    except ImportError:
+        pass
+    try:
+        from maya import cmds
+        if hasattr(cmds, "file"):
+            import comfyfarm_maya
+            return comfyfarm_maya
     except ImportError:
         pass
     return None
@@ -3566,7 +3576,9 @@ if QtWidgets is not None:
             """Import outputs: the DCC makes the node each of the job's files needs, and the
             message line says what came in and what was left out."""
             result = self._imported(job)
-            self._message(farm.import_text(job, result), not result.get("imported"))
+            more = getattr(host, "import_more_text", None)   # optional: what else the DCC made (Maya's HumanIK)
+            text = farm.import_text(job, result) + (" " + more(result) if more else "")
+            self._message(text.strip(), not result.get("imported"))
 
         def _read_for(self, item):
             job = self._job_of(item)
