@@ -2024,7 +2024,7 @@ once Rodeo's live `policy.yaml` has the two lines.
 
 - **What it writes,** for each take, named as the farm names a job's files (`<shot>.kimodo_vNNN`): a `.bvh`, SOMA's
   77 joints under a `Root` at the origin, centimetres, Y up; a `.ma`, the same as a Maya ASCII scene, joints keyed on
-  every frame from `start_frame` and the rest pose (the T-pose) on the frame before, at the job's frame rate (`workflows/kimodo_motion/maya_scene.py`: Maya has no BVH
+  every frame from `start_frame` (Euler-filtered, so no joint spins between two frames) and the rest pose (the T-pose) on the frame before, at the job's frame rate (`workflows/kimodo_motion/maya_scene.py`: Maya has no BVH
   importer and FBX needs Autodesk's SDK, which PyPI doesn't have); and a `.npz`, Kimodo's own arrays. One `.json`, the
   job's report: the actions, each take's seed and frames, and the timings.
 - **In Maya,** the panel's *Import outputs* imports each take's `.ma` and makes its skeleton a HumanIK character

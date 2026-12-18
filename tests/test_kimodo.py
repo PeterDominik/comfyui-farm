@@ -334,5 +334,74 @@ class MayaScene(unittest.TestCase):
                          ["Hips", "Hips2", "_1st_joint", "joint"])
 
 
+def _matrix(order: str, angles) -> list:
+    """The rotation of Euler angles applied as a BVH's channels say (first channel outermost), as nested lists."""
+    import math as m
+
+    def axis(a, d):
+        c, s = m.cos(m.radians(d)), m.sin(m.radians(d))
+        return {"X": [[1, 0, 0], [0, c, -s], [0, s, c]], "Y": [[c, 0, s], [0, 1, 0], [-s, 0, c]],
+                "Z": [[c, -s, 0], [s, c, 0], [0, 0, 1]]}[a]
+
+    def mul(p, q):
+        return [[sum(p[i][k] * q[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    r = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    for a, d in zip(order, angles):
+        r = mul(r, axis(a, d))
+    return r
+
+
+class Smoothness(unittest.TestCase):
+    """Peter's first takes (12-18): bones came and went in Maya. Kimodo's slerp made NaN of every joint that didn't
+    move (the hands' all 240 frames), and the BVH's Euler angles flipped between frames (decision 0357)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kr = load("run")
+        cls.m = load("maya_scene")
+
+    def test_the_resample_plan(self):
+        self.assertEqual(self.kr.resample_plan(300, 30.0, 30.0), ("step", 1))
+        self.assertEqual(self.kr.resample_plan(300, 30.0, 15.0), ("step", 2))
+        how, plan = self.kr.resample_plan(300, 30.0, 24.0)
+        self.assertEqual((how, len(plan), plan[0], plan[-1][:2]), ("blend", 240, (0, 1, 0.0), (299, 299)))
+
+    def test_a_joint_that_doesnt_move_stays_a_number(self):
+        np = __import__("numpy")
+        still = np.tile(np.array([0.7071068, 0.0, 0.7071068, 0.0], dtype=np.float32), (300, 2, 1))
+        root = np.zeros((300, 3), dtype=np.float32)
+        quats, root24 = self.kr.resample(still, root, 30.0, 24.0)
+        self.assertEqual(quats.shape, (240, 2, 4))
+        self.assertTrue(np.isfinite(quats).all())
+        self.assertTrue(np.allclose(quats, still[0], atol=1e-6))
+
+    def test_slerp_halfway(self):
+        np = __import__("numpy")
+        a = np.array([[1.0, 0.0, 0.0, 0.0]])
+        b = np.array([[0.0, 0.0, 0.0, 1.0]])            # 180 degrees about z
+        q = self.kr.slerp(a, b, np.array([[0.5]]))
+        self.assertTrue(np.allclose(q, [[0.7071068, 0.0, 0.0, 0.7071068]], atol=1e-6))
+
+    def test_nan_is_found(self):
+        np = __import__("numpy")
+        self.assertEqual(self.kr.unfinished({"a": np.zeros(3), "b": np.array([0.0, np.nan]), "fps": 24.0}), ["b"])
+
+    def test_the_euler_filter_keeps_each_rotation_and_takes_the_flips_out(self):
+        rows = [(170.0, 10.0, 20.0), (-175.0, 12.0, 25.0), (5.0, 170.0, -155.0), (178.0, 5.0, 30.0)]
+        out = self.m.euler_filter(rows)
+        for before, after in zip(rows, out):
+            for r1, r2 in zip(_matrix("ZYX", before), _matrix("ZYX", after)):
+                for v1, v2 in zip(r1, r2):
+                    self.assertAlmostEqual(v1, v2, places=9)
+        steps = [max(abs(p - q) for p, q in zip(a, b)) for a, b in zip(out, out[1:])]
+        self.assertLess(max(steps), 30.0, out)
+
+    def test_a_bvh_with_nan_is_refused(self):
+        head, motion = BVH.split("Frame Time: 0.0416667")
+        bad = head + "Frame Time: 0.0416667\n" + " ".join(["nan"] + motion.split()[1:]) + "\n"
+        with self.assertRaisesRegex(self.m.BvhError, "NaN"):
+            self.m.read(bad)
+
+
 if __name__ == "__main__":
     unittest.main()

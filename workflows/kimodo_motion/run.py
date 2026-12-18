@@ -14,8 +14,8 @@ This script:
      Face: the run is offline, and LLM2Vec's adapter is pointed at the farm's copy of Llama 3 (it names Meta's gated
      repository);
   3. generates each take at Kimodo's 30 frames a second, cleans foot sliding with Kimodo's own post-processing
-     (motion_correction) unless the job says not to, and resamples it to the job's frame rate (quaternions, so no
-     Euler flips are made by it);
+     (motion_correction) unless the job says not to, and resamples it to the job's frame rate with the farm's own
+     slerp (Kimodo's makes NaN of a joint that doesn't move), and refuses a take with a NaN in it;
   4. writes, for each take, into the folder the farm gives it (writes.file):
        <prefix>.bvh   the motion as BVH, SOMA's 77 joints under a Root at the origin, centimetres, Y up; the rest
                       pose the standard T-pose unless the job asks for Bones' own;
@@ -198,11 +198,67 @@ def load_model(env: dict):
     return kimodo_load(MODEL, device=device, default_family="Kimodo")
 
 
+def resample_plan(frames: int, source_fps: float, target_fps: float):
+    """Which of Kimodo's frames each frame at the job's rate comes from: ("step", n) to take every n-th frame, or
+    ("blend", [(i0, i1, tau)]) to blend two frames, as Kimodo's own resampler does (exports/motion_io.py)."""
+    out = max(1, int(round(frames * target_fps / source_fps)))
+    ratio = source_fps / target_fps
+    step = round(ratio)
+    if out == frames and abs(source_fps - target_fps) < 1e-3:
+        return ("step", 1)
+    if step >= 2 and abs(ratio - step) < 0.05:
+        return ("step", step)
+    spots = [i * (frames - 1) / (out - 1) for i in range(out)] if out > 1 else [0.0]
+    return ("blend", [(int(u), min(int(u) + 1, frames - 1), u - int(u)) for u in spots])
+
+
+def slerp(q0, q1, t):
+    """Spherical blend of unit quaternions (..., 4) by t (..., 1), numpy. Kimodo's own (e1c219c) divides by
+    sin(angle) clamped to 1e-8: two equal rotations, as a hand's joints are while it rests, give a zero quaternion,
+    and its rotation matrix is NaN, which Maya draws as bones that vanish. Nearly equal rotations are blended
+    linearly and normalised instead, the usual guard."""
+    import numpy as np
+
+    dot = np.sum(q0 * q1, axis=-1, keepdims=True)
+    q1 = np.where(dot < 0, -q1, q1)
+    dot = np.clip(np.abs(dot), 0.0, 1.0)
+    theta = np.arccos(dot)
+    sin = np.sin(theta)
+    near = dot > 0.9995
+    safe = np.where(near, 1.0, sin)
+    s0 = np.where(near, 1.0 - t, np.sin((1.0 - t) * theta) / safe)
+    s1 = np.where(near, t, np.sin(t * theta) / safe)
+    q = s0 * q0 + s1 * q1
+    return q / np.linalg.norm(q, axis=-1, keepdims=True)
+
+
+def resample(local, root, source_fps: float, target_fps: float):
+    """Local rotations (frames, joints, 4) as quaternions and the root (frames, 3), numpy, at the job's rate."""
+    import numpy as np
+
+    how, plan = resample_plan(len(local), source_fps, target_fps)
+    if how == "step":
+        return local[::plan], root[::plan]
+    i0 = np.array([a for a, _, _ in plan])
+    i1 = np.array([b for _, b, _ in plan])
+    tau = np.array([t for _, _, t in plan], dtype=local.dtype)
+    return slerp(local[i0], local[i1], tau[:, None, None]), (1 - tau[:, None]) * root[i0] + tau[:, None] * root[i1]
+
+
+def unfinished(arrays: dict) -> list[str]:
+    """The arrays with a NaN or infinite value: a take that has one is not written."""
+    import numpy as np
+
+    return [k for k, v in arrays.items() if hasattr(v, "dtype") and v.dtype.kind == "f" and not np.isfinite(v).all()]
+
+
 def generate(model, texts: list[str], frames: list[int], seed: int, steps: int, clean_feet: bool,
              fps: float) -> dict:
     """One take: Kimodo's output at its 30 fps, then on SOMA's 77 joints at the job's frame rate, as numpy."""
+    import numpy as np
     import torch
-    from kimodo.exports.motion_io import resample_motion_dict_to_kimodo_fps
+    from kimodo.exports.motion_io import complete_motion_dict
+    from kimodo.geometry import matrix_to_quaternion, quaternion_to_matrix
     from kimodo.skeleton import SOMASkeleton30, global_rots_to_local_rots
     from kimodo.tools import seed_everything
 
@@ -218,9 +274,20 @@ def generate(model, texts: list[str], frames: list[int], seed: int, steps: int, 
     joints = torch.from_numpy(out["posed_joints"][0])
     local = global_rots_to_local_rots(torch.from_numpy(out["global_rot_mats"][0]), skeleton)
     root = joints[:, skeleton.root_idx, :]
-    motion, _ = resample_motion_dict_to_kimodo_fps({"local_rot_mats": local, "root_positions": root}, skeleton,
-                                                   source_fps=float(model.fps), target_fps=float(fps))
+    bad = unfinished({"global_rot_mats": out["global_rot_mats"], "posed_joints": out["posed_joints"]})
+    if bad:
+        raise Stop(f"Kimodo's own output has NaN values ({', '.join(bad)}). Try another seed; if it happens again, "
+                   "send the job to the farm's admin.")
+    # Kimodo's resampler (resample_motion_dict_to_kimodo_fps) is not used: its slerp makes NaN of a joint that
+    # doesn't move (decision 0357).
+    quats, root = resample(matrix_to_quaternion(local).numpy(), root.numpy(), float(model.fps), float(fps))
+    motion = complete_motion_dict(quaternion_to_matrix(torch.from_numpy(np.ascontiguousarray(quats))),
+                                  torch.from_numpy(np.ascontiguousarray(root)), skeleton, float(fps))
     motion = {k: (v.detach().cpu().numpy() if hasattr(v, "detach") else v) for k, v in motion.items()}
+    bad = unfinished(motion)
+    if bad:
+        raise Stop(f"The take came out with NaN values ({', '.join(bad)}), so nothing was written for it. Send the "
+                   "job to the farm's admin.")
     motion["skeleton"] = skeleton
     return motion
 
