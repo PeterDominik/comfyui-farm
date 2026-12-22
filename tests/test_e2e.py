@@ -855,12 +855,12 @@ convert:
         """Decision 0054: GET /api/v1/catalog, Provider > Task > Workflow, through the client."""
         cat = farm.catalog(show="bri3")
         self.assertEqual((cat["show"], cat["errors"], cat["load_errors"]), ("bri3", [], {}))
-        # The farm's tests are hidden, so Python Local shows DVD and NeDO (0276, 0337; no policy here to keep them
-        # to rnd).
+        # The farm's tests are hidden, so Python Local shows DVD, NeDO and ActionMesh (0276, 0337, 0360; no policy
+        # here to keep them to rnd).
         self.assertEqual([p["label"] for p in cat["providers"]], ["ComfyUI Local", "Python Local"])
         self.assertEqual([(t["label"], [w["name"] for w in t["workflows"]]) for t in cat["providers"][1]["tasks"]],
                          [("Utility", ["dvd_depth"]), ("Simulation", ["nedo_cloth"]),
-                          ("Motion", ["kimodo_motion"])])
+                          ("Motion", ["actionmesh_v2", "kimodo_motion"])])
         tasks = {t["label"]: [w["name"] for w in t["workflows"]] for t in cat["providers"][0]["tasks"]}
         self.assertEqual(list(tasks), ["Masking", "Video", "Image create", "Image edit", "Image upscale", "Textures",
                                        "Upscale and retime", "Utility"])                  # the ports shown (0259)
