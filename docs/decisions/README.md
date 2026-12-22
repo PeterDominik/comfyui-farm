@@ -230,3 +230,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0356](0356-maya-start-up-runs-without-file-and-raises-nothing.md) | Maya's start-up script runs without __file__ and raises nothing | accepted |
 | [0357](0357-kimodo-resamples-with-its-own-slerp-and-euler-filters-the-scene.md) | Kimodo's takes are resampled with the farm's own slerp, and the Maya scene is Euler-filtered | accepted |
 | [0359](0359-fewer-informative-lines-on-the-submission-forms.md) | Fewer informative lines on the submission forms: the rest on hover | accepted |
+| [0360](0360-actionmesh-v2-animates-a-mesh-from-a-plate-as-a-process.md) | ActionMesh V2 animates a mesh from a plate, as a process on rnd | accepted |

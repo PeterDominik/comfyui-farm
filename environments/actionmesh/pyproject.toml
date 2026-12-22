@@ -1,0 +1,51 @@
+# ActionMesh V2's environment (decision 0360): Meta's model that animates a mesh from a video
+# (github.com/facebookresearch/actionmeshv2, FAIR Noncommercial Research License), with torch and the parts of TripoSG
+# (MIT) it is built on. The process workflows/actionmesh_v2 runs in it. Linux only, like environments/nedo and
+# environments/dvd: PyPI's Linux torch is the CUDA 13 build. A uv project, built by `python -m comfyfarm env install
+# actionmesh` (docs/decisions/0024). After changing it, run `python -m comfyfarm env lock actionmesh` on a machine that
+# reaches pypi.org and github.com, and commit uv.lock with it.
+#
+# Two packages of ActionMesh's own instructions are not here, as both compile against a CUDA toolkit a farm machine
+# doesn't have: diso (TripoSG's marching cubes on the GPU; the process does that step with scikit-image instead) and
+# gsplat (3D Gaussians, which the process doesn't make).
+[project]
+name = "actionmesh-env"         # not "actionmeshv2": that is the model's own package, below
+version = "1"
+requires-python = "==3.12.*"
+# ActionMesh's own pyproject names no dependencies: these are its requirements.txt's, less what only its renders use.
+dependencies = [
+    "torch==2.14.1",            # PyPI's Linux wheel is the CUDA 13.0 build, the CUDA the farm's ComfyUI has
+    "torchvision==0.29.1",      # torch 2.14's
+    "numpy==2.5.3",
+    "pillow==12.3.0",
+    "scipy==1.18.1",
+    "scikit-image==0.26.0",
+    "opencv-python-headless==5.1.0.95",
+    "trimesh==5.1.1",
+    "fast-simplification==0.2.0",   # thins the mesh TripoSG makes
+    "tqdm==4.70.2",
+    "safetensors==0.8.0",
+    "huggingface-hub==0.36.2",
+    "transformers==4.57.6",     # ActionMesh asks for one before 5
+    "diffusers==0.36.0",        # and for one before 0.37
+    "accelerate==1.16.0",       # diffusers loads TripoSG with it
+    "einops==0.8.2",
+    "jaxtyping==0.3.11",
+    "typeguard==4.7.0",
+    "omegaconf==2.4.0",
+    "tensordict==0.14.3",       # imported by its Gaussians half, which its pipeline imports whatever it is asked
+    "actionmeshv2",             # ActionMesh V2 itself, with TripoSG's package, at one commit (below)
+]
+
+[tool.uv]
+package = false                 # an environment, not a package to install
+environments = ["sys_platform == 'linux'"]
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true                  # never the studio's mirror, whatever pip is told
+
+[tool.uv.sources]
+# The commit of 20 December 2026, its first release. Its submodules (TripoSG among them) come with it.
+actionmeshv2 = { git = "https://github.com/facebookresearch/actionmeshv2", rev = "7e88a4ebc8414ae69acf3b3f1e64337fcc0a3f79" }

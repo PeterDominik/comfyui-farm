@@ -47,6 +47,7 @@ where it was already known (ViTMatte).
 | bria-rmbg-3-license | Bria RMBG 3.0 | **no** | CC BY-NC 4.0, commercial through Bria |
 | pixeldit-license | NVIDIA PixelDiT | **no** | NVIDIA Source Code License, non-commercial ([model card](https://huggingface.co/nvidia/PixelDiT-1300M-1024px)) |
 | newbie-license | NewBie-Image | **no** | `newbie-nc-1.0` (its workflow also needs jina-clip, CC BY-NC) |
+| fair-noncommercial-research-license | ActionMesh V2 (added after this review, 22 December 2026) | **no** | Meta's FAIR Noncommercial Research License: the code, the weights and "any outputs or results" for non-commercial research only, "not primarily intended for commercial advantage" ([licence](https://github.com/facebookresearch/actionmeshv2/blob/main/LICENSE.txt)). Whether a studio's own tests on `rnd` are such research is legal's to say. The TripoSG (MIT) and DINOv2 (Apache-2.0) weights it loads are open |
 | cc-by-nc-4.0 | jina-clip v2; DVD's video depth weights | **no** | non-commercial |
 | ubisoft-…-research-only-copyleft | CHORD | **no** | research only |
 | apache-2.0-noncommercial-training-data | ViTMatte Composition-1k; NeDO's checkpoint of 2026-12-05 | **no** | ViTMatte: trained on Adobe's non-commercial matting set. NeDO (added with decision 0276, after this review): trained on HOOD, ContourCraft and VTO-Dataset, which rest on SMPL bodies and AMASS motion, research use only ([its repository](https://github.com/zhojyu/nedo)) |

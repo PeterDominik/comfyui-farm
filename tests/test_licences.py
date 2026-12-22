@@ -49,6 +49,7 @@ class TheRepo(unittest.TestCase):
         # rnd only: not cleared, and no rule refuses them on rnd.
         rnd_only = {"ubisoft-machine-learning-license-research-only-copyleft",
                     "apache-2.0-noncommercial-training-data",
+                    "fair-noncommercial-research-license",          # ActionMesh V2 (decision 0360)
                     # The models of the workflows ported from ComfyUI's templates (decision 0204) that the
                     # licence review of 7 December 2026 (docs/licences.md) didn't clear.
                     "anima-license", "bria-rmbg-3-license", "capybara-license", "causal-forcing-license",

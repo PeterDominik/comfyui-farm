@@ -32,7 +32,7 @@ simulation:
   description: Cloth moved by a solver, from geometry you give it.
 motion:
   label: Motion
-  description: A character's motion made from a prompt, as a skeleton's animation.
+  description: Motion made from a prompt or taken from a plate, as a skeleton's animation or a moving mesh.
 tests:
   label: Tests
   description: The farm's own tests, hidden from artists.

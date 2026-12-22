@@ -80,10 +80,10 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
-| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only. `dvd`: torch, DVD's video depth pipeline at one commit and OpenEXR, for `dvd_depth`; Linux only. `kimodo`: torch, transformers and NVIDIA's Kimodo at one commit, for `kimodo_motion`; Linux only, and its build compiles Kimodo's C++ clean-up |
+| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only. `dvd`: torch, DVD's video depth pipeline at one commit and OpenEXR, for `dvd_depth`; Linux only. `kimodo`: torch, transformers and NVIDIA's Kimodo at one commit, for `kimodo_motion`; Linux only, and its build compiles Kimodo's C++ clean-up. `actionmesh`: torch, Meta's ActionMesh V2 and TripoSG at one commit, for `actionmesh_v2`; Linux only |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `dvd_depth`: a process, DVD's video depth (see *Parameters for `dvd_depth`*). `kimodo_motion`: a process, NVIDIA's Kimodo text to motion (see *Parameters for `kimodo_motion`*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `dvd_depth`: a process, DVD's video depth (see *Parameters for `dvd_depth`*). `kimodo_motion`: a process, NVIDIA's Kimodo text to motion (see *Parameters for `kimodo_motion`*). `actionmesh_v2`: a process, Meta's ActionMesh V2, a mesh animated from a plate (see *Parameters for `actionmesh_v2`*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/comfyfarm_publish.py` | The panel's rules for a publish by the farm's own graph, the dashboard's own in Python: the outputs and Dispatch template (decision 0326) |
@@ -599,7 +599,7 @@ if a disk can't, uv copies, and `env install` says so.
 
 `pyproject.toml`'s `[tool.uv] environments` says which systems uv locks the environment for:
 Linux and Windows for `gpu-test` and `geo`, Linux alone for `nedo`, whose solver runs nowhere
-else (decision 0276), and for `dvd`, whose torch comes from PyPI (decision 0337). On another system such an environment is not built, and the farm says
+else (decision 0276), and for `dvd`, whose torch comes from PyPI (decision 0337), as `kimodo` and `actionmesh` take theirs. On another system such an environment is not built, and the farm says
 so instead of failing on a missing wheel:
 
 - `env install nedo` on Windows: *nedo is for Linux only (its pyproject.toml's environments),
@@ -2057,6 +2057,65 @@ once Rodeo's live `policy.yaml` has the two lines.
 - **Its gate, on the pilot:** `env install kimodo` passes its check on a Linux machine; a two-line prompt on `rnd`
   gives a BVH and a `.ma` that Maya imports, plays at 24 fps from 1001, and HumanIK characterises. Not tried on a GPU
   yet: only with stand-in models, on a CPU.
+
+### Parameters for `actionmesh_v2` (on rnd)
+
+Python Local › Motion › ActionMesh V2 mesh from video: a mesh animated to follow the subject of a shot, with Meta's
+[ActionMesh V2](https://github.com/facebookresearch/actionmeshv2) (decision 0360). The plate, the subject's matte and,
+if there is one, the mesh posed as in the first frame go in; the mesh comes back over the shot as one USD cache. With
+no mesh, one is made from the first frame (TripoSG). A process, not a ComfyUI workflow: it runs on a Linux machine
+with the `actionmesh` runner environment, and on `rnd` only, since Meta's licence is for non-commercial research and
+covers what the model makes too (see *Its weights* below).
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | The shot from the frame the mesh is posed as: a sequence with an optional `first-last` range, or a `.mov`/`.mp4`. 16 to 600 frames |
+| `matte` | needed, but for PNGs with alpha | The subject in white on black, read at the plate's frames: what `sam3_mask` and the other masking workflows write. A subject on every frame. PNGs whose alpha cuts the subject out need none; the farm converts EXRs and movies without their alpha, so those do |
+| `mesh` | empty | The mesh to animate, one frame: USD, OBJ, PLY or GLB, up to 8 GB, Y or Z up as its file says. An animated cache is read at its first frame. Empty: one is made |
+| `smoothing` | 0.5 | How much the motion is smoothed over time, 0–10. 0.5 is ActionMesh's own (about a frame either side) |
+| `faces` | 100000 | The most triangles of a made mesh, 5000–500000. Nothing when a mesh is given |
+| `seed` | 42 | Another one gives another motion, and another made mesh |
+| `fps` | 24 | The rate written in the cache; it changes no frame |
+| `low_memory` | off | Keeps each model on the card only while it is used: the same result, slower |
+| `output_path` | show default | Root folder: `<this>/<shot>/<source>.actionmesh_vNNN.anim.usd`, with a `.json` report beside it |
+
+- **What comes back:** the mesh's points on every frame of the plate, numbered like it, in the mesh's own point order,
+  with its own faces, where the mesh was. A mesh from a USD comes back to its own prims, in its file's space, to layer
+  over it (as `nedo_cloth`'s garment does, decision 0282), so its UVs and materials are the file's own. A mesh from
+  another format, or a made one, is one Mesh at `/geo/mesh`. A made mesh has no UVs or textures, and its size is
+  nobody's: its longest side is 1.9 m.
+- **What the motion is:** a free deformation, with no skeleton. ActionMesh moves 128 nodes on the mesh and skins it to
+  them. It is in the mesh's own space, and there is no camera in it: a camera that moves is taken for the subject
+  moving, and nothing lines the mesh up with the plate. What the plate doesn't show (the far side) is the model's guess.
+- **Its report** (`.json`): the commit, the settings, how long each stage took and the most of the card's memory torch
+  held.
+- **How:** `workflows/actionmesh_v2/run.py` cuts the subject out by its matte, in one square for the whole shot, as
+  ActionMesh's own script does, gives it the mesh as the farm read it (metres, Y up) and runs ActionMesh's own
+  pipeline. Three things of its instructions are left out: RMBG-1.4 (it mattes frames that have no alpha, on flat
+  backgrounds only, and is one more non-commercial model); 3D Gaussians (`gsplat`); and `diso`, TripoSG's marching
+  cubes on the GPU. The last two compile against a CUDA toolkit, which a farm machine doesn't have, so scikit-image
+  does that step on the CPU, for a made mesh only.
+- **Machines:** a Linux machine with an NVIDIA GPU and `python -m comfyfarm env install actionmesh` (about 6 GB; it
+  needs pypi.org, github.com and git, and no compiler). Meta gives no figure for the card's memory: the models are
+  about 11 GB on it with a mesh given and more to make one, so take a 24 GB card first; the report says what it used.
+- **Its weights:** in the farm's weights folder (decision 0283), `<share.dir>/weights/actionmesh/...`
+  (`/rdo/bank/comfy_farm/weights/actionmesh/...` at Rodeo), 18 GB in three folders, each as its Hugging Face
+  repository has it. None is gated:
+
+  ```bash
+  cd /rdo/bank/comfy_farm/weights/actionmesh
+  hf download facebook/ActionMeshV2 --include "*.json" "LICENSE.txt" "motion_diffusion_model/*" "mesh/decoupler/*" --local-dir ActionMeshV2
+  hf download VAST-AI/TripoSG --local-dir TripoSG
+  hf download facebook/dinov2-large --include "*.json" "model.safetensors" --local-dir dinov2-large
+  ```
+
+  A job is refused at submit when ActionMesh's motion model or TripoSG's encoder isn't there; the run checks the other
+  files and names one that is missing. ActionMesh's are under Meta's FAIR Noncommercial Research License, which
+  `production-cleared-licences` doesn't take: a production show is refused, and its menus don't list the workflow.
+  TripoSG's are MIT and DINOv2's Apache-2.0.
+- **Its gate, on the pilot:** `env install actionmesh` passes its check on a Linux machine. On `rnd`, a shot of about
+  90 frames with a SAM3 mask, locked camera, first without a mesh, then with a USD posed as its first frame: the cache
+  layers over that USD in Houdini and moves as the subject does. Not tried on a GPU or with Meta's weights yet.
 
 ### Parameters for `nedo_cloth` (on rnd)
 
