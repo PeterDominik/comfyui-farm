@@ -1,0 +1,138 @@
+# ActionMesh V2 (decision 0360): Meta's model that animates a 3D asset from a video
+# (github.com/facebookresearch/actionmeshv2, first released on 20 December 2026), as a process. A shot's frames and
+# the subject's matte go in, with the mesh to animate if there is one; the mesh comes back moving as the subject
+# does, as one USD cache with its own faces and point order. Without a mesh, ActionMesh makes one from the first
+# frame (TripoSG).
+#
+# Its code and weights are under Meta's FAIR Noncommercial Research License, which covers what it makes too, so the
+# licence rules keep this to rnd (models: below). None of the weights are in this repo: the farm finds them in its
+# weights folder (decision 0283).
+# Full reference: "Parameters for `actionmesh_v2`" in README.md.
+
+id: actionmesh_v2
+label: ActionMesh V2 mesh from video
+description: >
+  Animates a mesh to follow the subject of a shot, with Meta's ActionMesh V2. Give it the plate, the subject's matte
+  and the mesh posed as in the first frame: the mesh comes back over the shot's frames as one USD cache, with its own
+  faces and point order, and from a USD at its own paths, to layer over it. With no mesh, one is made from the first
+  frame. The motion is a free deformation, with no skeleton, and doesn't separate the subject's motion from the
+  camera's. On rnd only: Meta's licence is for non-commercial research, and covers the results too.
+tag: actionmesh                 # in the output file names: <source>.actionmesh_vNNN.anim.usd
+task: motion                    # in the menus: Python Local > Motion > ActionMesh V2 mesh from video
+class: interactive
+limits: {max_minutes: 60}
+requires: {tags: [linux]}       # the `actionmesh` environment is locked for Linux only; a machine's OS is a tag
+# ActionMesh sees the subject, cropped by its matte, at 224 pixels: 1920 is ample.
+work_resolution: 1920
+# By the farm's own publish graph only (decision 0312), where publish.graph is on: the cache as deformedGeometry.usd.
+publish: {template: false}
+shotgrid: {menu: false}         # it needs a matte, which ShotGrid's right-click can't give; an Automate may run it
+
+# The weights it loads and their licence (decisions 0044, 0070). Those with `at` are in the farm's weights folder,
+# <share.dir>/weights (decision 0283), so /rdo/bank/comfy_farm/weights/actionmesh/... at Rodeo. Each stands for the
+# folder of the Hugging Face repository it is from, kept as it is there:
+#   - actionmesh/ActionMeshV2/: facebook/ActionMeshV2, its motion_diffusion_model/ and mesh/ (8.5 GB; not gaussians/,
+#     nor mesh/coupler/, which this doesn't load);
+#   - actionmesh/TripoSG/: VAST-AI/TripoSG, whole (7.9 GB): its vae/ always, the rest to make a mesh;
+#   - actionmesh/dinov2-large/: facebook/dinov2-large, its .json files and model.safetensors (1.2 GB). It has no `at`,
+#     as its file is named as ActionMesh's own: the run checks it is there, and the others of each folder.
+models:
+  - {file: model.safetensors, licence: fair-noncommercial-research-license,
+     at: actionmesh/ActionMeshV2/motion_diffusion_model/model.safetensors}
+  - {file: diffusion_pytorch_model.safetensors, licence: mit,
+     at: actionmesh/TripoSG/vae/diffusion_pytorch_model.safetensors}
+  - {file: dinov2-large/model.safetensors, licence: apache-2.0}
+
+params:
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    primary: true               # names the output, says its show and shot, and numbers its frames
+    frames: {max: 600}
+    help: >
+      The shot, from the frame the mesh is posed as, e.g. /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1090, or a
+      .mov/.mp4. From 16 to 600 frames, one subject, seen whole. A locked camera is best: ActionMesh takes the
+      camera's motion for the subject's.
+
+  matte:
+    type: input
+    takes: images
+    match: input                # read at the plate's frames
+    label: Matte
+    help: >
+      The subject in white on black, on the same frames: what the masking workflows write (SAM3 mask, for one).
+      Needed unless the input is PNGs whose alpha already cuts the subject out.
+
+  mesh:
+    type: input
+    takes: geometry             # usd, usda, usdc, obj, ply or glb: one frame
+    label: Mesh
+    max_gb: 8
+    adapt: {to: arrays}
+    help: >
+      Optional: the mesh to animate, posed as the subject is in the first frame. Its faces and point order come back
+      as they are, and from a USD each mesh at its own path. An animated cache is read at its first frame. Left
+      empty, a mesh is made from the first frame, without UVs or textures. In Houdini: select its SOP and click From
+      selected.
+
+  smoothing:
+    type: float
+    label: Smoothing
+    default: 0.5
+    min: 0
+    max: 10
+    help: >
+      How much the motion is smoothed over time: 0.5 is ActionMesh's own, about a frame either side. 0 leaves it as
+      the model made it; more takes out jitter, and fast motion with it.
+
+  faces:
+    type: int
+    label: Faces of a made mesh
+    default: 100000
+    min: 5000
+    max: 500000
+    help: The most triangles of a mesh made from the first frame. Nothing when a mesh is given.
+
+  seed:
+    type: int
+    label: Seed
+    default: 42
+    min: 0
+    max: 2147483647
+    help: Another seed gives another motion, and another made mesh. The same one gives the same again.
+
+  fps:
+    type: float
+    label: Frames a second
+    default: 24
+    min: 1
+    max: 240
+    help: The rate written in the cache. It changes no frame.
+
+  low_memory:
+    type: bool
+    label: Low GPU memory
+    default: false
+    help: >
+      Keeps each model on the GPU only while it is used: the same result, slower. For a card that runs out of memory.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      The cache goes into a folder named after the shot inside this one. Leave empty for the show's renders folder.
+      Never inside .published.
+
+# The cache is written by the farm from the arrays the run leaves (adapt: {from: arrays}); the report is the job's
+# settings, where its time went and the card's memory.
+writes:
+  geometry:
+    anim: {role: cache, ext: usd, adapt: {from: arrays}}
+  file: {ext: json}
+
+runner:
+  type: process
+  environment: actionmesh       # environments/actionmesh: torch, ActionMesh V2 and TripoSG at one commit; Linux only
+  command: [python, "{definition}/run.py"]

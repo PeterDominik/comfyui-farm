@@ -32,7 +32,8 @@ TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "te
             "depth_anything3_raw": "utility", "dvd_depth": "utility", "multimatte": "masking", "birefnet_ll": "masking",
             "flux2_klein_edit": "image-edit", "geo_adapt_test": "tests", "geo_read_test": "tests",
             "geo_test": "tests", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
-            "ltx25_layout_render": "video", "nedo_cloth": "simulation", "kimodo_motion": "motion", "sam3_ltx_alpha": "masking",
+            "ltx25_layout_render": "video", "nedo_cloth": "simulation", "kimodo_motion": "motion",
+            "actionmesh_v2": "motion", "sam3_ltx_alpha": "masking",
             "sam3_mask": "masking", "sam31_mask": "masking", "wan22_i2i": "image-edit"}
 BEFORE = ("chord_pbr", "gpu_test", "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "wan22_i2i")
 
@@ -327,6 +328,7 @@ class TreeTests(unittest.TestCase):
             ("ComfyUI Local", "Utility", "da3_multi_plate"),
             ("Python Local", "Utility", "dvd_depth"),
             ("Python Local", "Simulation", "nedo_cloth"),
+            ("Python Local", "Motion", "actionmesh_v2"),
             ("Python Local", "Motion", "kimodo_motion")])            # the farm's tests are hidden (0054)
         # fal.ai's last (its order: 30), each under its task: as many as are reviewed in.
         self.assertEqual(sorted(fal), sorted(("fal.ai", cat.tasks[wf.task].label, n) for n, wf in reg.workflows.items()
@@ -339,8 +341,9 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(shown[-1], griptape[-1])
         self.assertIn(("fal.ai", "Image edit", "nano_banana2_edit_fal"), fal)
         tree = cat.tree(reg.workflows.values(), hidden=True)
-        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 8:], [("Python Local", "Utility", "dvd_depth"),
+        self.assertEqual(flat(tree)[-len(fal) - len(griptape) - 9:], [("Python Local", "Utility", "dvd_depth"),
                                                                      ("Python Local", "Simulation", "nedo_cloth"),
+                                                                     ("Python Local", "Motion", "actionmesh_v2"),
                                                                      ("Python Local", "Motion", "kimodo_motion"),
                                                                      ("Python Local", "Tests", "batch_test"),
                                                                      ("Python Local", "Tests", "geo_adapt_test"),
@@ -362,7 +365,7 @@ class TreeTests(unittest.TestCase):
             "production_reason": None, "siblings": []})
         self.assertEqual([(t["label"], [(w["name"], w["hidden"]) for w in t["workflows"]][0]) for t in tree[1]["tasks"]],
                          [("Utility", ("dvd_depth", False)), ("Simulation", ("nedo_cloth", False)),
-                          ("Motion", ("kimodo_motion", False)),
+                          ("Motion", ("actionmesh_v2", False)),
                           ("Tests", ("batch_test", True))])
 
     def test_by_label_and_in_the_catalogues_order(self):
