@@ -1,4 +1,4 @@
-"""GNM v4 itself (workflows/gnm_shape, decision NNNN), run by the process runner in the `gnm` environment: python
+"""GNM v4 itself (workflows/gnm_shape, decision 0361), run by the process runner in the `gnm` environment: python
 run.py, with $COMFYFARM_JOB naming its job.json.
 
 GNM (github.com/google/GNM) is Google's parametric model of the human head and body: a mesh, always with the same

@@ -1,4 +1,4 @@
-# NNNN. GNM v4: a head fitted to a plate and one made from a seed, as processes
+# 0361. GNM v4: a head fitted to a plate and one made from a seed, as processes
 
 Date: 2026-12-25. Status: accepted.
 

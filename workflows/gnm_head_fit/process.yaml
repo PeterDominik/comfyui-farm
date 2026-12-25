@@ -1,4 +1,4 @@
-# GNM Head Prediction (decision NNNN): Google's suite that fits GNM Head v4, its parametric human head, to a face in a
+# GNM Head Prediction (decision 0361): Google's suite that fits GNM Head v4, its parametric human head, to a face in a
 # plate (github.com/google/GNM, first released on 17 December 2026), as a process. A shot's frames go in; the head comes
 # back moving as the face does, seen from the shot's camera, with the neutral head, the camera and the expression as
 # OpenXR blendshapes. The head on its own, with no plate, is workflows/gnm_shape.

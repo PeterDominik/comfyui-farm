@@ -1,4 +1,4 @@
-"""GNM Head Prediction (workflows/gnm_head_fit, decision NNNN), run by the process runner in the `gnm` environment:
+"""GNM Head Prediction (workflows/gnm_head_fit, decision 0361), run by the process runner in the `gnm` environment:
 python run.py, with $COMFYFARM_JOB naming its job.json.
 
 GNM Head Prediction (github.com/google/GNM) fits GNM Head, Google's parametric head, to a face in a plate. This script

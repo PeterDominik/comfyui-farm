@@ -271,7 +271,7 @@ class TheScript(unittest.TestCase):
         self.assertEqual(dots.GetDisplayColorPrimvar().GetInterpolation(), "vertex")
 
     def test_uvs_with_seams_are_one_a_corner(self):
-        """Decision NNNN: a point on a seam has a place in each of the UV pieces that meet there."""
+        """Decision 0361: a point on a seam has a place in each of the UV pieces that meet there."""
         np = self.np
         corners = np.arange(48, dtype=np.float32).reshape(24, 2) / 10                   # past 1: UDIM tiles
         self.run_it(self.output("mesh", "mesh", "usd", points=self.points, faces=self.faces, face_uvs=corners),

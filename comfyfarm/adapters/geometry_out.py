@@ -20,7 +20,7 @@ is comfyfarm/adapters/__init__.py.
     colors      (points, 3): 0 to 1, or 0 to 255 as uint8
     normals     (points, 3), uvs (points, 2)
     face_uvs    (corners, 2), in place of uvs where they have seams: one for each point of each
-                face, in the faces' order (decision NNNN); in a USD, not in an OBJ or a PLY
+                face, in the faces' order (decision 0361); in a USD, not in an OBJ or a PLY
     fps         a number
     prims, prim_points, prims_from, prims_unit, prims_up
                 where the points came from, as geometry_in.py leaves them for a USD it read
@@ -155,7 +155,7 @@ class Geometry:
         return np.ascontiguousarray(a, dtype=np.float32)
 
     def _per_corner(self, arrays: dict, key: str, width: int) -> np.ndarray | None:
-        """One a corner of each face, in the faces' order: UVs with seams, on points that have none (decision NNNN)."""
+        """One a corner of each face, in the faces' order: UVs with seams, on points that have none (decision 0361)."""
         if key not in arrays:
             return None
         if self.indices is None:

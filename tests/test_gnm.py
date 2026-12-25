@@ -1,4 +1,4 @@
-"""Google's GNM v4 (workflows/gnm_shape) and GNM Head Prediction (workflows/gnm_head_fit), decision NNNN: the
+"""Google's GNM v4 (workflows/gnm_shape) and GNM Head Prediction (workflows/gnm_head_fit), decision 0361: the
 definitions, their environment, what their processes do around the models, and a job of each through the farm.
 
 GNM itself needs its environment, a GPU for its fitter and 3.6 GB of weights, so nothing here runs it: stand-ins give

@@ -600,7 +600,7 @@ if a disk can't, uv copies, and `env install` says so.
 `pyproject.toml`'s `[tool.uv] environments` says which systems uv locks the environment for:
 Linux and Windows for `gpu-test` and `geo`, Linux alone for `nedo`, whose solver runs nowhere
 else (decision 0276), and for `dvd`, whose torch comes from PyPI (decision 0337), as `kimodo` and `actionmesh` take theirs, and for `gnm`
-(decision NNNN). On another system such an environment is not built, and the farm says
+(decision 0361). On another system such an environment is not built, and the farm says
 so instead of failing on a missing wheel:
 
 - `env install nedo` on Windows: *nedo is for Linux only (its pyproject.toml's environments),
@@ -2121,7 +2121,7 @@ covers what the model makes too (see *Its weights* below).
 ### Parameters for `gnm_head_fit`
 
 Python Local › Motion › GNM head from video: a 3D head fitted to the face in a shot, with Google's
-[GNM Head Prediction](https://github.com/google/GNM/tree/main/gnm/prediction) (decision NNNN). A plate goes in; one
+[GNM Head Prediction](https://github.com/google/GNM/tree/main/gnm/prediction) (decision 0361). A plate goes in; one
 person's head comes back with its expression and pose on every frame, lined up with the plate through the camera that
 comes with it. A process, not a ComfyUI workflow: it runs on a Linux machine with the `gnm` runner environment. Its
 code and weights are Apache-2.0, so production shows may use it.
@@ -2183,7 +2183,7 @@ code and weights are Apache-2.0, so production shows may use it.
 ### Parameters for `gnm_shape`
 
 Python Local › Geometry › GNM v4 head or body: a person made from a seed with Google's
-[GNM v4](https://github.com/google/GNM/tree/main/gnm/shape) (decision NNNN), its parametric model of the human head and
+[GNM v4](https://github.com/google/GNM/tree/main/gnm/shape) (decision 0361), its parametric model of the human head and
 body. Nothing goes in. A process in the same `gnm` runner environment and with the same weights folder as
 `gnm_head_fit` (above), Apache-2.0 too. It takes seconds and uses no GPU itself.
 
@@ -4982,7 +4982,7 @@ writes:
   | `points` | geometry | `(points, 3)`; a cache's `(frames, points, 3)` |
   | `faces` | a mesh, a cache | `(faces, 3)` or `(faces, 4)`, each face's points numbered from 0, counter-clockwise seen from outside; or a flat list with `face_counts`, the size of each face |
   | `colors`, `normals`, `uvs` | geometry | one a point: `(points, 3)` colours 0 to 1 (or 0 to 255 as bytes), `(points, 3)`, `(points, 2)` |
-  | `face_uvs` | a mesh, a cache | in place of `uvs` where they have seams: `(corners, 2)`, one for each point of each face, in the faces' order. A USD takes them; an OBJ and a PLY are written without (decision NNNN) |
+  | `face_uvs` | a mesh, a cache | in place of `uvs` where they have seams: `(corners, 2)`, one for each point of each face, in the faces' order. A USD takes them; an OBJ and a PLY are written without (decision 0361) |
   | `camera_to_world` | a camera | `(frames, 4, 4)`: where the camera is each frame. It looks down its -Z with +Y up, as USD's, Nuke's and glTF's cameras do |
   | `focal_px`, `width`, `height` | a camera | the focal length in pixels (one number, or one a frame) of an image this many pixels |
   | `frames` | a cache, a camera | the frame number of each step; without it they count from `first_frame` |
