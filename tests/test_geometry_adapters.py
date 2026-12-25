@@ -270,6 +270,24 @@ class TheScript(unittest.TestCase):
         self.assertEqual(tuple(dots.GetDisplayColorPrimvar().Get()[0]), (1.0, 0.0, 0.0))
         self.assertEqual(dots.GetDisplayColorPrimvar().GetInterpolation(), "vertex")
 
+    def test_uvs_with_seams_are_one_a_corner(self):
+        """Decision NNNN: a point on a seam has a place in each of the UV pieces that meet there."""
+        np = self.np
+        corners = np.arange(48, dtype=np.float32).reshape(24, 2) / 10                   # past 1: UDIM tiles
+        self.run_it(self.output("mesh", "mesh", "usd", points=self.points, faces=self.faces, face_uvs=corners),
+                    self.output("flat", "mesh", "usd", points=self.points, faces=self.faces, uvs=corners[:8]))
+        for name, interpolation, values in (("mesh", "faceVarying", corners), ("flat", "vertex", corners[:8])):
+            stage = self.stage(f"_p_{name}.usd")
+            st = self.UsdGeom.PrimvarsAPI(stage.GetPrimAtPath("/geo/mesh")).GetPrimvar("st")
+            self.assertEqual(st.GetInterpolation(), interpolation)
+            self.assertTrue(np.allclose(np.array(st.Get()), values))
+        for more, why in (({"face_uvs": corners[:8], "faces": self.faces}, "it needs one for each face's corner, "
+                                                                           "(24, 2)"),
+                          ({"face_uvs": corners}, "there are no `faces`"),
+                          ({"face_uvs": corners, "uvs": corners[:8], "faces": self.faces}, "give one")):
+            role = "mesh" if "faces" in more else "points"
+            self.assertIn(why, self.run_it(self.output("bad", role, "usd", points=self.points, **more))["bad"]["error"])
+
     def test_a_cache_as_one_usd(self):
         np = self.np
         moving = np.stack([self.points + np.float32([0, 0.1 * n, 0]) for n in range(3)])      # up 0.1 m a frame

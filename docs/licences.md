@@ -112,3 +112,7 @@ names, not one the farm holds; a checkpoint trained on data Rodeo may use would 
 DVD video depth (`dvd_depth`, decision 0337), a process, is rnd only by **cc-by-nc-4.0**: DVD's own weights
 ([FayeHongfeiZhang/DVD](https://huggingface.co/FayeHongfeiZhang/DVD), read 16 December 2026) are CC BY-NC 4.0, though
 its code is Apache-2.0. The Wan 2.1 T2V 1.3B files it is built on are Apache-2.0.
+
+GNM v4 and GNM Head Prediction (`gnm_shape` and `gnm_head_fit`, decision NNNN), processes, are **apache-2.0** and
+cleared: Google's code ([google/GNM](https://github.com/google/GNM)) and its model cards say so (read 25 December 2026).
+The cards describe the training data as captures of people who consented and synthetic renders.

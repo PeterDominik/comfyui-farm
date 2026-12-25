@@ -1,0 +1,106 @@
+# GNM v4 (decision NNNN): Google's Generative aNthropometric Model (github.com/google/GNM), the parametric human head
+# and the preview of the body, as a process: one person from a seed, with nothing to give it. Its other half, the head
+# fitted to a plate, is workflows/gnm_head_fit.
+#
+# The code, the models and the samplers are Apache-2.0, learned from scans of people who consented (GNM's model cards).
+# The models are not in this repo: the farm finds them in its weights folder (models: below, decision 0283).
+# Full reference: "Parameters for `gnm_shape`" in README.md.
+
+id: gnm_shape
+label: GNM v4 head or body
+description: >
+  Makes a human head or a whole body with Google's GNM v4: a clean quad mesh with eyes, teeth and tongue, always with
+  the same points and faces, and UVs in UDIM tiles. Another seed is another person. A head can be asked for by gender,
+  ethnicity and expression. Gives a USD mesh and the numbers it was made from. No hair, clothes or textures. The body
+  is Google's preview, in its rest pose.
+tag: gnm                        # in the output file names: <shot or show>.gnm_vNNN.mesh.usd
+task: geometry                  # in the menus: Python Local > Geometry > GNM v4 head or body
+class: interactive
+limits: {max_minutes: 10}
+requires: {tags: [linux]}       # the `gnm` environment is locked for Linux only; a machine's OS is a tag
+# By the farm's own publish graph only (decision 0312), where publish.graph is on: the mesh as geometry.usd.
+publish: {template: false}
+shotgrid: {menu: false}         # nothing to start from a Version
+
+# In the farm's weights folder, <share.dir>/weights (decision 0283), so /rdo/bank/comfy_farm/weights/gnm/... at Rodeo:
+# gnm/gnm-v4/ is google/gnm-v4 on Hugging Face, as it is there.
+models:
+  - {file: gnm_head.npz, licence: apache-2.0, at: gnm/gnm-v4/v4_0/gnm_head.npz}
+  - {file: gnm_body.npz, licence: apache-2.0, at: gnm/gnm-v4/v4_0/gnm_body.npz}
+
+params:
+  part:
+    type: choice
+    label: Head or body
+    choices: [head, body]
+    default: head
+    help: >
+      The head has 17,821 points. The body has 37,105, hands and the same face included, and stands in its rest pose:
+      Google calls it a preview.
+
+  seed:
+    type: int
+    label: Seed
+    default: 1
+    min: 0
+    max: 2147483647
+    help: Another seed is another person. The same one, with the same settings, is the same again.
+
+  gender:
+    type: choice
+    label: Gender
+    choices: [any, female, male]
+    default: any
+    help: For a head, as GNM's sampler names them. Nothing for a body.
+
+  ethnicity:
+    type: choice
+    label: Ethnicity
+    choices: [any, middle_eastern, asian, white, black]
+    default: any
+    help: >
+      For a head, the four broad groups GNM's sampler was made with, by their names there. Nothing for a body.
+
+  variation:
+    type: float
+    label: Variation
+    default: 1
+    min: 0
+    max: 2
+    help: How far from the average person. 0 is the average, 1 a likely person, more is a caricature.
+
+  expression:
+    type: choice
+    label: Expression
+    choices: [neutral, any, surprise, disgust, suck, compress_face, stretch_face, happy, squint, platysma, blow,
+              funneler, smile_wide, corners_down, pucker, wink_left, wink_right, mouth_left, mouth_right, lips_roll_in,
+              snarl, tongue_center]
+    default: neutral
+    help: The face, on a head or a body. It leaves who the person is as it was.
+
+  strength:
+    type: float
+    label: Expression strength
+    default: 1
+    min: 0
+    max: 1.5
+    help: How strong the expression is. Nothing for a neutral face.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    required: true
+    help: >
+      A folder on show storage, e.g. /rdo/shows/<show>/... : it says which show the job is for. The mesh goes into a
+      folder inside it. Never inside .published.
+
+# The mesh is written by the farm from the arrays the run leaves; the report is the numbers it was made from.
+writes:
+  geometry:
+    mesh: {role: mesh, ext: usd, adapt: {from: arrays}}
+  file: {ext: json}
+
+runner:
+  type: process
+  environment: gnm              # environments/gnm: JAX, LiteRT and GNM at one commit; Linux only
+  command: [python, "{definition}/run.py"]
