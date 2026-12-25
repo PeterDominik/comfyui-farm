@@ -19,6 +19,8 @@ is comfyfarm/adapters/__init__.py.
     frames      (frames,): the frame number of each step of points (else from first_frame on)
     colors      (points, 3): 0 to 1, or 0 to 255 as uint8
     normals     (points, 3), uvs (points, 2)
+    face_uvs    (corners, 2), in place of uvs where they have seams: one for each point of each
+                face, in the faces' order (decision 0361); in a USD, not in an OBJ or a PLY
     fps         a number
     prims, prim_points, prims_from, prims_unit, prims_up
                 where the points came from, as geometry_in.py leaves them for a USD it read
@@ -140,6 +142,9 @@ class Geometry:
             self.colors = np.clip(self.colors / 255.0 if raw.dtype.kind in "iu" else self.colors, 0.0, 1.0)
         self.normals = self._per_point(arrays, "normals", 3)
         self.uvs = self._per_point(arrays, "uvs", 2)
+        self.face_uvs = self._per_corner(arrays, "face_uvs", 2)
+        if self.uvs is not None and self.face_uvs is not None:
+            raise AdaptError("uvs and face_uvs are the same thing, one a point and one a face's corner: give one")
 
     def _per_point(self, arrays: dict, key: str, width: int) -> np.ndarray | None:
         if key not in arrays:
@@ -147,6 +152,17 @@ class Geometry:
         a = _numbers(arrays[key], key)
         if a.shape != (self.count, width):
             raise AdaptError(f"{key} is {a.shape}: it needs one for each point, ({self.count}, {width})")
+        return np.ascontiguousarray(a, dtype=np.float32)
+
+    def _per_corner(self, arrays: dict, key: str, width: int) -> np.ndarray | None:
+        """One a corner of each face, in the faces' order: UVs with seams, on points that have none (decision 0361)."""
+        if key not in arrays:
+            return None
+        if self.indices is None:
+            raise AdaptError(f"{key} is one a face's corner, and there are no `faces`")
+        a = _numbers(arrays[key], key)
+        if a.shape != (len(self.indices), width):
+            raise AdaptError(f"{key} is {a.shape}: it needs one for each face's corner, ({len(self.indices)}, {width})")
         return np.ascontiguousarray(a, dtype=np.float32)
 
     def _faces(self, arrays: dict):
@@ -290,10 +306,12 @@ def write_usd(path: str, g: Geometry, unit: float) -> None:
         if g.normals is not None:
             prim.CreateNormalsAttr(Vt.Vec3fArray.FromNumpy(g.normals))
             prim.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
-        if g.uvs is not None and g.faces:
+        if g.faces and (g.uvs is not None or g.face_uvs is not None):
+            corners = g.face_uvs is not None
             st = UsdGeom.PrimvarsAPI(prim).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
-                                                         UsdGeom.Tokens.vertex)
-            st.Set(Vt.Vec2fArray.FromNumpy(g.uvs))
+                                                         UsdGeom.Tokens.faceVarying if corners
+                                                         else UsdGeom.Tokens.vertex)
+            st.Set(Vt.Vec2fArray.FromNumpy(g.face_uvs if corners else g.uvs))
         _times(stage, g.frames if moving else [], g.fps)
         stage.GetRootLayer().Save()
     _whole(path, write)

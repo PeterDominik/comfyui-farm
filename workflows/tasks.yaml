@@ -27,6 +27,9 @@ upscale:
 utility:
   label: Utility
   description: Passes worked out from a plate, such as depth, with nothing to set.
+geometry:
+  label: Geometry
+  description: Meshes made from settings, with no plate to start from.
 simulation:
   label: Simulation
   description: Cloth moved by a solver, from geometry you give it.

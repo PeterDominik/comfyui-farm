@@ -80,10 +80,10 @@ agent on each GPU machine, Linux or Windows (*Deploying* below).
 | `comfyfarm/publish/` | Publishing finished jobs through the pipeline: Nuke templates and their placeholder Reads, staging them, and dispatching Daiquiri's `update_and_render_nuke` to Tractor (see *Publishing*) |
 | `comfyfarm/comfyenv/` | The farm's ComfyUI environment: what each machine runs, how it differs from `deploy/comfyui/environment.yaml`, and `sync` to bring it there |
 | `comfyfarm/envs/` | Runner environments: reading `environments/<name>/`, locking it, publishing it to the bank as a release, building this machine's copy with uv and checking it (see *Runner environments*) |
-| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only. `dvd`: torch, DVD's video depth pipeline at one commit and OpenEXR, for `dvd_depth`; Linux only. `kimodo`: torch, transformers and NVIDIA's Kimodo at one commit, for `kimodo_motion`; Linux only, and its build compiles Kimodo's C++ clean-up. `actionmesh`: torch, Meta's ActionMesh V2 and TripoSG at one commit, for `actionmesh_v2`; Linux only |
+| `environments/<name>/` | A runner environment as a uv project: `pyproject.toml`, `.python-version`, `env.yaml` (its check) and `uv.lock`. `gpu-test`: torch, numpy and pillow, for the test process. `geo`: usd-core, numpy and trimesh, for the farm's geometry adapters. `nedo`: torch, NVIDIA Warp and the NeDO cloth solver at one commit, for `nedo_cloth`; Linux only. `dvd`: torch, DVD's video depth pipeline at one commit and OpenEXR, for `dvd_depth`; Linux only. `kimodo`: torch, transformers and NVIDIA's Kimodo at one commit, for `kimodo_motion`; Linux only, and its build compiles Kimodo's C++ clean-up. `actionmesh`: torch, Meta's ActionMesh V2 and TripoSG at one commit, for `actionmesh_v2`; Linux only. `gnm`: JAX, LiteRT and Google's GNM at one commit, for `gnm_head_fit` and `gnm_shape`; Linux only |
 | `comfyfarm/cli.py` | `python -m comfyfarm standalone` (or `serve`), `manager`, `agent`, `check`, `comfyui snapshot\|verify\|sync` and `env list\|lock\|install\|remove` |
 | `config.example.yaml`, `agent.example.yaml` | The manager's settings; one GPU machine's agent |
-| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `dvd_depth`: a process, DVD's video depth (see *Parameters for `dvd_depth`*). `kimodo_motion`: a process, NVIDIA's Kimodo text to motion (see *Parameters for `kimodo_motion`*). `actionmesh_v2`: a process, Meta's ActionMesh V2, a mesh animated from a plate (see *Parameters for `actionmesh_v2`*). `workflows/tasks.yaml`: the menus' tasks |
+| `workflows/<name>/` | `workflow_api.json` (ComfyUI API export) + `process.yaml` (what's exposed and written, and which nodes do it): `ltx25_alpha_gen`, `chord_pbr`, `wan22_i2i`, `ltx25_layout_render`, `sam3_ltx_alpha`, `sam3_mask`, `sam31_mask`, `birefnet_comfy`, `flux2_klein_edit`, `multimatte`, `birefnet_ll`. `gpu_test`: a process (`process.yaml` + `run.py`), the farm's test of its process runner (see *The GPU test*). `nedo_cloth`: a process too, the NeDO cloth solver, with NeDO's own entry point in `upstream/` (see *Parameters for `nedo_cloth`*). `dvd_depth`: a process, DVD's video depth (see *Parameters for `dvd_depth`*). `kimodo_motion`: a process, NVIDIA's Kimodo text to motion (see *Parameters for `kimodo_motion`*). `actionmesh_v2`: a process, Meta's ActionMesh V2, a mesh animated from a plate (see *Parameters for `actionmesh_v2`*). `gnm_head_fit` and `gnm_shape`: processes, Google's GNM v4, a head fitted to a plate and a head or body from a seed (see their *Parameters for*). `workflows/tasks.yaml`: the menus' tasks |
 | `client/comfyfarm_client.py` | Stdlib-only client and CLI (Nuke, Houdini, terminal) |
 | `client/comfyfarm_panel.py` | The panel: the dashboard's form and job list inside a DCC (Nuke today) |
 | `client/comfyfarm_publish.py` | The panel's rules for a publish by the farm's own graph, the dashboard's own in Python: the outputs and Dispatch template (decision 0326) |
@@ -599,7 +599,8 @@ if a disk can't, uv copies, and `env install` says so.
 
 `pyproject.toml`'s `[tool.uv] environments` says which systems uv locks the environment for:
 Linux and Windows for `gpu-test` and `geo`, Linux alone for `nedo`, whose solver runs nowhere
-else (decision 0276), and for `dvd`, whose torch comes from PyPI (decision 0337), as `kimodo` and `actionmesh` take theirs. On another system such an environment is not built, and the farm says
+else (decision 0276), and for `dvd`, whose torch comes from PyPI (decision 0337), as `kimodo` and `actionmesh` take theirs, and for `gnm`
+(decision 0361). On another system such an environment is not built, and the farm says
 so instead of failing on a missing wheel:
 
 - `env install nedo` on Windows: *nedo is for Linux only (its pyproject.toml's environments),
@@ -2116,6 +2117,90 @@ covers what the model makes too (see *Its weights* below).
 - **Its gate, on the pilot:** `env install actionmesh` passes its check on a Linux machine. On `rnd`, a shot of about
   90 frames with a SAM3 mask, locked camera, first without a mesh, then with a USD posed as its first frame: the cache
   layers over that USD in Houdini and moves as the subject does. Not tried on a GPU or with Meta's weights yet.
+
+### Parameters for `gnm_head_fit`
+
+Python Local › Motion › GNM head from video: a 3D head fitted to the face in a shot, with Google's
+[GNM Head Prediction](https://github.com/google/GNM/tree/main/gnm/prediction) (decision 0361). A plate goes in; one
+person's head comes back with its expression and pose on every frame, lined up with the plate through the camera that
+comes with it. A process, not a ComfyUI workflow: it runs on a Linux machine with the `gnm` runner environment. Its
+code and weights are Apache-2.0, so production shows may use it.
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | The shot: a sequence with an optional `first-last` range, a `.mov`/`.mp4`, or one image. Up to 600 frames, one face, best undistorted |
+| `matte` | empty | Only with more than one person in frame: the one to fit, in white on black, on the plate's frames. Only the box around it is used, with a quarter more on each side |
+| `focal_length` | 0 | The shot's lens in mm. 0: GNM works it out, which is a guess |
+| `filmback` | 0 | The width in mm of the filmback the plate covers. Needed with a focal length |
+| `landmarks` | `large` | The model that places the 729 landmarks: `large`, or `small`, much quicker and less exact |
+| `steps` | 2000 | How long the head is moved onto the landmarks, 100–5000. 2000 is GNM's own |
+| `fps` | 24 | The rate written in the cache and the camera; it changes no frame |
+| `output_path` | show default | Root folder: `<this>/<shot>/<source>.gnmfit_vNNN.*` |
+
+- **What comes back:**
+  - `head.usd`: a cache of the head on the plate's frames, 17,821 points and 17,662 quads, with eyes, teeth and tongue,
+    and UVs in UDIM tiles 1001 to 1007. The points, faces and UVs are the same for everyone, in every job.
+  - `neutral.usd`: the same person at rest, for a rig or to sculpt on.
+  - `camera.usd` and `camera.nk`: the camera the head was fitted from, still and at the origin.
+  - The plate with the fit drawn over it, as PNGs and a preview, to check it by eye.
+  - `blendshapes.csv`: a line a frame of 68 OpenXR blendshapes, 0 to 1, by name.
+  - `.json`: GNM's own numbers (they make the same head again with GNM), and for each frame whether a face was found,
+    how sure the landmark model was, and how far the head's landmarks are from the plate's (`error_px`, the median).
+- **Where the head is:** in the camera's space. Where the shot's camera moves, the head's motion is what the camera
+  sees: put `head.usd` under the shot's own matchmove camera, and it goes where the actor went.
+- **Its size:** one camera can't tell a large head far away from a small one nearer. GNM settles it by what heads are
+  like, so the distance can be some centimetres out even with the right lens. Scale it from the camera, which keeps it
+  on the plate. With no lens given the distance is a guess, and the job says so.
+- **Frames with no face** (turned away, covered) are carried from the frames around them, and named in a warning.
+- **How:** `workflows/gnm_head_fit/run.py` runs the steps of GNM's own examples: the face is found and followed, the
+  landmarks are placed (GLR), each frame's head is guessed from its picture (GMR), and the fitter moves one identity
+  and each frame's expression and pose onto the landmarks, then smooths them over the shot. The small landmark model
+  looks for the face over the whole frame, as the large one would take minutes there; the large one does the rest.
+- **Machines:** a Linux machine with an NVIDIA GPU (driver 580 or newer, for CUDA 13) and
+  `python -m comfyfarm env install gnm` (it needs pypi.org, github.com and git, and no compiler). The fitter runs on
+  the GPU. The landmark and guess models run on the CPU, as Google ships them, one frame at a time: the report's
+  `timings` say how long each step took.
+- **Its weights:** in the farm's weights folder (decision 0283), `<share.dir>/weights/gnm/...`
+  (`/rdo/bank/comfy_farm/weights/gnm/...` at Rodeo), about 3.6 GB in four folders, each as its Hugging Face
+  repository has it:
+
+  ```bash
+  mkdir -p /rdo/bank/comfy_farm/weights/gnm && cd /rdo/bank/comfy_farm/weights/gnm
+  hf download google/gnm-v4 --include "v4_0/gnm_head.npz" --include "v4_0/gnm_body.npz" --local-dir gnm-v4
+  hf download google/gmr-v4 --include "v4_0/tflite/gmr_head/*" --local-dir gmr-v4
+  hf download google/glr-v4 --include "v4_0/tflite/glr_head_large/*" --include "v4_0/tflite/glr_head_small/*" --local-dir glr-v4
+  hf download google/gnm-expression-mapper-v4 --include "v4_0/tflite/gnm_head_pca_to_openxr/*" --local-dir gnm-expression-mapper-v4
+  ```
+
+  A job is refused at submit when the head or the guess model isn't there; the run checks the others and names one that
+  is missing.
+- **What it leaves out:** hair, textures and lighting; several people at once (one job each, with a matte); several
+  cameras of one moment; the body, which GNM Prediction doesn't fit.
+- **Its gate, on the pilot:** `env install gnm` passes its check on a Linux machine. A close-up of about 100 frames with
+  its lens: the fit sits on the face in the preview, and `head.usd` seen through `camera.usd` in Houdini or Nuke lies
+  on the plate. Not tried on a GPU or with Google's V4 weights yet.
+
+### Parameters for `gnm_shape`
+
+Python Local › Geometry › GNM v4 head or body: a person made from a seed with Google's
+[GNM v4](https://github.com/google/GNM/tree/main/gnm/shape) (decision 0361), its parametric model of the human head and
+body. Nothing goes in. A process in the same `gnm` runner environment and with the same weights folder as
+`gnm_head_fit` (above), Apache-2.0 too. It takes seconds and uses no GPU itself.
+
+| Param | Default | Notes |
+|---|---|---|
+| `part` | `head` | `head`: 17,821 points. `body`: 37,105, with hands and the same face, in its rest pose. Google calls the body a preview |
+| `seed` | 1 | Another seed is another person |
+| `gender`, `ethnicity` | `any` | For a head, the groups GNM's own sampler was made with. Nothing for a body |
+| `variation` | 1 | How far from the average person, 0–2 |
+| `expression` | `neutral` | One of GNM's 20 named expressions, or `any`. It leaves who the person is as it was |
+| `strength` | 1 | How strong the expression is, 0–1.5 |
+| `output_path` | required | Root folder, which says the show: `<this>/<show>.gnm_vNNN.mesh.usd`, with a `.json` report beside it |
+
+- **What comes back:** a USD mesh of quads with UVs in UDIM tiles, always with the same points and faces, and the numbers
+  it was made from. No hair, clothes or textures.
+- **The body** can't be posed here, and GNM's preview has no correction of the skin at bent joints yet. Google says it
+  was learned mainly from adults in North America and Europe.
 
 ### Parameters for `nedo_cloth` (on rnd)
 
@@ -4463,7 +4548,7 @@ hidden: true                  # kept out of artists' menus (gpu_test); the dashb
   Today there are `comfyui-local` (every `runner.type: comfyui` definition's),
   `python-local` (every `runner.type: process` one's) and `fal` (fal.ai, below).
 - **Tasks** are `workflows/tasks.yaml`, in menu order: Masking, Video, Image create, Image edit,
-  Image upscale, Textures, Upscale and retime, Utility, Simulation and Tests. An image workflow that takes an
+  Image upscale, Textures, Upscale and retime, Utility, Geometry, Simulation, Motion and Tests. An image workflow that takes an
   image is under Image edit, one that makes it from a prompt alone under Image create, and one that
   makes a still sharper or larger under Image upscale (decision 0259).
 - **Checks.** An unknown task or provider, or a provider whose runner type isn't the
@@ -4897,6 +4982,7 @@ writes:
   | `points` | geometry | `(points, 3)`; a cache's `(frames, points, 3)` |
   | `faces` | a mesh, a cache | `(faces, 3)` or `(faces, 4)`, each face's points numbered from 0, counter-clockwise seen from outside; or a flat list with `face_counts`, the size of each face |
   | `colors`, `normals`, `uvs` | geometry | one a point: `(points, 3)` colours 0 to 1 (or 0 to 255 as bytes), `(points, 3)`, `(points, 2)` |
+  | `face_uvs` | a mesh, a cache | in place of `uvs` where they have seams: `(corners, 2)`, one for each point of each face, in the faces' order. A USD takes them; an OBJ and a PLY are written without (decision 0361) |
   | `camera_to_world` | a camera | `(frames, 4, 4)`: where the camera is each frame. It looks down its -Z with +Y up, as USD's, Nuke's and glTF's cameras do |
   | `focal_px`, `width`, `height` | a camera | the focal length in pixels (one number, or one a frame) of an image this many pixels |
   | `frames` | a cache, a camera | the frame number of each step; without it they count from `first_frame` |

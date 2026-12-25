@@ -1,0 +1,127 @@
+# GNM Head Prediction (decision 0361): Google's suite that fits GNM Head v4, its parametric human head, to a face in a
+# plate (github.com/google/GNM, first released on 17 December 2026), as a process. A shot's frames go in; the head comes
+# back moving as the face does, seen from the shot's camera, with the neutral head, the camera and the expression as
+# OpenXR blendshapes. The head on its own, with no plate, is workflows/gnm_shape.
+#
+# Its code and weights are Apache-2.0, and Google says they were made with consented and synthetic data only. The
+# weights are not in this repo: the farm finds them in its weights folder (models: below, decision 0283).
+# Full reference: "Parameters for `gnm_head_fit`" in README.md.
+
+id: gnm_head_fit
+label: GNM head from video
+description: >
+  Fits a 3D head to the face in a plate, with Google's GNM Head Prediction: one person's head, with eyes, teeth and
+  tongue, its expression and pose on every frame, as a USD cache lined up with the plate through the camera that comes
+  with it. Also gives the head at rest, the expression as 68 OpenXR blendshapes in a table, and the plate with the fit
+  drawn over it, to check. The mesh always has the same points, faces and UVs. No hair and no textures. Give the
+  shot's lens if it is known. Works on one image too.
+tag: gnmfit                     # in the output file names: <source>.gnmfit_vNNN.head.usd, .camera.usd, ...
+task: motion                    # in the menus: Python Local > Motion > GNM head from video
+class: interactive
+limits: {max_minutes: 120}      # its landmark models run on the CPU, as GNM runs them: seconds a frame
+requires: {tags: [linux]}       # the `gnm` environment is locked for Linux only; a machine's OS is a tag
+# GNM sees the face, cropped, at 448 pixels: 1920 is ample.
+work_resolution: 1920
+# By the farm's own publish graph only (decision 0312), where publish.graph is on: the head as deformedGeometry.usd, the
+# neutral one as geometry.usd, the camera as camera.usd.
+publish: {template: false}
+shotgrid: {menu: false}         # it needs a close enough face and, best, a lens; an Automate may run it
+
+# The weights it loads and their licence (decisions 0044, 0070). They are in the farm's weights folder,
+# <share.dir>/weights (decision 0283), so /rdo/bank/comfy_farm/weights/gnm/... at Rodeo, each folder a Hugging Face
+# repository kept as it is there: google/gnm-v4 (the head itself), google/gmr-v4 (its first guess from a picture,
+# 1.9 GB), google/glr-v4 (the landmark models, 1.6 GB and 33 MB) and google/gnm-expression-mapper-v4 (blendshapes).
+# Every model but the head is a model.tflite, so only one can say `at`: the run checks the others are there.
+models:
+  - {file: gnm_head.npz, licence: apache-2.0, at: gnm/gnm-v4/v4_0/gnm_head.npz}
+  - {file: model.tflite, licence: apache-2.0, at: gnm/gmr-v4/v4_0/tflite/gmr_head/model.tflite}
+  - {file: glr_head_large/model.tflite, licence: apache-2.0}
+  - {file: glr_head_small/model.tflite, licence: apache-2.0}
+  - {file: gnm_head_pca_to_openxr/model.tflite, licence: apache-2.0}
+
+params:
+  input:
+    type: input
+    takes: images
+    label: Input
+    required: true
+    primary: true               # names the output, says its show and shot, and numbers its frames
+    frames: {max: 600}
+    help: >
+      The shot, e.g. /rdo/shows/<show>/.../<shot>.plate.%04d.exr 1001-1120, a .mov/.mp4 or one image. One face, the
+      larger the better. EXRs are converted with the shot's OCIO look first. Undistorted plates fit best. Up to 600
+      frames; try a short range first.
+
+  matte:
+    type: input
+    takes: images
+    match: input                # read at the plate's frames
+    label: Matte
+    help: >
+      Only where more than one person is in frame: the one to fit, in white on black, on the same frames. A rough one
+      will do, as only the box around it is used.
+
+  focal_length:
+    type: float
+    label: Focal length (mm)
+    default: 0
+    min: 0
+    max: 2000
+    help: >
+      The shot's lens. With it, and the filmback, the head sits at its real distance and size in the shot's own
+      camera. 0 lets GNM work the lens out, which is a guess.
+
+  filmback:
+    type: float
+    label: Filmback width (mm)
+    default: 0
+    min: 0
+    max: 100
+    help: The width of the filmback the plate covers, e.g. 24.89. Needed with a focal length.
+
+  landmarks:
+    type: choice
+    label: Landmark model
+    choices: [large, small]
+    default: large
+    help: >
+      What places the 729 points the head is fitted to. small is much quicker and less exact: for a first look, or a
+      large, clear face.
+
+  steps:
+    type: int
+    label: Fitting steps
+    default: 2000
+    min: 100
+    max: 5000
+    help: How long the head is moved onto the landmarks. 2000 is GNM's own; 500 is a quick look.
+
+  fps:
+    type: float
+    label: Frames a second
+    default: 24
+    min: 1
+    max: 240
+    help: The rate written in the cache and the camera. It changes no frame.
+
+  output_path:
+    type: output_folder
+    label: Output folder
+    help: >
+      Everything goes into a folder named after the shot inside this one. Leave empty for the show's renders folder.
+      Never inside .published.
+
+# The USDs are written by the farm from the arrays the run leaves (adapt: {from: arrays}).
+writes:
+  frames: {ext: png}            # the plate with the fit drawn over it
+  preview: true
+  geometry:
+    head: {role: cache, ext: usd, adapt: {from: arrays}}
+    neutral: {role: mesh, ext: usd, adapt: {from: arrays}}
+    camera: {role: camera, ext: usd, also: [nk], adapt: {from: arrays}}
+  file: {}                      # .blendshapes.csv, and .json: GNM's own numbers, how good the fit is, the timings
+
+runner:
+  type: process
+  environment: gnm              # environments/gnm: JAX, LiteRT and GNM at one commit; Linux only
+  command: [python, "{definition}/run.py"]

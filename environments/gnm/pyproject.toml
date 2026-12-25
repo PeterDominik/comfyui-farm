@@ -1,0 +1,48 @@
+# GNM's environment: Google's Generative aNthropometric Model of the human head and body, and GNM Head Prediction, which
+# fits the head to a plate (github.com/google/GNM, Apache-2.0). The processes workflows/gnm_head_fit and
+# workflows/gnm_shape run in it. Linux only: JAX has no CUDA build for Windows. A uv project, built by
+# `python -m comfyfarm env install gnm` (docs/decisions/0024). After changing it, run `python -m comfyfarm env lock gnm`
+# on a machine that reaches pypi.org and github.com, and commit uv.lock with it.
+[project]
+name = "gnm-env"                # not "google-gnm": that is GNM's own package, below
+version = "1"
+requires-python = "==3.12.*"
+dependencies = [
+    "jax[cuda13]==0.12.2",      # the fitter; its CUDA 13 libraries come from PyPI with it
+    "ai-edge-litert==2.5.0",    # runs GNM's landmark and mesh models, on the CPU as GNM does
+    "numpy==2.5.3",
+    "scipy==1.18.1",
+    "pillow==12.3.0",           # reads the frames the farm converted
+    "opencv-python-headless==5.1.0.95",     # in place of opencv-python, which needs a display's libraries
+    "chex==0.1.92",
+    "einops==0.8.2",
+    "etils[epath,enp]==1.15.0",
+    "optax==0.2.9",
+    "tqdm==4.70.2",
+    "google-gnm",               # GNM itself, at one commit (below)
+]
+
+[tool.uv]
+package = false                 # an environment, not a package to install
+environments = ["sys_platform == 'linux'"]
+# What GNM asks for and the two processes never import is left out (a marker no machine matches): TensorFlow, which only
+# opens one small model that LiteRT opens too (workflows/gnm_head_fit/run.py stands in for it), and what its notebooks
+# and viewers draw with.
+override-dependencies = [
+    "opencv-python ; sys_platform == 'never'",
+    "tensorflow ; sys_platform == 'never'",
+    "notebook ; sys_platform == 'never'",
+    "ipywidgets ; sys_platform == 'never'",
+    "imageio ; sys_platform == 'never'",
+    "rtree ; sys_platform == 'never'",
+    "trimesh ; sys_platform == 'never'",
+]
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true                  # never the studio's mirror, whatever pip is told
+
+[tool.uv.sources]
+# The commit of 21 December 2026: GNM Head v4, GNM Head Prediction and the preview of GNM Body.
+google-gnm = { git = "https://github.com/google/GNM", rev = "69a73d4e70c0daacdb2af9e71cc8e52260868781" }
