@@ -270,6 +270,7 @@ flat-shaded mesh renderer, no photograph or model output in them, nothing with a
 | `actionmesh_v2` | ActionMesh V2 mesh from video: a running dog in two frames of a plate, and under each the mesh in the same pose with its nodes (drawn, `actionmesh_thumb.py`) |
 | `gnm_head_fit` | GNM head from video: a face in a frame of film, half of it with the fitted mesh over it (GNM's own head, `gnm_thumb.py`) |
 | `gnm_shape` | GNM v4 head or body: three people made from three seeds, one smiling (GNM's own head, `gnm_thumb.py`) |
+| `h3_vanish_anything` | H3 Vanish Anything: a walker, a dog and a red balloon wiped out of a landscape with their shadows (animated, drawn, `h3_vanish_thumb.py`) |
 
 Every definition has one now; a new one without shows a blank card. To add or replace one, put a square picture of
 about 256–350 px in its folder as `thumbnail.webp` (or `.png`, `.jpg`) and add it here if it

@@ -1047,8 +1047,8 @@ convert:
         self.assertEqual(sorted(own),
                          [(t, w) for t in ("Playlist", "Version")
                           for w in ("birefnet_comfy", "birefnet_ll", "chord_pbr", "depth_anything3_normalized",
-                                    "depth_anything3_raw", "dvd_depth", "flux2_klein_edit", "ltx25_alpha_gen",
-                                    "ltx25_layout_render", "multimatte", "sam31_mask", "sam3_ltx_alpha", "sam3_mask",
+                                    "depth_anything3_raw", "dvd_depth", "flux2_klein_edit", "h3_vanish_anything",
+                                    "ltx25_alpha_gen", "ltx25_layout_render", "multimatte", "sam31_mask", "sam3_ltx_alpha", "sam3_mask",
                                     "wan22_i2i")])
         self.assertEqual((menu["sync"]["enabled"], menu["sync"]["last"]), (False, None))  # the manager doesn't sync it here
         req = urllib.request.Request(f"{base}/api/v1/shotgrid/menu/sync", data=b"", method="POST")

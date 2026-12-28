@@ -77,7 +77,7 @@ params:
     label: Fast mode
     default: false
     help: >
-      12 steps instead of 25: about twice as quick, to try a sentence. Off for the final.
+      12 steps instead of 25: about half the sampling time, to try a sentence. Off for the final.
 
   seed:
     type: int

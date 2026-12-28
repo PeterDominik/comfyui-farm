@@ -34,6 +34,7 @@ class Fit(unittest.TestCase):
                          {"ltx25_alpha_gen": (True, True, True),          # one input, frames, nothing else needed
                           "chord_pbr": (True, False, False),              # Open only: says its manifest
                           "ltx25_layout_render": (True, False, False),    # two inputs and a prompt
+                          "h3_vanish_anything": (True, False, False),     # what to remove has to be said
                           "sam3_ltx_alpha": (True, False, False),         # the subject has to be named
                           "sam3_mask": (True, False, False),              # so has the prompt
                           "sam31_mask": (True, False, False),             # and SAM 3.1's
@@ -144,6 +145,8 @@ class Items(unittest.TestCase):
             ("AI Farm Open", "Depth Anything 3 depth (raw)", "Playlist", "raa"),
             ("AI Farm Open", "Flux 2 Klein 4B edit", "Version", "raa"),
             ("AI Farm Open", "Flux 2 Klein 4B edit", "Playlist", "raa"),
+            ("AI Farm Open", "H3 Vanish Anything: remove what a sentence names", "Version", "raa"),
+            ("AI Farm Open", "H3 Vanish Anything: remove what a sentence names", "Playlist", "raa"),
             ("AI Farm Open", "LTX 2.5 alpha generation", "Version", "raa,bri3"),
             ("AI Farm Open", "LTX 2.5 alpha generation", "Playlist", "raa,bri3"),
             ("AI Farm Open", "LTX 2.5 layout to render", "Version", "raa"),
@@ -164,7 +167,7 @@ class Items(unittest.TestCase):
         self.assertEqual(m["folders"], ["AI Farm Submit", "AI Farm Submit + Publish", "AI Farm Open"])
         self.assertEqual(M.build(wfs, publishes, {}, FARM)["items"], [])                      # no shows: no menu
         only = M.build(wfs, publishes, {"raa": "all"}, FARM)                                 # the default: Open only
-        self.assertEqual((only["folders"], len(only["items"])), (["AI Farm Open"], 26))
+        self.assertEqual((only["folders"], len(only["items"])), (["AI Farm Open"], 28))
         self.assertEqual([i["list_order"] // 100 for i in only["items"]][:2], [3, 3])       # as with the other folders on
 
 
