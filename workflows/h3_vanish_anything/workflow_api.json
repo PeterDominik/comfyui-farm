@@ -1,0 +1,504 @@
+{
+  "1": {
+    "inputs": {
+      "path": "",
+      "frames": "",
+      "optional": false
+    },
+    "class_type": "ComfyFarmLoadImages",
+    "_meta": {
+      "title": "ComfyFarm Load Images"
+    }
+  },
+  "2": {
+    "inputs": {
+      "value": "Remove the two people on the left."
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "INPUT What to remove"
+    }
+  },
+  "3": {
+    "inputs": {
+      "value": 1.6
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "INPUT Strength"
+    }
+  },
+  "4": {
+    "inputs": {
+      "value": 0.59
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "INPUT Megapixels"
+    }
+  },
+  "5": {
+    "inputs": {
+      "value": false
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "INPUT Fast mode"
+    }
+  },
+  "6": {
+    "inputs": {
+      "value": 42
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "INPUT Seed"
+    }
+  },
+  "7": {
+    "inputs": {
+      "image": [
+        "1",
+        0
+      ],
+      "batch_index": -1,
+      "length": 1
+    },
+    "class_type": "ImageFromBatch",
+    "_meta": {
+      "title": "The plate's last frame"
+    }
+  },
+  "8": {
+    "inputs": {
+      "image": [
+        "7",
+        0
+      ],
+      "amount": 16
+    },
+    "class_type": "RepeatImageBatch",
+    "_meta": {
+      "title": "Last frame held 16 times"
+    }
+  },
+  "9": {
+    "inputs": {
+      "images.image0": [
+        "1",
+        0
+      ],
+      "images.image1": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "BatchImagesNode",
+    "_meta": {
+      "title": "The plate and its held frames"
+    }
+  },
+  "10": {
+    "inputs": {
+      "expression": "max(5, a + (5 - a) % 17)",
+      "values.a": [
+        "1",
+        2
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Frames H3 works on (17n + 5, the plate's or more)"
+    }
+  },
+  "11": {
+    "inputs": {
+      "image": [
+        "9",
+        0
+      ],
+      "batch_index": 0,
+      "length": [
+        "10",
+        1
+      ]
+    },
+    "class_type": "ImageFromBatch",
+    "_meta": {
+      "title": "The shot, 17n + 5 frames"
+    }
+  },
+  "12": {
+    "inputs": {
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "The plate's size"
+    }
+  },
+  "13": {
+    "inputs": {
+      "expression": "max(32, round(a * sqrt(c * 1000000 / (a * b)) / 32) * 32)",
+      "values.a": [
+        "12",
+        0
+      ],
+      "values.b": [
+        "12",
+        1
+      ],
+      "values.c": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Width H3 works at (a multiple of 32)"
+    }
+  },
+  "14": {
+    "inputs": {
+      "expression": "max(32, round(b * sqrt(c * 1000000 / (a * b)) / 32) * 32)",
+      "values.a": [
+        "12",
+        0
+      ],
+      "values.b": [
+        "12",
+        1
+      ],
+      "values.c": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Height H3 works at (a multiple of 32)"
+    }
+  },
+  "15": {
+    "inputs": {
+      "image": [
+        "11",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "width": [
+        "13",
+        1
+      ],
+      "height": [
+        "14",
+        1
+      ],
+      "crop": "disabled"
+    },
+    "class_type": "ImageScale",
+    "_meta": {
+      "title": "The shot at H3's size, nothing cropped"
+    }
+  },
+  "16": {
+    "inputs": {
+      "unet_name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "H3 Ref2VA"
+    }
+  },
+  "17": {
+    "inputs": {
+      "lora_name": "h3_vanish_anything.safetensors",
+      "strength_model": [
+        "3",
+        0
+      ],
+      "model": [
+        "16",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "H3 Vanish Anything LoRA"
+    }
+  },
+  "18": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "19": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Video VAE"
+    }
+  },
+  "20": {
+    "inputs": {
+      "prompt": [
+        "2",
+        0
+      ],
+      "width": [
+        "13",
+        1
+      ],
+      "height": [
+        "14",
+        1
+      ],
+      "length": [
+        "10",
+        1
+      ],
+      "ref_image_size": "match",
+      "clip": [
+        "18",
+        0
+      ],
+      "ref_videos.ref_video_0": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "_meta": {
+      "title": "The text encoder sees the shot (no VAE, as the LoRA was trained)"
+    }
+  },
+  "21": {
+    "inputs": {
+      "frame_idx": 0,
+      "positive": [
+        "20",
+        0
+      ],
+      "latent": [
+        "20",
+        1
+      ],
+      "vae": [
+        "19",
+        0
+      ],
+      "image": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3AddGuide",
+    "_meta": {
+      "title": "Every input frame guides the same output frame"
+    }
+  },
+  "22": {
+    "inputs": {
+      "value": 25
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int (Steps)"
+    }
+  },
+  "23": {
+    "inputs": {
+      "value": 12
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int (Steps, Fast mode)"
+    }
+  },
+  "24": {
+    "inputs": {
+      "switch": [
+        "5",
+        0
+      ],
+      "on_false": [
+        "22",
+        0
+      ],
+      "on_true": [
+        "23",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "If/Else Switch (Steps)"
+    }
+  },
+  "25": {
+    "inputs": {
+      "scheduler": "simple",
+      "steps": [
+        "24",
+        0
+      ],
+      "denoise": 1,
+      "model": [
+        "17",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "BasicScheduler"
+    }
+  },
+  "26": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect"
+    }
+  },
+  "27": {
+    "inputs": {
+      "noise_seed": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "RandomNoise"
+    }
+  },
+  "28": {
+    "inputs": {
+      "model": [
+        "17",
+        0
+      ],
+      "conditioning": [
+        "21",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider"
+    }
+  },
+  "29": {
+    "inputs": {
+      "noise": [
+        "27",
+        0
+      ],
+      "guider": [
+        "28",
+        0
+      ],
+      "sampler": [
+        "26",
+        0
+      ],
+      "sigmas": [
+        "25",
+        0
+      ],
+      "latent_image": [
+        "20",
+        1
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "30": {
+    "inputs": {
+      "samples": [
+        "29",
+        0
+      ],
+      "vae": [
+        "19",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "31": {
+    "inputs": {
+      "image": [
+        "30",
+        0
+      ],
+      "batch_index": 0,
+      "length": [
+        "1",
+        2
+      ]
+    },
+    "class_type": "ImageFromBatch",
+    "_meta": {
+      "title": "The plate's frames, held ones dropped"
+    }
+  },
+  "32": {
+    "inputs": {
+      "image": [
+        "31",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "width": [
+        "12",
+        0
+      ],
+      "height": [
+        "12",
+        1
+      ],
+      "crop": "disabled"
+    },
+    "class_type": "ImageScale",
+    "_meta": {
+      "title": "Back to the plate's size"
+    }
+  },
+  "33": {
+    "inputs": {
+      "output_path": "",
+      "filename_prefix": "map",
+      "compress_level": 0,
+      "bit_depth": "16",
+      "images": [
+        "32",
+        0
+      ]
+    },
+    "class_type": "ComfyFarmSaveImage",
+    "_meta": {
+      "title": "ComfyFarm Save Image"
+    }
+  }
+}
