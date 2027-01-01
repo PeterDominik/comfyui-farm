@@ -1715,6 +1715,34 @@ Fixed in the workflow: 544 on the shorter side then upscaled 2×, 24 fps, seed 4
 keeps lengths of 8×n + 1 frames (97, 121, …): with another length the job may come back
 with fewer frames than the layout, and says so in its warnings.
 
+### Parameters for `h3_vanish_anything` (on rnd)
+
+ComfyUI Local › Video › H3 Vanish Anything: removes what one sentence names from a shot, with no mask and no clean
+frame: people, animals, objects, ropes, smoke, dust, sparks, snow, bubbles. MiniMax H3's reference model with subash's
+LoRA [H3 Vanish Anything](https://huggingface.co/subash/H3-Vanish-Anything) (decision 0362).
+
+| Param | Default | Notes |
+|---|---|---|
+| `input` | required | The plate: a sequence with an optional `first-last` range, or a `.mov`/`.mp4`. Up to 345 frames; 39 or 73 are best to start with, and short pieces help with thin things |
+| `prompt` | required | *What to remove*: one sentence, "Remove the ...". Name everything that should go ("Remove the ropes and the net."), and which one when there are several ("... the man on the left and his shadow.") |
+| `strength` | 1.6 | How hard the LoRA pulls, 0.5–2.0. 2.0 for thick smoke, dust or snow, or when something stays; it can then take more than you asked for |
+| `megapixels` | 0.59 | The size H3 works at, in the plate's shape: 0.26 is about 672 × 384, 0.59 about 1024 × 576, 1.0 about 1344 × 736. Above 0.59 some clips get a fine dot pattern |
+| `fast` | off | 12 steps instead of 25, to try a sentence |
+| `seed` | the workflow's | Another number is another take |
+| `output_path` | show default | Root folder: frames go to `<this>/<shot>/<source>.h3vanish_vNNN.<frame>.png` |
+
+- **What it writes:** 16-bit PNGs, numbered like the plate, as many as the plate has, at its size (at most 1920 on the
+  longer side, `work_resolution`) and lined up with it. The detail is that of the size H3 worked at.
+- **In the comp:** what was behind is made up by the model. Use the result where the thing was, and the plate
+  everywhere else. Small text can change.
+- **How:** H3 works on 17n + 5 frames, so the last frame is held up to the next such length and the held frames are
+  dropped at the end. The plate is stretched to a size in multiples of 32, not cropped, and stretched back.
+- **Its files:** `h3_vanish_anything.safetensors` (620 MB, from the LoRA's page) in `models/loras` of the network model
+  library. The rest is what the farm's MiniMax H3 workflows already load. It needs ComfyUI 0.49.2, no node pack.
+- **On rnd only:** the LoRA is under MiniMax H3's licence, which isn't cleared for production (`docs/licences.md`).
+- **Not tried on a farm GPU yet.** Its author ran it on a 96 GB card with the 40 GB bf16 model; the farm uses the 21 GB
+  int8 one. If a card runs out of memory, use fewer frames or fewer megapixels.
+
 ### Parameters for `sam3_mask`
 
 ComfyUI Local › Masking › SAM3 mask: the first of the licence-cleared masking menu (decision

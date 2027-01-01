@@ -44,7 +44,7 @@ class ProcessYamlTests(unittest.TestCase):
     HEAD_SET = {"chord_pbr": {"models", "eval"}, **{n: {"models"} for n in (
         "ltx25_alpha_gen", "ltx25_layout_render", "sam3_ltx_alpha", "sam3_mask", "sam31_mask", "birefnet_comfy",
         "flux2_klein_edit", "multimatte", "birefnet_ll", "wan22_i2i", "depth_anything3_normalized",
-        "depth_anything3_raw", "da3_shot_camera", "da3_multi_plate")}}
+        "depth_anything3_raw", "da3_shot_camera", "da3_multi_plate", "h3_vanish_anything")}}
     # Written only as a process.yaml: a manifest.yaml can't say a generic kind of output (decision 0036).
     PROCESS_ONLY = {"da3_shot_camera", "da3_multi_plate"}
 
@@ -83,7 +83,7 @@ class ProcessYamlTests(unittest.TestCase):
     def test_the_farms_workflows_are_the_same_written_either_way(self):
         # The farm's own, which were manifests once; the ports from ComfyUI's templates (decision 0204) never were.
         own = {n: wf for n, wf in self.registry.workflows.items() if n not in PORTED}
-        self.assertEqual((len(own), len(self.registry.workflows)), (15, 15 + len(PORTED)))
+        self.assertEqual((len(own), len(self.registry.workflows)), (16, 16 + len(PORTED)))
         for name, new in own.items():
             if name in self.PROCESS_ONLY:
                 self.assertEqual((new.source, new.problems), ("process.yaml", []))

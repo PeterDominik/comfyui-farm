@@ -31,7 +31,7 @@ TASKS_OF = {"batch_test": "tests", "birefnet_comfy": "masking", "chord_pbr": "te
             "da3_shot_camera": "utility", "da3_multi_plate": "utility", "depth_anything3_normalized": "utility",
             "depth_anything3_raw": "utility", "dvd_depth": "utility", "multimatte": "masking", "birefnet_ll": "masking",
             "flux2_klein_edit": "image-edit", "geo_adapt_test": "tests", "geo_read_test": "tests",
-            "geo_test": "tests", "gpu_test": "tests", "ltx25_alpha_gen": "masking",
+            "geo_test": "tests", "gpu_test": "tests", "h3_vanish_anything": "video", "ltx25_alpha_gen": "masking",
             "ltx25_layout_render": "video", "nedo_cloth": "simulation", "kimodo_motion": "motion",
             "actionmesh_v2": "motion", "gnm_head_fit": "motion", "gnm_shape": "geometry", "sam3_ltx_alpha": "masking",
             "sam3_mask": "masking", "sam31_mask": "masking", "wan22_i2i": "image-edit"}
@@ -321,7 +321,8 @@ class TreeTests(unittest.TestCase):
             ("ComfyUI Local", "Masking", "ltx25_alpha_gen"), ("ComfyUI Local", "Masking", "multimatte"),
             ("ComfyUI Local", "Masking", "sam31_mask"),
             ("ComfyUI Local", "Masking", "sam3_mask"),
-            ("ComfyUI Local", "Masking", "sam3_ltx_alpha"), ("ComfyUI Local", "Video", "ltx25_layout_render"), ("ComfyUI Local", "Image edit", "flux2_klein_edit"),
+            ("ComfyUI Local", "Masking", "sam3_ltx_alpha"), ("ComfyUI Local", "Video", "h3_vanish_anything"),
+            ("ComfyUI Local", "Video", "ltx25_layout_render"), ("ComfyUI Local", "Image edit", "flux2_klein_edit"),
             ("ComfyUI Local", "Image edit", "wan22_i2i"),
             ("ComfyUI Local", "Textures", "chord_pbr"),
             ("ComfyUI Local", "Utility", "da3_shot_camera"),

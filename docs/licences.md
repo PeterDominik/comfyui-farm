@@ -116,3 +116,9 @@ its code is Apache-2.0. The Wan 2.1 T2V 1.3B files it is built on are Apache-2.0
 GNM v4 and GNM Head Prediction (`gnm_shape` and `gnm_head_fit`, decision 0361), processes, are **apache-2.0** and
 cleared: Google's code ([google/GNM](https://github.com/google/GNM)) and its model cards say so (read 25 December 2026).
 The cards describe the training data as captures of people who consented and synthetic renders.
+
+H3 Vanish Anything (`h3_vanish_anything`, decision 0362), a ComfyUI workflow, is rnd only by **minimax-h3-license**: the
+LoRA's card ([subash/H3-Vanish-Anything](https://huggingface.co/subash/H3-Vanish-Anything), read 28 December 2026) calls
+it a derivative of MiniMax H3 and puts it under H3's licence. That licence's text asks a company whose products and
+services make more than US$20M a year for MiniMax's written authorisation, and allows neither the model nor its results
+to be used or shown in the US, the EU, the UK or South Korea.
