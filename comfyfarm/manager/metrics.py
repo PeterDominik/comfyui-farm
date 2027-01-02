@@ -16,7 +16,7 @@ __all__ = ["COLUMNS", "parse_time", "rows", "to_csv"]
 # What the endpoint gives, in order: the CSV's header.
 COLUMNS = ("job", "kind", "set", "workflow", "fingerprint", "user", "show", "worker", "gpu", "outcome", "attempts",
            "units", "submitted", "assigned", "dispatched", "started", "finished",
-           "wait_seconds", "prepare_seconds", "gpu_wait_seconds", "run_seconds", "total_seconds")
+           "wait_seconds", "prepare_seconds", "gpu_wait_seconds", "run_seconds", "total_seconds", "vram_peak_gb")
 
 
 def parse_time(text: str | None) -> float | None:
@@ -62,6 +62,8 @@ def rows(stored: list[dict]) -> list[dict]:
             "gpu_wait_seconds": _span(r["dispatched_at"], r["started_at"]),
             "run_seconds": _span(r["started_at"], r["finished_at"]),
             "total_seconds": _span(r["created_at"], r["finished_at"]),
+            # The most memory its card had in use while it ran, where its runner read it (decision 0368).
+            "vram_peak_gb": round(r["vram_peak"] / 2**30, 2) if r.get("vram_peak") else None,
         })
     return out
 

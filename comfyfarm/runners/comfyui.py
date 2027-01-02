@@ -57,6 +57,7 @@ class Runtime:
     titles: dict
     cold: bool | None = None            # it had its models to load (True) or found them loaded; None: not known
     begun: bool = False                 # that was noted, as it started on the GPU
+    vram_peak: int | None = None        # the most its card had in use while it ran, as read (decision 0368)
     done: set = field(default_factory=set)
     current: str | None = None
     frac: float = 0.0
@@ -560,6 +561,7 @@ class ComfyUIRunner:
             try:
                 self.stats = await self.client.system_stats()
                 reachable, fails = True, 0
+                self._note_vram()
                 if not self.online:
                     self.online, self.error = True, None
                     log.info("worker %s online", self.name)
@@ -706,6 +708,29 @@ class ComfyUIRunner:
             held = dev.get("torch_vram_total")
             return int(held) if isinstance(held, (int, float)) else None
         return None
+
+    @staticmethod
+    def _used(stats: dict | None) -> int | None:
+        """What is in use on ComfyUI's card, by any program: vram_total less vram_free, which counts as
+        free what torch holds and doesn't use."""
+        for dev in (stats or {}).get("devices") or []:
+            total, free = dev.get("vram_total"), dev.get("vram_free")
+            if isinstance(total, (int, float)) and isinstance(free, (int, float)) and total > 0:
+                return max(0, int(total - free))
+            return None
+        return None
+
+    def _note_vram(self) -> None:
+        """Decision 0368: the most the card had in use while a run was on it, kept on the run from each
+        read of ComfyUI's stats (every health_seconds). A spike between two reads isn't seen, nor a run
+        that starts and ends between two."""
+        used = self._used(self.stats)
+        if not used:
+            return
+        for h in self._mine():
+            rt = h.rt
+            if rt is not None and rt.begun and h.status in ON_WORKER:
+                rt.vram_peak = max(rt.vram_peak or 0, used)
 
     # ---------------------------------------------------------------- cold and warm runs (decision 0366)
     # A run is warm when it finds its models loaded: the run before it on this ComfyUI was of the same

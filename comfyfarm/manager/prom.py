@@ -147,6 +147,14 @@ def _starts(x: Exposition, farm) -> None:
                 at = {"workflow": r["workflow"], "gpu": r["gpu"], "start": start}
                 x.gauge("comfyfarm_run_start_runs", "", r[start]["runs"], **at)
                 x.gauge("comfyfarm_run_start_seconds", "", r[start]["seconds"], **at)
+    x.gauge("comfyfarm_run_vram_peak_bytes",
+            "The most memory a card of this GPU type had in use, by any program, while a run of the definition was "
+            "on it, over the last 30 days; read every few seconds, so a short spike can be missed")
+    x.gauge("comfyfarm_run_vram_peak_runs", "Runs of the last 30 days that peak was read on")
+    for (workflow, gpu), row in sorted(farm.store.vram_peaks(now() - farm.VRAM_DAYS * 86400).items()):
+        if row["peak"]:
+            x.gauge("comfyfarm_run_vram_peak_bytes", "", row["peak"], workflow=workflow, gpu=gpu)
+            x.gauge("comfyfarm_run_vram_peak_runs", "", row["runs"], workflow=workflow, gpu=gpu)
 
 
 def _machines(x: Exposition, desk) -> None:

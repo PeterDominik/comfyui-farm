@@ -229,10 +229,14 @@ class AdminPages(unittest.TestCase):
         page = self.html[self.html.index('id="tab-runtimes"'):self.html.index('id="tab-usage"')]
         heads = re.findall(r"<th[^>]*>([^<]+)</th>", page)
         self.assertEqual(heads, ["Workflow", "#", "GPU", "Runs", "Usual size", "Usual time", "Warm", "Cold",
-                                 "Per frame", "Overhead"])
+                                 "Peak VRAM", "Per frame", "Overhead"])
         draw = self.html[self.html.index("function renderRunTimes()"):]
         draw = draw[:draw.index("\n}\n")]
-        self.assertIn("<td>${start(r.warm)}</td><td>${start(r.cold)}</td>", draw)
+        self.assertIn("<td>${start(r.warm)}</td><td>${start(r.cold)}</td>${vram(r)}<td>", draw)
+        # Decision 0368: the most memory its card had in use, how many runs were read, and what it asks for.
+        self.assertIn('(r.vram_peak ? `${r.vram_peak.gb} GB <span class="muted">(${r.vram_peak.runs})</span>` : "—")',
+                      draw)
+        self.assertIn('title="The workflow asks for ${r.requires_gb} GB (requires.vram_gb)"', draw)
         self.assertIn('const start = s => s ? `${dur(s.seconds)} <span class="muted">(${s.runs})</span>` : "—";', draw)
         self.assertEqual(draw.count("<td"), len(heads) + 1)            # a cell per column, and the empty table's one
         self.assertIn(f'<td colspan="{len(heads)}" class="empty">', draw)

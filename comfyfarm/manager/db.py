@@ -190,7 +190,8 @@ CREATE TABLE IF NOT EXISTS job_metrics (      -- one small row per finished job,
     assigned_at REAL,                         -- given to the machine (its last attempt)
     dispatched_at REAL,                       -- handed to the runner, its inputs ready
     started_at REAL,                          -- running on the GPU
-    finished_at REAL NOT NULL
+    finished_at REAL NOT NULL,
+    vram_peak INTEGER                         -- bytes its card had in use at most while it ran, as read (0368)
 );
 CREATE INDEX IF NOT EXISTS job_metrics_finished ON job_metrics(finished_at);
 CREATE TABLE IF NOT EXISTS gpu_samples (       -- each machine's GPUs over time, for the dashboard (0049)
@@ -306,6 +307,8 @@ class JobStore:
             if "waits_for" not in have:     # queued, but no machine takes it yet: "prep", its graph (0304)
                 self._db.execute("ALTER TABLE jobs ADD COLUMN waits_for TEXT")
             preps = {r[1] for r in self._db.execute("PRAGMA table_info(preps)")}
+            if "vram_peak" not in {r[1] for r in self._db.execute("PRAGMA table_info(job_metrics)")}:   # 0368
+                self._db.execute("ALTER TABLE job_metrics ADD COLUMN vram_peak INTEGER")
             if "race" not in preps:         # 0306
                 self._db.execute("ALTER TABLE preps ADD COLUMN race INTEGER")
             if "files" not in preps:        # 0307
@@ -806,6 +809,21 @@ class JobStore:
             f"SUM(CASE WHEN assigned_at IS NOT NULL THEN 1 ELSE 0 END) AS waits "
             f"FROM job_metrics WHERE kind != 'set' GROUP BY workflow, outcome, COALESCE(gpu, '') "
             f"ORDER BY workflow, outcome, gpu", ())]
+
+    def note_vram_peak(self, job_id: str, peak: int) -> None:
+        """Onto a finished job's metrics row: the most memory its card had in use while it ran (decision
+        0368). Its agent says so with `done`, after the row is written; a job that finishes again gets a
+        new row, and its new peak."""
+        with self._lock:
+            self._db.execute("UPDATE job_metrics SET vram_peak=? WHERE job_id=?", (int(peak), job_id))
+
+    def vram_peaks(self, since: float) -> dict[tuple[str, str], dict]:
+        """(workflow, GPU type) -> {runs, peak}: the highest of the peaks read on the runs that finished
+        done since then, in bytes, and how many runs had one."""
+        return {(r["workflow"], r["gpu"]): {"runs": r["runs"], "peak": r["peak"]} for r in self._q(
+            "SELECT workflow, COALESCE(gpu, '') AS gpu, COUNT(*) AS runs, MAX(vram_peak) AS peak FROM job_metrics "
+            "WHERE vram_peak IS NOT NULL AND outcome = 'done' AND kind != 'set' AND finished_at >= ? "
+            "GROUP BY workflow, COALESCE(gpu, '')", (since,))}
 
     def waits(self, since: float) -> list[tuple[float, float]]:
         """(finished at, seconds waited) of the runs finished since then that a GPU machine was given once:

@@ -1188,6 +1188,9 @@ class Desk:
                 if d.get("seconds") is not None:    # per GPU type and size, for ETAs (manager.eta)
                     self.store.record_gpu_run(j["workflow"], self.gpu_type(a), E.units(j),
                                               float(d["seconds"]) + float(d.get("prepare_seconds") or 0), cold)
+                peak = d.get("vram_peak")           # the most its card had in use, as its runner read it (0368)
+                if isinstance(peak, (int, float)) and not isinstance(peak, bool) and peak > 0:
+                    self.store.note_vram_peak(jid, int(peak))
                 log.info("job %s done on %s in %.0fs%s -> %s", jid[:8], a.name, float(d.get("seconds") or 0),
                          "" if cold is None else ", its models to load" if cold else ", its models loaded",
                          outputs.get("output_dir"))
