@@ -243,6 +243,30 @@ class EvalsConfig(BaseModel):
     minutes: float = Field(30.0, gt=0)          # a machine's evals not over by then stop the rollout or sync
 
 
+class HealthConfig(BaseModel):
+    """Machines' health checks (agent/health.py, decision 0363): each agent checks its own machine
+    when it starts, after a job of its fails, every `seconds`, and when Check workers is pressed.
+    While its check fails the manager gives it no new jobs (it finishes what it holds), and the
+    agent checks again after retry_seconds, doubled each time up to retry_max_seconds. Off until
+    enabled: the manager sends these settings to the agents, which keep none of their own."""
+    enabled: bool = False
+    machines: list[str] = []                    # only these agents check (a canary first); empty = every machine
+    seconds: float = Field(300.0, ge=0)         # a machine that passes checks again this often; 0 = never by the clock
+    retry_seconds: float = Field(30.0, ge=5)    # the first wait of a machine that fails
+    retry_max_seconds: float = Field(600.0, ge=5)
+    timeout_seconds: float = Field(15.0, ge=2)  # a check that hasn't answered by then has failed (a mount that hangs)
+    scratch_free_gb: float = Field(20.0, ge=0)  # free room its scratch folder's disk must have (5 at most for the
+    #                                             gateway, whose scratch holds no plates); 0 = only that it can be written
+    storage: bool = True                        # each storage root jobs arrive on (paths.mappings) is reachable
+    gpu: bool = True                            # nvidia-smi reads at least one GPU (never asked of the gateway)
+
+    def settings(self, name: str) -> dict | None:
+        """What the agent called `name` is sent when it checks in; None: it doesn't check."""
+        if not self.enabled or (self.machines and name not in self.machines):
+            return None
+        return self.model_dump(exclude={"enabled", "machines"})
+
+
 class GpuHistoryConfig(BaseModel):
     """Each machine's GPU use and memory, kept by the manager for the dashboard (decision 0049):
     sampled from what its agent last reported, every sample_seconds, kept `days`. 0 days:
@@ -259,6 +283,7 @@ class AlertsConfig(BaseModel):
     enabled: bool = False
     check_seconds: float = Field(60.0, ge=10)
     machine_silent_minutes: float = Field(10.0, ge=0)   # a machine not drained that hasn't checked in this long
+    health_minutes: float = Field(10.0, ge=0)           # a machine held by its health check this long (0363)
     job_waiting_minutes: float = Field(60.0, ge=0)      # a job queued this long without a machine
     failures_in_a_row: int = Field(3, ge=0)             # a machine's last this many jobs all failed
     sweep_problems: bool = True                         # the retention sweeper's latest report lists problems
@@ -741,6 +766,7 @@ class Config(BaseModel):
     rollouts: RolloutsConfig = Field(default_factory=RolloutsConfig)
     gpu_history: GpuHistoryConfig = Field(default_factory=GpuHistoryConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
+    health: HealthConfig = Field(default_factory=HealthConfig)
     evals: EvalsConfig = Field(default_factory=EvalsConfig)
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
     ledger: LedgerConfig = Field(default_factory=LedgerConfig)
