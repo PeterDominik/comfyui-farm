@@ -1490,6 +1490,112 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((rt["label"], rt["gpu"], rt["runs"], rt["size"]),
                          (REGISTRY.workflows["ltx25_alpha_gen"].label, "NVIDIA GeForce RTX 5090", 1, 3))
 
+    # ------------------------------------------------------------ cold and warm runs (decision 0366)
+    EMPTY = 300 * 2**20                 # what a ComfyUI's torch holds with no model loaded
+
+    def connects(self, a, held=EMPTY):
+        """ComfyUI's events (re)connect to `a`: a ComfyUI that just started holds next to nothing."""
+        a.runner.client.held = held
+        self.wait(a.runner._look_at_vram())
+        return a
+
+    def runs(self, a, workflow="ltx25_alpha_gen"):
+        """A job of `workflow` through `a`, done; what its run said of its models as it started."""
+        job = self.farm.submit(workflow, {"input": f"{SEQ} 1001-1003" if workflow == "ltx25_alpha_gen"
+                                          else f"{SEQ} 1001"}, "ann")
+        pid = self.dispatched(a, job)
+        self.msg(a, "execution_start", prompt_id=pid)
+        cold = a.held[job["id"]].rt.cold
+        self.assertEqual(self.finish(a, job["id"], pid)["status"], "done")
+        return cold
+
+    def starts(self):
+        """The manager's count of cold and warm runs: {(workflow, "cold" | "warm"): runs}."""
+        return {(wf, "cold" if cold else "warm"): row["runs"] for (wf, _, cold), row in self.store.run_starts().items()}
+
+    def test_a_run_is_warm_after_one_of_its_workflow_and_cold_after_another(self):
+        r5090 = "NVIDIA GeForce RTX 5090"
+        a = self.connects(self.ready(self.agent(comfy=FakeComfy(card=r5090))))
+        self.assertEqual([self.runs(a), self.runs(a)], [True, False])      # a ComfyUI that just started; then warm
+        self.assertTrue(self.runs(a, "wan22_i2i"))                         # another workflow's are loaded
+        self.assertEqual([self.runs(a), self.runs(a)], [True, False])      # which Wan replaced
+        self.assertEqual(self.starts(), {("ltx25_alpha_gen", "cold"): 2, ("ltx25_alpha_gen", "warm"): 2,
+                                         ("wan22_i2i", "cold"): 1})
+        # The ETAs read what they read before: every run, cold or warm, in one.
+        self.assertEqual({k: r["runs"] for k, r in self.store.run_stats().items()},
+                         {("ltx25_alpha_gen", r5090): 4, ("wan22_i2i", r5090): 1})
+        ltx = next(r for r in self.farm.run_times() if r["workflow"] == "ltx25_alpha_gen")
+        self.assertEqual((ltx["runs"], ltx["warm"]["runs"], ltx["cold"]["runs"]), (4, 2, 2))
+        self.assertGreaterEqual(ltx["cold"]["seconds"], 0)
+        wan = next(r for r in self.farm.run_times() if r["workflow"] == "wan22_i2i")
+        self.assertEqual((wan["warm"], wan["cold"]["runs"]), (None, 1))
+
+    def test_what_a_comfyui_holds_that_ran_before_its_agent_isnt_known(self):
+        a = self.connects(self.ready(self.agent()), held=20 * 2**30)       # models loaded, the agent can't tell whose
+        self.assertEqual([self.runs(a), self.runs(a)], [None, False])
+        self.assertEqual(self.starts(), {("ltx25_alpha_gen", "warm"): 1})
+        [row] = self.store.run_stats().values()
+        self.assertEqual(row["runs"], 2)                                   # the ETAs count a run that is neither
+
+    def test_the_run_after_one_that_failed_or_was_cancelled_is_neither(self):
+        a = self.connects(self.ready(self.agent()))
+        self.assertTrue(self.runs(a))
+        failing = self.submit()
+        pid = self.dispatched(a, failing)
+        self.msg(a, "execution_start", prompt_id=pid)
+        self.assertFalse(a.held[failing["id"]].rt.cold)                    # it started warm
+        self.msg(a, "execution_error", prompt_id=pid, node_id="9104", node_type="ComfyFarmLoadImages",
+                 exception_message="boom", traceback=["Traceback: boom\n"])
+        self.until(lambda: self.job(failing["id"])["status"] == "failed")
+        self.assertEqual([self.runs(a), self.runs(a)], [None, False])      # what it left loaded isn't known
+        self.assertEqual(self.starts(), {("ltx25_alpha_gen", "cold"): 1, ("ltx25_alpha_gen", "warm"): 1})
+
+    def test_the_run_after_free_vram_is_cold(self):
+        a = self.connects(self.ready(self.agent()), held=20 * 2**30)
+        self.assertEqual([self.runs(a), self.runs(a)], [None, False])
+        a.runner.client.pending.clear()                                    # the fake's queue: both ran
+        self.assertTrue(self.released(a)["ok"])
+        self.assertEqual([self.runs(a), self.runs(a)], [True, False])
+
+    def test_a_comfyui_that_restarted_is_cold_and_one_whose_events_came_back_isnt(self):
+        a = self.connects(self.ready(self.agent()))
+        self.assertTrue(self.runs(a))
+        self.connects(a, held=20 * 2**30)                                  # its events dropped and came back
+        self.assertFalse(self.runs(a))
+        self.connects(a)                                                   # it holds nothing: it was restarted
+        self.assertTrue(self.runs(a))
+        a.runner.client.system_stats = mock.AsyncMock(side_effect=httpx.ConnectError("refused"))
+        self.wait(a.runner._look_at_vram())                                # it can't be asked: nothing changes
+        self.assertFalse(self.runs(a))
+
+    def test_a_run_found_running_or_finished_unseen_counts_too(self):
+        a = self.connects(self.ready(self.agent()))
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        a.held[job["id"]].dispatched_at -= 10
+        a.runner.client.pending.clear()
+        a.runner.client.running.add(pid)                                   # it started while nobody listened
+        self.wait(a.runner._reconcile())
+        self.assertTrue(a.held[job["id"]].rt.cold)
+        self.wait(a.runner._reconcile())                                   # noted once: a second look changes nothing
+        self.assertTrue(a.held[job["id"]].rt.cold)
+        a.runner.client.running.clear()
+        self.assertEqual(self.finish(a, job["id"], pid)["status"], "done")
+        # One that ends unseen: its models are the ones loaded, though nobody saw it start.
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        h = a.held[job["id"]]
+        h.dispatched_at -= 10
+        info = h.job["info"]
+        for i in range(1, 4):
+            Path(info["output_dir"], f"{info['frames_prefix']}_{i:04d}.png").write_bytes(b"png")
+        a.runner.client.pending.clear()
+        a.runner.client.hist[pid] = {"outputs": {}, "status": {"status_str": "success", "completed": True}}
+        self.wait(a.runner._reconcile())
+        self.until(lambda: self.job(job["id"])["status"] == "done")
+        self.assertFalse(self.runs(a))
+        self.assertEqual(self.starts(), {("ltx25_alpha_gen", "cold"): 1, ("ltx25_alpha_gen", "warm"): 1})
+
     def test_jobs_go_only_to_agents_that_can_run_them(self):
         missing = {k: v for k, v in INSTALLED.items() if k != "LTXPadFrames"}
         a = self.ready(self.agent("gpu1", comfy=FakeComfy(missing)))

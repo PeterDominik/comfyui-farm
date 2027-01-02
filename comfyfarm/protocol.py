@@ -62,7 +62,10 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              `check_health`: true, run the machine's health check now (decision 0363).
   report     one step of one job's run: preparing progress, dispatched, running,
              progress, postprocessing, done, failed, cancelled, lost, preempted (a batch
-             job stopped as asked, `why` echoed: the manager queues it again to resume). `dispatched` may
+             job stopped as asked, `why` echoed: the manager queues it again to resume). `done` may
+             carry `cold`: whether the run had its models to load (true) or found them loaded
+             (false), where its runner can tell; the manager times the two apart (decision 0366).
+             `dispatched` may
              carry `submitted`: what the runner handed its backend, which the manager
              keeps for people to look at. For a job that costs money, `failed` and
              `cancelled` carry it too, and the ledger reads what reached the provider

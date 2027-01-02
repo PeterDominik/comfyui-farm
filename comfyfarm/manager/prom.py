@@ -7,6 +7,9 @@ manager, every number from what the manager already holds:
 - the queue: jobs in each active state per definition, and how long the oldest has waited;
 - finished jobs, from job_metrics (decision 0040), so they outlive the jobs: how many per
   definition, outcome and GPU type, and the seconds, frames and waits of those that ran;
+- how long jobs waited for a GPU lately, as percentiles (decision 0366): a sum and a count hide the
+  few that waited long;
+- each workflow's cold runs and warm ones on each GPU type, as the Run times tab shows them;
 - the machines: checking in, their runner up, drained, the jobs they hold;
 - their GPUs: use and memory, as gpu_probe reads them (nvidia-smi), or memory as ComfyUI
   reports it when the probe is off;
@@ -18,12 +21,13 @@ is simple, and the manager needs no new package for it)."""
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 
 from ..protocol import ACTIVE, build, now
 from . import eta as E
 
-__all__ = ["render", "Exposition"]
+__all__ = ["render", "Exposition", "quantile", "WINDOWS", "QUANTILES"]
 
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
@@ -102,6 +106,49 @@ def _finished(x: Exposition, store) -> None:
             x.gauge("comfyfarm_job_wait_seconds_count", "", r["waits"], workflow=r["workflow"], outcome=r["outcome"])
 
 
+# The waits' windows, by their label, and the percentiles given of each (decision 0366).
+WINDOWS = {"1h": 3600.0, "24h": 86400.0, "7d": 7 * 86400.0}
+QUANTILES = (0.5, 0.9, 0.99)
+
+
+def quantile(values: list[float], q: float) -> float | None:
+    """The value `q` of the sorted values are at or under (nearest rank: always one of them), or None
+    of none."""
+    if not values:
+        return None
+    return values[min(max(math.ceil(q * len(values)), 1), len(values)) - 1]
+
+
+def _waits(x: Exposition, store, t: float) -> None:
+    x.gauge("comfyfarm_job_wait_quantile_seconds",
+            "Seconds the jobs finished in the window waited for a GPU machine, submitted until given to one: "
+            "this share of them waited that long or less")
+    x.gauge("comfyfarm_job_wait_quantile_jobs", "Jobs those percentiles are of")
+    rows = store.waits(t - max(WINDOWS.values()))
+    for window, seconds in WINDOWS.items():
+        waits = sorted(w for at, w in rows if at >= t - seconds)
+        x.gauge("comfyfarm_job_wait_quantile_jobs", "", len(waits), window=window)
+        for q in QUANTILES:
+            if waits:
+                x.gauge("comfyfarm_job_wait_quantile_seconds", "", round(quantile(waits, q), 1), window=window,
+                        quantile=f"{q:g}")
+
+
+def _starts(x: Exposition, farm) -> None:
+    x.gauge("comfyfarm_run_start_runs",
+            "Runs recorded that had their models to load (start=cold) or found them loaded (start=warm), per "
+            "definition and GPU type")
+    x.gauge("comfyfarm_run_start_seconds",
+            "Seconds such a run takes, prepare included, for a job of the definition's usual size on that GPU "
+            "type, weighted toward recent runs")
+    for r in farm.run_times():
+        for start in ("cold", "warm"):
+            if r.get(start):
+                at = {"workflow": r["workflow"], "gpu": r["gpu"], "start": start}
+                x.gauge("comfyfarm_run_start_runs", "", r[start]["runs"], **at)
+                x.gauge("comfyfarm_run_start_seconds", "", r[start]["seconds"], **at)
+
+
 def _machines(x: Exposition, desk) -> None:
     x.gauge("comfyfarm_machine_up", "1 while the machine's agent checks in")
     x.gauge("comfyfarm_machine_runner_up", "1 while the machine's resident runner (ComfyUI) is reachable")
@@ -173,6 +220,8 @@ def render(farm, desk, started_at: float, t: float | None = None) -> str:
     x.gauge("comfyfarm_manager_start_time_seconds", "When the manager started", round(started_at, 3))
     _queue(x, farm.store, t)
     _finished(x, farm.store)
+    _waits(x, farm.store, t)
+    _starts(x, farm)
     if desk is not None:
         _machines(x, desk)
     _policy_and_sweeps(x, farm)

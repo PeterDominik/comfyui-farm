@@ -1184,10 +1184,12 @@ class Desk:
             if j:
                 if j["kind"] != "batch" and d.get("seconds") is not None:   # a set's ETA comes from its batches
                     F.record_run(j["workflow"], float(d["seconds"]), d.get("nodes") or None)
+                cold = d.get("cold") if isinstance(d.get("cold"), bool) else None   # as its agent could tell (0366)
                 if d.get("seconds") is not None:    # per GPU type and size, for ETAs (manager.eta)
                     self.store.record_gpu_run(j["workflow"], self.gpu_type(a), E.units(j),
-                                              float(d["seconds"]) + float(d.get("prepare_seconds") or 0))
-                log.info("job %s done on %s in %.0fs -> %s", jid[:8], a.name, float(d.get("seconds") or 0),
+                                              float(d["seconds"]) + float(d.get("prepare_seconds") or 0), cold)
+                log.info("job %s done on %s in %.0fs%s -> %s", jid[:8], a.name, float(d.get("seconds") or 0),
+                         "" if cold is None else ", its models to load" if cold else ", its models loaded",
                          outputs.get("output_dir"))
                 if (j.get("info") or {}).get("publish_request"):
                     F.publisher.wake()              # published, as asked at submit

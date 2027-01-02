@@ -84,6 +84,31 @@ class EtaTests(unittest.TestCase):
         self.assertEqual(stats[("ltx", "NVIDIA GeForce RTX 5090")]["runs"], 2)
         self.assertAlmostEqual(E.estimate(stats[("ltx", "NVIDIA GeForce RTX 5090")], 6), 60)
 
+    def test_cold_and_warm_runs_are_stored_apart(self):
+        """Decision 0366: a run whose agent says it had its models to load, or found them loaded, is
+        also counted among its kind. The row the ETAs read holds every run, as before."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        store = JobStore(Path(tmp, "farm.db"))
+        self.addCleanup(store.close)
+        r5090 = "NVIDIA GeForce RTX 5090"
+        store.record_gpu_run("ltx", r5090, 3, 90, cold=True)
+        for _ in range(2):
+            store.record_gpu_run("ltx", r5090, 3, 30, cold=False)
+        store.record_gpu_run("ltx", r5090, 3, 40)                       # its agent couldn't tell: in neither
+        r3090 = "NVIDIA GeForce RTX 3090"
+        store.record_gpu_run("ltx", r3090, 3, 60, cold=False)
+        starts = store.run_starts()
+        self.assertEqual({k: r["runs"] for k, r in starts.items()},
+                         {("ltx", r5090, True): 1, ("ltx", r5090, False): 2, ("ltx", r3090, False): 1})
+        self.assertAlmostEqual(E.estimate(starts[("ltx", r5090, True)], 3), 90)
+        self.assertAlmostEqual(E.estimate(starts[("ltx", r5090, False)], 3), 30)
+        self.assertEqual(store.run_stats()[("ltx", r5090)]["runs"], 4)
+        store.close()                                                   # and they are there when the manager restarts
+        store = JobStore(Path(tmp, "farm.db"))
+        self.addCleanup(store.close)
+        self.assertEqual(store.run_starts()[("ltx", r5090, False)]["runs"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

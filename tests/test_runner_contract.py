@@ -92,6 +92,7 @@ class ContractTests(unittest.TestCase):
         self.assertIsInstance(inspect.getattr_static(ProcessRunner, "ready"), property)
         rt = ProcRun(job_id="j", proc=None, frac=1.5)
         self.assertEqual((rt.progress(), rt.nodes(), rt.last_push), (0.99, None, 0.0))
+        self.assertIsNone(getattr(rt, "cold", None))    # a process loads its models in every run: neither (0366)
         self.assertLessEqual(members(base.RunState), set(dir(rt)))
 
     def test_the_api_runner_has_all_the_agent_may_call(self):
@@ -106,6 +107,7 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(hasattr(ApiRunner, "sync") or hasattr(ApiRunner, "object_info"))
         rt = ApiRun(job_id="j", started=0.0, frac=1.5)
         self.assertEqual((rt.progress(), rt.nodes(), rt.last_push), (0.99, None, 0.0))
+        self.assertIsNone(getattr(rt, "cold", None))    # a provider's models are none of the farm's (0366)
         self.assertLessEqual(members(base.RunState), set(dir(rt)))
 
     def test_a_gateway_agent_has_the_api_runner_alone(self):
@@ -143,6 +145,7 @@ class ContractTests(unittest.TestCase):
     def test_live_progress_has_what_the_agent_reads(self):
         rt = Runtime(job_id="j", expected=4, titles={})
         self.assertEqual((rt.progress(), rt.nodes(), rt.last_push), (0.0, None, 0.0))
+        self.assertIsNone(rt.cold)                      # not known until the run starts on the GPU (0366)
         rt.done.update({"1", "2"})
         rt.current, rt.frac = "3", 0.5
         self.assertEqual((rt.progress(), rt.nodes()), (0.625, 3))

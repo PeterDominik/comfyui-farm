@@ -744,6 +744,9 @@ convert:
         self.assertEqual(len(ltx), 1, rt)
         self.assertGreaterEqual(ltx[0]["runs"], 1)
         self.assertGreater(ltx[0]["seconds"], 0)
+        # Its cold runs and its warm ones apart (decision 0366): each None or {runs, seconds}.
+        apart = sum((ltx[0][start] or {}).get("runs", 0) for start in ("warm", "cold"))
+        self.assertLessEqual(apart, ltx[0]["runs"])
         farm._request("POST", "/api/v1/workers/mock/drain", {"drain": True})    # it stays queued
         try:
             job = farm.submit("ltx25_alpha_gen", {"input": f"{SEQ} 1001-1002"})

@@ -223,6 +223,20 @@ class AdminPages(unittest.TestCase):
         for page in ("machines", "runtimes", "usage", "spend", "policy", "alerts"):
             self.assertIn(f'id="tab-{page}"', self.html)               # each page as it was, its old link too
 
+    def test_run_times_show_warm_and_cold_runs(self):
+        """Decision 0366: the Run times tab times apart the runs that found their models loaded and those
+        that loaded them first, each with how many there were."""
+        page = self.html[self.html.index('id="tab-runtimes"'):self.html.index('id="tab-usage"')]
+        heads = re.findall(r"<th[^>]*>([^<]+)</th>", page)
+        self.assertEqual(heads, ["Workflow", "#", "GPU", "Runs", "Usual size", "Usual time", "Warm", "Cold",
+                                 "Per frame", "Overhead"])
+        draw = self.html[self.html.index("function renderRunTimes()"):]
+        draw = draw[:draw.index("\n}\n")]
+        self.assertIn("<td>${start(r.warm)}</td><td>${start(r.cold)}</td>", draw)
+        self.assertIn('const start = s => s ? `${dur(s.seconds)} <span class="muted">(${s.runs})</span>` : "—";', draw)
+        self.assertEqual(draw.count("<td"), len(heads) + 1)            # a cell per column, and the empty table's one
+        self.assertIn(f'<td colspan="{len(heads)}" class="empty">', draw)
+
     def test_admin_opens_the_page_last_open_there(self):
         self.assertIn('const ADMIN = ["machines", "runtimes", "usage", "spend", "policy", "alerts"];', self.html)
         self.assertIn('if (tab === "admin") tab = store.get("comfyfarm.admin") || "machines";', self.html)
