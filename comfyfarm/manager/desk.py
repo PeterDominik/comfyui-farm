@@ -1229,7 +1229,7 @@ class Desk:
                 a.faults += 1
                 a.last_fault = {"at": now(), "job": jid, "error": error[:500], "why": why}
                 if self._elsewhere(job, a):
-                    j = F.retry_elsewhere(job, a.name, error, why)
+                    j = F.retry_elsewhere(job, a.name, error, why, d.get("traceback"))
             if j is None:
                 j = F._fail(jid, error, HELD, traceback=d.get("traceback"), only_prompt=attempt)
         elif ev == "cancelled":

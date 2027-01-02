@@ -1408,7 +1408,8 @@ class Farm:
                 where = f" {job['worker']}'s log (logs/agent-{job['worker']}.log) says why." if job.get("worker") else ""
                 self._fail(job["id"], f"{reason} Gave up after {tries} attempts.{where}", HELD, only_prompt=pid)
 
-    def retry_elsewhere(self, job: dict, worker: str, error: str, why: str) -> dict | None:
+    def retry_elsewhere(self, job: dict, worker: str, error: str, why: str,
+                        traceback: str | None = None) -> dict | None:
         """A job's run failed on `worker` for a reason that was the machine's (`why`, as its
         agent says; decision 0365): it is queued once more, for another machine. The desk has
         checked that it may be and that another machine can run it. The failure stays on the job:
@@ -1420,7 +1421,8 @@ class Farm:
         if not job or job["status"] not in HELD or not pid or job["prompt_id"] != pid or job["cancel_requested"]:
             return None
         info = dict(job["info"] or {})
-        info["retried"] = {"at": now(), "worker": worker, "error": error[:2000], "why": why}
+        info["retried"] = {"at": now(), "worker": worker, "error": error[:2000], "why": why,
+                           **({"traceback": traceback[-8000:]} if traceback else {})}
         info["avoid"] = [worker]
         note = (f"Failed on {worker}: {error.rstrip()} That was the machine's doing ({why}), so the job runs "
                 f"once more on another machine.")

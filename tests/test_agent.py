@@ -2682,6 +2682,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(job["info"]["avoid"], ["gpu1"])
         self.assertEqual((job["info"]["retried"]["worker"], job["info"]["retried"]["why"]),
                          ("gpu1", "its GPU ran out of memory"))
+        self.assertEqual(job["info"]["retried"]["traceback"], "Traceback: oom\n")    # kept for whoever looks
         self.assertEqual(job["warnings"][-1],
                          "Failed on gpu1: KSampler (node 3): Allocation on device 0 would exceed allowed memory. "
                          "(out of memory) That was the machine's doing (its GPU ran out of memory), so the job runs "

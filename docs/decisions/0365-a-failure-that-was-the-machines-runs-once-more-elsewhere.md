@@ -36,7 +36,8 @@ step 3.
   - while another machine can run it, it waits for that one. If none is left, the machine it
     failed on may take it: late is better than never;
   - the failure stays on the job as a warning and a *requeued* line on its timeline, so the
-    artist and the Queue tab say what happened. Its `attempts` are not reset.
+    artist and the Queue tab say what happened, and `info.retried` keeps its error and
+    traceback. Its `attempts` are not reset.
 - **The desk counts a machine's own failures in a row** (`faults`, `last_fault` in
   `GET /api/v1/workers`; in memory), whether or not the job ran again, and a job the machine
   finishes sets the count to 0. *Failures in a row* (0052) raises on that count too: a job that
@@ -59,6 +60,8 @@ step 3.
   again on the second machine, and costs one more run. Retrying once bounds it.
 - **A stall is a guess too,** for the same price: a node that is only quiet stalls again
   elsewhere.
+- **A process says nothing yet.** Only ComfyUI's runner reads its errors for the machine's part.
+  A process's failure is the machine's only when the health check fails after it.
 - **A lost run is as before.** A ComfyUI that crashed mid-run is queued again for any machine,
   the one it crashed on included. Steering it away is a small step from here (`info.avoid`),
   left out so that `farm.max_attempts` keeps its meaning.
