@@ -736,6 +736,17 @@ convert:
         self.assertIn("function healthLine", farm._request("GET", "/health.js", raw=True))
         self.assertIn('<script src="/health.js"></script>', farm._request("GET", "/", raw=True))
 
+    def test_0498e_no_trial_is_held_on_a_farm_that_holds_none(self):
+        """Trials are off here (decision 0367): a machine has none, and asking for one says why not."""
+        w = {x["name"]: x for x in farm._request("GET", "/api/v1/workers")["workers"]}["mock"]
+        self.assertIsNone(w["trial"])
+        with self.assertRaisesRegex(farm.FarmError, "mock stands no trial: trial.enabled is off"):
+            farm._request("POST", "/api/v1/workers/mock/trial")
+        with self.assertRaisesRegex(farm.FarmError, "No machine called nobody has checked in"):
+            farm._request("POST", "/api/v1/workers/nobody/trial")
+        self.assertIn("function trialLine", farm._request("GET", "/trial.js", raw=True))
+        self.assertIn('<script src="/trial.js"></script>', farm._request("GET", "/", raw=True))
+
     def test_0499_run_times(self):
         """Finished runs are timed per workflow and GPU type, and queued jobs get an ETA and
         the machine expected to take them."""

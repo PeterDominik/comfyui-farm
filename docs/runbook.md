@@ -45,6 +45,8 @@ again. The README says how each part works; this says what to do.
    - `drained: no new jobs`: someone (or a rollout or sync, named in the tooltip) took it out.
    - `health check failed: no new jobs`: its agent checked the machine and found something
      wrong, named under the row (see *A machine fails its health check*).
+   - `on trial: …`: it runs its evals before it takes artists' jobs; nothing to do.
+     `failed its trial: no jobs`: it waits for you (see *A machine failed its trial*).
    - `can't run <workflow>`: it lacks something that workflow needs. The reason is under the
      row (see *A machine can't run a workflow*).
 2. **Alerts tab**, when alerts are on: what needs a person, each with what to do.
@@ -142,6 +144,8 @@ deploy/linux/farmctl.sh check manager       # workflows, tools, OCIO, storage, t
 - **It waits.** Its stage on the Queue tab says why:
   - **"The machines that can run it (…) are drained" or "offline":** see the Machines tab.
   - **"… are failing their health check":** see *A machine fails its health check*.
+  - **"… are on trial":** their evals run first, a few minutes. If one reads `failed its
+    trial` on the Machines tab, see *A machine failed its trial*.
   - **"No machine on the farm can take it now":** its workflow needs more than any machine
     has (LTX needs 32 GB).
   - **Nothing starts at all,** and the Policy tab says no valid policy has been read (the
@@ -189,6 +193,32 @@ every 10 minutes.
 Once it is fixed, press *Check now* under the machine, or wait for its next check. It takes
 jobs again as soon as a check passes; there is nothing to resume. To work on the machine
 for longer, *Drain* it: the alert stops for a drained machine.
+
+## A machine failed its trial
+
+You see: `failed its trial: no jobs` on the Machines tab with a line under the row, or the
+*Trial failed* alert. Only with `trial.enabled` (README, *A machine's trial*). The machine was
+new, back from a failed health check or from a fault of its own, and an eval didn't pass on
+it. It takes no jobs until someone acts; nothing retries by itself.
+
+1. **Read the line under the machine.** It says why it stood trial and what failed:
+   - **"the eval of <definition> failed (job …): …":** open that job on the Queue tab ("eval on
+     <machine>"). Its error says which check didn't pass and by how much; its outputs are in the
+     machine's scratch folder, `evals/<definition>`.
+   - **"its evals didn't finish within 30 minutes":** the machine was too slow or stuck. Look at
+     its ComfyUI and its log; a first load of big models from the bank can take that long once.
+   - **"… may not run …" or "… can't be planned":** the eval couldn't start (see *A machine
+     can't run a workflow*).
+   - **"… was cancelled":** someone cancelled the eval on the Queue tab.
+2. **Fix it,** then press *Try again* under the machine: its evals run anew and it takes jobs
+   once they pass.
+3. **If the machine is fine and the eval is wrong** (a reference image that no longer fits, an
+   eval file that differs from the manager's), press *Take jobs anyway*, and fix the eval by
+   pull request. The trial keeps who let it through.
+
+To work on the machine for longer, *Drain* it: the alert stops for a drained machine. A machine
+that is only `on trial` needs nothing: it waits for its runner and its health check, runs its
+evals, and takes jobs again.
 
 ## ComfyUI is stuck on a run
 
@@ -303,6 +333,7 @@ alert clears by itself when what it is about is fixed.
 |---|---|
 | Machine silent | *An agent has failed* |
 | Health check failing | *A machine fails its health check* |
+| Trial failed | *A machine failed its trial* |
 | Jobs waiting | *A job failed or waits* |
 | Failures in a row | the jobs on the Queue tab; if the machine is the cause, *An agent has failed* or *A machine can't run a workflow*. "…for reasons that were the machine's": drain it and look at its GPU and driver |
 | Sweep problems | `data/sweeps/<date>.json` on the manager's host: what the retention sweeper couldn't account for |

@@ -97,6 +97,12 @@ CREATE TABLE IF NOT EXISTS syncs (            -- a runner's environment synced o
     updated_at REAL,
     data TEXT NOT NULL                        -- JSON: the rest (manager/syncs.py)
 );
+CREATE TABLE IF NOT EXISTS trials (           -- each machine's latest trial (0367)
+    machine TEXT PRIMARY KEY,
+    state TEXT NOT NULL,                      -- waiting, evaluating, failed, passed
+    updated_at REAL,
+    data TEXT NOT NULL                        -- JSON: the rest (manager/trials.py)
+);
 CREATE TABLE IF NOT EXISTS env_wanted (       -- the runner environments each machine should have (0030)
     worker TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -1025,6 +1031,23 @@ class JobStore:
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO syncs (id, state, started_at, updated_at, data) VALUES (?,?,?,?,?)",
                              (r["id"], r["state"], r.get("started_at"), now(), json.dumps(rest)))
+
+    # ---------------------------------------------------------------- trials
+    def trials(self) -> dict[str, dict]:
+        """Each machine's latest trial (decision 0367): machine -> the trial."""
+        return {r["machine"]: {**json.loads(r["data"]), "machine": r["machine"], "state": r["state"]}
+                for r in self._q("SELECT * FROM trials")}
+
+    def save_trial(self, r: dict) -> None:
+        rest = {k: v for k, v in r.items() if k not in ("machine", "state")}
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO trials (machine, state, updated_at, data) VALUES (?,?,?,?)",
+                             (r["machine"], r["state"], now(), json.dumps(rest)))
+
+    def ever_done(self, worker: str) -> bool:
+        """Whether a job ever finished done on this machine (job_metrics outlives the jobs): one that
+        has is not new to the farm."""
+        return bool(self._q("SELECT 1 FROM job_metrics WHERE worker=? AND outcome='done' LIMIT 1", (worker,)))
 
     # ---------------------------------------------------------------- publishes
     # kept as JSON, None when not said (0311 to 0317)
