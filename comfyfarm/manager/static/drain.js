@@ -1,4 +1,4 @@
-// A machine's drain on the Machines tab, now or for a time (decision NNNN): what its row says while
+// A machine's drain on the Machines tab, now or for a time (decision 0370): what its row says while
 // a drain is planned and while it is drained, its button, and the form Drain opens where the farm
 // has planned drains switched on. From a worker as GET /api/v1/workers gives it (`drained`,
 // `drain_planned`, `drain_plans`); index.html draws it and sends what drainRequest makes. No page
@@ -12,7 +12,10 @@ function drainPad(n) { return String(n).padStart(2, "0"); }
 
 // Whole days from `now` to the time, by the calendar: 0 today, 1 tomorrow.
 function drainDaysOff(seconds, now) {
-  const midnight = s => { const d = new Date(s * 1000); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+  const midnight = s => {
+    const d = new Date(s * 1000);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
   return Math.round((midnight(seconds) - midnight(now)) / 86400000);
 }
 
@@ -52,7 +55,8 @@ function drainPlanTip(w, now) {
 // A drained machine's state cell: [text, class].
 function drainState(w, now) {
   const until = w.drained && w.drained.until ? drainClock(w.drained.until, now) : "";
-  if (w.held) return [`draining (${w.held} job${w.held > 1 ? "s" : ""} left)${until ? `, until ${until}` : ""}`, "warn"];
+  const left = `${w.held} job${w.held > 1 ? "s" : ""} left`;
+  if (w.held) return [`draining (${left})${until ? `, until ${until}` : ""}`, "warn"];
   return [until ? `drained until ${until}: no new jobs` : "drained: no new jobs", "warn"];
 }
 
@@ -67,12 +71,13 @@ function drainLine(w, now, since) {
 // The row's button: Resume while drained, Cancel drain while one is planned, else Drain, which opens the form
 // where the farm plans drains and drains at once where it doesn't.
 function drainButton(w, esc) {
-  const name = esc(w.name);
-  if (w.drained) return `<button class="small" type="button" data-resume="${name}" title="Take jobs again">Resume</button>`;
+  const name = esc(w.name), button = '<button class="small" type="button"';
+  if (w.drained) return `${button} data-resume="${name}" title="Take jobs again">Resume</button>`;
   if (w.drain_planned) {
-    return `<button class="small" type="button" data-resume="${name}" title="Forget the planned drain: it goes on taking jobs">Cancel drain</button>`;
+    const tip = "Forget the planned drain: it goes on taking jobs";
+    return `${button} data-resume="${name}" title="${tip}">Cancel drain</button>`;
   }
-  return `<button class="small" type="button" ${w.drain_plans ? "data-drain-form" : "data-drain"}="${name}" title="${DRAIN_TIP}">Drain</button>`;
+  return `${button} ${w.drain_plans ? "data-drain-form" : "data-drain"}="${name}" title="${DRAIN_TIP}">Drain</button>`;
 }
 
 // A time for a datetime-local field, in the browser's time zone: "2027-01-02T08:00".
@@ -129,18 +134,21 @@ function drainRequest(f, now) {
 // The form Drain opens, for the fields as they are, in the page's own form classes. index.html puts it in its
 // dialog, reads the fields back and says under them what they would do (drainHelp).
 function drainForm(f, now, esc) {
-  const from = f.when === "from";
+  const from = f.when === "from", on = yes => (yes ? "checked" : ""), off = yes => (yes ? "disabled" : "");
+  const time = 'input type="datetime-local"', why = 'placeholder="e.g. new RAM going in"';
   return `<form id="drainForm" autocomplete="off">
-      <label class="check flat wide"><input type="radio" name="drainWhen" value="now" ${from ? "" : "checked"}> Now</label>
-      <label class="check flat"><input type="radio" name="drainWhen" value="from" ${from ? "checked" : ""}> From</label>
-      <input type="datetime-local" id="drainStart" value="${esc(f.start)}" aria-label="Drained from" ${from ? "" : "disabled"}>
+      <label class="check flat wide"><input type="radio" name="drainWhen" value="now" ${on(!from)}> Now</label>
+      <label class="check flat"><input type="radio" name="drainWhen" value="from" ${on(from)}> From</label>
+      <${time} id="drainStart" value="${esc(f.start)}" aria-label="Drained from" ${off(!from)}>
       <span></span>
-      <label class="check flat"><input type="checkbox" id="drainAgain" ${f.again ? "checked" : ""}> Take jobs again at</label>
-      <input type="datetime-local" id="drainUntil" value="${esc(f.until)}" aria-label="Takes jobs again at" ${f.again ? "" : "disabled"}>
+      <label class="check flat"><input type="checkbox" id="drainAgain" ${on(f.again)}> Take jobs again at</label>
+      <${time} id="drainUntil" value="${esc(f.until)}" aria-label="Takes jobs again at" ${off(!f.again)}>
       <span></span>
       <label class="wide">Why, for the others
-        <input type="text" id="drainWhy" maxlength="200" value="${esc(f.why)}" placeholder="e.g. new RAM going in"></label>
+        <input type="text" id="drainWhy" maxlength="200" value="${esc(f.why)}" ${why}></label>
       <div class="help" id="drainHelp" role="status" style="grid-column:1/-1">${esc(drainHelp(f, now))}</div>
-      <div class="actions"><button class="primary" type="submit" id="drainGo">${from ? "Plan the drain" : "Drain now"}</button>
-        <button type="button" data-close>Cancel</button><span class="msg err" id="drainMsg" role="alert"></span></div></form>`;
+      <div class="actions">
+        <button class="primary" type="submit" id="drainGo">${from ? "Plan the drain" : "Drain now"}</button>
+        <button type="button" data-close>Cancel</button>
+        <span class="msg err" id="drainMsg" role="alert"></span></div></form>`;
 }

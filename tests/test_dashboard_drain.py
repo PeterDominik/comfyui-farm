@@ -1,4 +1,4 @@
-"""A machine's drain on the Machines tab, now or for a time (static/drain.js, decision NNNN): what
+"""A machine's drain on the Machines tab, now or for a time (static/drain.js, decision 0370): what
 its row says while a drain is planned and while it is drained, its button, the form Drain opens
 and what the form sends; and the page using it.
 

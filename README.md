@@ -990,7 +990,9 @@ And with an artist's job, on two machines (drain the others):
   with its models still loaded, gets the job. A faster free card still comes first.
 - **Drain:** *Drain* on the dashboard's Machines page lets a machine finish what it holds
   and take no new jobs (before working on it, or restarting it) until *Resume*. It lasts
-  across manager restarts.
+  across manager restarts. With `planned_drain.enabled` it asks when: now, or from a time,
+  until which the machine takes only jobs that should be done by then (see *A drain for a
+  time*).
 - **Health checks:** with `health.enabled`, each agent checks its own machine (scratch
   folder, storage, GPU), and one that fails takes no new jobs until a check passes (see
   *Health checks*).
@@ -1082,7 +1084,7 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   *Dispatch template…* (see *Publishing*).
 - **Admin › Machines:** each GPU machine, in the order they get jobs of a workflow without run times (#): whether it takes jobs, its GPU and
   free VRAM, its jobs, versions, and any workflow it can't run (a missing node pack or model)
-  and why, folded under one line that opens on a click and stays open as the page updates. *Drain* / *Resume* per machine. Below them, *GPU history*: each GPU's use and memory
+  and why, folded under one line that opens on a click and stays open as the page updates. *Uptime* and *Job success* over the last 30 days (see *A machine's last 30 days*). *Drain* / *Resume* per machine. Below them, *GPU history*: each GPU's use and memory
   over the last hour, 6 hours, day or week (see *GPU history*).
 - **Admin › Run times:** how long each workflow takes on each GPU type, what the ETAs come from, and
   the order free GPUs get its jobs in (#: fastest first).
@@ -3222,6 +3224,85 @@ trial:
 - **What it doesn't do:** try a failed trial again by the clock; put a machine on trial that
   was only offline; keep past trials (the latest is kept); survive the manager's restart with
   its count of faults (the trials themselves do).
+
+### A machine's last 30 days
+
+The Machines page has two columns about how a machine has done, not what it does now
+(decision 0370). They are shown, and nothing acts on them: no alert, no placement. There is
+no setting.
+
+- **Uptime:** of the time the manager watched the machine in the last 30 days, the share its
+  agent was checking in, and under it the time it was not ("2.9 h down", "never down").
+  - Left out: the time the machine was drained, by a person, a rollout or a sync, and any time
+    the manager itself was stopped.
+  - A machine that was up in the last 30 days goes on counting as down while it is away, also
+    across a restart of the manager. After 30 days away it is no longer waited for.
+  - It is the agent's uptime: a machine whose ComfyUI is down while its agent checks in
+    counts as up.
+- **Job success:** of the jobs that ended done or failed on the machine in those 30 days, the
+  share it did not fail itself, and under it how many jobs that is ("of 407 jobs").
+  - A failure is the machine's own when its agent says so: its GPU out of memory, a CUDA
+    error, a stalled run, a failed health check (see *A failure that was the machine's*). It
+    counts against the machine whether or not the job then ran elsewhere.
+  - A job's own error doesn't count against the machine. A job that was cancelled, stopped
+    for another or lost with its machine isn't counted at all.
+- **Under 98%** a figure is drawn in the warning colour. Pointing at a figure says how long
+  the machine was watched, or how many of its jobs it failed itself.
+- **"—"** while nothing is recorded: the record starts the day the manager is updated, so a
+  machine's first month covers less than 30 days.
+- **In the API:** each machine's `reliability` in `GET /api/v1/workers`: `days` (30),
+  `watched` and `down` (seconds), `uptime` (a share, or null), `jobs`, `own`, `success`.
+- **Kept** in the manager's database, a row per machine and day, for a year.
+
+### A drain for a time
+
+With `planned_drain.enabled`, *Drain* on the Machines page opens a form instead of draining
+at once (decision 0370):
+
+```yaml
+planned_drain:
+  enabled: true
+  unknown_minutes: 120      # a job with no run times yet is taken to need this long
+```
+
+- **The form** asks three things:
+  - **Now**, or **From** a date and time. It opens on Now, which is what Drain always did.
+  - **Take jobs again at** a date and time, ticked or not. Unticked, the machine stays
+    drained until someone presses *Resume*.
+  - **Why, for the others** who look at the machine meanwhile.
+- **Until a planned drain starts,** its machine takes only jobs the farm expects to be done by
+  then, so nothing is cut short:
+  - A job's time is what its workflow took on that GPU type for its size (Admin › Run times),
+    else on the other GPU types, else `unknown_minutes`.
+  - The jobs the machine holds already come first.
+  - A job that runs over is not stopped: the drain starts, and the machine finishes what it
+    holds, as with any drain.
+  - A batch job that stops for a drained machine (`batch.preempt`) is placed as always, and
+    an eval goes to its machine whatever the time.
+  - A job that only this machine can run, and that doesn't fit, waits and says so: "… drains
+    from Sat 2 Jan 08:00 and until then takes only jobs the farm expects to be done by then".
+- **On the Machines page:** under the machine's state, *drains 08:00 to 12:00 tomorrow*;
+  pointing at it says who planned it and why. Its button reads *Cancel drain*. Once it has
+  started the state reads *drained until 12:00: no new jobs*, and the button *Resume*.
+- **At the end** the machine takes jobs again by itself. The manager looks every 5 seconds,
+  so a drain starts and ends up to 5 seconds late.
+- **One plan per machine.** A new plan, a drain now or a resume takes the place of the one it
+  had.
+- **With rollouts and syncs,** which drain machines too:
+  - A plan whose time comes while a rollout or a sync has the machine drained waits, and
+    starts the moment that one resumes it. If its whole time passes meanwhile it is dropped.
+  - A rollout or a sync that reaches a machine drained until a time takes the end off: the
+    machine then stays drained until someone resumes it. The manager's log says so.
+- **It lasts across manager restarts,** the plan and the end both.
+- **In the API:** `POST /api/v1/workers/{name}/drain` with `{"drain": true, "start": …,
+  "until": …, "why": "…"}`, the times in seconds since 1970; each of the three is optional.
+  `{"drain": false}` resumes the machine and forgets its plan. Each machine of
+  `GET /api/v1/workers` has `drain_planned` (`by`, `start`, `until`, `why`) and, once
+  drained, `drained` with its `until` and `why`.
+- **Switched off** (the default) the endpoint refuses `start`, `until` and `why`, and Drain
+  works as before. A plan made while it was on still starts and ends.
+- **What it doesn't do:** repeat; open and close a machine on a schedule (decision 0009's
+  windows); change the ETAs on the Queue tab, which don't know of a planned drain.
 
 ### Retention
 

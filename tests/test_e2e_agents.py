@@ -413,7 +413,7 @@ delete_comfy_history: false{launch[name]}
         self.assertEqual([d["status"] for d in done], ["done", "done"], [d.get("error") for d in done])
 
     def test_13_a_drain_planned_for_a_time_starts_and_ends_by_itself(self):
-        """A drain for a time (decision NNNN) with real agents over HTTP: planned, gpu-b goes on taking
+        """A drain for a time (decision 0370) with real agents over HTTP: planned, gpu-b goes on taking
         jobs; at its time the manager drains it, the jobs go to gpu-a; at its end it takes jobs again.
         And each machine's 30 days are in what the manager says of it."""
         def worker(name):

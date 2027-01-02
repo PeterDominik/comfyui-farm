@@ -185,12 +185,12 @@ class Desk:
         self._unmoved: dict[str, str] = {}      # attempt -> batch job id: asked, and didn't stop
         self._order: tuple[str, ...] = ()
         # Machines drained from the dashboard (kept in the database): name -> {by, since}, and
-        # the `until` and `why` of one drained for a time (decision NNNN).
+        # the `until` and `why` of one drained for a time (decision 0370).
         self.drained: dict[str, dict] = self.store.drained()
         # Drains planned for a time and not started yet (kept there too): name -> {by, start,
         # until, why, made}. Until its start a machine takes only jobs expected to be done by then.
         self.planned: dict[str, dict] = self.store.drain_plans()
-        self.reliability = Reliability(self.store)      # each machine's last 30 days (decision NNNN)
+        self.reliability = Reliability(self.store)      # each machine's last 30 days (decision 0370)
         self._changed: asyncio.Event | None = None
         self._tasks: list[asyncio.Task] = []
         self.view = W.View(mappings=self.cfg.paths.mappings, scratch=farm.scratch_root, repo=P.normalize(str(REPO)))
@@ -339,7 +339,7 @@ class Desk:
     def requires_note(self, workflow: str, job: dict | None = None) -> str | None:
         """For the plan: when no machine the farm knows may run the workflow now (requires,
         drained, offline), the job will wait; say so. So does a job (`job`, for its size) that
-        the machines taking jobs won't start before their planned drains (decision NNNN)."""
+        the machines taking jobs won't start before their planned drains (decision 0370)."""
         if not self.agents:
             return None
         wf = self.farm.registry.workflows.get(workflow)
@@ -420,7 +420,7 @@ class Desk:
                     why: str | None = None) -> dict:
         """Drain a machine (it finishes what it holds and takes nothing new) or resume it.
         Kept in the database, so it lasts across manager restarts. With `until` it takes jobs
-        again by itself then (decision NNNN); `why` is for the others who look at it."""
+        again by itself then (decision 0370); `why` is for the others who look at it."""
         self.store.set_drained(name, by, on, until, why)
         if on:
             self.drained[name] = {"by": by, "since": now(), **({"until": until} if until else {}),
@@ -438,7 +438,7 @@ class Desk:
             self._publish(a)
         return {"worker": name, "drained": name in self.drained}
 
-    # ---------------------------------------------------------------- a drain planned for a time (decision NNNN)
+    # ---------------------------------------------------------------- a drain planned for a time (decision 0370)
     def drain(self, name: str, by: str | None = None, start: float | None = None, until: float | None = None,
               why: str | None = None) -> dict:
         """A person's drain: now, or from `start`; with `until` the machine takes jobs again by
@@ -583,9 +583,9 @@ class Desk:
             "tags": a.tags,
             # Drained from the dashboard: finishes what it holds, takes nothing new.
             "drained": self.drained.get(a.name),
-            # A drain planned for a time and not started (decision NNNN), and whether one can be.
+            # A drain planned for a time and not started (decision 0370), and whether one can be.
             "drain_planned": self.planned.get(a.name), "drain_plans": self.cfg.planned_drain.enabled,
-            "reliability": self.reliability.view(a.name),       # its last 30 days (decision NNNN)
+            "reliability": self.reliability.view(a.name),       # its last 30 days (decision 0370)
             # Its last health check (decision 0363): while ok is false it takes nothing new either.
             "health": a.health if alive else None,
             "held": len(self.store.held_by(a.name)),
@@ -1041,7 +1041,7 @@ class Desk:
                   and slots[k][2] in (None, prov)
                   and not (slots[k][0] and batch(job))      # a batch job takes only a free GPU (0063)
                   and (slots[k][1].name == to if to else not self.held_out(slots[k][1]))
-                  # Before its planned drain a machine takes only what should be done by then (NNNN).
+                  # Before its planned drain a machine takes only what should be done by then (0370).
                   and (to or self._fits(slots[k][1], job, ahead(slots[k][1]), stats or {}, t))]
             # A job that failed on a machine for a reason that was the machine's runs elsewhere
             # (decision 0365), and waits for another machine that can run it while there is one.
@@ -1155,9 +1155,12 @@ class Desk:
         if defn is None or defn.runner_type == "api":
             return False
         ways = []
+        times = self.store.run_stats() if self.planned else {}
         for x in usable:
             if x.lanes or self.held_out(x) or not able(x, wf):
                 continue
+            if not self._fits(x, job, [], times, t):
+                continue                # nothing stops for a job it wouldn't take before its planned drain (0370)
             busy = [j for j in held_of.get(x.name) or [] if j["status"] in GPU_BUSY]
             if busy and all(batch(j) and not j["cancel_requested"] and j["id"] not in self._preempting
                             and j["prompt_id"] not in self._unmoved for j in busy):
@@ -1390,7 +1393,7 @@ class Desk:
                                             f"the machine's, the last: {why}")
             if j is None:
                 j = F._fail(jid, error, HELD, traceback=d.get("traceback"), only_prompt=attempt)
-            if j:                       # its run ended here, failed: the machine's own doing or not (NNNN)
+            if j:                       # its run ended here, failed: the machine's own doing or not (0370)
                 self.reliability.ended(a.name, failed=True, own=bool(why))
         elif ev == "cancelled":
             j = F._finish_cancel(jid, only_prompt=attempt)

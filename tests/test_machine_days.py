@@ -1,4 +1,4 @@
-"""Each machine's last 30 days (manager/reliability.py, decision NNNN): the share of the time
+"""Each machine's last 30 days (manager/reliability.py, decision 0370): the share of the time
 its agent was checking in, and of the runs that ended on it, the share it didn't fail itself.
 The record by itself, then the desk's part, with machines that check in by hand as in
 test_evals.

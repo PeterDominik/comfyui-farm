@@ -1,4 +1,4 @@
-"""Each machine's last 30 days (decision NNNN): how much of the time its agent was checking in,
+"""Each machine's last 30 days (decision 0370): how much of the time its agent was checking in,
 and how many of the jobs that ended on it it didn't fail itself. Shown on the Machines tab, and
 nothing acts on either.
 
@@ -93,9 +93,11 @@ class Reliability:
         `success` are shares (None with nothing to divide by), `down` the seconds its agent
         wasn't checking in, `jobs` the runs that ended done or failed, `own` those it failed itself."""
         day = day_of(now() if t is None else t)
-        if self._totals is None or self._day != day:
-            self._totals, self._day = self.store.machine_days(day - DAYS + 1), day
-        r = self._totals.get(machine)
+        totals = self._totals           # read once: the desk's loop may drop it while a thread asks
+        if totals is None or self._day != day:
+            totals = self.store.machine_days(day - DAYS + 1)
+            self._totals, self._day = totals, day
+        r = totals.get(machine)
         if r is None:
             return None
         watched, up, jobs = r["watched"] or 0.0, r["up"] or 0.0, (r["done"] or 0) + (r["failed"] or 0)

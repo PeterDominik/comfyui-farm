@@ -1,4 +1,4 @@
-// A machine's last 30 days on the Machines tab (decision NNNN): Uptime, the share of the time its
+// A machine's last 30 days on the Machines tab (decision 0370): Uptime, the share of the time its
 // agent was checking in, and Job success, the share of the jobs that ended on it that it did not
 // fail itself. What to show for each, from a worker as GET /api/v1/workers gives it (its
 // `reliability`); index.html draws it. No page is touched here, and nothing acts on either figure.

@@ -296,7 +296,7 @@ class TopUp(BaseModel):
 
 class DrainRequest(BaseModel):
     drain: bool = True        # false: resume, and forget its planned drain
-    # A drain for a time (decision NNNN, planned_drain.enabled), in seconds since 1970 as the API's
+    # A drain for a time (decision 0370, planned_drain.enabled), in seconds since 1970 as the API's
     # other times are: drained from `start` (none, or one that has passed: now), taking jobs again
     # by itself at `until` (none: when someone resumes it), and why, for the others who look at it.
     start: float | None = None
@@ -435,12 +435,12 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
 
     @app.get("/reliability.js", include_in_schema=False)
     def reliability_js():
-        """The Machines tab's Uptime and Job success of a machine (static/reliability.js, decision NNNN)."""
+        """The Machines tab's Uptime and Job success of a machine (static/reliability.js, decision 0370)."""
         return FileResponse(HERE / "static" / "reliability.js", media_type="text/javascript", headers=FRESH)
 
     @app.get("/drain.js", include_in_schema=False)
     def drain_js():
-        """The Machines tab's drain of a machine, now or for a time (static/drain.js, decision NNNN)."""
+        """The Machines tab's drain of a machine, now or for a time (static/drain.js, decision 0370)."""
         return FileResponse(HERE / "static" / "drain.js", media_type="text/javascript", headers=FRESH)
 
     @app.get("/spend.js", include_in_schema=False)
@@ -1233,7 +1233,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def drain_worker(name: str, req: DrainRequest, ident: Identity = Depends(identity)):
         """Drain a machine (it finishes what it holds and takes nothing new), or resume it
         (drain: false). Lasts across manager restarts. Where planned_drain.enabled, a drain may be
-        for a time (decision NNNN): from `start`, until when the machine takes only jobs expected
+        for a time (decision 0370): from `start`, until when the machine takes only jobs expected
         to be done by then, and to `until`, when it takes jobs again by itself."""
         if cfg.auth.api_keys and not ident.admin:
             raise HTTPException(403, "Admins only.")

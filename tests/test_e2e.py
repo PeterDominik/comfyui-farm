@@ -692,7 +692,7 @@ convert:
             farm._request("POST", "/api/v1/workers/nobody/drain", {"drain": True})
 
     def test_0498a_a_drain_for_a_time_is_refused_where_it_isnt_switched_on(self):
-        """A drain planned for a time (decision NNNN) is off until planned_drain.enabled: the endpoint
+        """A drain planned for a time (decision 0370) is off until planned_drain.enabled: the endpoint
         says so and changes nothing, and Drain works as it always did."""
         for body in ({"drain": True, "start": time.time() + 3600}, {"drain": True, "until": time.time() + 3600},
                      {"drain": True, "why": "new RAM going in"}):

@@ -1,4 +1,4 @@
-"""A drain planned for a time (decision NNNN): it starts at its time and may end by itself, and
+"""A drain planned for a time (decision 0370): it starts at its time and may end by itself, and
 until it starts its machine takes only jobs the farm expects to be done by then. The manager's
 part, with machines that check in by hand as in test_evals; the endpoint is in test_e2e and
 test_e2e_agents.
@@ -214,6 +214,18 @@ class Planned(Manager):
         self.cfg.batch.preempt = True
         self.assertTrue(self.desk._fits(self.a, job, [], {}, now()))        # stopped at the start, resumed elsewhere
         self.assertFalse(self.desk._fits(self.a, {"workflow": "gpu_test"}, [], {}, now()))
+
+    def test_no_batch_job_stops_for_a_job_the_machine_would_not_take(self):
+        self.cfg.batch.preempt = True
+        job = self.store.get(self.art()["id"])
+        held = {A6000: [{"id": "b1", "workflow": "gpu_test", "status": "running", "prompt_id": "p1",
+                         "cancel_requested": 0, "info": {"class": "batch"}}]}
+        self.desk.drain(A6000, "peter", start=now() + 600)      # the artist's job is taken to need two hours
+        self.assertFalse(self.desk._make_way(job, [self.a], held, lambda x, wf: True, now()))
+        self.assertEqual(self.desk._preempting, {})
+        self.desk.resume(A6000, "peter")
+        self.assertTrue(self.desk._make_way(job, [self.a], held, lambda x, wf: True, now()))
+        self.assertEqual(self.desk._preempting["b1"]["for"], job["id"])
 
     def test_a_machine_with_no_plan_takes_jobs_as_always(self):
         self.only(A6000)

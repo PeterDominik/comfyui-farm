@@ -74,10 +74,10 @@ CREATE TABLE IF NOT EXISTS drained (
     worker TEXT PRIMARY KEY,
     by TEXT,
     since REAL,
-    until REAL,                               -- takes jobs again by itself then (NNNN)
+    until REAL,                               -- takes jobs again by itself then (0370)
     why TEXT
 );
-CREATE TABLE IF NOT EXISTS drain_plans (      -- a drain that starts at a time, one a machine (NNNN)
+CREATE TABLE IF NOT EXISTS drain_plans (      -- a drain that starts at a time, one a machine (0370)
     worker TEXT PRIMARY KEY,
     by TEXT,
     start REAL NOT NULL,
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS drain_plans (      -- a drain that starts at a time, 
     why TEXT,
     made REAL
 );
-CREATE TABLE IF NOT EXISTS machine_days (     -- a machine's day: the time it was watched and up, its runs (NNNN)
+CREATE TABLE IF NOT EXISTS machine_days (     -- a machine's day: the time it was watched and up, its runs (0370)
     worker TEXT NOT NULL,
     day INTEGER NOT NULL,                     -- days since 1970, UTC
     watched REAL NOT NULL DEFAULT 0,          -- seconds the manager looked at it, its drains left out
@@ -340,7 +340,7 @@ class JobStore:
             if "dispatch_template" not in publishes:                                        # 0317
                 self._db.execute("ALTER TABLE publishes ADD COLUMN dispatch_template TEXT")
             drained = {r[1] for r in self._db.execute("PRAGMA table_info(drained)")}
-            for column, kind in (("until", "REAL"), ("why", "TEXT")):                      # NNNN
+            for column, kind in (("until", "REAL"), ("why", "TEXT")):                      # 0370
                 if column not in drained:
                     self._db.execute(f"ALTER TABLE drained ADD COLUMN {column} {kind}")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
@@ -990,7 +990,7 @@ class JobStore:
     # ---------------------------------------------------------------- drained machines
     def drained(self) -> dict[str, dict]:
         """Machines taking no new jobs (drained from the dashboard): name -> {by, since}, and the
-        `until` and `why` of one drained for a time (decision NNNN)."""
+        `until` and `why` of one drained for a time (decision 0370)."""
         return {r["worker"]: {"by": r["by"], "since": r["since"],
                               **{k: r[k] for k in ("until", "why") if r[k] is not None}}
                 for r in self._q("SELECT * FROM drained")}
@@ -1005,7 +1005,7 @@ class JobStore:
                 self._db.execute("DELETE FROM drained WHERE worker=?", (worker,))
 
     def drain_plans(self) -> dict[str, dict]:
-        """The drains planned and not started yet (decision NNNN): name -> {by, start, until, why, made}."""
+        """The drains planned and not started yet (decision 0370): name -> {by, start, until, why, made}."""
         return {r["worker"]: {k: r[k] for k in ("by", "start", "until", "why", "made")}
                 for r in self._q("SELECT * FROM drain_plans")}
 
@@ -1018,7 +1018,7 @@ class JobStore:
                                  (worker, plan.get("by"), plan["start"], plan.get("until"), plan.get("why"),
                                   plan.get("made")))
 
-    # ---------------------------------------------------------------- machines' days (decision NNNN)
+    # ---------------------------------------------------------------- machines' days (decision 0370)
     def add_machine_time(self, rows: list[tuple]) -> None:
         """(machine, day, seconds watched, seconds up) each, added to that machine's day."""
         if rows:

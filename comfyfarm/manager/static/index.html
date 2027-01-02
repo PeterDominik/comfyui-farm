@@ -845,7 +845,7 @@
   .autolist .msg:empty { display: none; }
   table.autotable td { vertical-align: top; }
   table.autotable .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
-  /* Machines: the line under a figure (Uptime, Job success) and a planned drain under a state (decision NNNN). */
+  /* Machines: the line under a figure (Uptime, Job success) and a planned drain under a state (decision 0370). */
   #machines .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
   #machines .sub.warn { color: var(--accent-text); }
   #machines td.days b { font-weight: 700; }
@@ -1645,7 +1645,7 @@ function machineState(w) {
   if (!w.connected) return ["ComfyUI connecting", "warn"];
   if (w.farm_nodes) return [FARM_NODES[w.farm_nodes.state] || FARM_NODES.manual, "warn"];
   if (w.checked === false) return ["checking nodes", "warn"];
-  if (w.drained) return drainState(w, Date.now() / 1000);     // drain.js: until a time, where it has one (decision NNNN)
+  if (w.drained) return drainState(w, Date.now() / 1000);     // drain.js: until a time, where it has one (decision 0370)
   if (healthFailed(w)) return healthState(w);    // health.js: its agent's check of the machine failed (decision 0363)
   if (trialOut(w)) return trialState(w);         // trial.js: its evals run before it takes jobs (decision 0367)
   const probs = Object.keys(w.problems || {});
@@ -1654,7 +1654,7 @@ function machineState(w) {
 }
 // The Machines table's columns. A line under a machine's row spans all but the first two.
 const MACHINE_COLS = 13, MACHINE_SPAN = MACHINE_COLS - 2;
-$("#thUptime").title = UPTIME_TIP; $("#thSuccess").title = SUCCESS_TIP;      // reliability.js (decision NNNN)
+$("#thUptime").title = UPTIME_TIP; $("#thSuccess").title = SUCCESS_TIP;      // reliability.js (decision 0370)
 function renderWorkers() {
   // In the order they get jobs: a job goes to the first free machine that can run it.
   const ws = [...state.workers.values()].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.name.localeCompare(b.name));
@@ -1783,7 +1783,7 @@ $("#machines").addEventListener("click", async e => {
   } catch (err) { alert(err.message); e.target.disabled = false; }
 });
 
-// Drain for a time (drain.js, decision NNNN): the form Drain opens where the farm has planned drains switched on.
+// Drain for a time (drain.js, decision 0370): the form Drain opens where the farm has planned drains switched on.
 // It opens as Drain always worked, now and until someone resumes the machine, in the page's dialog.
 function openDrain(name) {
   const box = $("#pubDialog"), at = () => Date.now() / 1000;

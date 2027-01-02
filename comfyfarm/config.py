@@ -283,7 +283,7 @@ class TrialConfig(BaseModel):
 
 
 class PlannedDrainConfig(BaseModel):
-    """A drain planned for a time (decision NNNN): Drain on the Machines tab asks when, now or from
+    """A drain planned for a time (decision 0370): Drain on the Machines tab asks when, now or from
     a time, and optionally when the machine takes jobs again by itself. Until a planned drain
     starts its machine takes only jobs the farm expects to be done by then. Off until enabled:
     Drain then works as it always did, at once and until someone resumes the machine."""

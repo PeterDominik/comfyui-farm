@@ -1,4 +1,4 @@
-"""A machine's last 30 days on the Machines tab (static/reliability.js, decision NNNN): what the
+"""A machine's last 30 days on the Machines tab (static/reliability.js, decision 0370): what the
 Uptime and Job success cells say, from workers shaped as GET /api/v1/workers gives them; and
 the page using it.
 
@@ -106,8 +106,8 @@ class ThePage(unittest.TestCase):
         self.assertIn("${reliabilityCells(w, esc)}", html)
         self.assertIn('$("#thUptime").title = UPTIME_TIP; $("#thSuccess").title = SUCCESS_TIP;', html)
         # Where the board has them: after Running, before ComfyUI.
-        self.assertIn('<th>Running</th><th id="thUptime">Uptime</th><th id="thSuccess">Job success</th><th>ComfyUI</th>',
-                      html)
+        self.assertIn('<th>Running</th><th id="thUptime">Uptime</th><th id="thSuccess">Job success</th>'
+                      '<th>ComfyUI</th>', html)
 
     def test_every_line_under_a_machine_spans_the_table_as_it_is_now(self):
         html = self.html
