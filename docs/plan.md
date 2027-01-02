@@ -989,3 +989,14 @@ phase 11 (ComfyUI Cloud). Not planned until Peter asks for it.
   restarted, which the Machines tab's *Restart ComfyUI* now does with the stuck run still there.
   Left for step 3: restarting a stuck ComfyUI without a person, and running the stopped job
   again elsewhere. No workflow has a `limits.max_minutes` yet, and no machine has the settings.
+
+  Step 3 is in (decision 0365), both halves off by default. An agent says when a failure was the
+  machine's doing: its GPU out of memory, a CUDA error, a run ComfyUI went silent on, a health
+  check failing right after. With `farm.retry_elsewhere` the manager queues such a job once
+  more and keeps it off that machine while another can run it; an eval, a paid job and a job's
+  own error are never run again. With `comfyui_launch.restart_on_fault` an agent restarts its
+  ComfyUI after a CUDA error or a run it didn't stop, once the farm has no run in it. A
+  machine's own failures in a row are counted and raise *Failures in a row*. Not done: a
+  ComfyUI that crashed mid-run is still queued again for any machine (`farm.max_attempts`), a
+  job prepared ahead on a machine that starts failing its health check still runs there, and
+  nothing holds a machine that keeps failing for its own reasons (step 4's trial will).

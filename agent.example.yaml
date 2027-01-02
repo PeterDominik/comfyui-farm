@@ -32,6 +32,8 @@ comfyui_launch:
   env: {}                        # e.g. {CUDA_VISIBLE_DEVICES: '0'}
   restart_after: 30              # seconds down before it's started again
   startup_seconds: 300           # how long a start may take to answer
+  restart_on_fault: false        # true: restart ComfyUI without being asked after a CUDA error or a run it
+                                 # didn't stop (comfyui_limits), once the farm has no run in it
 
 # Where ComfyUI and its Python are, for checking this machine against the farm's ComfyUI
 # (deploy/comfyui/environment.yaml; `comfyfarm comfyui verify`). Empty: from comfyui_launch.

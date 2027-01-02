@@ -109,6 +109,10 @@ What happens to its jobs meanwhile:
   `logs/agent-<name>.log` (look for "manager loop error" or a traceback near the job's id).
 - **After a restart:** a restarted agent finds its running jobs in ComfyUI's queue and
   history and finishes them.
+- **A job with the warning "Failed on … That was the machine's doing (…), so the job runs once
+  more on another machine":** with `farm.retry_elsewhere` the farm queued it again by itself.
+  Nothing to do for the job. Look at the machine it names if it happens again: the Machines
+  tab, its agent's log, and *Failures in a row* once it has happened three times running.
 
 ## The manager has failed
 
@@ -195,6 +199,9 @@ agent asked ComfyUI to stop it, and ComfyUI didn't: the run still holds the GPU.
 other runs in that ComfyUI's queue have gone back to the farm's queue; a job prepared ahead on
 the machine waits for it.
 
+- **With `comfyui_launch.restart_on_fault`** in that machine's `agent.yaml` its agent restarts
+  ComfyUI by itself, and you see *restarting* instead. If that was refused, the line under the
+  machine says why.
 - **Press *Restart ComfyUI*** under the machine. It works while the stuck run is still there,
   when the agent starts its ComfyUI (`comfyui_launch`). The waiting job runs once ComfyUI is
   back.
@@ -297,7 +304,7 @@ alert clears by itself when what it is about is fixed.
 | Machine silent | *An agent has failed* |
 | Health check failing | *A machine fails its health check* |
 | Jobs waiting | *A job failed or waits* |
-| Failures in a row | the jobs on the Queue tab; if the machine is the cause, *An agent has failed* or *A machine can't run a workflow* |
+| Failures in a row | the jobs on the Queue tab; if the machine is the cause, *An agent has failed* or *A machine can't run a workflow*. "…for reasons that were the machine's": drain it and look at its GPU and driver |
 | Sweep problems | `data/sweeps/<date>.json` on the manager's host: what the retention sweeper couldn't account for |
 | Rollout stopped, Sync stopped | *Changing environments* |
 
