@@ -1003,6 +1003,10 @@ And with an artist's job, on two machines (drain the others):
   each job will be done and which machine should take it. A workflow that hasn't run on a
   GPU type yet goes by its runs on the others; one that has never run has no ETA. The
   *Run times* tab lists them.
+- **Cold and warm runs** are also timed apart: a run that finds its workflow's models loaded
+  in ComfyUI, and one that loads them first. The *Run times* tab shows both, so what a load
+  costs can be read per workflow and GPU type. The ETAs don't use the two yet (see *Cold and
+  warm runs*).
 - **Paths travel as studio paths** (`/rdo/shows/...`) and each machine maps them its own
   way (`paths.mappings` in its config), so Linux and Windows workers mix. Inputs are
   converted on the agent that runs the job, in its own scratch folder.
@@ -1082,7 +1086,9 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   and why, folded under one line that opens on a click and stays open as the page updates. *Drain* / *Resume* per machine. Below them, *GPU history*: each GPU's use and memory
   over the last hour, 6 hours, day or week (see *GPU history*).
 - **Admin › Run times:** how long each workflow takes on each GPU type, what the ETAs come from, and
-  the order free GPUs get its jobs in (#: fastest first).
+  the order free GPUs get its jobs in (#: fastest first). *Warm* and *Cold* give the time of a run
+  that found its models loaded and of one that loaded them first, each with how many runs it is of
+  (see *Cold and warm runs*).
 - **Admin › Usage:** jobs, GPU hours and failures over the last 7, 30 or 90 days, per day, show,
   definition or machine (see *Usage*).
 - **Admin › Spend** (while an outside provider is on) and **Admin › Policy** (while policy is on):
@@ -2796,6 +2802,17 @@ holds, and nothing needs switching on:
   - `comfyfarm_job_run_seconds_sum`/`_count{workflow,gpu}` and
     `comfyfarm_job_frames_sum{workflow,gpu}`: seconds a frame is the one over the other;
   - `comfyfarm_job_wait_seconds_sum`/`_count{workflow,outcome}`;
+- **waits as percentiles:** `comfyfarm_job_wait_quantile_seconds{window,quantile}`, how long the
+  jobs finished in the last hour, day and week (`window`: `1h`, `24h`, `7d`) waited for a GPU
+  machine, submitted until given to one: half of them that long or less (`quantile="0.5"`), nine
+  in ten (`0.9`), 99 in 100 (`0.99`). Each is a wait that happened, not a value between two.
+  `comfyfarm_job_wait_quantile_jobs{window}` is how many jobs they are of, and a window with none
+  has no percentile. Counted: jobs a GPU machine was given once. A job at the gateway waits for
+  no GPU, and one given to a machine again would count its first run as waiting;
+- **cold and warm runs** (see *Cold and warm runs*): `comfyfarm_run_start_runs` and
+  `comfyfarm_run_start_seconds{workflow,gpu,start}`, with `start` `cold` or `warm`: how many such
+  runs were recorded, and the seconds one takes for a job of the workflow's usual size on that
+  GPU type, as the Run times tab shows them;
 - **machines:** `comfyfarm_machine_up`, `_runner_up`, `_drained`, `_jobs` and
   `_info{agent,gpu}`, each by `machine`; `comfyfarm_machine_health_ok`, 1 while the machine's
   last health check passed and 0 while it failed, for machines that run one (see *Health
@@ -2815,6 +2832,39 @@ scrape_configs:
   - job_name: comfyfarm
     static_configs: [{targets: ["wrk1125l.rodeofx.com:9090"]}]
 ```
+
+### Cold and warm runs
+
+ComfyUI keeps a workflow's models loaded after a run, so the next run of that workflow starts
+at once, and a run of another workflow loads its own first. How much longer that takes decides
+whether a job is better given to the machine that last ran its workflow, and whether copies of
+the models on each machine's own disk would pay. The farm measures it (decision 0366). Nothing
+needs switching on, and nothing about how jobs are handed out changes.
+
+As a run starts on the GPU, its agent notes which of the two it is:
+
+- **warm:** the run before it on that machine's ComfyUI was of the same workflow and finished,
+  and ComfyUI was neither restarted nor asked to free its VRAM since;
+- **cold:** the run before it was of another workflow, or ComfyUI holds no model: it has just
+  started, or *Free VRAM* was pressed;
+- **neither,** where the agent can't tell what is loaded: the run after one that failed or
+  was cancelled, and the first run after an agent starts beside a ComfyUI that already
+  holds models. Runs of a process and jobs at an outside provider are neither too: a process loads
+  its models in every run.
+
+The manager keeps the cold runs and the warm ones apart, per workflow and GPU type, weighted
+toward recent runs as the ETAs' own times are. The row the ETAs read still holds every run.
+
+- **Admin › Run times** shows them as *Warm* and *Cold*: the time of such a run for a job of
+  the row's usual size, prepare included, and in brackets how many runs it is of. A dash means
+  none was recorded. The cold time less the warm one is what loading the models costs there.
+- `GET /api/v1/run-times` gives them as `warm` and `cold`, each `{runs, seconds}` or null,
+  and `/metrics` as `comfyfarm_run_start_runs` and `comfyfarm_run_start_seconds`.
+
+Reading them: cold runs are fewer than warm ones, so a cold time from one or two runs is a
+first impression. Where ComfyUI has room for two workflows' models a cold run may load
+nothing, and its time is then about the warm one. A prompt queued by hand in ComfyUI's own
+page isn't seen by the agent.
 
 ### GPU history
 
@@ -3148,7 +3198,7 @@ retention:
 | GET | `/api/v1/shotgrid/menu` | ShotGrid's right-click menu as the farm makes it: `items` (folder, title, entity type, url, shows), `workflows` (where each goes, and why), `problems`, `sync` (the manager's own syncing of it) |
 | POST | `/api/v1/shotgrid/menu/sync` | Make ShotGrid's menu match now (`shotgrid.menu_sync` on; with API keys, admins) |
 | POST | `/api/v1/shotgrid/ami?action=&workflow=` | ShotGrid's right-click posts here: a redirect to the dashboard's deep link (Open); with the Submit folders on, Submit (+ Publish) on one Version submits it and redirects to the job (see *ShotGrid right-click*) |
-| GET | `/api/v1/run-times` | How long each workflow takes per GPU type: runs, usual size and time, overhead, seconds per frame |
+| GET | `/api/v1/run-times` | How long each workflow takes per GPU type: runs, usual size and time, overhead, seconds per frame, and its warm and cold runs apart |
 | GET | `/api/v1/policy` | The farm's policy: the file, the rules in force, what's wrong with the file if anything, what is queued against each quota, and each definition's models (Policy) |
 | GET | `/api/v1/sweeps` | The retention sweeper's reports, newest first, with their totals (Retention) |
 | GET | `/api/v1/sweeps/{name}?format=` | One report (`latest`, or its name such as `2026-11-23`): each expired job and the files it would delete; `format=text` to read it |

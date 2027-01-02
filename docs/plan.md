@@ -463,7 +463,14 @@ A machine that fails is kept from failing more jobs:
 Cold starts are measured, then placed by:
 
 5. **Cold and warm runs timed apart,** and wait percentiles in `/metrics`. Gate: the Run
-   times tab shows both for each workflow and GPU type.
+   times tab shows both for each workflow and GPU type. Built (decision 0366), with no
+   setting, as it changes nothing a job does: the ComfyUI runner notes as a run starts whether
+   it finds its workflow's models loaded (the run before it there was of that workflow and
+   finished, with no restart or Free VRAM between), the manager keeps the two apart beside
+   the times the ETAs read, and the Run times tab shows *Warm* and *Cold*. A run whose agent
+   can't tell counts as neither. `/metrics` gives the waits for a GPU over the last hour, day
+   and week at 0.5, 0.9 and 0.99. Not yet read on the pilot: steps 6 to 8 wait for its
+   numbers.
 6. **Placement counts load time and recent failures:** a warm machine ahead of
    `agents.order`. Gate: the ETA of a job on a cold machine includes its load.
 7. **A local model cache the manager knows of,** only if step 5 shows the bank is slow.
