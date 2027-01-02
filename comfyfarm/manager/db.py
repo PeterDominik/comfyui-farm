@@ -827,6 +827,22 @@ class JobStore:
             f"AVG(CASE WHEN assigned_at >= created_at THEN assigned_at - created_at END) AS wait_seconds "
             f"FROM job_metrics WHERE {' AND '.join(where)} GROUP BY key ORDER BY key", tuple(args))]
 
+    def usage_gpus(self, since: float, by: str, show: str | None = None, workflow: str | None = None) -> list[dict]:
+        """The same runs as usage(), their seconds on a GPU summed per `by` and GPU type: what the
+        Usage tab's cost is worked out from (decision 0371)."""
+        on_gpu = "started_at IS NOT NULL AND finished_at > started_at"
+        where, args = ["kind != 'set'", "finished_at >= ?"], [since]
+        if show is not None:
+            where.append("COALESCE(show, '') = ?")
+            args.append(show)
+        if workflow is not None:
+            where.append("workflow = ?")
+            args.append(workflow)
+        return [dict(r) for r in self._q(
+            f"SELECT {self.USAGE_KEYS[by]} AS key, COALESCE(gpu, '') AS gpu, "
+            f"SUM(CASE WHEN {on_gpu} THEN finished_at - started_at ELSE 0 END) AS gpu_seconds "
+            f"FROM job_metrics WHERE {' AND '.join(where)} GROUP BY key, gpu ORDER BY key, gpu", tuple(args))]
+
     def usage_values(self, since: float) -> dict:
         """The shows, definitions and machines of runs that finished since `since`: what the
         Usage tab's filters offer."""

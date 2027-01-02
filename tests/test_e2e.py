@@ -773,6 +773,8 @@ convert:
         text = farm._request("GET", "/api/v1/job-metrics?format=csv", raw=True)
         self.assertTrue(text.startswith("job,kind,set,workflow,fingerprint,user,show,worker,gpu,outcome,"), text[:200])
         self.assertEqual(len(text.splitlines()), len(rows) + 1)
+        self.assertNotIn("cost", text.splitlines()[0])      # this farm has no rate per GPU hour (decision 0371)
+        self.assertNotIn("cost", rows[0])
         with self.assertRaisesRegex(farm.FarmError, "isn't a time"):
             farm._request("GET", "/api/v1/job-metrics?since=last-week")
 
@@ -801,6 +803,10 @@ convert:
         self.assertGreaterEqual(u["total"]["jobs"], 1)                          # the jobs run so far
         self.assertEqual(sum(r["jobs"] for r in u["rows"]), u["total"]["jobs"])
         self.assertGreaterEqual(u["total"]["gpu_seconds"], 0)
+        # No cost where the config has no rate per GPU hour (decision 0371): the report is as it was.
+        self.assertIsNone(u["cost"])
+        self.assertNotIn("cost", u["total"])
+        self.assertNotIn("cost", u["rows"][0])
         defs = farm._request("GET", "/api/v1/usage?days=7&by=workflow&workflow=ltx25_alpha_gen")["rows"]
         self.assertEqual([d["key"] for d in defs], ["ltx25_alpha_gen"])
         with self.assertRaisesRegex(farm.FarmError, "by is one of"):

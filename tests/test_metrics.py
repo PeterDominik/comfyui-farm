@@ -177,6 +177,24 @@ class Read(unittest.TestCase):
         self.assertEqual([(r["job"], r["gpu"], r["run_seconds"]) for r in table],
                          [("j1", "NVIDIA RTX A6000", "60.0"), ("j2", "", "60.0")])
 
+    def test_what_each_run_cost_where_the_farm_has_rates(self):
+        rates = {"RTX A6000": 0.50}
+        stored = [self.STORED, dict(self.STORED, job_id="j2", gpu="NVIDIA GeForce RTX 3090"),
+                  dict(self.STORED, job_id="s1", kind="set"), dict(self.STORED, job_id="j4", gpu="gateway"),
+                  dict(self.STORED, job_id="j5", started_at=None)]
+        table = MX.rows(stored, rates)
+        self.assertEqual(tuple(table[0]), MX.COLUMNS + ("cost",))
+        # 60 s on an A6000 at 0.50 an hour; no rate for a 3090; a set's batches carry theirs; a
+        # provider's charge is the ledger's; and one that never reached a GPU cost nothing.
+        self.assertEqual([r["cost"] for r in table], [0.0083, None, None, None, None])
+        text = MX.to_csv(table, cost=True)
+        self.assertEqual(text.splitlines()[0], ",".join(MX.COLUMNS) + ",cost")
+        self.assertEqual([r["cost"] for r in csv.DictReader(io.StringIO(text))], ["0.0083", "", "", "", ""])
+        # With no rates the rows and the file are as they always were.
+        self.assertEqual(tuple(MX.rows(stored)[0]), MX.COLUMNS)
+        self.assertEqual(tuple(MX.rows(stored, {})[0]), MX.COLUMNS)
+        self.assertEqual(MX.to_csv(MX.rows(stored)).splitlines()[0], ",".join(MX.COLUMNS))
+
     def test_times_asked_for(self):
         self.assertIsNone(MX.parse_time(None))
         self.assertIsNone(MX.parse_time(" "))

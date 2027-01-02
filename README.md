@@ -1084,7 +1084,8 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
 - **Admin › Run times:** how long each workflow takes on each GPU type, what the ETAs come from, and
   the order free GPUs get its jobs in (#: fastest first).
 - **Admin › Usage:** jobs, GPU hours and failures over the last 7, 30 or 90 days, per day, show,
-  definition or machine (see *Usage*).
+  definition or machine, and what the hours cost where the config gives a rate per GPU hour
+  (see *Usage*).
 - **Admin › Spend** (while an outside provider is on) and **Admin › Policy** (while policy is on):
   what paid jobs cost against each show's cap, and the rules in force (see *Outside providers* and *Policy*).
 - **Admin › Alerts** (while alerts are on): what needs a person, and the latest cleared. While any
@@ -2563,7 +2564,9 @@ the farm ran, for whom and on what, after the jobs are gone.
   - `prepare_seconds`: inputs prepared;
   - `gpu_wait_seconds`: waiting for the GPU;
   - `run_seconds`: on the GPU, outputs collected;
-  - `total_seconds`: submitted until finished.
+  - `total_seconds`: submitted until finished;
+  - `cost`: what its time on the GPU cost, only where the config gives a rate per GPU hour
+    (see *What the GPU hours cost*).
 
 ### Policy
 
@@ -2866,6 +2869,41 @@ The dashboard's **Usage** tab gives the farm's jobs, GPU hours and failures over
   `show`, `workflow` or `machine`; `show=` and `workflow=` narrow it to one (`show=` with
   nothing: jobs with no show).
 
+#### What the GPU hours cost
+
+With a rate per GPU hour for the farm's GPU types, the tab also says what the hours cost
+(decision 0371). There is no rate until one is set, in the manager's `config.yaml`:
+
+```yaml
+usage:
+  currency: "$"                      # written before each amount
+  gpu_hour_rates:                    # GPU type: what an hour on it costs (example figures)
+    "NVIDIA GeForce RTX 5090": 0.90
+    "RTX A6000": 0.55
+```
+
+- **A rate is named by the GPU type** as Admin › Run times names it, or by a part of that
+  name, upper or lower case: `RTX 5090` is the rate of `NVIDIA GeForce RTX 5090`. Of several
+  parts that fit, the longest. Restart the manager after changing them.
+- **A job costs its GPU hours times the rate of the GPU type it ran on,** whatever its
+  outcome: a failed job held the GPU too. The cost is worked out as the page is read, so a
+  changed rate changes past days as well.
+- **The tab gains** a Cost column after the bar, the rates above the table, the cost in the
+  line of totals, and a last row that adds the table up.
+- **A GPU type with no rate has no cost.** Its hours are left out, never guessed: the line
+  above the table names the type and its hours, and a cell's tooltip says how many hours its
+  cost leaves out.
+- **Jobs at outside providers are never priced here:** what they were charged is on Admin ›
+  Spend. The gateway's row says so, and a cell's tooltip how much of their time its cost
+  leaves out.
+- **It is what the hours on jobs are worth, not a bill:** a machine standing idle is in no
+  row, and nothing acts on the cost (no cap, no alert).
+- **In the API:** each row and the total of `/api/v1/usage` gain `cost`, `unpriced_seconds`
+  (GPU time with no rate), `outside_seconds` (time at outside providers) and `outside` (all of
+  it was there), and the report's `cost` gives the currency, the rates and the GPU types with
+  no rate (`null` with no rates). Each row of `/api/v1/job-metrics`, JSON and CSV, gains the
+  run's `cost` as its last column.
+
 ### Alerts
 
 The manager checks every minute for what needs a person (decision 0052). It is off until
@@ -3155,7 +3193,7 @@ retention:
 | POST | `/api/v1/sweeps` | A sweep now, as the daily one (a dry run). From the manager's host only |
 | GET | `/metrics` | The farm's numbers in Prometheus' text format (Prometheus metrics) |
 | GET | `/api/v1/job-metrics?since=&until=&format=&limit=` | One row per finished job, kept after it (Job metrics): `since` and `until` when it finished (a date, a date and time, or seconds since 1970); `format=csv` for a spreadsheet |
-| GET | `/api/v1/usage?days=&by=&show=&workflow=` | Jobs, GPU hours and failures over the last days, per day, show, workflow or machine (Usage) |
+| GET | `/api/v1/usage?days=&by=&show=&workflow=` | Jobs, GPU hours and failures over the last days, per day, show, workflow or machine, and what the hours cost where `usage.gpu_hour_rates` is set (Usage) |
 | GET | `/api/v1/alerts` | The alert rules, the alerts that hold, the latest cleared, and whether Google Chat is set (Alerts) |
 | POST | `/api/v1/evals` | `{definition, machines}`: a definition's eval on each machine, pinned to it, from the manager's host only (Evals) |
 | GET | `/api/v1/evals?jobs=` | How those evals went: each one's state and what each check measured (Evals) |
