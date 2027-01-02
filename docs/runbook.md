@@ -153,6 +153,15 @@ deploy/linux/farmctl.sh check manager       # workflows, tools, OCIO, storage, t
   machine.
 - **A job stuck in `preparing`:** its input is being converted (EXRs, movies). The agent's
   log says how far it got. Cancel it if it doesn't move, and look at the input.
+- **"… was stopped after N minutes in ComfyUI, its time limit":** the run took longer than its
+  workflow's `limits.max_minutes`, or the machine's `comfyui_limits.default_minutes`. Fewer
+  frames or a smaller size, or a higher limit in a reviewed change (README, *A run's limits in
+  ComfyUI*).
+- **"… was stopped: ComfyUI on … said nothing about it for N minutes, at …":** the run stalled
+  at the node named. *Run again* once. If it stops at the same node again, that node needs
+  longer than the machine's `comfyui_limits.stall_minutes` (a big model from the bank the first
+  time, a long decode): raise it in that machine's `agent.yaml` and restart its agent.
+- **"… ComfyUI on … didn't stop it within 60 s":** see *ComfyUI is stuck on a run*.
 
 ## A machine fails its health check
 
@@ -176,6 +185,26 @@ every 10 minutes.
 Once it is fixed, press *Check now* under the machine, or wait for its next check. It takes
 jobs again as soon as a check passes; there is nothing to resume. To work on the machine
 for longer, *Drain* it: the alert stops for a drained machine.
+
+## ComfyUI is stuck on a run
+
+You see: `ComfyUI stuck on a run: restart it` on the Machines tab with a line under the row
+naming the job, and that job failed with "… ComfyUI on … didn't stop it within 60 s, so … takes
+no new jobs until ComfyUI is restarted". The run was over its time limit or had stalled, the
+agent asked ComfyUI to stop it, and ComfyUI didn't: the run still holds the GPU. The farm's
+other runs in that ComfyUI's queue have gone back to the farm's queue; a job prepared ahead on
+the machine waits for it.
+
+- **Press *Restart ComfyUI*** under the machine. It works while the stuck run is still there,
+  when the agent starts its ComfyUI (`comfyui_launch`). The waiting job runs once ComfyUI is
+  back.
+- **"This agent doesn't start ComfyUI":** restart ComfyUI on the machine by hand.
+- The machine takes jobs again by itself once ComfyUI no longer has the run; there is nothing
+  to resume.
+- **If the same workflow gets stuck again,** look at the node its error names: a custom node
+  that never checks for an interrupt will do this every time its limit is reached.
+- **After restarting the agent** of a machine in this state, restart its ComfyUI too: the new
+  agent doesn't know of the stuck run.
 
 ## A machine can't run a workflow
 

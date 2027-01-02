@@ -2989,6 +2989,53 @@ health:
   --check` on the machine still checks the tools by hand. A job already prepared ahead on a
   machine when it starts failing still runs there.
 
+### A run's limits in ComfyUI
+
+A ComfyUI run can be given a time limit, and stopped when ComfyUI goes silent about it
+(decision 0364). Both are off until set:
+
+```yaml
+limits: {max_minutes: 30}      # in a workflow's process.yaml: this workflow's time limit, on every machine
+```
+
+```yaml
+comfyui_limits:                # in a machine's agent.yaml
+  default_minutes: 0           # the time limit of a workflow that sets none; 0 = none
+  stall_minutes: 0             # stop a run ComfyUI says nothing about for this long; 0 = never
+  stop_seconds: 60             # how long ComfyUI gets to stop a run it was asked to
+```
+
+- **The time limit** is the workflow's own `limits.max_minutes` (a reviewed change, the same on
+  every machine) or, for a workflow without one, the machine's `default_minutes`. It counts from
+  the moment ComfyUI starts the run: converting the inputs and waiting in ComfyUI's queue are
+  not in it.
+- **A stall** is a run on the GPU that ComfyUI has sent no event about for `stall_minutes`: no
+  node started, no step done, nothing written. A node that reports nothing while it works looks
+  the same, so leave room for the slowest one (a big model loading from the bank, a long
+  decode). It is not judged while the agent has lost ComfyUI's event connection.
+- **A run over either** is interrupted, as a cancel interrupts it, and fails saying which:
+  "ltx25_alpha_gen was stopped after 30 minutes in ComfyUI, its time limit (…). Give it less
+  to do, or raise the limit in a reviewed change." or "… was stopped: ComfyUI on gpu1 said
+  nothing about it for 10 minutes, at KSampler (…)". A run that finishes before the interrupt
+  lands is done, and a cancel stays a cancel.
+- **A ComfyUI that doesn't stop the run** within `stop_seconds` is stuck (a node that never
+  yields, or a ComfyUI that hangs):
+  - the job fails anyway, and its error says the machine takes no new jobs;
+  - the machine shows *ComfyUI stuck on a run: restart it* on the Machines page and is given
+    nothing new, because the run still holds the GPU;
+  - the farm's other runs waiting in that ComfyUI's queue go back to the farm's queue, for
+    another machine (as a run ComfyUI lost does, counted once); a job prepared ahead on the
+    machine waits there;
+  - *Restart ComfyUI* on the Machines page frees it, when the agent starts its ComfyUI
+    (`comfyui_launch`); otherwise restart ComfyUI on the machine. It takes jobs again by itself
+    once ComfyUI no longer has the run, also when the run stops after all.
+- **What it doesn't do:** restart a stuck ComfyUI by itself, or run the stopped job again on
+  another machine (both are the plan's next step), and it has no limit for a run still waiting
+  in ComfyUI's queue. An agent restarted while its ComfyUI is stuck doesn't know of the stuck
+  run any more: restart ComfyUI too.
+- `limits.max_minutes` takes effect as soon as a workflow has it, with nothing to switch on:
+  no workflow has one today. The machine's settings need the agent restarted.
+
 ### Evals
 
 A definition's eval is its reference job: an input kept in its own folder, its params, and
@@ -4620,7 +4667,9 @@ nedo/2026_12_05/nedo_2026_12_05.pt}`. The manager finds it there when a job is p
 refuses the job if it isn't), and job.json's `weights` gives the run its path on the machine,
 by file. The artist never types it.
 `eval` is the definition's reference job (see *Evals*). `class: batch` makes a process
-definition's jobs batch jobs (see *Batch jobs*). The others are not used yet.
+definition's jobs batch jobs (see *Batch jobs*). `limits: {max_minutes: 30}` is a run's time
+limit: a process's (see *Process runner*) and a ComfyUI run's (see *A run's limits in
+ComfyUI*). `targets` is not used yet.
 `python tools/manifest_to_process.py workflows/<name>` prints a manifest as a process.yaml
 (`--write` saves it; comments are not carried over, and you remove the manifest yourself). A
 converted workflow keeps its fingerprint until a head field is added, so machines on the old
@@ -5507,8 +5556,10 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
 - **Restart ComfyUI:** *Restart ComfyUI* on the Machines page asks that machine's agent to stop
   its ComfyUI and start it again (`POST /api/v1/workers/<name>/restart`, admins only once API
   keys exist), also when ComfyUI hangs and doesn't answer. It does so only when the farm has no
-  job on it (drain it first), ComfyUI has no prompt queued by hand, no sync is updating it, and
-  the agent started that ComfyUI itself (`comfyui_launch` in its `agent.yaml`). The machine
+  job in it (drain it first), ComfyUI has no prompt queued by hand, no sync is updating it, and
+  the agent started that ComfyUI itself (`comfyui_launch` in its `agent.yaml`). A job prepared
+  ahead that isn't in ComfyUI yet is not in the way (it is sent once ComfyUI is back), nor is a
+  run ComfyUI was asked to stop and didn't (see *A run's limits in ComfyUI*). The machine
   shows *restarting* and takes no jobs until ComfyUI is back; when it couldn't, a line under the
   machine says why (decision 0338).
 - **GPU probe:** set `gpu_probe: {enabled: true}` in an agent's `agent.yaml` to have it read

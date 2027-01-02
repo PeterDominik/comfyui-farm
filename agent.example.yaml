@@ -39,6 +39,18 @@ comfyui_launch:
 # comfyui_python: C:/ProgramData/miniconda3/envs/comfyui/python.exe
 # environment_seconds: 900       # checked this often, and whenever ComfyUI starts
 
+# Off by default: how long a run may take in ComfyUI on this machine (decision 0364). A run over
+# its time limit, or one ComfyUI says nothing about for stall_minutes, is interrupted and fails
+# saying why. A workflow's own limits.max_minutes (its process.yaml) counts on every machine.
+# comfyui_limits:
+#   default_minutes: 0           # the time limit of a workflow without limits.max_minutes; 0 = none
+#   stall_minutes: 0             # stop a run ComfyUI sends no event about for this long (no node started,
+#                                # no step done); leave room for the slowest node, e.g. a big model
+#                                # loading from the bank. 0 = never
+#   stop_seconds: 60             # how long ComfyUI gets to stop a run it was asked to. After that the
+#                                # job fails anyway and this machine takes no new jobs until ComfyUI
+#                                # is restarted (Restart ComfyUI on the Machines tab)
+
 # Off by default: read this machine's GPUs with nvidia-smi (it comes with the NVIDIA driver)
 # and show each card's memory in use, by any program, on the dashboard's Machines tab.
 # gpu_probe:
