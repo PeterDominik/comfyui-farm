@@ -76,6 +76,7 @@ paths:
   output_root: "{root}/shows/{{show}}/_project_ref/_cg/comfyui/renders"
 farm: {{lost_after_seconds: {LEASE}}}
 health: {{enabled: true, seconds: 1, gpu: false, scratch_free_gb: 0}}
+machine_logs: {{enabled: true}}
 ocio: {{config: "{root}/ocio/config.ocio"}}
 convert: {{scratch_dir: {root}/manager/scratch, tools: {{oiiotool: {oiiotool}}}}}
 """)
@@ -410,6 +411,30 @@ delete_comfy_history: false{launch[name]}
         busy = self.submit()
         done = [self.wait_for(j["id"], ("done", "failed")) for j in (job, busy)]
         self.assertEqual([d["status"] for d in done], ["done", "done"], [d.get("error") for d in done])
+
+    def test_12_the_end_of_a_machines_log_is_read_from_the_manager(self):
+        """Decision NNNN: each agent's own text log, and the output of the ComfyUI gpu-b's agent
+        started; gpu-a's was started by hand, so its agent knows no file of it."""
+        self.assertEqual({w["name"]: w["logs"] for w in farm.workers()}, {"gpu-a": True, "gpu-b": True})
+        for name in AGENTS:
+            got = farm._request("GET", f"/api/v1/workers/{name}/log?lines=2000")
+            self.assertEqual((got["worker"], got["which"], got["label"], got["file"]),
+                             (name, "agent", "agent", f"agent-{name}.log"))
+            self.assertTrue(any(f" {name} " in line for line in got["lines"]), got["lines"][-5:])
+            self.assertNotIn(TOKEN, json.dumps(got))
+        few = farm._request("GET", "/api/v1/workers/gpu-b/log?which=agent&lines=3")
+        self.assertEqual((len(few["lines"]), few["more"]), (3, True))
+        comfy = farm._request("GET", "/api/v1/workers/gpu-b/log?which=runner")
+        self.assertEqual((comfy["label"], comfy["file"]), ("ComfyUI", "comfyui-gpu-b.log"))
+        self.assertTrue(comfy["lines"])
+        with self.assertRaisesRegex(farm.FarmError, "This agent doesn't start ComfyUI .* look on gpu-a"):
+            farm._request("GET", "/api/v1/workers/gpu-a/log?which=runner")
+        with self.assertRaisesRegex(farm.FarmError, "No machine called nobody has checked in"):
+            farm._request("GET", "/api/v1/workers/nobody/log")
+        with self.assertRaises(farm.FarmError):                         # a log is named, never a file
+            farm._request("GET", "/api/v1/workers/gpu-a/log?which=/etc/passwd")
+        with self.assertRaises(farm.FarmError):
+            farm._request("GET", "/api/v1/workers/gpu-a/log?lines=999999")
 
     def test_07_agents_need_the_token(self):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/v1/agent/hello", method="POST",

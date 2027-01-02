@@ -116,3 +116,12 @@ class Restartable(Protocol):
     start): {ok, error}."""
 
     async def restart(self) -> dict: ...
+
+
+class Logged(Protocol):
+    """A runner whose backend writes its output to a file on its machine: ComfyUI's, when its
+    agent starts it. The Machines tab can read the end of it (decision NNNN). Optional: the
+    agent tells the manager that a runner without it has no such file. `{path}`, or `{error}`:
+    why this machine has none, in words for the person who asked."""
+
+    def backend_log(self) -> dict: ...

@@ -12,6 +12,7 @@ against tools/mock_comfyui.py.
 import asyncio
 import base64
 import json
+import logging
 import os
 import shutil
 import struct
@@ -37,7 +38,7 @@ from test_gpus import FAKE as FAKE_NVIDIA_SMI
 
 from comfyfarm import adapters
 from comfyfarm.comfyenv import spec as ES
-from comfyfarm.config import AgentConfig, Config, HealthConfig
+from comfyfarm.config import AgentConfig, Config, HealthConfig, MachineLogsConfig
 from comfyfarm.fileio import farmnodes
 from comfyfarm.fileio import inputs as I
 from comfyfarm.fileio import stamp as ST
@@ -2014,6 +2015,153 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(a.runner.launcher.restarts, 1)
         self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])        # taking jobs as before
         self.assertTrue(self.desk.accepting(self.desk.agents["gpu1"]))
+
+    # ------------------------------------------------------------ the end of its logs (decision NNNN)
+    def logs_on(self, a, lines=None, **settings):
+        """Logs can be read from the manager, and the agent's process writes its text log to a
+        file, as `comfyfarm agent` sets up: returns that file, holding `lines`."""
+        self.cfg.machine_logs = MachineLogsConfig(**{"enabled": True, "wait_seconds": 1, **settings})
+        file = Path(self.root, f"logs/agent-{a.name}.log")
+        file.parent.mkdir(exist_ok=True)
+        file.write_text("".join(f"{x}\n" for x in (lines if lines is not None else ["started"])), encoding="utf-8")
+        handler = logging.FileHandler(file, encoding="utf-8", delay=True)       # never opened: the test writes it
+        root = logging.getLogger()
+        root.addHandler(handler)
+        self.addCleanup(root.removeHandler, handler)
+        return file
+
+    def read_log(self, a, which="agent", lines=200, checks_in=True):
+        """What someone who asks for the end of the machine's log gets, its agent checking in meanwhile."""
+        async def go():
+            ask = asyncio.ensure_future(self.desk.read_log(a.name, which, lines, by="ann"))
+            await asyncio.sleep(0)                      # the ask is with the desk
+            if checks_in:
+                await a._obey(await a._heartbeat())
+            return await ask
+        return self.wait(go())
+
+    def test_the_end_of_the_agents_log_is_read_when_asked(self):
+        a = self.ready(self.agent())
+        file = self.logs_on(a, [f"line {i}" for i in range(1, 301)])
+        self.assertTrue(self.desk.summaries()[0]["logs"])
+        with self.assertLogs("comfyfarm", "INFO") as said:
+            got = self.read_log(a, lines=200)
+        self.assertIn("worker gpu1: ann reads the end of its agent log", said.output[0])
+        at = got.pop("at")
+        self.assertEqual(got, {"worker": "gpu1", "which": "agent", "label": "agent", "file": file.name,
+                               "lines": [f"line {i}" for i in range(101, 301)], "more": True})
+        self.assertLess(abs(at - time.time()), 30)
+        self.assertFalse(self.beat(a).get("logs"))                      # asked once
+        self.assertEqual(self.desk._log_asks, {})                       # and nothing of it is kept
+        self.assertEqual(self.read_log(a, lines=5)["lines"], [f"line {i}" for i in range(296, 301)])
+
+    def test_logs_arent_read_unless_the_farm_says_so(self):
+        self.ready(self.agent())
+        self.assertFalse(self.cfg.machine_logs.enabled)
+        self.assertFalse(self.desk.summaries()[0]["logs"])
+
+    def test_comfyuis_output_is_the_file_its_launcher_writes(self):
+        a = self.ready(self.agent())
+        self.logs_on(a)
+        a.runner.launcher = FakeLauncher(a.runner.client, then=None)
+        a.runner.launcher.log_file = Path(self.root, "logs/comfyui-gpu1.log")
+        a.runner.launcher.log_file.write_bytes(b"got prompt\n  0%|     | 0/20\r100%|#####| 20/20\n"
+                                               b"\x1b[31mCUDA out of memory\x1b[0m\n")
+        got = self.read_log(a, "runner")
+        self.assertEqual((got["label"], got["file"], got["more"]), ("ComfyUI", "comfyui-gpu1.log", False))
+        self.assertEqual(got["lines"], ["got prompt", "100%|#####| 20/20", "CUDA out of memory"])
+
+    def test_a_comfyui_the_agent_didnt_start_has_no_log_it_knows(self):
+        a = self.ready(self.agent())
+        self.logs_on(a)
+        self.assertEqual(self.read_log(a, "runner"), {
+            "worker": "gpu1", "which": "runner", "why": "machine",
+            "error": "This agent doesn't start ComfyUI (comfyui_launch in its agent.yaml is empty), so ComfyUI's "
+                     "output is wherever it was started: look on gpu1"})
+
+    def test_an_agent_reads_the_logs_it_is_named_and_no_file_it_is_handed(self):
+        a = self.ready(self.agent())
+        secret = Path(self.root, "secret.txt")
+        secret.write_text("not a log\n")
+        self.logs_on(a)
+        got = self.read_log(a, str(secret))
+        self.assertEqual((got["why"], got["error"]),
+                         ("machine", f"gpu1 has no log called {str(secret)!r}: ask for agent or runner."))
+
+    def test_an_agent_that_writes_no_log_file_says_so(self):
+        a = self.ready(self.agent())
+        self.cfg.machine_logs = MachineLogsConfig(enabled=True, wait_seconds=1)
+        root = logging.getLogger()
+        with mock.patch.object(root, "handlers", [h for h in root.handlers if not isinstance(h, logging.FileHandler)]):
+            self.assertEqual(self.read_log(a)["error"], "The agent on gpu1 writes no log file.")
+
+    def test_a_log_that_cant_be_read_says_why(self):
+        a = self.ready(self.agent())
+        self.logs_on(a).unlink()
+        got = self.read_log(a)
+        self.assertEqual(got["why"], "machine")
+        self.assertIn("gpu1 can't read ", got["error"])
+        self.assertIn("agent-gpu1.log", got["error"])
+
+    def test_an_agent_sends_no_more_than_it_may_and_strikes_its_token_out(self):
+        a = self.ready(self.agent(token="farm-agents-token"))
+        self.logs_on(a, [f"line {i}" for i in range(2500)] + ["X-Agent-Token: farm-agents-token sent"])
+        got = self.read_log(a, lines=999_999)
+        self.assertEqual(len(got["lines"]), 2000)
+        self.assertTrue(got["more"])
+        self.assertEqual(got["lines"][-1], "X-Agent-Token: *** sent")
+        self.assertNotIn("farm-agents-token", json.dumps(got))
+
+    def test_a_machine_that_doesnt_answer_in_time(self):
+        a = self.ready(self.agent())
+        self.logs_on(a)
+        got = self.read_log(a, checks_in=False)
+        self.assertEqual(got["why"], "timeout")
+        self.assertIn("gpu1 didn't send its log within 1 s.", got["error"])
+        self.assertEqual((self.desk._log_asks, self.desk.agents["gpu1"].want_logs), ({}, []))   # given up on
+        self.assertFalse(self.beat(a).get("logs"))
+
+    def test_a_machine_that_isnt_checking_in_isnt_asked(self):
+        a = self.ready(self.agent())
+        self.logs_on(a)
+        self.desk.agents["gpu1"].last_seen -= 999
+        got = self.read_log(a, checks_in=False)
+        self.assertEqual(got["why"], "offline")
+        self.assertIn("gpu1's agent isn't checking in", got["error"])
+        self.assertEqual(self.desk.agents["gpu1"].want_logs, [])
+
+    def test_only_so_many_wait_for_one_machines_log(self):
+        a = self.ready(self.agent())
+        self.logs_on(a, ["one", "two"])
+
+        async def go():
+            asks = [asyncio.ensure_future(self.desk.read_log("gpu1", "agent", 200)) for _ in range(4)]
+            await asyncio.sleep(0)
+            fifth = await self.desk.read_log("gpu1", "agent", 200)
+            await a._obey(await a._heartbeat())             # the four, in one check-in
+            return fifth, await asyncio.gather(*asks)
+        fifth, four = self.wait(go())
+        self.assertEqual(fifth["why"], "busy")
+        self.assertEqual([x["lines"] for x in four], [["one", "two"]] * 4)
+
+    def test_an_answer_nobody_waits_for_is_dropped(self):
+        self.ready(self.agent())
+        self.assertEqual(self.desk.log_tail({"name": "gpu1", "id": "gone", "lines": ["x"]}), {"ok": False})
+        self.assertEqual(self.desk.log_tail({"name": "nobody", "id": "gone"}), {"ok": False, "hello": True})
+
+    def test_one_machine_cant_answer_for_another(self):
+        a, b = self.ready(self.agent("gpu1")), self.ready(self.agent("gpu2"))
+        self.logs_on(a, ["gpu1's own"])
+
+        async def go():
+            ask = asyncio.ensure_future(self.desk.read_log("gpu1", "agent", 200))
+            await asyncio.sleep(0)
+            (id_,) = self.desk._log_asks
+            forged = self.desk.log_tail({"name": "gpu2", "id": id_, "lines": ["not gpu1's"]})
+            await a._obey(await a._heartbeat())
+            return forged, await ask
+        forged, got = self.wait(go())
+        self.assertEqual((forged, got["lines"]), ({"ok": False}, ["gpu1's own"]))
 
     # ------------------------------------------------------------ its GPUs (gpu_probe, decision 0022)
     def test_with_gpu_probe_on_the_machines_tab_shows_each_card(self):

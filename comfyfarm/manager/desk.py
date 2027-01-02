@@ -83,6 +83,11 @@ STEAL_SECONDS = 20.0
 # this is left to run: its supervisor stops a run after process_runner.preempt_seconds (120),
 # so its agent didn't hear, or can't. The artist's job is placed as if there were none.
 PREEMPT_WAIT = 600.0
+# The end of a machine's log (decision NNNN): asks of one machine waiting at once, and the most
+# the manager passes on of what an agent sends (an agent cuts to the same itself).
+LOG_ASKS = 4
+LOG_LINES_MAX = 2000
+LOG_LINE_CHARS = 2100
 
 
 @dataclass
@@ -127,6 +132,7 @@ class AgentState:
     health: dict | None = None          # its last health check, as its agent says (decision 0363); None: none run
     unfit_since: float | None = None    # since when it fails it, by the manager's clock (the health alert)
     want_health: bool = False           # ask it to check its machine now (the Machines tab's Check now)
+    want_logs: list[dict] = field(default_factory=list)  # the ends of its logs it is asked for (decision NNNN)
 
 
 def wanted_hash(wanted: dict) -> str | None:
@@ -172,6 +178,9 @@ class Desk:
         self._order: tuple[str, ...] = ()
         # Machines drained from the dashboard (kept in the database): name -> {by, since}.
         self.drained: dict[str, dict] = self.store.drained()
+        # The ends of machines' logs people wait for (decision NNNN): ask id -> {worker, event,
+        # reply}. Handed over when the agent answers, and kept nowhere.
+        self._log_asks: dict[str, dict] = {}
         self._changed: asyncio.Event | None = None
         self._tasks: list[asyncio.Task] = []
         self.view = W.View(mappings=self.cfg.paths.mappings, scratch=farm.scratch_root, repo=P.normalize(str(REPO)))
@@ -355,6 +364,59 @@ class Desk:
         self.wake()
         return {"worker": name, "asked": True}
 
+    async def read_log(self, name: str, which: str, lines: int, by: str | None = None) -> dict:
+        """The end of one of a machine's logs, read by its agent now (decision NNNN): `which` is
+        agent (its own text log) or runner (its backend's output: ComfyUI's). The manager names
+        a log, never a file. Asked in the agent's check-in reply, as Free VRAM is, and waited for
+        machine_logs.wait_seconds. {worker, which, label, file, lines, more, at}, or {error, why}
+        in words for the person: why is offline, busy, timeout, or machine (its agent said why not)."""
+        a = self.agents[name]
+        told = {"worker": name, "which": which}
+        if not self.alive(name):
+            return {**told, "why": "offline", "error": f"{name}'s agent isn't checking in, so its log can't be read "
+                                                       f"from here: look in the logs folder on {name}."}
+        if sum(1 for x in self._log_asks.values() if x["worker"] == name) >= LOG_ASKS:
+            return {**told, "why": "busy", "error": f"{name} is already asked for its log {LOG_ASKS} times over: "
+                                                    f"try again in a moment."}
+        ask = {"id": uuid.uuid4().hex[:12], "which": which, "lines": int(lines)}
+        entry = self._log_asks[ask["id"]] = {"worker": name, "event": asyncio.Event(), "reply": None}
+        a.want_logs.append(ask)
+        log.info("worker %s: %s reads the end of its %s log", name, by or "?", which)
+        self.wake()
+        wait = self.cfg.machine_logs.wait_seconds
+        try:
+            await asyncio.wait_for(entry["event"].wait(), wait)
+        except asyncio.TimeoutError:
+            pass
+        finally:
+            self._log_asks.pop(ask["id"], None)
+            if ask in a.want_logs:
+                a.want_logs.remove(ask)
+        reply = entry["reply"]
+        if reply is None:
+            return {**told, "why": "timeout",
+                    "error": f"{name} didn't send its log within {wait:g} s. Its agent may be busy, or run code from "
+                             f"before it could send one: update the checkout on {name} and restart its agent."}
+        if reply.get("error"):
+            return {**told, "why": "machine", "error": str(reply["error"])}
+        rows = reply.get("lines") if isinstance(reply.get("lines"), list) else []
+        return {**told, "label": str(reply.get("label") or which), "file": str(reply.get("file") or ""),
+                "lines": [str(x)[:LOG_LINE_CHARS] for x in rows[-LOG_LINES_MAX:]],
+                "more": bool(reply.get("more")) or len(rows) > LOG_LINES_MAX, "at": reply.get("at")}
+
+    def log_tail(self, msg: dict) -> dict:
+        """The end of a log, as an agent read it when asked (decision NNNN): handed to whoever
+        waits for it. One nobody waits for any more (they gave up) is dropped."""
+        a = self._known(msg)
+        if a is None:
+            return {"ok": False, "hello": True}
+        entry = self._log_asks.get(str(msg.get("id")))
+        if entry is None or entry["worker"] != a.name:
+            return {"ok": False}
+        entry["reply"] = msg
+        entry["event"].set()
+        return {"ok": True}
+
     def set_drained(self, name: str, on: bool, by: str | None = None) -> dict:
         """Drain a machine (it finishes what it holds and takes nothing new) or resume it.
         Kept in the database, so it lasts across manager restarts."""
@@ -436,6 +498,8 @@ class Desk:
             "drained": self.drained.get(a.name),
             # Its last health check (decision 0363): while ok is false it takes nothing new either.
             "health": a.health if alive else None,
+            # The end of its logs can be asked for (GET /api/v1/workers/<name>/log, decision NNNN).
+            "logs": self.cfg.machine_logs.enabled,
             "held": len(self.store.held_by(a.name)),
             # Workflows its manifests keep off this machine (requires), and why: of the kind it
             # runs (a GPU machine isn't said to skip API definitions, nor a gateway the others).
@@ -749,6 +813,8 @@ class Desk:
             out["restart_runner"], a.want_restart = True, False
         if a.want_health:
             out["check_health"], a.want_health = True, False
+        if a.want_logs:
+            out["logs"], a.want_logs = a.want_logs, []
         if a.want_envs:
             out["environments"] = {"wanted": dict(a.env_wanted), "hash": wanted_hash(a.env_wanted),
                                    "bank": self.farm.cfg.share.dir or None}

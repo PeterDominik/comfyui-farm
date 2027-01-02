@@ -1251,6 +1251,24 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
                                      f"config.yaml, or health.machines doesn't list it.")
         return desk.request_health(name, by=ident.user)
 
+    @app.get("/api/v1/workers/{name}/log")
+    async def worker_log(name: str, which: str = Query("agent", pattern="^(agent|runner)$"),
+                         lines: int | None = Query(None, ge=1, le=2000), ident: Identity = Depends(identity)):
+        """The end of a machine's log, read by its agent now (decision NNNN): `which` is agent (its
+        own log) or runner (its ComfyUI's output, when the agent starts ComfyUI). Waits for the
+        machine's answer. The manager keeps none of it."""
+        if cfg.auth.api_keys and not ident.admin:
+            raise HTTPException(403, "Admins only.")
+        if not cfg.machine_logs.enabled:
+            raise HTTPException(400, "Reading a machine's log from here is off: machine_logs.enabled in the "
+                                     "manager's config.yaml.")
+        if name not in desk.agents:
+            raise HTTPException(404, f"No machine called {name} has checked in.")
+        got = await desk.read_log(name, which, lines or cfg.machine_logs.lines, by=ident.user)
+        if got.get("error"):
+            raise HTTPException({"busy": 429, "timeout": 504}.get(got.get("why"), 409), got["error"])
+        return got
+
     @app.post("/api/v1/workers/check")
     async def check_workers(ident: Identity = Depends(identity)):
         """Agents send their ComfyUI's node definitions again (shortly; the reply shows
@@ -1297,6 +1315,10 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     @app.post("/api/v1/agent/bill", include_in_schema=False, dependencies=[Depends(agent_auth)])
     async def agent_bill(request: Request):
         return desk.bill(await request.json())
+
+    @app.post("/api/v1/agent/log", include_in_schema=False, dependencies=[Depends(agent_auth)])
+    async def agent_log(request: Request):
+        return desk.log_tail(await request.json())
 
     @app.websocket("/api/v1/events")
     async def events_ws(ws: WebSocket):

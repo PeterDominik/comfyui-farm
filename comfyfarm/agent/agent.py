@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import artifacts as A
+from .. import logs as LG
 from ..config import AgentConfig
 from ..envs import build as EB
 from ..fileio import convert as C
@@ -58,6 +59,9 @@ from . import provenance as PR
 from .envman import EnvManager
 
 log = logging.getLogger("comfyfarm")
+
+LOG_LINES = 200             # the end of a log the manager asks for (decision NNNN), when it says no number
+LOG_LINES_MAX = 2000        # and the most an agent sends, whatever it is asked
 
 
 @dataclass
@@ -329,6 +333,9 @@ class Agent:
             self.spawn(self.sync(reply["sync"]))
         if isinstance(reply.get("bill"), dict):
             self.spawn(self.send_bill(reply["bill"]))
+        for ask in reply.get("logs") or []:
+            if isinstance(ask, dict):
+                self.spawn(self.send_log(ask))
 
     async def send_bill(self, ask: dict) -> None:
         """The manager asked (decision 0061): its runner reads each provider's bill for the
@@ -346,6 +353,49 @@ class Agent:
                 await self.link.bill({"name": self.name, **bill})
             except LinkError as e:
                 log.warning("agent %s: the manager didn't take %s's bill: %s", self.name, bill.get("provider"), e)
+
+    def _log_file(self, which) -> tuple[str, str | None, str | None]:
+        """What `which` is called, and its file on this machine or why there is none. The manager
+        names a log, never a path: an agent reads only its own log and its runner's."""
+        if which == "agent":
+            path = LG.text_log()
+            return "agent", path, None if path else f"The agent on {self.name} writes no log file."
+        if which == "runner":
+            for r in self.runners:
+                where = getattr(r, "backend_log", None)
+                if where is not None:
+                    found = where()
+                    return r.label, found.get("path"), found.get("error")
+            label = self.runner.label
+            return label, None, f"{label[:1].upper()}{label[1:]} on {self.name} keeps no log of its own in a file."
+        return str(which), None, f"{self.name} has no log called {which!r}: ask for agent or runner."
+
+    async def send_log(self, ask: dict) -> None:
+        """The manager asked for the end of one of this machine's logs (the Machines tab's Log,
+        decision NNNN): `which` (agent: this agent's text log; runner: its backend's output,
+        ComfyUI's) and how many lines. Read now and sent once; nothing of it is kept. The token
+        this agent shows the manager is struck out should a line hold it."""
+        try:
+            lines = max(1, min(int(ask.get("lines") or LOG_LINES), LOG_LINES_MAX))
+        except (TypeError, ValueError):
+            lines = LOG_LINES
+        label, path, why = self._log_file(ask.get("which"))
+        out: dict = {"name": self.name, "id": ask.get("id"), "which": ask.get("which"), "label": label, "at": now()}
+        if path is None:
+            out["error"] = why
+        else:
+            try:
+                got = await asyncio.to_thread(LG.tail, path, lines)
+            except OSError as e:
+                out["error"] = f"{self.name} can't read {path}: {e.strerror or e}"
+            else:
+                token = self.cfg.token if len(self.cfg.token) >= 8 else None
+                out.update(file=Path(path).name, more=got["more"],
+                           lines=[x.replace(token, "***") if token else x for x in got["lines"]])
+        try:
+            await self.link.log(out)
+        except LinkError as e:
+            log.warning("agent %s: the manager didn't take the end of its %s log: %s", self.name, ask.get("which"), e)
 
     async def sync(self, order: dict) -> None:
         """The manager asked (a sync it started on its host, decision 0033): the machine's

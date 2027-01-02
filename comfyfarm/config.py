@@ -270,6 +270,16 @@ class HealthConfig(BaseModel):
         return self.model_dump(exclude={"enabled", "machines"})
 
 
+class MachineLogsConfig(BaseModel):
+    """The end of a machine's log, read from the manager (the Machines tab's Log, decision NNNN): its
+    agent's text log, or its ComfyUI's output when the agent starts it. The manager asks the agent
+    in its check-in reply; the agent reads its own file and answers once. The manager keeps none
+    of it. With auth.api_keys, admins only. Off until enabled."""
+    enabled: bool = False
+    lines: int = Field(200, ge=1, le=2000)              # how many lines, when the ask names no number
+    wait_seconds: float = Field(15.0, ge=1, le=60)      # how long an ask waits for the machine's answer
+
+
 class GpuHistoryConfig(BaseModel):
     """Each machine's GPU use and memory, kept by the manager for the dashboard (decision 0049):
     sampled from what its agent last reported, every sample_seconds, kept `days`. 0 days:
@@ -770,6 +780,7 @@ class Config(BaseModel):
     gpu_history: GpuHistoryConfig = Field(default_factory=GpuHistoryConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
+    machine_logs: MachineLogsConfig = Field(default_factory=MachineLogsConfig)
     evals: EvalsConfig = Field(default_factory=EvalsConfig)
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
     ledger: LedgerConfig = Field(default_factory=LedgerConfig)

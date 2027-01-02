@@ -60,6 +60,9 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              with `preempting` until it ends. `restart_runner`: true, restart the
              runner's backend (ComfyUI) once the farm has no run in it (decision 0338).
              `check_health`: true, run the machine's health check now (decision 0363).
+             `logs`: [{id, which, lines}], the ends of its logs people ask to read
+             (decision NNNN): which is agent (its own text log) or runner (its backend's
+             output). The manager names a log, never a file.
   report     one step of one job's run: preparing progress, dispatched, running,
              progress, postprocessing, done, failed, cancelled, lost, preempted (a batch
              job stopped as asked, `why` echoed: the manager queues it again to resume). `dispatched` may
@@ -67,6 +70,10 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              keeps for people to look at. For a job that costs money, `failed` and
              `cancelled` carry it too, and the ledger reads what reached the provider
              from it (decision 0060).
+  log        as asked (`logs` in a check-in reply, decision NNNN): the end of one of its
+             logs, read now and sent once: `id` and `which` as asked, `label` (what it is
+             called: agent, ComfyUI), `file` (its name), `lines`, `more` (the file holds
+             lines before these), `at`; or `error`, why the machine has no such log.
   bill       the gateway, as asked: one provider's bill for {since, until} (decision
              0061): `provider`, `account`, `events` (each charge: request_id, endpoint,
              at, quantity, unit, unit_price, cost in US dollars), `balance` ({amount,
