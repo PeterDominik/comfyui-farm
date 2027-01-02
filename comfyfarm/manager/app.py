@@ -417,6 +417,11 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """The Machines tab's gateway: its lanes (static/gateway.js)."""
         return FileResponse(HERE / "static" / "gateway.js", media_type="text/javascript", headers=FRESH)
 
+    @app.get("/health.js", include_in_schema=False)
+    def health_js():
+        """The Machines tab's health check of a machine: its state and its line (static/health.js)."""
+        return FileResponse(HERE / "static" / "health.js", media_type="text/javascript", headers=FRESH)
+
     @app.get("/spend.js", include_in_schema=False)
     def spend_js():
         """What jobs at outside providers cost, on the Queue and Policy tabs (static/spend.js)."""
@@ -1232,6 +1237,19 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         if name not in desk.agents:
             raise HTTPException(404, f"No machine called {name} has checked in.")
         return desk.request_restart(name, by=ident.user)
+
+    @app.post("/api/v1/workers/{name}/check-health")
+    def check_health(name: str, ident: Identity = Depends(identity)):
+        """Ask a machine's agent to run its health check now (decision 0363), e.g. once what it
+        named is fixed; the machine's `health` says how it went."""
+        if cfg.auth.api_keys and not ident.admin:
+            raise HTTPException(403, "Admins only.")
+        if name not in desk.agents:
+            raise HTTPException(404, f"No machine called {name} has checked in.")
+        if cfg.health.settings(name) is None:
+            raise HTTPException(400, f"{name} runs no health check: health.enabled is off in the manager's "
+                                     f"config.yaml, or health.machines doesn't list it.")
+        return desk.request_health(name, by=ident.user)
 
     @app.post("/api/v1/workers/check")
     async def check_workers(ident: Identity = Depends(identity)):

@@ -1424,6 +1424,7 @@
 
 <script src="/catalog.js"></script>
 <script src="/gateway.js"></script>
+<script src="/health.js"></script>
 <script src="/queue.js"></script>
 <script src="/spend.js"></script>
 <script src="/files.js"></script>
@@ -1600,6 +1601,8 @@ const FREE_VRAM = "Unload ComfyUI's models and free the card's memory, when the 
                   "The next job loads its models again.";
 const RESTART = "Stop this machine's ComfyUI and start it again, when the farm has nothing running on it " +
                 "(only a ComfyUI its agent started). It takes jobs again once ComfyUI is back.";
+const CHECK_HEALTH = "Run this machine's health check now, e.g. once what it names is fixed. " +
+                     "It takes jobs again as soon as a check passes.";
 // The last Restart ComfyUI on it that didn't happen, and why (decision 0338).
 const restartFailed = r => r && !r.ok ? `ComfyUI not restarted ${ago(r.at)}: ${r.error}` : "";
 // The last Free VRAM on it, for the memory cell's tooltip.
@@ -1629,6 +1632,7 @@ function machineState(w) {
   if (w.farm_nodes) return [FARM_NODES[w.farm_nodes.state] || FARM_NODES.manual, "warn"];
   if (w.checked === false) return ["checking nodes", "warn"];
   if (w.drained) return [w.held ? `draining (${w.held} job${w.held > 1 ? "s" : ""} left)` : "drained: no new jobs", "warn"];
+  if (healthFailed(w)) return healthState(w);    // health.js: its agent's check of the machine failed (decision 0363)
   const probs = Object.keys(w.problems || {});
   if (probs.length) return ["can't run " + probs.sort().join(", "), "warn"];
   return [w.inflight ? "busy" : "ready", "ok"];
@@ -1636,7 +1640,8 @@ function machineState(w) {
 function renderWorkers() {
   // In the order they get jobs: a job goes to the first free machine that can run it.
   const ws = [...state.workers.values()].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.name.localeCompare(b.name));
-  const up = ws.filter(w => w.online && w.connected && w.checked !== false && !w.farm_nodes && !w.drained).length;   // taking jobs
+  const up = ws.filter(w => w.online && w.connected && w.checked !== false && !w.farm_nodes && !w.drained
+                            && !healthFailed(w)).length;   // taking jobs
   $("#machineCount").textContent = ws.length ? ` · ${up}/${ws.length} online` : "";   // on Queue: why a job waits
   $("#machinesKicker").textContent = ws.length ? `${up} of ${ws.length} taking jobs` : "No machine has checked in";
   if ($("#tab-machines").hidden) return;         // drawn while the Machines page is open; opening it draws it
@@ -1655,7 +1660,7 @@ function renderWorkers() {
     return `<tr>
       <td class="muted">${w.rank ?? ""}</td>
       <td><b>${esc(w.name)}</b></td>
-      <td class="${cls}" title="${esc(w.error || "")}">${esc(st)}</td>
+      <td class="${cls}" title="${esc(w.error || healthTip(w, Date.now() / 1000))}">${esc(st)}</td>
       ${isGateway(w) ? `<td title="${esc(laneTip(w))}">${esc(laneText(w))}</td><td class="muted"></td>`
         : `<td>${esc(gpuName(w))}</td><td class="muted" title="${esc(vramTip)}">${esc(vram)}</td>`}
       <td>${w.inflight}/${w.max_inflight}</td>
@@ -1675,6 +1680,8 @@ function renderWorkers() {
       : (env.notes || []).map(n => `Environment not checked: ${esc(n)}`).join("<br>")}</td></tr>` : ""}
     ${restartFailed(w.restarted) ? `<tr><td></td><td></td><td colspan="9" class="warn">${esc(restartFailed(w.restarted))}</td></tr>` : ""}
     ${w.drained ? `<tr><td></td><td></td><td colspan="9" class="muted">Drained by ${esc(w.drained.by || "?")} ${ago(w.drained.since)}: it finishes what it holds and takes no new jobs until resumed.</td></tr>` : ""}
+    ${healthFailed(w) ? `<tr><td></td><td></td><td colspan="9" class="err">${esc(healthLine(w, Date.now() / 1000))}
+      <button class="small" type="button" data-check-health="${esc(w.name)}" title="${CHECK_HEALTH}">Check now</button></td></tr>` : ""}
     ${!w.online && w.error && !w.farm_nodes ? `<tr><td></td><td></td><td colspan="9" class="err">${esc(w.error)}</td></tr>` : ""}`;
   }).join("") : '<tr><td colspan="11" class="empty">No machines have checked in.</td></tr>';
   window.renderEnvironments?.();                 // environments.js: what each machine has built
@@ -1715,6 +1722,14 @@ $("#machines").addEventListener("click", async e => {
     e.target.disabled = true;
     try {
       await api(`/api/v1/workers/${encodeURIComponent(free)}/free-vram`, { method: "POST" });
+    } catch (err) { alert(err.message); e.target.disabled = false; }
+    return;
+  }
+  const check = e.target.dataset.checkHealth;
+  if (check) {          // its agent checks the machine now; the row then says how it went (decision 0363)
+    e.target.disabled = true;
+    try {
+      await api(`/api/v1/workers/${encodeURIComponent(check)}/check-health`, { method: "POST" });
     } catch (err) { alert(err.message); e.target.disabled = false; }
     return;
   }

@@ -43,6 +43,8 @@ again. The README says how each part works; this says what to do.
      error says which ("The agent hasn't checked in for 312 s.").
    - `ComfyUI connecting`, `checking nodes`: it is starting; give it a minute.
    - `drained: no new jobs`: someone (or a rollout or sync, named in the tooltip) took it out.
+   - `health check failed: no new jobs`: its agent checked the machine and found something
+     wrong, named under the row (see *A machine fails its health check*).
    - `can't run <workflow>`: it lacks something that workflow needs. The reason is under the
      row (see *A machine can't run a workflow*).
 2. **Alerts tab**, when alerts are on: what needs a person, each with what to do.
@@ -135,6 +137,7 @@ deploy/linux/farmctl.sh check manager       # workflows, tools, OCIO, storage, t
 
 - **It waits.** Its stage on the Queue tab says why:
   - **"The machines that can run it (…) are drained" or "offline":** see the Machines tab.
+  - **"… are failing their health check":** see *A machine fails its health check*.
   - **"No machine on the farm can take it now":** its workflow needs more than any machine
     has (LTX needs 32 GB).
   - **Nothing starts at all,** and the Policy tab says no valid policy has been read (the
@@ -150,6 +153,29 @@ deploy/linux/farmctl.sh check manager       # workflows, tools, OCIO, storage, t
   machine.
 - **A job stuck in `preparing`:** its input is being converted (EXRs, movies). The agent's
   log says how far it got. Cancel it if it doesn't move, and look at the input.
+
+## A machine fails its health check
+
+You see: `health check failed: no new jobs` on the Machines tab with a line under the row, the
+*Health check failing* alert, or a failed job whose error ends "(… then failed its health
+check: …)". Only with `health.enabled` (README, *Health checks*). The machine finishes what it
+holds, takes nothing new, and checks again by itself: 30 seconds later, then less often, up to
+every 10 minutes.
+
+- **"Storage … isn't reachable from this machine":** a mount or a network drive is missing on
+  that machine. Mount it again (on Windows, the drive letter of the account the agent runs as).
+- **"Storage … didn't answer in 15 s":** the mount hangs. Remount it; the check asks it again
+  once it answers.
+- **"Its scratch folder … has N GB free":** free room on that disk. In the scratch folder
+  itself, look for folders of failed jobs (kept when `convert.keep_failed` is on) and `evals/`.
+- **"Its scratch folder … can't be written to":** the disk is read-only or gone, or the
+  agent's account lost its rights on the folder.
+- **"Its GPU can't be read":** `nvidia-smi` fails on the machine. Run it there: a driver
+  update waiting for a reboot and a card that fell off the bus both show this way.
+
+Once it is fixed, press *Check now* under the machine, or wait for its next check. It takes
+jobs again as soon as a check passes; there is nothing to resume. To work on the machine
+for longer, *Drain* it: the alert stops for a drained machine.
 
 ## A machine can't run a workflow
 
@@ -240,6 +266,7 @@ alert clears by itself when what it is about is fixed.
 | Alert | Go to |
 |---|---|
 | Machine silent | *An agent has failed* |
+| Health check failing | *A machine fails its health check* |
 | Jobs waiting | *A job failed or waits* |
 | Failures in a row | the jobs on the Queue tab; if the machine is the cause, *An agent has failed* or *A machine can't run a workflow* |
 | Sweep problems | `data/sweeps/<date>.json` on the manager's host: what the retention sweeper couldn't account for |

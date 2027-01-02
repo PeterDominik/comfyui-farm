@@ -29,6 +29,7 @@ function alertsRules(r) {
   if (!r) return [];
   return [
     r.machine_silent_minutes ? `a machine (not drained) hasn't checked in for ${r.machine_silent_minutes} min` : "",
+    r.health_minutes ? `a machine (not drained) has failed its health check for ${r.health_minutes} min` : "",
     r.job_waiting_minutes ? `jobs have waited for a machine for ${r.job_waiting_minutes} min` : "",
     r.failures_in_a_row ? `a machine's last ${r.failures_in_a_row} jobs all failed` : "",
     r.sweep_problems ? "the retention sweeper's latest report lists problems" : "",

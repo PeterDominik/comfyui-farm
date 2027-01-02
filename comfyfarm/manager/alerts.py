@@ -5,6 +5,8 @@ The rules, each off at 0 (or false) in config.yaml's alerts:
 - machine_silent_minutes: a machine that hasn't checked in that long. A drained machine is
   left out: draining is how a machine is taken out to be worked on. Machines that haven't
   checked in since the manager started are known from their GPU history (0049).
+- health_minutes: a machine whose health check has failed that long (0363), so it has taken
+  no new job since. A drained machine is left out, as above.
 - job_waiting_minutes: jobs queued that long without a machine. One alert for them all.
 - failures_in_a_row: a machine whose last that many jobs, done or failed, all failed.
 - sweep_problems: the retention sweeper's latest report lists problems (0041).
@@ -41,7 +43,8 @@ log = logging.getLogger("comfyfarm")
 __all__ = ["Alerts", "post_google_chat", "KINDS"]
 
 # Each rule's name on the dashboard.
-KINDS = {"machine_silent": "Machine silent", "job_waiting": "Jobs waiting", "failures": "Failures in a row",
+KINDS = {"machine_silent": "Machine silent", "health": "Health check failing", "job_waiting": "Jobs waiting",
+         "failures": "Failures in a row",
          "sweep": "Sweep problems", "rollout": "Rollout stopped", "sync": "Sync stopped", "budget": "Budget",
          "bill": "Bill not read", "balance": "Balance low"}
 
@@ -96,6 +99,16 @@ class Alerts:
                     out[f"machine_silent:{m}"] = ("machine_silent", m, (
                         f"{m} hasn't checked in since {_when(at)}. Check that the machine is on and its agent "
                         f"running; drain it on the Machines tab while it is being worked on."))
+        if c.health_minutes > 0:
+            for a in sorted(self.desk.agents.values(), key=lambda a: a.name):
+                since = a.unfit_since
+                if (since is None or not self.desk.unfit(a) or not self.desk.alive(a.name)
+                        or a.name in self.desk.drained or t - since < c.health_minutes * 60):
+                    continue            # a machine that stopped checking in is the rule above's
+                problems = "; ".join(str(p) for p in a.health.get("problems") or []) or "it gave no reason"
+                out[f"health:{a.name}"] = ("health", a.name, (
+                    f"{a.name} has failed its health check since {_when(since)} and takes no new jobs: {problems}. "
+                    f"It checks again by itself; once that is fixed, Check now on the Machines tab."))
         if c.job_waiting_minutes > 0:
             old = [j for j in self.store.queued() if t - j["created_at"] >= c.job_waiting_minutes * 60]
             if old:
@@ -235,7 +248,7 @@ class Alerts:
         the alerts that hold and the latest cleared."""
         c = self.cfg
         out = {"enabled": c.enabled, "check_seconds": c.check_seconds, "checked_at": self.checked_at,
-               "rules": {"machine_silent_minutes": c.machine_silent_minutes,
+               "rules": {"machine_silent_minutes": c.machine_silent_minutes, "health_minutes": c.health_minutes,
                          "job_waiting_minutes": c.job_waiting_minutes, "failures_in_a_row": c.failures_in_a_row,
                          "sweep_problems": c.sweep_problems, "rollout_problems": c.rollout_problems,
                          "budgets": c.budgets, "bills": c.bills},

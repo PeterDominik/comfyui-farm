@@ -1,7 +1,8 @@
 """A machine's health check (docs/decisions/0363): what must hold on this machine for a job to
-have a chance here. The agent runs it when it starts, after a job of its fails, and every few
-minutes, and says how it went with its status. While a check fails the manager gives the
-machine no new jobs, and the agent checks again after a wait that grows each time.
+have a chance here. The agent runs it when it starts, after a job of its fails, every few
+minutes, and when someone asks on the Machines tab, and says how it went with its status.
+While a check fails the manager gives the machine no new jobs, and the agent checks again
+after a wait that grows each time.
 
 The checks, each set in the manager's config.yaml (`health:`), which the manager sends when the
 agent checks in:
@@ -18,6 +19,7 @@ Nothing here needs a Python package or a runner."""
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import tempfile
@@ -26,6 +28,8 @@ import time
 from typing import Callable
 
 from . import gpus as G
+
+log = logging.getLogger("comfyfarm")
 
 GATEWAY_SCRATCH_GB = 5.0        # the gateway's scratch holds requests and results, never plates
 GIB = 2**30
@@ -140,5 +144,6 @@ class Checker:
     def _call(fn: Callable[[], str | None], box: list) -> None:
         try:
             box.append(fn())
-        except Exception as e:  # noqa: BLE001 - a check that breaks is a failed check, and says so
-            box.append(f"A health check broke: {e!r}")
+        except Exception:  # noqa: BLE001 - a check that breaks is the farm's fault: the machine isn't held for it
+            log.exception("a health check broke")
+            box.append(None)

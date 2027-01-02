@@ -233,3 +233,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0360](0360-actionmesh-v2-animates-a-mesh-from-a-plate-as-a-process.md) | ActionMesh V2 animates a mesh from a plate, as a process on rnd | accepted |
 | [0361](0361-gnm-v4-heads-from-a-plate-and-from-a-seed-as-processes.md) | GNM v4: a head fitted to a plate and one made from a seed, as processes | accepted |
 | [0362](0362-h3-vanish-anything-the-plates-length-and-framing-kept.md) | H3 Vanish Anything: the plate's length and framing kept around the author's graph | accepted |
+| [0363](0363-a-machine-that-fails-its-health-check-takes-no-new-job.md) | A machine that fails its own health check takes no new job until a check passes | accepted |

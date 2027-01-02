@@ -245,18 +245,21 @@ class EvalsConfig(BaseModel):
 
 class HealthConfig(BaseModel):
     """Machines' health checks (agent/health.py, decision 0363): each agent checks its own machine
-    when it starts, after a job of its fails, every `seconds`, and when Check workers is pressed.
+    when it starts, after a job of its fails, every `seconds`, and when the Machines tab asks.
     While its check fails the manager gives it no new jobs (it finishes what it holds), and the
     agent checks again after retry_seconds, doubled each time up to retry_max_seconds. Off until
     enabled: the manager sends these settings to the agents, which keep none of their own."""
     enabled: bool = False
     machines: list[str] = []                    # only these agents check (a canary first); empty = every machine
-    seconds: float = Field(300.0, ge=0)         # a machine that passes checks again this often; 0 = never by the clock
+    seconds: float = Field(300.0, ge=0)         # a machine that passes checks again this often; 0 = not by the clock
     retry_seconds: float = Field(30.0, ge=5)    # the first wait of a machine that fails
     retry_max_seconds: float = Field(600.0, ge=5)
-    timeout_seconds: float = Field(15.0, ge=2)  # a check that hasn't answered by then has failed (a mount that hangs)
-    scratch_free_gb: float = Field(20.0, ge=0)  # free room its scratch folder's disk must have (5 at most for the
-    #                                             gateway, whose scratch holds no plates); 0 = only that it can be written
+    # A check with no answer by then has failed (a mount that hangs). Under the 30 s after which
+    # a machine that hasn't checked in counts as away: its first check runs before its first status.
+    timeout_seconds: float = Field(15.0, ge=2, le=20)
+    # Free room its scratch folder's disk must have (5 at most for the gateway, whose scratch holds
+    # no plates); 0 = only that the folder can be written to.
+    scratch_free_gb: float = Field(20.0, ge=0)
     storage: bool = True                        # each storage root jobs arrive on (paths.mappings) is reachable
     gpu: bool = True                            # nvidia-smi reads at least one GPU (never asked of the gateway)
 

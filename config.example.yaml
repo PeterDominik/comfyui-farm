@@ -59,6 +59,7 @@ gpu_history:
 alerts:
   enabled: false
   machine_silent_minutes: 10   # a machine (not drained) that hasn't checked in this long
+  health_minutes: 10           # a machine (not drained) whose health check has failed this long (health:, below)
   job_waiting_minutes: 60      # jobs queued this long without a machine
   failures_in_a_row: 3         # a machine whose last 3 jobs all failed
   sweep_problems: true         # the retention sweeper's latest report lists problems
@@ -66,6 +67,23 @@ alerts:
   budgets: true                # a show past its budget's warn_at, or at its cap (policy.yaml, decision 0060)
   bills: true                  # a provider's bill not read when asked; a balance below ledger.balance_below
   google_chat: ''              # the space's webhook (Apps & integrations > Webhooks): secret, keep it here
+
+# Health checks (README, Health checks; decision 0363): each agent checks its own machine when
+# it starts, after a job of its fails, and every `seconds`. While a check fails the manager
+# gives the machine no new job (it finishes what it holds), and the agent checks again after
+# retry_seconds, doubled each time up to retry_max_seconds. These settings go to the agents
+# when they check in: nothing is set in agent.yaml. Restart the manager after changing them.
+health:
+  enabled: false
+  machines: []                 # only these agents check (their agent.yaml `name`), e.g. one first; empty = all
+  seconds: 300                 # a machine that passes checks again this often; 0 = not by the clock
+  retry_seconds: 30            # the first wait of a machine that fails
+  retry_max_seconds: 600
+  timeout_seconds: 15          # a check with no answer by then has failed (a mount that hangs); 20 at most
+  scratch_free_gb: 20          # free room its scratch folder's disk must have (5 at most for the gateway);
+                               # 0 = only that the folder can be written to
+  storage: true                # each storage root of paths.mappings is reachable from the machine
+  gpu: true                    # nvidia-smi reads at least one GPU (never asked of the gateway)
 
 # The spend ledger read against the providers' bills (README, The providers' bills; decision
 # 0061). The gateway reads each bill with its billing key when asked: each night at `at` with

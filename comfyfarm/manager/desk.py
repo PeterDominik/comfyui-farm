@@ -124,6 +124,9 @@ class AgentState:
     want_sync: dict | None = None       # tell it to sync its runner's environment in its next reply (0033)
     synced: dict | None = None          # how its last sync goes, as its agent says
     lanes: dict[str, int] = field(default_factory=dict)   # a gateway's: its jobs at once per provider (0055)
+    health: dict | None = None          # its last health check, as its agent says (decision 0363); None: none run
+    unfit_since: float | None = None    # since when it fails it, by the manager's clock (the health alert)
+    want_health: bool = False           # ask it to check its machine now (the Machines tab's Check now)
 
 
 def wanted_hash(wanted: dict) -> str | None:
@@ -242,9 +245,19 @@ class Desk:
         definitions checked."""
         return self.alive(a.name) and a.online and a.connected and a.checked and not a.farm_nodes
 
+    @staticmethod
+    def unfit(a: AgentState) -> bool:
+        """Its last health check failed (decision 0363): until one passes it takes no new job."""
+        return a.health is not None and not a.health.get("ok", True)
+
+    def held_out(self, a: AgentState) -> bool:
+        """Drained (by a person, a rollout or a sync) or failing its health check: it finishes
+        what it holds and takes nothing new."""
+        return a.name in self.drained or self.unfit(a)
+
     def accepting(self, a: AgentState) -> bool:
-        """Usable and not drained: it may take jobs."""
-        return self.usable(a) and a.name not in self.drained
+        """Usable, not drained and not failing its health check: it may take jobs."""
+        return self.usable(a) and not self.held_out(a)
 
     def _provider_of(self, workflow: str) -> str | None:
         wf = self.farm.registry.workflows.get(workflow)
@@ -294,6 +307,9 @@ class Desk:
                 return (f"No gateway with lanes for {wf.provider} has checked in: the job waits until one does "
                         f"(gateway.yaml on the manager's machine).")
             if not any(self.accepting(a) for a in fit):
+                if all(self.unfit(a) for a in fit):
+                    return (f"The gateway ({', '.join(a.name for a in fit)}) is failing its health check: the job "
+                            f"waits until it passes.")
                 return f"The gateway ({', '.join(a.name for a in fit)}) is offline or drained: the job waits."
             return None
         machines = [a for a in self.agents.values() if wf is None or self.serves(a, wf)]
@@ -305,7 +321,10 @@ class Desk:
             return f"No machine on the farm can take it now: it {why}. The job waits until one checks in."
         if not any(self.accepting(a) for a in fit):
             names = ", ".join(a.name for a in fit)
-            state = "drained" if all(a.name in self.drained for a in fit) else "offline or drained"
+            state = ("drained" if all(a.name in self.drained for a in fit)
+                     else "failing their health check" if all(self.unfit(a) for a in fit)
+                     else "offline, drained or failing their health check" if any(self.unfit(a) for a in fit)
+                     else "offline or drained")
             return f"The machines that can run it ({names}) are {state}: the job waits until one takes jobs."
         return None
 
@@ -324,6 +343,15 @@ class Desk:
         a = self.agents[name]
         a.want_restart = True
         log.info("worker %s: %s asked it to restart its ComfyUI", name, by or "?")
+        self.wake()
+        return {"worker": name, "asked": True}
+
+    def request_health(self, name: str, by: str | None = None) -> dict:
+        """Ask a machine's agent to run its health check now (decision 0363), e.g. once what it
+        named is fixed: it reports how it went with its status (`health`)."""
+        a = self.agents[name]
+        a.want_health = True
+        log.info("worker %s: %s asked it to check its health now", name, by or "?")
         self.wake()
         return {"worker": name, "asked": True}
 
@@ -406,6 +434,8 @@ class Desk:
             "tags": a.tags,
             # Drained from the dashboard: finishes what it holds, takes nothing new.
             "drained": self.drained.get(a.name),
+            # Its last health check (decision 0363): while ok is false it takes nothing new either.
+            "health": a.health if alive else None,
             "held": len(self.store.held_by(a.name)),
             # Workflows its manifests keep off this machine (requires), and why: of the kind it
             # runs (a GPU machine isn't said to skip API definitions, nor a gateway the others).
@@ -491,6 +521,7 @@ class Desk:
         a.env_wanted = self.store.env_wanted(name).get(name, {})
         a.want_envs = bool(a.env_wanted)    # an agent that restarted knows none of it
         a.synced = None                     # nor of a sync it was doing: told again (manager/syncs.py)
+        a.health = None                     # its health check follows with its status, if the farm has them
         if a.version and a.version != build():
             log.warning("agent %s runs %s, the manager %s: update it (git pull) to run the same code",
                         name, a.version, build())
@@ -510,16 +541,21 @@ class Desk:
         log.info("agent %s checked in (%s, %s)%s", name, a.version or "?", backend,
                  f": {len(adopt)} job(s) to pick up again" if adopt else "")
         self._publish(a)
-        return {"manager": build(), "lease_seconds": self.lease_seconds, "adopt": adopt, "drop": drop,
-                # The agent says what it can run (`processes`) and keeps its backend's node
-                # definitions to itself. Said for agents from before that was the only way.
-                "wants": "processes"}
+        reply = {"manager": build(), "lease_seconds": self.lease_seconds, "adopt": adopt, "drop": drop,
+                 # The agent says what it can run (`processes`) and keeps its backend's node
+                 # definitions to itself. Said for agents from before that was the only way.
+                 "wants": "processes"}
+        health = self.cfg.health.settings(name)
+        if health is not None:          # it checks its machine as these say (decision 0363)
+            reply.update(health=health, storage=self._storage_roots())
+        return reply
 
     def status(self, msg: dict) -> dict:
         a = self._known(msg)
         if a is None:
             return {"hello": True}
         before = self.accepting(a), a.online, a.connected, a.error
+        unfit_before = self.unfit(a)
         a.online, a.connected = bool(msg.get("online")), bool(msg.get("connected"))
         a.stats, a.queue_remaining, a.error = msg.get("stats"), msg.get("queue_remaining"), msg.get("error")
         nodes_were, a.farm_nodes = a.farm_nodes, msg.get("farm_nodes") or None
@@ -539,6 +575,14 @@ class Desk:
         if "gpus" in msg:               # an agent with gpu_probe on; shown, not placed by yet (decision 0022)
             a.gpus = [g for g in msg.get("gpus") or [] if isinstance(g, dict)]
             a.gpu_error = msg.get("gpu_error") or None
+        # Its health check, with every status of an agent that was sent the settings (decision 0363).
+        a.health = msg["health"] if isinstance(msg.get("health"), dict) else None
+        if self.unfit(a) and not unfit_before:
+            log.warning("worker %s takes no new jobs: it failed its health check: %s", a.name,
+                        "; ".join(str(p) for p in a.health.get("problems") or []) or "no reason given")
+        elif unfit_before and not self.unfit(a):
+            log.info("worker %s passes its health check again: it takes jobs", a.name)
+        a.unfit_since = (a.unfit_since or now()) if self.unfit(a) else None
         if a.farm_nodes and (nodes_were or {}).get("state") != a.farm_nodes.get("state"):
             log.warning("worker %s takes no new jobs: %s", a.name, a.farm_nodes.get("message"))
         if not a.connected:
@@ -546,8 +590,8 @@ class Desk:
         if not a.online and before[1]:
             log.warning("worker %s: ComfyUI offline: %s", a.name, a.error)
         self._publish(a)
-        if self.accepting(a) and not before[0]:
-            self.wake()
+        if (self.accepting(a) and not before[0]) or self.unfit(a) != unfit_before:
+            self.wake()                 # it takes jobs again; or it no longer does, and another machine may
         return {}
 
     def nodes(self, msg: dict) -> dict:
@@ -677,7 +721,7 @@ class Desk:
                 cancel.append({"job": jid, "attempt": h.get("attempt")})
             else:
                 its[jid] = j
-        jobs = self._claim(a) if self.usable(a) else []       # drained: only the evals pinned to it
+        jobs = self._claim(a) if self.usable(a) else []       # drained, or unfit: only the evals pinned to it
         # Its batch jobs the farm wants the GPU of (decisions 0063, 0064): asked once placing jobs
         # decided, so one an artist's job needs here is told in this reply.
         drained = self.drained.get(a.name) if self.cfg.batch.preempt else None
@@ -703,6 +747,8 @@ class Desk:
             out["release_vram"], a.want_release = True, False
         if a.want_restart:
             out["restart_runner"], a.want_restart = True, False
+        if a.want_health:
+            out["check_health"], a.want_health = True, False
         if a.want_envs:
             out["environments"] = {"wanted": dict(a.env_wanted), "hash": wanted_hash(a.env_wanted),
                                    "bank": self.farm.cfg.share.dir or None}
@@ -775,9 +821,9 @@ class Desk:
 
         An eval (decision 0053) goes to the machine it is pinned to, and only there, drained or
         not: a rollout or sync evaluates a machine before it takes artists' jobs again. Other
-        jobs never go to a drained machine."""
+        jobs never go to a drained machine, nor to one failing its health check (decision 0363)."""
         t = now()
-        usable = [x for x in self.agents.values() if self.usable(x)]          # drained included
+        usable = [x for x in self.agents.values() if self.usable(x)]          # drained and unfit included
         # (0 free GPU or lane | 1 ahead, machine, the provider of a gateway's lane)
         slots: list[tuple[int, AgentState, str | None]] = []
         held_of: dict[str, list[dict]] = {}
@@ -822,7 +868,7 @@ class Desk:
             ks = [k for k in among if not used[k] and able(slots[k][1], wf)
                   and slots[k][2] in (None, prov)
                   and not (slots[k][0] and batch(job))      # a batch job takes only a free GPU (0063)
-                  and (slots[k][1].name == to if to else slots[k][1].name not in self.drained)]
+                  and (slots[k][1].name == to if to else not self.held_out(slots[k][1]))]
             if not ks:
                 return None
             if stats is None:
@@ -928,7 +974,7 @@ class Desk:
             return False
         ways = []
         for x in usable:
-            if x.lanes or x.name in self.drained or not able(x, wf):
+            if x.lanes or self.held_out(x) or not able(x, wf):
                 continue
             busy = [j for j in held_of.get(x.name) or [] if j["status"] in GPU_BUSY]
             if busy and all(batch(j) and not j["cancel_requested"] and j["id"] not in self._preempting
@@ -983,7 +1029,7 @@ class Desk:
             return est
 
         busy = [x for x in list(self.agents.values()) if self.usable(x)]    # drained ones finish their jobs
-        machines = sorted([x for x in busy if x.name not in self.drained], key=self._rank_key)
+        machines = sorted([x for x in busy if not self.held_out(x)], key=self._rank_key)
         free_at: dict[str, float | None] = {}
         count: dict[str, int] = {}
         out: dict[str, dict] = {}

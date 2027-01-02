@@ -84,6 +84,35 @@ class Rules(unittest.TestCase):
         self.assertEqual((raised, [a["key"] for a in cleared]), ([], ["machine_silent:wrk59467w-5090"]))
         self.assertEqual(self.keys(), ["machine_silent:wrk9999l-old"])
 
+    def test_a_machine_held_by_its_health_check(self):
+        """Decision 0363: a machine that checks in and has failed its health check for
+        health_minutes. One that stopped checking in is the silent rule's, a drained one nobody's."""
+        def failing(name: str, minutes: float, *problems: str) -> AgentState:
+            a = AgentState(name=name, last_seen=now(), unfit_since=self.t - minutes * 60,
+                           health={"ok": False, "problems": list(problems), "fails": 3})
+            self.desk.agents[name] = a
+            return a
+        held = failing("wrk59467w-5090", 11, "Storage /rdo/shows (S:/shows here) isn't reachable from this machine",
+                       "Its GPU can't be read: nvidia-smi failed: no driver")
+        failing("wrk1125l-3090", 2, "Its scratch folder /scratch has 3 GB free")       # not yet
+        failing("tor-flame02-a6000", 60, "Storage /rdo/shows isn't reachable")
+        self.desk.drained["tor-flame02-a6000"] = {"by": "peter", "since": self.t}      # being worked on
+        gone = failing("wrk9999l-old", 60, "Storage /rdo/shows isn't reachable")
+        gone.last_seen = now() - 120                                                   # its agent stopped since
+        self.desk.agents["gpu-fine"] = AgentState(name="gpu-fine", last_seen=now(), health={"ok": True, "problems": []})
+        raised, cleared = self.check()
+        self.assertEqual(([a["key"] for a in raised], cleared), (["health:wrk59467w-5090"], []))
+        said = raised[0]["message"]
+        self.assertTrue(said.startswith("wrk59467w-5090 has failed its health check since "), said)
+        self.assertIn(" and takes no new jobs: Storage /rdo/shows (S:/shows here) isn't reachable from this machine; "
+                      "Its GPU can't be read: nvidia-smi failed: no driver. It checks again by itself; once that is "
+                      "fixed, Check now on the Machines tab.", said)
+        self.assertEqual((raised[0]["kind"], raised[0]["subject"]), ("health", "wrk59467w-5090"))
+        self.assertEqual(AL.KINDS["health"], "Health check failing")
+        held.health, held.unfit_since = {"ok": True, "problems": []}, None             # a check passed
+        raised, cleared = self.check(60)
+        self.assertEqual((raised, [a["key"] for a in cleared]), ([], ["health:wrk59467w-5090"]))
+
     # ------------------------------------------------------------ the queue
     def queued(self, jid: str, ago: float, workflow: str = "ltx25_alpha_gen") -> None:
         self.store.insert({"id": jid, "workflow": workflow, "user": "ann", "name": f"sh{jid}", "status": "queued",
@@ -167,8 +196,10 @@ class Rules(unittest.TestCase):
     def test_the_rules_off(self):
         self.tearDown()
         self.setUp(machine_silent_minutes=0, job_waiting_minutes=0, failures_in_a_row=0, sweep_problems=False,
-                   rollout_problems=False)
+                   rollout_problems=False, health_minutes=0)
         self.machine("wrk59467w-5090", 3600)
+        self.desk.agents["wrk1125l-3090"] = AgentState(name="wrk1125l-3090", last_seen=now(), unfit_since=self.t - 3600,
+                                                       health={"ok": False, "problems": ["Storage isn't reachable"]})
         self.queued("aaaa1111", 5 * 3600)
         for ago in (300, 200, 100):
             self.ran("wrk1125l-3090", "failed", ago)
@@ -181,6 +212,7 @@ class Rules(unittest.TestCase):
         v = self.alerts.view()
         self.assertEqual((v["enabled"], v["google_chat"], len(v["active"]), v["cleared"]), (True, True, 1, []))
         self.assertEqual(v["rules"]["failures_in_a_row"], 3)
+        self.assertEqual(v["rules"]["health_minutes"], 10)
         self.assertNotIn("secret", json.dumps(v))                          # the webhook is never given
         self.desk.agents["wrk59467w-5090"].last_seen = self.t + 100
         self.check(100)

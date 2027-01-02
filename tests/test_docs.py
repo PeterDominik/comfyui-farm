@@ -69,12 +69,14 @@ class ClaudeNotesTests(unittest.TestCase):
         missing = sorted(n for n in named if not (REPO / n).exists())
         self.assertEqual(missing, [])
 
-    def test_the_plan_lists_phases_0_to_14(self):
-        """Each once, in the table; phase 11 comes before 9 and 10 (23 November)."""
+    def test_the_plan_lists_phases_0_to_15(self):
+        """Each once, in the table; phase 11 comes before 9 and 10 (23 November), and phase 15,
+        started on 1 January, before them too."""
         plan = (REPO / "docs" / "plan.md").read_text(encoding="utf-8")
         phases = [int(n) for n in re.findall(r"^\| (\d+) ", plan, flags=re.M)]
-        self.assertEqual(sorted(phases), list(range(15)))
+        self.assertEqual(sorted(phases), list(range(16)))
         self.assertLess(phases.index(11), phases.index(9))
+        self.assertLess(phases.index(15), phases.index(9))
 
 
 if __name__ == "__main__":
