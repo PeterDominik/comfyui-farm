@@ -402,7 +402,18 @@ class Farm:
         """How long each workflow takes on each GPU type, from its recent runs (the Run
         times tab). `order`: the order free GPUs of each type get the workflow's jobs in,
         fastest first for a job of its usual size (machines whose GPU type hasn't run it
-        come after these)."""
+        come after these). `warm` and `cold`: the runs that found their models loaded and those that had
+        them to load, each {runs, seconds}, the seconds for a job of the row's usual size (decision 0366);
+        None where none was recorded."""
+        starts = self.store.run_starts()
+
+        def start(wf: str, gpu: str, cold: bool, size: float | None) -> dict | None:
+            row = starts.get((wf, gpu, cold))
+            if not row or not row.get("w"):
+                return None
+            seconds = E.estimate(row, size) if size else row["wy"] / row["w"]
+            return {"runs": int(row.get("runs") or 0), "seconds": round(seconds, 1)}
+
         by_wf: dict[str, list[tuple[str, dict]]] = {}
         for (wf, gpu), row in self.store.run_stats().items():
             by_wf.setdefault(wf, []).append((gpu, row))
@@ -412,8 +423,9 @@ class Farm:
             size = pooled["wx"] / pooled["w"] if pooled and pooled["wx"] else 1     # the workflow's usual size
             label = self.registry.workflows[wf].label if wf in self.registry.workflows else wf
             ranked = sorted(rows, key=lambda r: ((t := E.estimate(r[1], size)) is None, t or 0.0, r[0]))
-            out += [{"workflow": wf, "label": label, "gpu": gpu, "order": i + 1, **E.describe(row)}
-                    for i, (gpu, row) in enumerate(ranked)]
+            for i, (gpu, row) in enumerate(ranked):
+                r = {"workflow": wf, "label": label, "gpu": gpu, "order": i + 1, **E.describe(row)}
+                out.append({**r, "warm": start(wf, gpu, False, r["size"]), "cold": start(wf, gpu, True, r["size"])})
         return sorted(out, key=lambda r: (r["label"].lower(), r["order"]))
 
     # ================================================================ submit / cancel

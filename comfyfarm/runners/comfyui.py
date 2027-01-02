@@ -55,6 +55,8 @@ class Runtime:
     job_id: str
     expected: int
     titles: dict
+    cold: bool | None = None            # it had its models to load (True) or found them loaded; None: not known
+    begun: bool = False                 # that was noted, as it started on the GPU
     done: set = field(default_factory=set)
     current: str | None = None
     frac: float = 0.0
@@ -100,6 +102,10 @@ class ComfyUIRunner:
         self.checked = False
         self.offline_since = now()
         self.stats: dict | None = None
+        # What ComfyUI's models are loaded for (decision 0366): the workflow of the run that finished here
+        # last, None when it holds none, and whether that is known at all.
+        self.loaded: str | None = None
+        self.loaded_known = False
         self.object_info: dict | None = None
         self.output_classes: set[str] | None = None
         self.queue_remaining: int | None = None
@@ -305,6 +311,7 @@ class ComfyUIRunner:
             return
         status = hist.get("status") or {}
         if status.get("status_str") == "success" or (status.get("completed") and status.get("status_str") != "error"):
+            self._finished(h)
             await self.host.run_succeeded(h, hist)
             return
         message, interrupted, tb = _history_failure(hist)
@@ -398,6 +405,7 @@ class ComfyUIRunner:
                     # or models changed: check the workflows again before taking work.
                     self.checked = False
                     await self.refresh_object_info()
+                    await self._look_at_vram()
                     await self._reconcile()
                     async for raw in ws:
                         if isinstance(raw, bytes):
@@ -432,6 +440,8 @@ class ComfyUIRunner:
             return
         host = self.host
         h = host.by_pid(pid)
+        if h is not None:
+            self._models(h, kind, data)
         if h is None or h.status not in ON_WORKER:
             return
         rt = h.rt
@@ -523,6 +533,7 @@ class ComfyUIRunner:
                 await host.run_started(h)
                 if h.rt is None:
                     h.rt = self._runtime(h)
+                self._begins(h)
                 continue
             if h.pid in pending:
                 continue
@@ -696,6 +707,46 @@ class ComfyUIRunner:
             return int(held) if isinstance(held, (int, float)) else None
         return None
 
+    # ---------------------------------------------------------------- cold and warm runs (decision 0366)
+    # A run is warm when it finds its models loaded: the run before it on this ComfyUI was of the same
+    # workflow and finished, and ComfyUI wasn't restarted or asked to free its VRAM since. It is cold when
+    # ComfyUI held another workflow's models, or none. What a run that failed or was cancelled left loaded
+    # isn't known, nor what a ComfyUI holds that ran before this agent started: the run after counts as
+    # neither. The manager times the two apart (its Run times tab).
+    def _begins(self, h) -> None:
+        """The run starts on the GPU: note once whether it has its models to load."""
+        rt = h.rt
+        if rt is not None and rt.begun:
+            return
+        if rt is not None:
+            rt.begun = True
+            if self.loaded_known:
+                rt.cold = self.loaded != h.job.get("workflow")
+        self.loaded, self.loaded_known = None, False    # until it finishes: its models are replacing the last run's
+
+    def _finished(self, h) -> None:
+        """The run finished: its workflow's models are the ones ComfyUI holds now."""
+        self.loaded, self.loaded_known = h.job.get("workflow"), True
+
+    def _models(self, h, kind: str, data: dict) -> None:
+        """What one of ComfyUI's events about a run says of the models it holds."""
+        if kind == "execution_success" or (kind == "executing" and data.get("node") is None):
+            if h.status in ON_WORKER:
+                self._finished(h)
+        elif kind in ("execution_start", "executing") and h.status in ON_WORKER:
+            self._begins(h)
+
+    async def _look_at_vram(self) -> None:
+        """As ComfyUI's events connect: a ComfyUI whose torch holds next to nothing has no model loaded (it
+        just started), so the next run is cold. One that holds something keeps what was known of it."""
+        try:
+            self.stats = await self.client.system_stats()
+        except (httpx.HTTPError, ValueError):
+            return
+        held = self._held(self.stats)
+        if held is not None and held < self.RELEASED:
+            self.loaded, self.loaded_known = None, True
+
     async def release(self) -> dict:
         """Unload ComfyUI's models and empty its cache (ComfyUI's /free), and wait until its
         torch holds less than RELEASED. Only when its queue is empty: ComfyUI frees between
@@ -728,6 +779,7 @@ class ComfyUIRunner:
             return {"ok": False, "before": before, "after": None, "error": f"ComfyUI didn't free its VRAM: {e}"}
         log.info("worker %s: ComfyUI freed its VRAM (%s -> %s GiB)", self.name,
                  f"{before / 2**30:.1f}" if before is not None else "?", f"{after / 2**30:.1f}")
+        self.loaded, self.loaded_known = None, True     # nothing is loaded: the next run is cold
         return {"ok": True, "before": before, "after": after, "error": None}
 
     async def refresh_object_info(self) -> None:

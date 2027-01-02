@@ -112,6 +112,14 @@ CREATE TABLE IF NOT EXISTS run_stats (
     w REAL, wx REAL, wy REAL, wxx REAL, wxy REAL,
     PRIMARY KEY (workflow, gpu)
 );
+CREATE TABLE IF NOT EXISTS run_starts (       -- run_stats again, cold runs and warm ones apart (decision 0366)
+    workflow TEXT NOT NULL,
+    gpu TEXT NOT NULL,
+    cold INTEGER NOT NULL,                    -- 1: the run had its models to load; 0: it found them loaded
+    runs INTEGER NOT NULL DEFAULT 0,
+    w REAL, wx REAL, wy REAL, wxx REAL, wxy REAL,
+    PRIMARY KEY (workflow, gpu, cold)
+);
 CREATE TABLE IF NOT EXISTS publishes (
     id TEXT PRIMARY KEY,
     job_id TEXT NOT NULL,
@@ -799,6 +807,15 @@ class JobStore:
             f"FROM job_metrics WHERE kind != 'set' GROUP BY workflow, outcome, COALESCE(gpu, '') "
             f"ORDER BY workflow, outcome, gpu", ())]
 
+    def waits(self, since: float) -> list[tuple[float, float]]:
+        """(finished at, seconds waited) of the runs finished since then that a GPU machine was given once:
+        submitted until given to it. Not a job given to a machine again (its wait would hold its first run),
+        nor one at the gateway, which waits for no GPU (GET /metrics, decision 0366)."""
+        return [(r["finished_at"], max(r["wait"], 0.0)) for r in self._q(
+            "SELECT finished_at, assigned_at - created_at AS wait FROM job_metrics WHERE kind != 'set' "
+            "AND assigned_at IS NOT NULL AND attempts <= 1 AND COALESCE(gpu, '') != 'gateway' AND finished_at >= ? "
+            "ORDER BY finished_at", (since,))]
+
     # The Usage tab's groups (decision 0050): a day in the manager's local time, or a column.
     USAGE_KEYS = {"day": "date(finished_at, 'unixepoch', 'localtime')", "show": "COALESCE(show, '')",
                   "workflow": "workflow", "machine": "COALESCE(worker, '')", "all": "''"}
@@ -1220,13 +1237,28 @@ class JobStore:
         """Run times per (workflow, GPU type), as manager.eta fits them."""
         return {(r["workflow"], r["gpu"]): dict(r) for r in self._q("SELECT * FROM run_stats")}
 
-    def record_gpu_run(self, workflow: str, gpu: str, size: float, seconds: float) -> None:
+    def run_starts(self) -> dict[tuple[str, str, bool], dict]:
+        """The same per (workflow, GPU type, cold): the runs that had their models to load, and those
+        that found them loaded (decision 0366)."""
+        return {(r["workflow"], r["gpu"], bool(r["cold"])): dict(r) for r in self._q("SELECT * FROM run_starts")}
+
+    def record_gpu_run(self, workflow: str, gpu: str, size: float, seconds: float, cold: bool | None = None) -> None:
+        """A finished run, for the ETAs. `cold`: whether it had its models to load, where its agent could
+        tell: it then also counts among the cold runs or the warm ones, which nothing reads for an ETA yet."""
         with self._lock:
             rows = self._q("SELECT * FROM run_stats WHERE workflow=? AND gpu=?", (workflow, gpu))
             r = fold(dict(rows[0]) if rows else None, size, seconds)
             self._db.execute(
                 "INSERT OR REPLACE INTO run_stats (workflow, gpu, runs, w, wx, wy, wxx, wxy) VALUES (?,?,?,?,?,?,?,?)",
                 (workflow, gpu, r["runs"], r["w"], r["wx"], r["wy"], r["wxx"], r["wxy"]))
+            if cold is None:
+                return
+            rows = self._q("SELECT * FROM run_starts WHERE workflow=? AND gpu=? AND cold=?", (workflow, gpu, int(cold)))
+            r = fold(dict(rows[0]) if rows else None, size, seconds)
+            self._db.execute(
+                "INSERT OR REPLACE INTO run_starts (workflow, gpu, cold, runs, w, wx, wy, wxx, wxy) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (workflow, gpu, int(cold), r["runs"], r["w"], r["wx"], r["wy"], r["wxx"], r["wxy"]))
 
     def stats(self, workflow: str) -> dict:
         rows = self._q("SELECT * FROM workflow_stats WHERE workflow=?", (workflow,))

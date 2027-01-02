@@ -134,6 +134,59 @@ class Numbers(unittest.TestCase):
         self.assertEqual(value(m, "comfyfarm_job_run_seconds_sum", workflow="wan22_i2i",
                                gpu="NVIDIA GeForce RTX 5090"), 300)
 
+    def test_waits_as_percentiles(self):
+        """Decision 0366: how long jobs waited for a GPU, over the last hour, day and week."""
+        m = self.render()
+        for window in PM.WINDOWS:                                       # nothing finished: no percentile to give
+            self.assertEqual(value(m, "comfyfarm_job_wait_quantile_jobs", window=window), 0)
+            self.assertIsNone(value(m, "comfyfarm_job_wait_quantile_seconds", window=window, quantile="0.5"))
+        a6000 = "NVIDIA RTX A6000"
+        for i, waited in enumerate((5, 10, 20, 40, 600)):
+            self.ran(f"w{i}", "chord_pbr", "done" if i else "failed", a6000, frames=4, seconds=60, waited=waited)
+        self.ran("paid", "chord_pbr", "done", "gateway", frames=1, seconds=60, waited=0)      # waits for no GPU
+        self.ran("again", "chord_pbr", "done", a6000, frames=4, seconds=60, waited=900)       # given to a machine twice
+        self.store._db.execute("UPDATE job_metrics SET attempts=2 WHERE job_id='again'")
+        self.job("set", kind="set")                                     # its batches are the runs
+        self.store.transition("set", ("queued",), status="done", finished_at=self.t - 100)
+        m = self.render()
+        for window in PM.WINDOWS:
+            self.assertEqual(value(m, "comfyfarm_job_wait_quantile_jobs", window=window), 5)
+            self.assertEqual([value(m, "comfyfarm_job_wait_quantile_seconds", window=window, quantile=q)
+                              for q in ("0.5", "0.9", "0.99")], [20, 600, 600])
+        # The one that waited ten minutes finished two days ago: in the week's, not the day's or the hour's.
+        self.store._db.execute("UPDATE job_metrics SET finished_at=? WHERE job_id='w4'", (self.t - 2 * 86400,))
+        m = self.render()
+        for window, jobs, waits in (("1h", 4, [10, 40, 40]), ("24h", 4, [10, 40, 40]), ("7d", 5, [20, 600, 600])):
+            self.assertEqual(value(m, "comfyfarm_job_wait_quantile_jobs", window=window), jobs)
+            self.assertEqual([value(m, "comfyfarm_job_wait_quantile_seconds", window=window, quantile=q)
+                              for q in ("0.5", "0.9", "0.99")], waits)
+
+    def test_a_percentile_is_one_of_the_values(self):
+        self.assertIsNone(PM.quantile([], 0.5))
+        self.assertEqual([PM.quantile([7], q) for q in PM.QUANTILES], [7, 7, 7])
+        hundred = list(range(1, 101))
+        self.assertEqual([PM.quantile(hundred, q) for q in (0.5, 0.9, 0.99, 1.0, 0.0)], [50, 90, 99, 100, 1])
+
+    def test_cold_and_warm_runs(self):
+        """Decision 0366: the runs that had their models to load and those that found them loaded, per
+        definition and GPU type, each for a job of the row's usual size (as the Run times tab shows them)."""
+        a6000 = "NVIDIA RTX A6000"
+        self.store.record_gpu_run("chord_pbr", a6000, 4, 120, cold=True)
+        self.store.record_gpu_run("chord_pbr", a6000, 2, 30, cold=False)
+        self.store.record_gpu_run("chord_pbr", a6000, 2, 30, cold=False)
+        self.store.record_gpu_run("wan22_i2i", a6000, 1, 50)               # its agent couldn't tell: in neither
+        chord, wan = sorted(self.farm.run_times(), key=lambda r: r["workflow"])
+        self.assertEqual((chord["runs"], chord["size"]), (3, 2.5))         # the ETAs' row: all three, as before
+        self.assertEqual((chord["warm"], chord["cold"]), ({"runs": 2, "seconds": 37.5}, {"runs": 1, "seconds": 75.0}))
+        self.assertEqual((wan["runs"], wan["warm"], wan["cold"]), (1, None, None))
+        m = self.render()
+        at = {"workflow": "chord_pbr", "gpu": a6000}
+        self.assertEqual((value(m, "comfyfarm_run_start_runs", start="cold", **at),
+                          value(m, "comfyfarm_run_start_seconds", start="cold", **at)), (1, 75))
+        self.assertEqual((value(m, "comfyfarm_run_start_runs", start="warm", **at),
+                          value(m, "comfyfarm_run_start_seconds", start="warm", **at)), (2, 37.5))
+        self.assertIsNone(value(m, "comfyfarm_run_start_runs", start="cold", workflow="wan22_i2i", gpu=a6000))
+
     def test_machines_and_their_gpus(self):
         probed = AgentState(name="wrk1125l-3090", version="0.9.0+abc", last_seen=now(), online=True,
                             gpus=[{"index": 0, "name": "NVIDIA GeForce RTX 3090", "utilization": 87,

@@ -18,7 +18,9 @@ class RunRejected(Exception):
 
 
 class RunState(Protocol):
-    """A run's live progress, kept by the runner on Held.rt."""
+    """A run's live progress, kept by the runner on Held.rt. A runner that can tell also gives it
+    `cold`: True when the run had its models to load, False when it found them loaded (decision 0366).
+    The agent reads it when the run is done; a record without it, or with None, says neither."""
     last_push: float
 
     def progress(self) -> float: ...        # 0..1
