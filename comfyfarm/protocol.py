@@ -65,6 +65,8 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              job stopped as asked, `why` echoed: the manager queues it again to resume). `done` may
              carry `cold`: whether the run had its models to load (true) or found them loaded
              (false), where its runner can tell; the manager times the two apart (decision 0366).
+             And `vram_peak`: the most memory, in bytes, its card had in use while it ran, where
+             its runner read it (decision 0368).
              `dispatched` may
              carry `submitted`: what the runner handed its backend, which the manager
              keeps for people to look at. For a job that costs money, `failed` and

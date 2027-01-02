@@ -1086,7 +1086,8 @@ middle at up to 1,440 px; Batch, the Queue and Admin, which are tables, take the
   and why, folded under one line that opens on a click and stays open as the page updates. *Drain* / *Resume* per machine. Below them, *GPU history*: each GPU's use and memory
   over the last hour, 6 hours, day or week (see *GPU history*).
 - **Admin › Run times:** how long each workflow takes on each GPU type, what the ETAs come from, and
-  the order free GPUs get its jobs in (#: fastest first). *Warm* and *Cold* give the time of a run
+  the order free GPUs get its jobs in (#: fastest first). *Peak VRAM* is the most memory the card
+  had in use during a run (see *Peak VRAM*). *Warm* and *Cold* give the time of a run
   that found its models loaded and of one that loaded them first, each with how many runs it is of
   (see *Cold and warm runs*).
 - **Admin › Usage:** jobs, GPU hours and failures over the last 7, 30 or 90 days, per day, show,
@@ -2569,7 +2570,9 @@ the farm ran, for whom and on what, after the jobs are gone.
   - `prepare_seconds`: inputs prepared;
   - `gpu_wait_seconds`: waiting for the GPU;
   - `run_seconds`: on the GPU, outputs collected;
-  - `total_seconds`: submitted until finished.
+  - `total_seconds`: submitted until finished;
+  - `vram_peak_gb`: the most memory its card had in use while it ran, where its agent read it
+    (see *Peak VRAM*).
 
 ### Policy
 
@@ -2809,6 +2812,9 @@ holds, and nothing needs switching on:
   `comfyfarm_job_wait_quantile_jobs{window}` is how many jobs they are of, and a window with none
   has no percentile. Counted: jobs a GPU machine was given once. A job at the gateway waits for
   no GPU, and one given to a machine again would count its first run as waiting;
+- **peak VRAM** (see *Peak VRAM*): `comfyfarm_run_vram_peak_bytes` and
+  `comfyfarm_run_vram_peak_runs{workflow,gpu}`: the most memory a card of that type had in use
+  during a run of the workflow over the last 30 days, and on how many runs it was read;
 - **cold and warm runs** (see *Cold and warm runs*): `comfyfarm_run_start_runs` and
   `comfyfarm_run_start_seconds{workflow,gpu,start}`, with `start` `cold` or `warm`: how many such
   runs were recorded, and the seconds one takes for a job of the workflow's usual size on that
@@ -2865,6 +2871,38 @@ Reading them: cold runs are fewer than warm ones, so a cold time from one or two
 first impression. Where ComfyUI has room for two workflows' models a cold run may load
 nothing, and its time is then about the warm one. A prompt queued by hand in ComfyUI's own
 page isn't seen by the agent.
+
+### Peak VRAM
+
+A definition says how much VRAM it needs (`requires.vram_gb`), written by hand when it was
+added. The farm measures what its runs take (decision 0368), so the two can be compared.
+Nothing needs switching on, and nothing about how jobs are handed out changes.
+
+While a run is on the GPU, its agent reads ComfyUI's memory numbers every 5 seconds
+(`farm.health_seconds`) and keeps the highest: the card's memory less what ComfyUI calls free.
+That counts what any program holds on the card, and not the blocks torch has freed and kept.
+It goes to the manager with the finished job, onto the job's metrics row.
+
+- **Admin › Run times** shows it as *Peak VRAM*: the highest of the workflow's runs on that
+  GPU type that finished done in the last 30 days, and in brackets on how many runs it was
+  read. Pointing at it says what the workflow asks for. A dash means no run was read.
+- `GET /api/v1/run-times` gives it as `vram_peak` (`{runs, gb}` or null) beside `requires_gb`,
+  `/metrics` as `comfyfarm_run_vram_peak_bytes` and `comfyfarm_run_vram_peak_runs`, and the job
+  metrics give each job's as `vram_peak_gb`.
+
+Reading it:
+
+- **It is what ComfyUI used where it had room,** not the least the workflow runs in. ComfyUI
+  keeps models loaded while memory allows and offloads when it doesn't, so the same workflow
+  reads higher on an A6000 than on a 3090 and runs on both.
+- **Well under `requires.vram_gb` on every card:** the definition asks for too much, and a
+  smaller card could take it. Try it there, then lower the number by pull request.
+- **At the card's size:** it says little. Look at whether runs there fail for memory.
+- **A run after another workflow reads higher:** that workflow's models stay loaded until
+  ComfyUI needs the room.
+- **Not every run has one.** A run shorter than 5 seconds is never read, a spike between two
+  reads is missed, and a process's run or a job at an outside provider isn't read at all.
+  Failed runs keep theirs on their row and are left out of the figure.
 
 ### GPU history
 

@@ -1127,12 +1127,14 @@ class Agent:
                 outputs["eval"] = result
             nodes = rt.nodes() if rt else None
             cold = getattr(rt, "cold", None)    # whether it had its models to load, where its runner can tell
+            peak = getattr(rt, "vram_peak", None)   # the most its card had in use, where its runner read it (0368)
             S.cleanup(h.job, self.scratch_root)
             self._release(h)
             log.info("job %s done in %.0fs -> %s", h.id[:8], t - started, outputs.get("output_dir"))
             await self._report(h, "done", outputs=W.portable(outputs, self.view), warnings=warnings,
                                seconds=t - started, nodes=nodes or None, prepare_seconds=round(h.prepare_seconds, 2),
-                               **({"cold": cold} if isinstance(cold, bool) else {}))
+                               **({"cold": cold} if isinstance(cold, bool) else {}),
+                               **({"vram_peak": int(peak)} if isinstance(peak, (int, float)) and peak > 0 else {}))
         except Exception as e:  # noqa: BLE001
             log.exception("collecting outputs for %s failed", h.id[:8])
             await self.run_failed(h, f"Finished on the GPU but collecting outputs failed: {e}")

@@ -187,6 +187,22 @@ class Numbers(unittest.TestCase):
                           value(m, "comfyfarm_run_start_seconds", start="warm", **at)), (2, 37.5))
         self.assertIsNone(value(m, "comfyfarm_run_start_runs", start="cold", workflow="wan22_i2i", gpu=a6000))
 
+    def test_peak_vram(self):
+        """Decision 0368: the highest peak read on a definition's done runs on a GPU type, and on how many."""
+        a6000 = "NVIDIA RTX A6000"
+        self.assertIsNone(value(self.render(), "comfyfarm_run_vram_peak_bytes", workflow="chord_pbr", gpu=a6000))
+        for jid, peak in (("v1", 21 * 2**30), ("v2", 27 * 2**30)):
+            self.store.insert({"id": jid, "workflow": "chord_pbr", "user": "ann", "status": "queued",
+                               "created_at": now() - 100, "info": {}})
+            self.store.transition(jid, ("queued",), status="preparing", worker="tor-flame02-a6000", gpu=a6000,
+                                  prompt_id="a")
+            self.store.transition(jid, ("preparing",), status="done", finished_at=now())
+            self.store.note_vram_peak(jid, peak)
+        m = self.render()
+        self.assertEqual((value(m, "comfyfarm_run_vram_peak_bytes", workflow="chord_pbr", gpu=a6000),
+                          value(m, "comfyfarm_run_vram_peak_runs", workflow="chord_pbr", gpu=a6000)),
+                         (27 * 2**30, 2))
+
     def test_machines_and_their_gpus(self):
         probed = AgentState(name="wrk1125l-3090", version="0.9.0+abc", last_seen=now(), online=True,
                             gpus=[{"index": 0, "name": "NVIDIA GeForce RTX 3090", "utilization": 87,

@@ -398,14 +398,23 @@ class Farm:
         return {"done_in": round(max(g["done_in"] for g in got)), "run": round(sum(runs)) if runs else None,
                 "worker": got[0].get("worker"), "workers": sorted({g["worker"] for g in got if g.get("worker")})}
 
+    VRAM_DAYS = 30                      # the Run times tab's peak VRAM is the highest read in this many days
+
     def run_times(self) -> list[dict]:
         """How long each workflow takes on each GPU type, from its recent runs (the Run
         times tab). `order`: the order free GPUs of each type get the workflow's jobs in,
         fastest first for a job of its usual size (machines whose GPU type hasn't run it
         come after these). `warm` and `cold`: the runs that found their models loaded and those that had
         them to load, each {runs, seconds}, the seconds for a job of the row's usual size (decision 0366);
-        None where none was recorded."""
+        None where none was recorded. `vram_peak`: {runs, gb}, the most memory a card of that type had in
+        use while a run of the workflow was on it, over the last VRAM_DAYS, and how many runs were read
+        (decision 0368); `requires_gb`: what its definition asks for (requires.vram_gb)."""
         starts = self.store.run_starts()
+        peaks = self.store.vram_peaks(now() - self.VRAM_DAYS * 86400)
+
+        def vram(wf: str, gpu: str) -> dict | None:
+            row = peaks.get((wf, gpu))
+            return {"runs": row["runs"], "gb": round(row["peak"] / 2**30, 1)} if row and row["peak"] else None
 
         def start(wf: str, gpu: str, cold: bool, size: float | None) -> dict | None:
             row = starts.get((wf, gpu, cold))
@@ -421,11 +430,15 @@ class Farm:
         for wf, rows in by_wf.items():
             pooled = E.combine([row for _, row in rows])
             size = pooled["wx"] / pooled["w"] if pooled and pooled["wx"] else 1     # the workflow's usual size
-            label = self.registry.workflows[wf].label if wf in self.registry.workflows else wf
+            known = self.registry.workflows.get(wf)
+            label = known.label if known is not None else wf
+            asks = (known.requires or {}).get("vram_gb") if known is not None else None
+            asks = asks if isinstance(asks, (int, float)) and not isinstance(asks, bool) else None
             ranked = sorted(rows, key=lambda r: ((t := E.estimate(r[1], size)) is None, t or 0.0, r[0]))
             for i, (gpu, row) in enumerate(ranked):
                 r = {"workflow": wf, "label": label, "gpu": gpu, "order": i + 1, **E.describe(row)}
-                out.append({**r, "warm": start(wf, gpu, False, r["size"]), "cold": start(wf, gpu, True, r["size"])})
+                out.append({**r, "warm": start(wf, gpu, False, r["size"]), "cold": start(wf, gpu, True, r["size"]),
+                            "vram_peak": vram(wf, gpu), "requires_gb": asks})
         return sorted(out, key=lambda r: (r["label"].lower(), r["order"]))
 
     # ================================================================ submit / cancel

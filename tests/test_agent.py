@@ -96,6 +96,7 @@ class FakeComfy:
         self.vram = vram
         self.card = card
         self.held = 20 * 2**30          # what its torch holds: models loaded
+        self.used = 0                   # what is in use on its card, by any program
         self.frees = frees              # /free unloads them (a ComfyUI that doesn't: False)
         self.freed = 0
         self.prompts: dict[str, dict] = {}
@@ -107,7 +108,7 @@ class FakeComfy:
 
     async def system_stats(self):
         return {"system": {"comfyui_version": "test"},
-                "devices": [{"name": f"cuda:0 {self.card}", "vram_total": self.vram, "vram_free": self.vram,
+                "devices": [{"name": f"cuda:0 {self.card}", "vram_total": self.vram, "vram_free": self.vram - self.used,
                              "torch_vram_total": self.held}]}
 
     async def free(self, unload_models=True, free_memory=True):
@@ -1512,6 +1513,64 @@ class AgentTests(unittest.TestCase):
     def starts(self):
         """The manager's count of cold and warm runs: {(workflow, "cold" | "warm"): runs}."""
         return {(wf, "cold" if cold else "warm"): row["runs"] for (wf, _, cold), row in self.store.run_starts().items()}
+
+    # ------------------------------------------------------------ peak VRAM (decision 0368)
+    def reads(self, a, used_gb):
+        """ComfyUI's stats read as the runner's health loop reads them, with this much in use on the card."""
+        a.runner.client.used = int(used_gb * 2**30)
+        a.runner.stats = self.wait(a.runner.client.system_stats())
+        a.runner._note_vram()
+
+    def test_the_most_its_card_had_in_use_while_a_run_was_on_it(self):
+        r5090 = "NVIDIA GeForce RTX 5090"
+        a = self.connects(self.ready(self.agent(comfy=FakeComfy(card=r5090))))
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        self.reads(a, 31)                                   # before it starts: another run's, or another program's
+        self.assertIsNone(a.held[job["id"]].rt.vram_peak)
+        self.msg(a, "execution_start", prompt_id=pid)
+        for used in (12, 27.5, 19):
+            self.reads(a, used)
+        self.assertEqual(a.held[job["id"]].rt.vram_peak, int(27.5 * 2**30))
+        with mock.patch.object(a, "_report", wraps=a._report) as report:
+            self.assertEqual(self.finish(a, job["id"], pid)["status"], "done")
+        done = next(c for c in report.call_args_list if c.args[1] == "done")
+        self.assertEqual(done.kwargs["vram_peak"], int(27.5 * 2**30))
+        self.reads(a, 30)                                   # after it: not its own any more
+        [row] = self.store.job_metrics()
+        self.assertEqual((row["job_id"], row["gpu"], row["vram_peak"]), (job["id"], r5090, int(27.5 * 2**30)))
+        [rt] = self.farm.run_times()
+        self.assertEqual((rt["gpu"], rt["vram_peak"], rt["requires_gb"]),
+                         (r5090, {"runs": 1, "gb": 27.5}, REGISTRY.workflows["ltx25_alpha_gen"].requires["vram_gb"]))
+        # A second run, lower: the highest of the two stays, read on two runs.
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        self.msg(a, "execution_start", prompt_id=pid)
+        self.reads(a, 22)
+        self.finish(a, job["id"], pid)
+        self.assertEqual(self.farm.run_times()[0]["vram_peak"], {"runs": 2, "gb": 27.5})
+
+    def test_a_run_nobody_read_says_no_peak(self):
+        a = self.connects(self.ready(self.agent()))
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        self.msg(a, "execution_start", prompt_id=pid)
+        a.runner.stats = {"devices": [{"name": "cuda:0 fake", "vram_total": None, "vram_free": None}]}
+        a.runner._note_vram()                               # a ComfyUI that doesn't say: nothing is kept
+        with mock.patch.object(a, "_report", wraps=a._report) as report:
+            self.assertEqual(self.finish(a, job["id"], pid)["status"], "done")
+        done = next(c for c in report.call_args_list if c.args[1] == "done")
+        self.assertNotIn("vram_peak", done.kwargs)
+        self.assertIsNone(self.store.job_metrics()[0]["vram_peak"])
+        [rt] = self.farm.run_times()
+        self.assertIsNone(rt["vram_peak"])
+        # What an agent sends that isn't a number of bytes is left out.
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        self.msg(a, "execution_start", prompt_id=pid)
+        a.held[job["id"]].rt.vram_peak = "a lot"
+        self.finish(a, job["id"], pid)
+        self.assertEqual([r["vram_peak"] for r in self.store.job_metrics()], [None, None])
 
     def test_a_run_is_warm_after_one_of_its_workflow_and_cold_after_another(self):
         r5090 = "NVIDIA GeForce RTX 5090"

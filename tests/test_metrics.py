@@ -58,7 +58,8 @@ class Rows(unittest.TestCase):
         self.assertEqual(self.store.job_metrics(), [])                    # not until it finishes
         self.run_job()
         [row] = self.store.job_metrics()
-        self.assertEqual(set(row), set(METRICS_COLUMNS))
+        self.assertEqual(set(row), {*METRICS_COLUMNS, "vram_peak"})
+        self.assertIsNone(row["vram_peak"])                               # until its agent says (decision 0368)
         self.assertEqual({k: row[k] for k in ("job_id", "kind", "parent_id", "workflow", "fingerprint", "user", "show",
                                               "worker", "gpu", "outcome", "attempts", "units")},
                          {"job_id": "j1", "kind": "job", "parent_id": None, "workflow": "wan22_i2i",
@@ -130,6 +131,46 @@ class Rows(unittest.TestCase):
         self.store = JobStore(self.path)
         self.assertEqual([r["job_id"] for r in self.store.job_metrics()], ["j1"])
 
+    def test_the_peak_vram_a_jobs_agent_read(self):
+        """Decision 0368: onto the job's row once it is done; the highest of a workflow's done runs on a GPU
+        type, since a time."""
+        a6000, gb = "NVIDIA RTX A6000", 2**30
+        for jid, outcome, gpu, peak in (("j1", "done", a6000, 21 * gb), ("j2", "done", a6000, 27 * gb),
+                                        ("j3", "done", a6000, None), ("j4", "failed", a6000, 47 * gb),
+                                        ("j5", "done", "NVIDIA GeForce RTX 5090", 30 * gb)):
+            self.store.insert(job(jid))
+            self.run_job(jid, outcome, gpu=gpu)
+            if peak:
+                self.store.note_vram_peak(jid, peak)
+        self.assertEqual([r["vram_peak"] for r in self.store.job_metrics()],
+                         [21 * gb, 27 * gb, None, 47 * gb, 30 * gb])
+        # The run that failed isn't the workflow's need, and the one nobody read counts for nothing.
+        self.assertEqual(self.store.vram_peaks(now() - 60),
+                         {("wan22_i2i", a6000): {"runs": 2, "peak": 27 * gb},
+                          ("wan22_i2i", "NVIDIA GeForce RTX 5090"): {"runs": 1, "peak": 30 * gb}})
+        self.assertEqual(self.store.vram_peaks(now() + 60), {})
+        self.store.note_vram_peak("nobody", 5 * gb)                       # a job with no row: nothing happens
+        # Finishing again replaces its row: the peak is the new run's to give.
+        self.store.transition("j2", ("done",), status="queued")
+        self.run_job("j2", gpu=a6000, attempt="a2")
+        self.assertEqual(self.store.vram_peaks(now() - 60)[("wan22_i2i", a6000)], {"runs": 1, "peak": 21 * gb})
+
+    def test_a_database_from_before_the_peak_gets_its_column(self):
+        path = Path(self.tmp) / "before.db"
+        old = JobStore(path)
+        old.insert(job())
+        old.close()
+        db = sqlite3.connect(path)
+        db.execute("ALTER TABLE job_metrics DROP COLUMN vram_peak")
+        db.commit()
+        db.close()
+        store = JobStore(path)
+        try:
+            store.note_vram_peak("j1", 2**30)                             # the column is there again
+            self.assertEqual(store.vram_peaks(0), {})
+        finally:
+            store.close()
+
     def test_an_old_database_gets_the_table_and_its_finished_jobs_rows(self):
         path = Path(self.tmp) / "old.db"
         db = sqlite3.connect(path)
@@ -176,6 +217,11 @@ class Read(unittest.TestCase):
         self.assertEqual(text.splitlines()[0], ",".join(MX.COLUMNS))
         self.assertEqual([(r["job"], r["gpu"], r["run_seconds"]) for r in table],
                          [("j1", "NVIDIA RTX A6000", "60.0"), ("j2", "", "60.0")])
+
+    def test_the_peak_vram_in_gb(self):
+        read, unread = MX.rows([dict(self.STORED, vram_peak=27 * 2**30 + 2**29), self.STORED])
+        self.assertEqual((read["vram_peak_gb"], unread["vram_peak_gb"]), (27.5, None))
+        self.assertEqual(MX.COLUMNS[-1], "vram_peak_gb")
 
     def test_times_asked_for(self):
         self.assertIsNone(MX.parse_time(None))

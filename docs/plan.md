@@ -478,7 +478,8 @@ Cold starts are measured, then placed by:
 
 GPUs are used fuller:
 
-9. **Peak VRAM measured per workflow,** beside the manifest's `requires.vram_gb`.
+9. **Peak VRAM measured per workflow,** beside the manifest's `requires.vram_gb`. Built
+   (decision 0368), with no setting: the Run times tab shows the highest read in 30 days.
 10. **MIG slices or VRAM packing** on the coming RTX 6000 cards, once their model is known.
 
 The farm is easier to run:

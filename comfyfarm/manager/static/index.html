@@ -1291,9 +1291,9 @@
   <section id="tab-runtimes" class="page" hidden>
     <div class="sechead pagehead">
       <div class="ptitle"><span class="lbl">Each workflow on each GPU</span><h2>Run times</h2></div>
-      <span class="help phelp">What the queue's ETAs come from, and which machine gets a job: recent runs of each workflow on each GPU type, prepare included. A job goes to the fastest free GPU for it. Warm and Cold time apart the runs that found their models loaded and those that loaded them first.</span></div>
+      <span class="help phelp">What the queue's ETAs come from, and which machine gets a job: recent runs of each workflow on each GPU type, prepare included. A job goes to the fastest free GPU for it. Warm and Cold time apart the runs that found their models loaded and those that loaded them first. Peak VRAM is the most memory the card had in use during a run.</span></div>
     <div class="tbox"><table>
-      <thead><tr><th>Workflow</th><th title="The order free GPUs get this workflow's jobs in: fastest first, for a job of its usual size. GPUs that haven't run it come after these">#</th><th>GPU</th><th>Runs</th><th title="Frames read (tiles for texture workflows), weighted toward recent runs">Usual size</th><th>Usual time</th><th title="A run that found its models loaded: the run before it on its machine was of the same workflow. For a job of the usual size; in brackets, how many such runs were recorded">Warm</th><th title="A run that had its models to load first: ComfyUI had just started, freed its VRAM or ran another workflow. For a job of the usual size; in brackets, how many such runs were recorded">Cold</th><th title="Seconds per frame (per tile for texture workflows)">Per frame</th><th title="Seconds every run takes whatever its size: loading models, preparing">Overhead</th></tr></thead>
+      <thead><tr><th>Workflow</th><th title="The order free GPUs get this workflow's jobs in: fastest first, for a job of its usual size. GPUs that haven't run it come after these">#</th><th>GPU</th><th>Runs</th><th title="Frames read (tiles for texture workflows), weighted toward recent runs">Usual size</th><th>Usual time</th><th title="A run that found its models loaded: the run before it on its machine was of the same workflow. For a job of the usual size; in brackets, how many such runs were recorded">Warm</th><th title="A run that had its models to load first: ComfyUI had just started, freed its VRAM or ran another workflow. For a job of the usual size; in brackets, how many such runs were recorded">Cold</th><th title="The most memory a card of this type had in use, by any program, while a run of this workflow was on it, over the last 30 days. ComfyUI's numbers, read every few seconds: a short spike can be missed, and ComfyUI uses more where it has room. In brackets, how many runs were read">Peak VRAM</th><th title="Seconds per frame (per tile for texture workflows)">Per frame</th><th title="Seconds every run takes whatever its size: loading models, preparing">Overhead</th></tr></thead>
       <tbody id="runtimes"></tbody>
     </table></div>
   </section>
@@ -1693,10 +1693,13 @@ function renderRunTimes() {
   const secs = s => s == null ? "" : s < 10 ? s.toFixed(1) + "s" : dur(s);
   // A row's warm runs or its cold ones (decision 0366): their time for the usual size, and how many there were.
   const start = s => s ? `${dur(s.seconds)} <span class="muted">(${s.runs})</span>` : "—";
+  // The most memory its card had in use during a run (decision 0368), beside what its definition asks for.
+  const vram = r => `<td${r.requires_gb ? ` title="The workflow asks for ${r.requires_gb} GB (requires.vram_gb)"` : ""}>`
+    + (r.vram_peak ? `${r.vram_peak.gb} GB <span class="muted">(${r.vram_peak.runs})</span>` : "—") + "</td>";
   $("#runtimes").innerHTML = rt.length ? rt.map(r => `<tr>
       <td title="${esc(r.workflow)}">${esc(r.label)}</td><td class="muted">${r.order ?? ""}</td><td>${esc(r.gpu)}</td><td>${r.runs}</td>
-      <td>${r.size ?? ""}</td><td>${dur(r.seconds)}</td><td>${start(r.warm)}</td><td>${start(r.cold)}</td><td>${secs(r.per_unit)}</td><td>${r.overhead ? secs(r.overhead) : "—"}</td></tr>`).join("")
-    : '<tr><td colspan="10" class="empty">No runs recorded yet: ETAs show once each workflow has run.</td></tr>';
+      <td>${r.size ?? ""}</td><td>${dur(r.seconds)}</td><td>${start(r.warm)}</td><td>${start(r.cold)}</td>${vram(r)}<td>${secs(r.per_unit)}</td><td>${r.overhead ? secs(r.overhead) : "—"}</td></tr>`).join("")
+    : '<tr><td colspan="11" class="empty">No runs recorded yet: ETAs show once each workflow has run.</td></tr>';
 }
 
 // A machine's workflows it can't run, folded under one line as its environment differences are
