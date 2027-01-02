@@ -2347,6 +2347,253 @@ class AgentTests(unittest.TestCase):
         self.assertIsNone(shown["gpu1"])
         self.assertTrue(shown["gpu2"]["ok"])
 
+    # ------------------------------------------------------------ a run's limits in ComfyUI (decision 0364)
+    LIMIT = ("ltx25_alpha_gen was stopped after 10 minutes in ComfyUI, its time limit (limits.max_minutes in its "
+             "definition, or comfyui_limits.default_minutes in gpu1's agent.yaml). Give it less to do, or raise the "
+             "limit in a reviewed change.")
+
+    def on_the_gpu(self, a, job=None):
+        """A job of `a`'s that ComfyUI has started: its id, its prompt id and the agent's run."""
+        job = job or self.submit()
+        pid = self.dispatched(a, job)
+        a.runner.client.pending.discard(pid)
+        a.runner.client.running.add(pid)
+        self.msg(a, "execution_start", prompt_id=pid)
+        return job["id"], pid, a.held[job["id"]]
+
+    def watched(self, a):
+        """Its runs held against their limits now, as the runner does every few seconds."""
+        self.wait(a.runner._watch())
+
+    def stopped(self, a, pid):
+        """ComfyUI stops the prompt it was asked to, and says so."""
+        a.runner.client.running.discard(pid)
+        self.msg(a, "execution_interrupted", prompt_id=pid)
+
+    def test_without_limits_a_run_takes_as_long_as_it_takes(self):
+        a = self.ready(self.agent())
+        jid, pid, h = self.on_the_gpu(a)
+        h.started_at -= 6 * 3600                                 # six hours in, and not a word for as long
+        h.rt.heard -= 6 * 3600
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])
+        self.assertIsNone(h.rt.stopping)
+        self.assertEqual(self.finish(a, jid, pid)["status"], "done")
+
+    def test_a_run_over_its_machines_time_limit_is_stopped_and_fails_saying_so(self):
+        a = self.ready(self.agent(comfyui_limits={"default_minutes": 10}))
+        jid, pid, h = self.on_the_gpu(a)
+        h.started_at -= 9 * 60
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])        # within its limit
+        h.started_at -= 61
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [pid])
+        self.assertEqual(self.job(jid)["status"], "running")     # until ComfyUI says it stopped
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [pid])     # asked once
+        self.stopped(a, pid)
+        self.until(lambda: self.job(jid)["status"] == "failed")
+        self.assertEqual(self.job(jid)["error"], self.LIMIT)
+        self.assertEqual(a.held, {})
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])
+        self.assertEqual(self.finish(a, *self.on_the_gpu(a)[:2])["status"], "done")    # and takes the next job
+
+    def test_a_definitions_own_limit_counts_before_the_machines(self):
+        wf = REGISTRY.workflows["ltx25_alpha_gen"]
+        self.addCleanup(setattr, wf, "limits", wf.limits)
+        wf.limits = {"max_minutes": 2}
+        a = self.ready(self.agent(comfyui_limits={"default_minutes": 10}))
+        jid, pid, h = self.on_the_gpu(a)
+        self.assertEqual(a.runner.limit_seconds(h), 120)
+        self.assertEqual(self.agent("gpu2").runner.limit_seconds(h), 120)    # on a machine that sets none too
+        h.started_at -= 119
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])
+        h.started_at -= 2
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+        self.stopped(a, pid)
+        self.until(lambda: self.job(jid)["status"] == "failed")
+        self.assertIn("was stopped after 2 minutes in ComfyUI, its time limit", self.job(jid)["error"])
+
+    def test_the_wait_in_comfyuis_queue_doesnt_count(self):
+        a = self.ready(self.agent(comfyui_limits={"default_minutes": 10, "stall_minutes": 5}))
+        job = self.submit()
+        pid = self.dispatched(a, job)                            # in ComfyUI's queue, behind somebody's prompt
+        h = a.held[job["id"]]
+        h.dispatched_at -= 3600
+        h.rt.heard -= 3600
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])
+        a.runner.client.pending.discard(pid)
+        a.runner.client.running.add(pid)
+        self.wait(a.runner._reconcile())                         # it started, and the event was missed
+        self.assertEqual(self.job(job["id"])["status"], "running")
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])        # both clocks start with the run
+
+    def test_a_run_comfyui_says_nothing_about_is_stopped(self):
+        a = self.ready(self.agent(comfyui_limits={"stall_minutes": 5}))
+        jid, pid, h = self.on_the_gpu(a)
+        h.started_at -= 3600                                     # long, but there is no time limit here
+        node = next(iter(h.rt.titles))
+        h.rt.heard -= 299
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])
+        h.rt.heard -= 299
+        self.msg(a, "executing", prompt_id=pid, node=node)       # a node starts: it isn't silent
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])
+        h.rt.heard -= 299
+        self.msg(a, "progress", prompt_id=pid, node=node, value=3, max=20)     # a step: nor now
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])
+        h.rt.heard -= 301
+        a.runner.ws_connected = False                            # its events can't reach us: that isn't silence
+        self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [])
+        a.runner.ws_connected = True
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+        self.assertEqual(a.runner.client.interrupted, [pid])
+        self.stopped(a, pid)
+        self.until(lambda: self.job(jid)["status"] == "failed")
+        self.assertEqual(self.job(jid)["error"],
+                         f"ltx25_alpha_gen was stopped: ComfyUI on gpu1 said nothing about it for 5 minutes, at "
+                         f"{h.rt.titles[node]} (comfyui_limits.stall_minutes in its agent.yaml). Run it again; if it "
+                         f"stops there again, the node may need longer than that.")
+
+    def test_a_run_that_ends_or_is_cancelled_while_it_is_stopped_ends_that_way(self):
+        a = self.ready(self.agent(comfyui_limits={"default_minutes": 10}))
+        jid, pid, h = self.on_the_gpu(a)
+        h.started_at -= 601
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+        self.assertEqual(self.finish(a, jid, pid)["status"], "done")     # it was done before the interrupt landed
+        jid, pid, h = self.on_the_gpu(a)
+        h.started_at -= 601
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+        self.wait(self.farm.cancel(jid))
+        self.beat(a)
+        h.rt.stop_at -= 3600
+        self.watched(a)                                          # a cancel is the agent's to finish: not stuck
+        self.stopped(a, pid)
+        self.until(lambda: self.job(jid)["status"] == "cancelled")
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])
+
+    def test_a_run_that_stopped_unheard_fails_from_comfyuis_history(self):
+        a = self.ready(self.agent(comfyui_limits={"default_minutes": 10}))
+        jid, pid, h = self.on_the_gpu(a)
+        h.started_at -= 601
+        h.dispatched_at -= 601
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+        a.runner.client.running.discard(pid)                     # it stopped; the event never came
+        a.runner.client.hist[pid] = {"outputs": {}, "status": {"status_str": "error", "completed": False,
+                                                               "messages": [["execution_interrupted", {}]]}}
+        h.rt.stop_at -= 61
+        self.watched(a)
+        self.until(lambda: self.job(jid)["status"] == "failed")
+        self.assertEqual(self.job(jid)["error"], self.LIMIT)
+        self.assertEqual(a.runner.stuck, {})
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])
+
+    def stuck(self, a, **more):
+        """A job of `a`'s over its time limit that ComfyUI was asked to stop and didn't; its id and prompt id."""
+        jid, pid, h = self.on_the_gpu(a, **more)
+        h.started_at -= 601
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+            h.rt.stop_at -= 59
+            self.watched(a)
+            self.assertEqual(self.job(jid)["status"], "running")     # it has stop_seconds to stop
+            h.rt.stop_at -= 2
+            self.watched(a)
+        self.until(lambda: self.job(jid)["status"] == "failed")
+        return jid, pid
+
+    def test_a_comfyui_that_doesnt_stop_the_run_fails_the_job_and_takes_no_more(self):
+        a = self.ready(self.agent(comfyui_limits={"default_minutes": 10}))
+        jid, pid = self.stuck(a)
+        self.assertEqual(self.job(jid)["error"],
+                         self.LIMIT + " ComfyUI on gpu1 didn't stop it within 60 s, so gpu1 takes no new jobs until "
+                                      "ComfyUI is restarted (Restart ComfyUI on the Machines tab).")
+        w = self.desk.summaries()[0]
+        self.assertEqual(w["farm_nodes"], {
+            "state": "stuck", "message": f"ComfyUI is stuck on a run it was asked to stop and didn't (job {jid[:8]}): "
+                                         f"it still holds the GPU. Restart ComfyUI to free it."})
+        self.assertFalse(self.desk.accepting(self.desk.agents["gpu1"]))
+        self.assertFalse(a.runner.ready)
+        nxt = self.submit()
+        self.beat(a)
+        self.assertEqual(self.job(nxt["id"])["status"], "queued")
+        self.msg(a, "execution_success", prompt_id=pid)          # what it says of that run now is nobody's
+        self.assertEqual(self.job(jid)["status"], "failed")
+        # Each check asks it again. Once it is rid of the run (it stopped after all), it takes jobs.
+        asked = len(a.runner.client.interrupted)
+        self.wait(a.runner._reconcile())
+        self.assertEqual(a.runner.client.interrupted, [pid] * (asked + 1))
+        self.assertEqual(self.desk.summaries()[0]["farm_nodes"]["state"], "stuck")
+        a.runner.client.running.discard(pid)
+        with self.assertLogs("comfyfarm", "INFO") as logs:
+            self.wait(a.runner._reconcile())
+            self.until(lambda: self.desk.summaries()[0]["farm_nodes"] is None, what="the manager told")
+        self.assertIn("ComfyUI on gpu1 is rid of the run it didn't stop: it takes jobs again", "\n".join(logs.output))
+        self.assertTrue(a.runner.ready)
+        self.beat(a)
+        self.assertEqual(self.job(nxt["id"])["worker"], "gpu1")
+
+    def test_jobs_waiting_behind_a_stuck_run_in_comfyuis_queue_go_back_to_the_farms(self):
+        a = self.ready(self.agent(max_inflight=2, comfyui_limits={"default_minutes": 10}))
+        first, second = self.submit(), self.submit()
+        self.beat(a)
+        self.until(lambda: [self.job(j["id"])["status"] for j in (first, second)] == ["dispatched"] * 2,
+                   what="both in ComfyUI")
+        waiting = self.job(second["id"])["prompt_id"]
+        jid, pid = self.stuck(a, job=first)
+        self.until(lambda: self.job(second["id"])["status"] == "queued", what="the second job handed back")
+        j = self.job(second["id"])
+        self.assertEqual((j["worker"], j["attempts"]), (None, 1))
+        self.assertEqual(j["warnings"][-1].split(": ", 1)[-1],
+                         f"ComfyUI on gpu1 is stuck on another job's run ({jid[:8]}) that it didn't stop, so this "
+                         f"job went back to the queue.")
+        self.until(lambda: a.runner.client.deleted == [waiting], what="it taken out of ComfyUI's queue")
+        self.assertEqual(a.held, {})
+        self.beat(a)
+        self.assertEqual(self.job(second["id"])["status"], "queued")     # not to this machine again
+        b = self.ready(self.agent("gpu2"))
+        self.beat(b)
+        self.assertEqual(self.job(second["id"])["worker"], "gpu2")
+
+    def test_restart_comfyui_frees_a_stuck_machine_and_the_job_prepared_ahead_runs(self):
+        a = self.ready(self.agent(max_inflight=1, comfyui_limits={"default_minutes": 10}))
+        a.runner.launcher = FakeLauncher(a.runner.client, then=INSTALLED)
+        jobs = [self.submit(), self.submit()]
+        self.beat(a)                                                     # both: one in ComfyUI, one prepared ahead
+        self.until(lambda: "dispatched" in [self.job(j["id"])["status"] for j in jobs], what="a job in ComfyUI")
+        first, = [j for j in jobs if self.job(j["id"])["status"] == "dispatched"]
+        second, = [j for j in jobs if j is not first]
+        jid, pid = self.stuck(a, job=first)
+        h = a.held[second["id"]]
+        self.until(lambda: h.slot, what="the second job's turn")
+        self.wait(asyncio.sleep(0.6))
+        self.assertEqual(self.job(second["id"])["status"], "preparing")  # not sent to a ComfyUI that is stuck
+        self.assertEqual(list(a.runner.client.prompts), [pid])
+        # The stuck prompt is the farm's own, and the waiting job isn't in ComfyUI: neither is in the way.
+        self.assertEqual(a.runner.client.running, {pid})
+        r = self.restarted(a)
+        self.assertEqual((r["ok"], r["error"]), (True, None))
+        self.assertEqual(a.runner.launcher.restarts, 1)
+        a.runner.client.running.clear()                                  # a new ComfyUI: nothing in it
+        self.assertEqual(a.runner.stuck, {})
+        self.wait(a.runner.refresh_object_info())                        # back
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])
+        self.until(lambda: self.job(second["id"])["status"] == "dispatched", what="the second job in ComfyUI")
+        self.assertEqual(self.finish(a, second["id"], self.job(second["id"])["prompt_id"])["status"], "done")
+
     def test_the_agent_says_what_it_can_run_and_sends_no_node_definitions(self):
         sent = []
         a = self.agent("gpu1")

@@ -1622,11 +1622,14 @@ function gpuMemory(w) {
     (g.utilization != null ? `, ${g.utilization}% busy` : "") + `, driver ${g.driver}`).join("\n");
   return [`${gb(used)} used of ${gb(total)}`, [tip, rel].filter(Boolean).join("\n")];
 }
-// Its ComfyUI runs other farm nodes than its checkout (after a git pull): no new jobs.
+// Its ComfyUI runs other farm nodes than its checkout (after a git pull): no new jobs. Stuck: it didn't stop
+// a run that was over its time limit or had stalled (decision 0364), and holds the GPU until it is restarted.
 const FARM_NODES = {waiting: "new farm nodes: restarting ComfyUI when idle", restarting: "restarting ComfyUI (new farm nodes)",
-                    manual: "farm nodes out of date", syncing: "updating ComfyUI (sync)"};
+                    manual: "farm nodes out of date", syncing: "updating ComfyUI (sync)",
+                    stuck: "ComfyUI stuck on a run: restart it"};
 function machineState(w) {
   if (["restarting", "syncing"].includes(w.farm_nodes?.state)) return [FARM_NODES[w.farm_nodes.state], "warn"];
+  if (w.farm_nodes?.state === "stuck") return [FARM_NODES.stuck, "err"];   // before offline: a ComfyUI that hangs is both
   if (!w.online) return ["offline", "err"];
   if (!w.connected) return ["ComfyUI connecting", "warn"];
   if (w.farm_nodes) return [FARM_NODES[w.farm_nodes.state] || FARM_NODES.manual, "warn"];

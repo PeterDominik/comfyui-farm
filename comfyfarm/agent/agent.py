@@ -410,7 +410,11 @@ class Agent:
         self._restarting = True
         try:
             async with self._claim_lock:
-                busy = sum(1 for h in self.held.values() if h.slot and h.runner is self.runner)
+                # A run still waiting for the runner to be up isn't in it yet, and can't start under
+                # this lock: it is sent once the backend is back (a ComfyUI stuck on a run it didn't
+                # stop is restarted with a job prepared ahead waiting, decision 0364).
+                busy = sum(1 for h in self.held.values() if h.slot and h.runner is self.runner
+                           and (h.status != "preparing" or h.submitting))
                 run = getattr(self.runner, "restart", None)
                 if run is None:
                     result = {"ok": False, "error": f"{self.runner.label} on {self.name} can't be restarted "
