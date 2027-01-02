@@ -2541,7 +2541,7 @@ class AgentTests(unittest.TestCase):
         with self.assertLogs("comfyfarm", "INFO") as logs:
             self.wait(a.runner._reconcile())
             self.until(lambda: self.desk.summaries()[0]["farm_nodes"] is None, what="the manager told")
-        self.assertIn("ComfyUI on gpu1 is rid of the run it didn't stop: it takes jobs again", "\n".join(logs.output))
+        self.assertIn("ComfyUI on gpu1 is rid of the run it didn't stop", "\n".join(logs.output))
         self.assertTrue(a.runner.ready)
         self.beat(a)
         self.assertEqual(self.job(nxt["id"])["worker"], "gpu1")

@@ -511,7 +511,9 @@ class ComfyUIRunner:
         wf = self._workflows().get(h.job.get("workflow"))
         limits = getattr(wf, "limits", None)
         minutes = limits.get("max_minutes") if isinstance(limits, dict) else None
-        return float(minutes or self.cfg.comfyui_limits.default_minutes) * 60
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or minutes <= 0:
+            minutes = self.cfg.comfyui_limits.default_minutes    # it sets none (or one that can't be read)
+        return float(minutes) * 60
 
     def _over(self, h, t: float) -> str | None:
         """Why the run should be stopped now, for its error; None while it is within its limits."""
@@ -616,7 +618,7 @@ class ComfyUIRunner:
         else:
             self.stuck.pop(pid, None)
         if not self.stuck:
-            log.info("ComfyUI on %s is rid of the run it didn't stop: it takes jobs again", self.name)
+            log.info("ComfyUI on %s is rid of the run it didn't stop", self.name)
 
     # ================================================================ ComfyUI: reconcile
     async def _reconcile_loop(self) -> None:

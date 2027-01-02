@@ -58,6 +58,11 @@ This is step 2 of phase 15 in `docs/plan.md`.
   slowest of them, so it is a net for a run that is truly hung, not a tight bound. A limit per
   definition for it (`limits.stall_minutes`) can follow if one value per machine proves too
   coarse.
+- **A ComfyUI whose server stops answering is still `lost_after_seconds`' to judge.** Its event
+  connection drops, so no stall is read, and its runs go back to the queue as before. The stall
+  rule is for the usual case: ComfyUI answers and the run's node doesn't move.
+- **A false alarm mends itself.** A node that takes longer than `stop_seconds` to yield makes
+  the machine show as stuck until the run does stop; the next reconcile (20 s) sees it gone.
 - **A stuck machine waits for a person.** Nothing restarts ComfyUI by itself here, and no alert
   is raised for it: the job's error, the Machines tab and the agent's log say so, and *Jobs
   waiting* fires if jobs queue up behind it. Restarting a stuck ComfyUI without a person, and
