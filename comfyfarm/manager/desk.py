@@ -83,7 +83,7 @@ STEAL_SECONDS = 20.0
 # this is left to run: its supervisor stops a run after process_runner.preempt_seconds (120),
 # so its agent didn't hear, or can't. The artist's job is placed as if there were none.
 PREEMPT_WAIT = 600.0
-# The end of a machine's log (decision NNNN): asks of one machine waiting at once, and the most
+# The end of a machine's log (decision 0369): asks of one machine waiting at once, and the most
 # the manager passes on of what an agent sends (an agent cuts to the same itself).
 LOG_ASKS = 4
 LOG_LINES_MAX = 2000
@@ -132,7 +132,7 @@ class AgentState:
     health: dict | None = None          # its last health check, as its agent says (decision 0363); None: none run
     unfit_since: float | None = None    # since when it fails it, by the manager's clock (the health alert)
     want_health: bool = False           # ask it to check its machine now (the Machines tab's Check now)
-    want_logs: list[dict] = field(default_factory=list)  # the ends of its logs it is asked for (decision NNNN)
+    want_logs: list[dict] = field(default_factory=list)  # the ends of its logs it is asked for (decision 0369)
 
 
 def wanted_hash(wanted: dict) -> str | None:
@@ -178,7 +178,7 @@ class Desk:
         self._order: tuple[str, ...] = ()
         # Machines drained from the dashboard (kept in the database): name -> {by, since}.
         self.drained: dict[str, dict] = self.store.drained()
-        # The ends of machines' logs people wait for (decision NNNN): ask id -> {worker, event,
+        # The ends of machines' logs people wait for (decision 0369): ask id -> {worker, event,
         # reply}. Handed over when the agent answers, and kept nowhere.
         self._log_asks: dict[str, dict] = {}
         self._changed: asyncio.Event | None = None
@@ -365,7 +365,7 @@ class Desk:
         return {"worker": name, "asked": True}
 
     async def read_log(self, name: str, which: str, lines: int, by: str | None = None) -> dict:
-        """The end of one of a machine's logs, read by its agent now (decision NNNN): `which` is
+        """The end of one of a machine's logs, read by its agent now (decision 0369): `which` is
         agent (its own text log) or runner (its backend's output: ComfyUI's). The manager names
         a log, never a file. Asked in the agent's check-in reply, as Free VRAM is, and waited for
         machine_logs.wait_seconds. {worker, which, label, file, lines, more, at}, or {error, why}
@@ -405,7 +405,7 @@ class Desk:
                 "more": bool(reply.get("more")) or len(rows) > LOG_LINES_MAX, "at": reply.get("at")}
 
     def log_tail(self, msg: dict) -> dict:
-        """The end of a log, as an agent read it when asked (decision NNNN): handed to whoever
+        """The end of a log, as an agent read it when asked (decision 0369): handed to whoever
         waits for it. One nobody waits for any more (they gave up) is dropped."""
         a = self._known(msg)
         if a is None:
@@ -498,7 +498,7 @@ class Desk:
             "drained": self.drained.get(a.name),
             # Its last health check (decision 0363): while ok is false it takes nothing new either.
             "health": a.health if alive else None,
-            # The end of its logs can be asked for (GET /api/v1/workers/<name>/log, decision NNNN).
+            # The end of its logs can be asked for (GET /api/v1/workers/<name>/log, decision 0369).
             "logs": self.cfg.machine_logs.enabled,
             "held": len(self.store.held_by(a.name)),
             # Workflows its manifests keep off this machine (requires), and why: of the kind it

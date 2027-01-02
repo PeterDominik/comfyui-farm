@@ -1,5 +1,5 @@
 """The end of a log as a person reads it (comfyfarm/logs.py: tail, text_log), which an agent
-sends when the manager asks for its log or its ComfyUI's (decision NNNN). The asking and the
+sends when the manager asks for its log or its ComfyUI's (decision 0369). The asking and the
 sending are in tests/test_agent.py; over HTTP, in tests/test_e2e_agents.py."""
 
 import logging

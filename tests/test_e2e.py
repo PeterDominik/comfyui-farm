@@ -737,11 +737,13 @@ convert:
         self.assertIn('<script src="/health.js"></script>', farm._request("GET", "/", raw=True))
 
     def test_0498f_no_log_is_read_from_a_farm_that_hasnt_switched_it_on(self):
-        """Reading a machine's log from the manager is off here (decision NNNN)."""
+        """Reading a machine's log from the manager is off here (decision 0369)."""
         w = {x["name"]: x for x in farm._request("GET", "/api/v1/workers")["workers"]}["mock"]
         self.assertFalse(w["logs"])
         with self.assertRaisesRegex(farm.FarmError, "Reading a machine's log from here is off: machine_logs.enabled"):
             farm._request("GET", "/api/v1/workers/mock/log")
+        self.assertIn("function logPanel", farm._request("GET", "/machine_log.js", raw=True))
+        self.assertIn('<script src="/machine_log.js"></script>', farm._request("GET", "/", raw=True))
 
     def test_0499_run_times(self):
         """Finished runs are timed per workflow and GPU type, and queued jobs get an ETA and

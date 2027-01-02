@@ -648,7 +648,7 @@ class ComfyUIRunner:
         self.object_info = None         # read again when it's back (its websocket reconnects)
 
     def backend_log(self) -> dict:
-        """The file ComfyUI's output goes to, for the Machines tab's Log (decision NNNN): the
+        """The file ComfyUI's output goes to, for the Machines tab's Log (decision 0369): the
         launcher's, so only a ComfyUI this agent starts has one the agent knows."""
         if not self.launcher.enabled:
             return {"error": f"This agent doesn't start ComfyUI (comfyui_launch in its agent.yaml is empty), so "

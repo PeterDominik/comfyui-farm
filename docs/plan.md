@@ -476,7 +476,9 @@ GPUs are used fuller:
 
 The farm is easier to run:
 
-11. **A machine's log tail on the Machines tab.**
+11. **A machine's log tail on the Machines tab.** Built (decision 0369): *Log* on a machine
+    asks its agent for the end of its own log or of its ComfyUI's output
+    (`GET /api/v1/workers/{name}/log`), off until `machine_logs.enabled`.
 12. **Reliability per machine over 30 days,** and a drain with an end time.
 13. **Cost per GPU hour on the Usage tab.**
 

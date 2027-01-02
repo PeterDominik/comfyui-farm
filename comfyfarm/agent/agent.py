@@ -60,7 +60,7 @@ from .envman import EnvManager
 
 log = logging.getLogger("comfyfarm")
 
-LOG_LINES = 200             # the end of a log the manager asks for (decision NNNN), when it says no number
+LOG_LINES = 200             # the end of a log the manager asks for (decision 0369), when it says no number
 LOG_LINES_MAX = 2000        # and the most an agent sends, whatever it is asked
 
 
@@ -372,7 +372,7 @@ class Agent:
 
     async def send_log(self, ask: dict) -> None:
         """The manager asked for the end of one of this machine's logs (the Machines tab's Log,
-        decision NNNN): `which` (agent: this agent's text log; runner: its backend's output,
+        decision 0369): `which` (agent: this agent's text log; runner: its backend's output,
         ComfyUI's) and how many lines. Read now and sent once; nothing of it is kept. The token
         this agent shows the manager is struck out should a line hold it."""
         try:

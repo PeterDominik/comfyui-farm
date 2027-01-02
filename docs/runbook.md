@@ -51,6 +51,16 @@ again. The README says how each part works; this says what to do.
 3. **Queue tab.** A queued job's stage says why it waits. A failed job's error says why it
    failed, and *Timeline* shows each step with its time and machine.
 
+With `machine_logs.enabled` (README, *A machine's log*) the end of a machine's log can be read
+from your own desk while its agent checks in: press *Log* on its row of the Machines tab, or:
+
+```bash
+curl "http://<manager>:9090/api/v1/workers/<machine>/log"                 # its agent's last 200 lines
+curl "http://<manager>:9090/api/v1/workers/<machine>/log?which=runner"    # its ComfyUI's output
+```
+
+A machine that is offline can't be asked: its logs are in the `logs` folder of its checkout.
+
 ## An agent has failed
 
 You see: the machine `offline` on the Machines tab ("The agent hasn't checked in…"), or the

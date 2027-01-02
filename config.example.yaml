@@ -85,6 +85,16 @@ health:
   storage: true                # each storage root of paths.mappings is reachable from the machine
   gpu: true                    # nvidia-smi reads at least one GPU (never asked of the gateway)
 
+# The end of a machine's log, read from the manager (README, A machine's log; decision 0369):
+# Log on the Machines tab, or GET /api/v1/workers/<machine>/log, asks the machine's agent for
+# the last lines of its own log (which=agent) or of its ComfyUI's output (which=runner). The
+# manager names a log, never a file, and keeps none of it. With auth.api_keys, admins only;
+# without, anyone who reaches the manager can read them.
+machine_logs:
+  enabled: false
+  lines: 200                   # how many lines, when the ask names no number; 2000 at most
+  wait_seconds: 15             # how long an ask waits for the machine's answer
+
 # The spend ledger read against the providers' bills (README, The providers' bills; decision
 # 0061). The gateway reads each bill with its billing key when asked: each night at `at` with
 # nightly, or on this host with `python -m comfyfarm spend reconcile`.

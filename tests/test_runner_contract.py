@@ -69,7 +69,7 @@ class ContractTests(unittest.TestCase):
             self.assertFalse(hasattr(ComfyUIRunner, name) or hasattr(ApiRunner, name), name)
 
     def test_only_comfyui_keeps_a_log_the_manager_can_ask_for(self):
-        """Its output's file, when its agent starts it (decision NNNN). The process runner's runs
+        """Its output's file, when its agent starts it (decision 0369). The process runner's runs
         keep their own logs with the job, and the gateway's runs are the provider's."""
         for name in sorted(members(base.Logged)):
             want, have = getattr(base.Logged, name), getattr(ComfyUIRunner, name, None)

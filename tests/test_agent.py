@@ -2016,7 +2016,7 @@ class AgentTests(unittest.TestCase):
         self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])        # taking jobs as before
         self.assertTrue(self.desk.accepting(self.desk.agents["gpu1"]))
 
-    # ------------------------------------------------------------ the end of its logs (decision NNNN)
+    # ------------------------------------------------------------ the end of its logs (decision 0369)
     def logs_on(self, a, lines=None, **settings):
         """Logs can be read from the manager, and the agent's process writes its text log to a
         file, as `comfyfarm agent` sets up: returns that file, holding `lines`."""

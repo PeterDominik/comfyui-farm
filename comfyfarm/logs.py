@@ -5,7 +5,7 @@ file, each with the fields a log collector filters on: when, level, which proces
 machine, and the job and worker the line is about. Standard library only.
 
 Also the end of a log as a person reads it (`tail`): what an agent sends when the Machines tab
-asks for its log, or its ComfyUI's (decision NNNN).
+asks for its log, or its ComfyUI's (decision 0369).
 """
 
 from __future__ import annotations

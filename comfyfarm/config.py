@@ -271,7 +271,7 @@ class HealthConfig(BaseModel):
 
 
 class MachineLogsConfig(BaseModel):
-    """The end of a machine's log, read from the manager (the Machines tab's Log, decision NNNN): its
+    """The end of a machine's log, read from the manager (the Machines tab's Log, decision 0369): its
     agent's text log, or its ComfyUI's output when the agent starts it. The manager asks the agent
     in its check-in reply; the agent reads its own file and answers once. The manager keeps none
     of it. With auth.api_keys, admins only. Off until enabled."""

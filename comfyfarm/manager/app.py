@@ -422,6 +422,11 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """The Machines tab's health check of a machine: its state and its line (static/health.js)."""
         return FileResponse(HERE / "static" / "health.js", media_type="text/javascript", headers=FRESH)
 
+    @app.get("/machine_log.js", include_in_schema=False)
+    def machine_log_js():
+        """The Machines tab's Log: the end of a machine's log under its row (static/machine_log.js)."""
+        return FileResponse(HERE / "static" / "machine_log.js", media_type="text/javascript", headers=FRESH)
+
     @app.get("/spend.js", include_in_schema=False)
     def spend_js():
         """What jobs at outside providers cost, on the Queue and Policy tabs (static/spend.js)."""
@@ -1254,7 +1259,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     @app.get("/api/v1/workers/{name}/log")
     async def worker_log(name: str, which: str = Query("agent", pattern="^(agent|runner)$"),
                          lines: int | None = Query(None, ge=1, le=2000), ident: Identity = Depends(identity)):
-        """The end of a machine's log, read by its agent now (decision NNNN): `which` is agent (its
+        """The end of a machine's log, read by its agent now (decision 0369): `which` is agent (its
         own log) or runner (its ComfyUI's output, when the agent starts ComfyUI). Waits for the
         machine's answer. The manager keeps none of it."""
         if cfg.auth.api_keys and not ident.admin:

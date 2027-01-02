@@ -413,7 +413,7 @@ delete_comfy_history: false{launch[name]}
         self.assertEqual([d["status"] for d in done], ["done", "done"], [d.get("error") for d in done])
 
     def test_12_the_end_of_a_machines_log_is_read_from_the_manager(self):
-        """Decision NNNN: each agent's own text log, and the output of the ComfyUI gpu-b's agent
+        """Decision 0369: each agent's own text log, and the output of the ComfyUI gpu-b's agent
         started; gpu-a's was started by hand, so its agent knows no file of it."""
         self.assertEqual({w["name"]: w["logs"] for w in farm.workers()}, {"gpu-a": True, "gpu-b": True})
         for name in AGENTS:
