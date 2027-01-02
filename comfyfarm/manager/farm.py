@@ -540,7 +540,8 @@ class Farm:
                 "outputs_at": at, "flatten": flatten, "alembics": alembics}
         # No machine may take it now (requires, drained, offline): shown before submitting
         # and as a queued job's stage, but not kept as a warning (it passes).
-        plan["waits"] = self.desk.requires_note(wf.name) if self.desk and evaluation is None else None
+        sized = {"workflow": wf.name, "info": {"expected_frames": (seq.frame_count if seq else 1) or 1}}
+        plan["waits"] = self.desk.requires_note(wf.name, sized) if self.desk and evaluation is None else None
         # Where what it writes goes and what it's called: the handler of each kind (decisions 0034,
         # 0036). Frames or a texture set first: they choose the folder, other kinds write into it.
         plan["artifacts"] = A.for_definition(wf)

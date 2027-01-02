@@ -125,7 +125,7 @@ class Alerts:
                 if self.farm.policy.enabled and self.farm.policy.rules is None:
                     why = "No valid policy is in force, so no queued job is given out: see the Policy tab."
                 else:
-                    why = self.desk.requires_note(j["workflow"]) or (
+                    why = self.desk.requires_note(j["workflow"], j) or (
                         "The machines that can run it are busy, drained or offline: see the Machines tab.")
                 out["job_waiting"] = ("job_waiting", None, (
                     f"{len(old)} jobs have waited {over}. The oldest: {job} {why}" if len(old) > 1

@@ -96,7 +96,7 @@ class ThePage(unittest.TestCase):
         self.assertLess(html.index('<script src="/health.js"></script>'), html.index("function renderWorkers"))
         self.assertIn("if (healthFailed(w)) return healthState(w);", html)
         # A drained machine says drained first: that is a person's doing, and it is theirs to undo.
-        self.assertLess(html.index("if (w.drained) return ["),
+        self.assertLess(html.index("if (w.drained) return drainState("),
                         html.index("if (healthFailed(w)) return healthState(w);"))
         # Not counted as taking jobs.
         self.assertIn("&& !healthFailed(w) && !trialOut(w)).length;   // taking jobs", html)

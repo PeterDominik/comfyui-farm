@@ -119,6 +119,8 @@ class Syncs:
         r["drained_before"][m] = m in self.desk.drained
         if m not in self.desk.drained:
             self.desk.set_drained(m, True, f"sync {r['id']}")
+        else:                                   # drained for a time: it must not end under the sync (NNNN)
+            self.desk.keep_drained(m, f"sync {r['id']}")
         r.update(phase="draining", step_started=now(), told_at=None, asked_at=None)
 
     def _tell(self, r: dict, a) -> None:

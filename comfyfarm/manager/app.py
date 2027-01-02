@@ -295,7 +295,13 @@ class TopUp(BaseModel):
 
 
 class DrainRequest(BaseModel):
-    drain: bool = True        # false: resume
+    drain: bool = True        # false: resume, and forget its planned drain
+    # A drain for a time (decision NNNN, planned_drain.enabled), in seconds since 1970 as the API's
+    # other times are: drained from `start` (none, or one that has passed: now), taking jobs again
+    # by itself at `until` (none: when someone resumes it), and why, for the others who look at it.
+    start: float | None = None
+    until: float | None = None
+    why: str | None = None
 
 
 def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
@@ -426,6 +432,16 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     def trial_js():
         """The Machines tab's trial of a machine: its state and its line (static/trial.js)."""
         return FileResponse(HERE / "static" / "trial.js", media_type="text/javascript", headers=FRESH)
+
+    @app.get("/reliability.js", include_in_schema=False)
+    def reliability_js():
+        """The Machines tab's Uptime and Job success of a machine (static/reliability.js, decision NNNN)."""
+        return FileResponse(HERE / "static" / "reliability.js", media_type="text/javascript", headers=FRESH)
+
+    @app.get("/drain.js", include_in_schema=False)
+    def drain_js():
+        """The Machines tab's drain of a machine, now or for a time (static/drain.js, decision NNNN)."""
+        return FileResponse(HERE / "static" / "drain.js", media_type="text/javascript", headers=FRESH)
 
     @app.get("/spend.js", include_in_schema=False)
     def spend_js():
@@ -1216,12 +1232,25 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
     @app.post("/api/v1/workers/{name}/drain")
     def drain_worker(name: str, req: DrainRequest, ident: Identity = Depends(identity)):
         """Drain a machine (it finishes what it holds and takes nothing new), or resume it
-        (drain: false). Lasts across manager restarts."""
+        (drain: false). Lasts across manager restarts. Where planned_drain.enabled, a drain may be
+        for a time (decision NNNN): from `start`, until when the machine takes only jobs expected
+        to be done by then, and to `until`, when it takes jobs again by itself."""
         if cfg.auth.api_keys and not ident.admin:
             raise HTTPException(403, "Admins only.")
-        if name not in desk.agents and name not in desk.drained:
+        if name not in desk.agents and name not in desk.drained and name not in desk.planned:
             raise HTTPException(404, f"No machine called {name} has checked in.")
-        return desk.set_drained(name, req.drain, by=ident.user)
+        if not req.drain:
+            if req.start is not None or req.until is not None:
+                raise HTTPException(400, "A resume takes no times: send drain: false alone, or drain: true with them.")
+            return desk.resume(name, by=ident.user)
+        timed = req.start is not None or req.until is not None or bool((req.why or "").strip())
+        if timed and not cfg.planned_drain.enabled:
+            raise HTTPException(400, "Draining a machine for a time is off: planned_drain.enabled in the manager's "
+                                     "config.yaml. Without start, until and why it is drained now.")
+        if req.until is not None and req.until <= max(req.start or 0, now()):
+            raise HTTPException(400, "The time it takes jobs again must be after the drain starts, and not in "
+                                     "the past.")
+        return desk.drain(name, by=ident.user, start=req.start, until=req.until, why=req.why)
 
     @app.post("/api/v1/workers/{name}/free-vram")
     def free_vram(name: str, ident: Identity = Depends(identity)):

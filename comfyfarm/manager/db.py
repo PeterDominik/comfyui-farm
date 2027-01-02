@@ -73,7 +73,27 @@ CREATE INDEX IF NOT EXISTS jobs_output_dir ON jobs(output_dir);
 CREATE TABLE IF NOT EXISTS drained (
     worker TEXT PRIMARY KEY,
     by TEXT,
-    since REAL
+    since REAL,
+    until REAL,                               -- takes jobs again by itself then (NNNN)
+    why TEXT
+);
+CREATE TABLE IF NOT EXISTS drain_plans (      -- a drain that starts at a time, one a machine (NNNN)
+    worker TEXT PRIMARY KEY,
+    by TEXT,
+    start REAL NOT NULL,
+    until REAL,
+    why TEXT,
+    made REAL
+);
+CREATE TABLE IF NOT EXISTS machine_days (     -- a machine's day: the time it was watched and up, its runs (NNNN)
+    worker TEXT NOT NULL,
+    day INTEGER NOT NULL,                     -- days since 1970, UTC
+    watched REAL NOT NULL DEFAULT 0,          -- seconds the manager looked at it, its drains left out
+    up REAL NOT NULL DEFAULT 0,               -- of those, the seconds its agent was checking in
+    done INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    own INTEGER NOT NULL DEFAULT 0,           -- of the failed, those that were the machine's doing (0365)
+    PRIMARY KEY (worker, day)
 );
 CREATE TABLE IF NOT EXISTS rollouts (         -- a release going to the machines one at a time (0031)
     id TEXT PRIMARY KEY,
@@ -319,6 +339,10 @@ class JobStore:
                 self._db.execute("ALTER TABLE publishes ADD COLUMN daily TEXT")
             if "dispatch_template" not in publishes:                                        # 0317
                 self._db.execute("ALTER TABLE publishes ADD COLUMN dispatch_template TEXT")
+            drained = {r[1] for r in self._db.execute("PRAGMA table_info(drained)")}
+            for column, kind in (("until", "REAL"), ("why", "TEXT")):                      # NNNN
+                if column not in drained:
+                    self._db.execute(f"ALTER TABLE drained ADD COLUMN {column} {kind}")
             if "gate" not in {r[1] for r in self._db.execute("PRAGMA table_info(rollouts)")}:   # evals (0053)
                 self._db.execute("ALTER TABLE rollouts ADD COLUMN gate TEXT")
             self._db.execute("CREATE INDEX IF NOT EXISTS jobs_output_key ON jobs(output_key)")
@@ -965,16 +989,63 @@ class JobStore:
 
     # ---------------------------------------------------------------- drained machines
     def drained(self) -> dict[str, dict]:
-        """Machines taking no new jobs (drained from the dashboard): name -> {by, since}."""
-        return {r["worker"]: {"by": r["by"], "since": r["since"]} for r in self._q("SELECT * FROM drained")}
+        """Machines taking no new jobs (drained from the dashboard): name -> {by, since}, and the
+        `until` and `why` of one drained for a time (decision NNNN)."""
+        return {r["worker"]: {"by": r["by"], "since": r["since"],
+                              **{k: r[k] for k in ("until", "why") if r[k] is not None}}
+                for r in self._q("SELECT * FROM drained")}
 
-    def set_drained(self, worker: str, by: str | None, on: bool) -> None:
+    def set_drained(self, worker: str, by: str | None, on: bool, until: float | None = None,
+                    why: str | None = None) -> None:
         with self._lock:
             if on:
-                self._db.execute("INSERT OR REPLACE INTO drained (worker, by, since) VALUES (?,?,?)",
-                                 (worker, by, now()))
+                self._db.execute("INSERT OR REPLACE INTO drained (worker, by, since, until, why) VALUES (?,?,?,?,?)",
+                                 (worker, by, now(), until, why))
             else:
                 self._db.execute("DELETE FROM drained WHERE worker=?", (worker,))
+
+    def drain_plans(self) -> dict[str, dict]:
+        """The drains planned and not started yet (decision NNNN): name -> {by, start, until, why, made}."""
+        return {r["worker"]: {k: r[k] for k in ("by", "start", "until", "why", "made")}
+                for r in self._q("SELECT * FROM drain_plans")}
+
+    def plan_drain(self, worker: str, plan: dict | None) -> None:
+        """A machine's planned drain, in place of the one it had; None: it has none."""
+        with self._lock:
+            self._db.execute("DELETE FROM drain_plans WHERE worker=?", (worker,))
+            if plan is not None:
+                self._db.execute("INSERT INTO drain_plans (worker, by, start, until, why, made) VALUES (?,?,?,?,?,?)",
+                                 (worker, plan.get("by"), plan["start"], plan.get("until"), plan.get("why"),
+                                  plan.get("made")))
+
+    # ---------------------------------------------------------------- machines' days (decision NNNN)
+    def add_machine_time(self, rows: list[tuple]) -> None:
+        """(machine, day, seconds watched, seconds up) each, added to that machine's day."""
+        if rows:
+            with self._lock:
+                self._db.executemany(
+                    "INSERT INTO machine_days (worker, day, watched, up) VALUES (?,?,?,?) "
+                    "ON CONFLICT(worker, day) DO UPDATE SET watched = watched + excluded.watched, "
+                    "up = up + excluded.up", rows)
+
+    def add_machine_run(self, worker: str, day: int, failed: bool, own: bool) -> None:
+        """One run that ended on the machine that day: done, failed, or failed by the machine's doing."""
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO machine_days (worker, day, done, failed, own) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(worker, day) DO UPDATE SET done = done + excluded.done, "
+                "failed = failed + excluded.failed, own = own + excluded.own",
+                (worker, day, 0 if failed else 1, 1 if failed else 0, 1 if failed and own else 0))
+
+    def machine_days(self, since_day: int) -> dict[str, dict]:
+        """Each machine's days from `since_day` on, added up: name -> {watched, up, done, failed, own}."""
+        return {r["worker"]: {k: r[k] for k in ("watched", "up", "done", "failed", "own")} for r in self._q(
+            "SELECT worker, SUM(watched) AS watched, SUM(up) AS up, SUM(done) AS done, SUM(failed) AS failed, "
+            "SUM(own) AS own FROM machine_days WHERE day>=? GROUP BY worker", (since_day,))}
+
+    def prune_machine_days(self, before_day: int) -> int:
+        with self._lock:
+            return self._db.execute("DELETE FROM machine_days WHERE day < ?", (before_day,)).rowcount
 
     # ---------------------------------------------------------------- environments wanted
     def env_wanted(self, worker: str | None = None) -> dict[str, dict[str, str | None]]:

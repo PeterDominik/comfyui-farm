@@ -845,6 +845,10 @@
   .autolist .msg:empty { display: none; }
   table.autotable td { vertical-align: top; }
   table.autotable .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  /* Machines: the line under a figure (Uptime, Job success) and a planned drain under a state (decision NNNN). */
+  #machines .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
+  #machines .sub.warn { color: var(--accent-text); }
+  #machines td.days b { font-weight: 700; }
   table.autotable .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
   table.autotable .acts select { min-height: 36px; padding: 4px 34px 4px 10px; max-width: 170px; }
   table.autotable .acts button { min-height: 36px; padding: 4px 12px; }
@@ -1195,7 +1199,7 @@
   </div>
   <section>
     <table>
-      <thead><tr><th title="The order machines get jobs of a workflow that hasn't run on their GPUs yet (agents.order, then VRAM): a job goes to the first free one that can run it. A workflow with run times goes to its fastest GPU first (Admin › Run times, #)">#</th><th>Machine</th><th>Status</th><th>GPU</th><th>VRAM free</th><th>Jobs</th><th>Running</th><th>ComfyUI</th><th>Agent</th><th>Last seen</th><th></th></tr></thead>
+      <thead><tr><th title="The order machines get jobs of a workflow that hasn't run on their GPUs yet (agents.order, then VRAM): a job goes to the first free one that can run it. A workflow with run times goes to its fastest GPU first (Admin › Run times, #)">#</th><th>Machine</th><th>Status</th><th>GPU</th><th>VRAM free</th><th>Jobs</th><th>Running</th><th id="thUptime">Uptime</th><th id="thSuccess">Job success</th><th>ComfyUI</th><th>Agent</th><th>Last seen</th><th></th></tr></thead>
       <tbody id="machines"></tbody>
     </table>
   </section>
@@ -1426,6 +1430,8 @@
 <script src="/gateway.js"></script>
 <script src="/health.js"></script>
 <script src="/trial.js"></script>
+<script src="/reliability.js"></script>
+<script src="/drain.js"></script>
 <script src="/queue.js"></script>
 <script src="/spend.js"></script>
 <script src="/files.js"></script>
@@ -1639,13 +1645,16 @@ function machineState(w) {
   if (!w.connected) return ["ComfyUI connecting", "warn"];
   if (w.farm_nodes) return [FARM_NODES[w.farm_nodes.state] || FARM_NODES.manual, "warn"];
   if (w.checked === false) return ["checking nodes", "warn"];
-  if (w.drained) return [w.held ? `draining (${w.held} job${w.held > 1 ? "s" : ""} left)` : "drained: no new jobs", "warn"];
+  if (w.drained) return drainState(w, Date.now() / 1000);     // drain.js: until a time, where it has one (decision NNNN)
   if (healthFailed(w)) return healthState(w);    // health.js: its agent's check of the machine failed (decision 0363)
   if (trialOut(w)) return trialState(w);         // trial.js: its evals run before it takes jobs (decision 0367)
   const probs = Object.keys(w.problems || {});
   if (probs.length) return ["can't run " + probs.sort().join(", "), "warn"];
   return [w.inflight ? "busy" : "ready", "ok"];
 }
+// The Machines table's columns. A line under a machine's row spans all but the first two.
+const MACHINE_COLS = 13, MACHINE_SPAN = MACHINE_COLS - 2;
+$("#thUptime").title = UPTIME_TIP; $("#thSuccess").title = SUCCESS_TIP;      // reliability.js (decision NNNN)
 function renderWorkers() {
   // In the order they get jobs: a job goes to the first free machine that can run it.
   const ws = [...state.workers.values()].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.name.localeCompare(b.name));
@@ -1660,6 +1669,7 @@ function renderWorkers() {
       .filter(j => j.worker === w.name && ON_MACHINE.includes(j.status))
       .map(j => `<span title="${esc(j.short_id)}">${esc(j.name || j.short_id)}</span>`).join(", ");
     const [vram, vramTip] = gpuMemory(w);
+    const planned = drainPlanText(w, Date.now() / 1000);       // drain.js: "drains 08:00 to 12:00 tomorrow"
     const probs = Object.entries(w.problems || {});
     // Its ComfyUI against the farm's (deploy/comfyui/environment.yaml): shown, never holds jobs back.
     const env = w.environment, envDiff = env?.differs || [];
@@ -1669,33 +1679,33 @@ function renderWorkers() {
     return `<tr>
       <td class="muted">${w.rank ?? ""}</td>
       <td><b>${esc(w.name)}</b></td>
-      <td class="${cls}" title="${esc(w.error || healthTip(w, Date.now() / 1000))}">${esc(st)}</td>
+      <td class="${cls}" title="${esc(w.error || healthTip(w, Date.now() / 1000))}">${esc(st)}${planned
+        ? `<span class="sub warn" title="${esc(drainPlanTip(w, Date.now() / 1000))}">${esc(planned)}</span>` : ""}</td>
       ${isGateway(w) ? `<td title="${esc(laneTip(w))}">${esc(laneText(w))}</td><td class="muted"></td>`
         : `<td>${esc(gpuName(w))}</td><td class="muted" title="${esc(vramTip)}">${esc(vram)}</td>`}
       <td>${w.inflight}/${w.max_inflight}</td>
       <td>${running || '<span class="muted">—</span>'}</td>
+      ${reliabilityCells(w, esc)}
       <td class="${envDiff.length ? "warn" : "muted"}" title="${esc(envTip)}">${esc(w.comfyui_version || "")}${envDiff.length ? " ≠" : env?.file && !env.notes?.length ? " ✓" : ""}</td>
       <td class="muted mono">${esc((w.agent_version || "").split("+").pop())}</td>
       <td class="muted">${ago(w.last_seen)}</td>
-      <td>${w.drained
-        ? `<button class="small" type="button" data-resume="${esc(w.name)}" title="Take jobs again">Resume</button>`
-        : `<button class="small" type="button" data-drain="${esc(w.name)}" title="Finish what it holds, then take no new jobs (e.g. before working on that machine)">Drain</button>`}
+      <td>${drainButton(w, esc)}
         ${w.online && !isGateway(w) ? `<button class="small" type="button" data-free-vram="${esc(w.name)}" title="${FREE_VRAM}">Free VRAM</button>` : ""}
         ${(w.alive ?? w.online) && !isGateway(w) && w.farm_nodes?.state !== "restarting" ? `<button class="small" type="button" data-restart="${esc(w.name)}" title="${RESTART}">Restart ComfyUI</button>` : ""}</td>
-    </tr>${probs.length ? `<tr><td></td><td></td><td colspan="9" class="problems">${problemsFold(w.name, probs)}</td></tr>` : ""}
-    ${w.farm_nodes ? `<tr><td></td><td></td><td colspan="9" class="problems">${esc(w.farm_nodes.message)}</td></tr>` : ""}
-    ${envDiff.length || env?.notes?.length ? `<tr><td></td><td></td><td colspan="9" class="${envDiff.length ? "warn" : "muted"}">${envDiff.length
+    </tr>${probs.length ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="problems">${problemsFold(w.name, probs)}</td></tr>` : ""}
+    ${w.farm_nodes ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="problems">${esc(w.farm_nodes.message)}</td></tr>` : ""}
+    ${envDiff.length || env?.notes?.length ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="${envDiff.length ? "warn" : "muted"}">${envDiff.length
       ? `<details data-env="${esc(w.name)}"${state.envOpen.has(w.name) ? " open" : ""}><summary>Differs from the farm's ComfyUI in ${envDiff.length} way(s) (jobs still run here)</summary>${envDiff.map(d => esc(d)).join("<br>")}${(env.notes || []).map(n => `<br><span class="muted">Not checked: ${esc(n)}</span>`).join("")}</details>`
       : (env.notes || []).map(n => `Environment not checked: ${esc(n)}`).join("<br>")}</td></tr>` : ""}
-    ${restartFailed(w.restarted) ? `<tr><td></td><td></td><td colspan="9" class="warn">${esc(restartFailed(w.restarted))}</td></tr>` : ""}
-    ${w.drained ? `<tr><td></td><td></td><td colspan="9" class="muted">Drained by ${esc(w.drained.by || "?")} ${ago(w.drained.since)}: it finishes what it holds and takes no new jobs until resumed.</td></tr>` : ""}
-    ${healthFailed(w) ? `<tr><td></td><td></td><td colspan="9" class="err">${esc(healthLine(w, Date.now() / 1000))}
+    ${restartFailed(w.restarted) ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="warn">${esc(restartFailed(w.restarted))}</td></tr>` : ""}
+    ${w.drained ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="muted">${esc(drainLine(w, Date.now() / 1000, ago(w.drained.since)))}</td></tr>` : ""}
+    ${healthFailed(w) ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="err">${esc(healthLine(w, Date.now() / 1000))}
       <button class="small" type="button" data-check-health="${esc(w.name)}" title="${CHECK_HEALTH}">Check now</button></td></tr>` : ""}
-    ${trialOut(w) ? `<tr><td></td><td></td><td colspan="9" class="${w.trial.state === "failed" ? "err" : "warn"}">${esc(trialLine(w))}
+    ${trialOut(w) ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="${w.trial.state === "failed" ? "err" : "warn"}">${esc(trialLine(w))}
       ${w.trial.state === "failed" ? `<button class="small" type="button" data-trial="${esc(w.name)}" data-action="start" title="${TRIAL_AGAIN}">Try again</button>` : ""}
       <button class="small" type="button" data-trial="${esc(w.name)}" data-action="pass" title="${TRIAL_PASS}">Take jobs anyway</button></td></tr>` : ""}
-    ${!w.online && w.error && !w.farm_nodes ? `<tr><td></td><td></td><td colspan="9" class="err">${esc(w.error)}</td></tr>` : ""}`;
-  }).join("") : '<tr><td colspan="11" class="empty">No machines have checked in.</td></tr>';
+    ${!w.online && w.error && !w.farm_nodes ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="err">${esc(w.error)}</td></tr>` : ""}`;
+  }).join("") : `<tr><td colspan="${MACHINE_COLS}" class="empty">No machines have checked in.</td></tr>`;
   window.renderEnvironments?.();                 // environments.js: what each machine has built
 }
 
@@ -1764,6 +1774,7 @@ $("#machines").addEventListener("click", async e => {
     } catch (err) { alert(err.message); e.target.disabled = false; }
     return;
   }
+  if (e.target.dataset.drainForm) { openDrain(e.target.dataset.drainForm); return; }    // now, or for a time
   const name = e.target.dataset.drain || e.target.dataset.resume;
   if (!name) return;
   e.target.disabled = true;
@@ -1771,6 +1782,35 @@ $("#machines").addEventListener("click", async e => {
     await api(`/api/v1/workers/${encodeURIComponent(name)}/drain`, { method: "POST", body: JSON.stringify({ drain: !!e.target.dataset.drain }) });
   } catch (err) { alert(err.message); e.target.disabled = false; }
 });
+
+// Drain for a time (drain.js, decision NNNN): the form Drain opens where the farm has planned drains switched on.
+// It opens as Drain always worked, now and until someone resumes the machine, in the page's dialog.
+function openDrain(name) {
+  const box = $("#pubDialog"), at = () => Date.now() / 1000;
+  $("#pubTitle").textContent = `Drain ${name}`;
+  $("#pubBody").innerHTML = drainForm(drainDefaults(at()), at(), esc);
+  const f = $("#drainForm"), msg = $("#drainMsg"), go = $("#drainGo");
+  const fields = () => ({ when: f.querySelector("input[name=drainWhen]:checked")?.value || "now", start: $("#drainStart").value,
+                          again: $("#drainAgain").checked, until: $("#drainUntil").value, why: $("#drainWhy").value });
+  f.addEventListener("input", () => {
+    const v = fields();
+    $("#drainStart").disabled = v.when !== "from"; $("#drainUntil").disabled = !v.again;
+    go.textContent = v.when === "from" ? "Plan the drain" : "Drain now";
+    $("#drainHelp").textContent = drainHelp(v, at());
+    msg.textContent = "";
+  });
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const said = drainRequest(fields(), at());
+    if (said.error) { msg.textContent = said.error; return; }
+    go.disabled = true;
+    try {
+      await api(`/api/v1/workers/${encodeURIComponent(name)}/drain`, { method: "POST", body: JSON.stringify(said.body) });
+      box.close();                     // the machine's row follows: drained, or "drains 08:00 to 12:00"
+    } catch (err) { msg.textContent = err.message; go.disabled = false; }
+  };
+  box.showModal();
+}
 
 // ------------------------------------------------------------- submit form
 // Help lines as tooltips (Peter, 18 December: fewer informative lines on the submission panels). A .help line of

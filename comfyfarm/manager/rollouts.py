@@ -159,6 +159,8 @@ class Rollouts:
             r.setdefault("drained_before", {}).setdefault(m, m in self.desk.drained)
             if m not in self.desk.drained:
                 self.desk.set_drained(m, True, f"rollout {r['id']}")
+            else:                               # drained for a time: it must not end under the rollout (NNNN)
+                self.desk.keep_drained(m, f"rollout {r['id']}")
 
     # ---------------------------------------------------------------- evals (decision 0053)
     def _eval_ids(self, r: dict) -> list[str]:

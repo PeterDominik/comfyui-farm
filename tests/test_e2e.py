@@ -691,6 +691,26 @@ convert:
         with self.assertRaisesRegex(farm.FarmError, "No machine called nobody has checked in"):
             farm._request("POST", "/api/v1/workers/nobody/drain", {"drain": True})
 
+    def test_0498a_a_drain_for_a_time_is_refused_where_it_isnt_switched_on(self):
+        """A drain planned for a time (decision NNNN) is off until planned_drain.enabled: the endpoint
+        says so and changes nothing, and Drain works as it always did."""
+        for body in ({"drain": True, "start": time.time() + 3600}, {"drain": True, "until": time.time() + 3600},
+                     {"drain": True, "why": "new RAM going in"}):
+            with self.subTest(body=body), self.assertRaisesRegex(
+                    farm.FarmError, "Draining a machine for a time is off: planned_drain.enabled in the manager's "
+                                    "config.yaml. Without start, until and why it is drained now."):
+                farm._request("POST", "/api/v1/workers/mock/drain", body)
+        with self.assertRaisesRegex(farm.FarmError, "A resume takes no times"):
+            farm._request("POST", "/api/v1/workers/mock/drain", {"drain": False, "until": time.time() + 3600})
+        w = {x["name"]: x for x in farm._request("GET", "/api/v1/workers")["workers"]}["mock"]
+        self.assertEqual((w["drained"], w["drain_planned"], w["drain_plans"]), (None, None, False))
+        # Its 30 days are recorded whatever the config says (they are shown, and nothing acts on them).
+        self.assertIn("reliability", w)
+        page = farm._request("GET", "/", raw=True)
+        for script, function in (("drain.js", "function drainRequest"), ("reliability.js", "function uptimeCell")):
+            self.assertIn(function, farm._request("GET", f"/{script}", raw=True))
+            self.assertIn(f'<script src="/{script}"></script>', page)
+
     def test_0498b_free_vram(self):
         """Free VRAM on the Machines tab (its HTTP call): the agent asks its ComfyUI to unload,
         and the machine then says what it held before and after."""

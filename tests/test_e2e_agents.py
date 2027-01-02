@@ -76,6 +76,7 @@ paths:
   output_root: "{root}/shows/{{show}}/_project_ref/_cg/comfyui/renders"
 farm: {{lost_after_seconds: {LEASE}}}
 health: {{enabled: true, seconds: 1, gpu: false, scratch_free_gb: 0}}
+planned_drain: {{enabled: true}}
 ocio: {{config: "{root}/ocio/config.ocio"}}
 convert: {{scratch_dir: {root}/manager/scratch, tools: {{oiiotool: {oiiotool}}}}}
 """)
@@ -410,6 +411,54 @@ delete_comfy_history: false{launch[name]}
         busy = self.submit()
         done = [self.wait_for(j["id"], ("done", "failed")) for j in (job, busy)]
         self.assertEqual([d["status"] for d in done], ["done", "done"], [d.get("error") for d in done])
+
+    def test_13_a_drain_planned_for_a_time_starts_and_ends_by_itself(self):
+        """A drain for a time (decision NNNN) with real agents over HTTP: planned, gpu-b goes on taking
+        jobs; at its time the manager drains it, the jobs go to gpu-a; at its end it takes jobs again.
+        And each machine's 30 days are in what the manager says of it."""
+        def worker(name):
+            return {w["name"]: w for w in farm.workers()}[name]
+
+        def until(what, said, timeout=30):
+            end = time.time() + timeout
+            while time.time() < end:
+                w = worker("gpu-b")
+                if said(w):
+                    return w
+                time.sleep(0.2)
+            self.fail(f"gpu-b never {what}: {worker('gpu-b')}")
+
+        t = time.time()
+        with self.assertRaisesRegex(farm.FarmError, "must be after the drain starts"):
+            farm._request("POST", "/api/v1/workers/gpu-b/drain", {"drain": True, "start": t + 60, "until": t + 30})
+        r = farm._request("POST", "/api/v1/workers/gpu-b/drain",
+                          {"drain": True, "start": t + 3600, "until": t + 7200, "why": "new RAM going in"})
+        self.assertEqual((r["drained"], r["planned"]["start"], r["planned"]["until"], r["planned"]["why"]),
+                         (False, t + 3600, t + 7200, "new RAM going in"))
+        w = worker("gpu-b")
+        self.assertEqual((w["drained"], w["drain_planned"]["why"], w["drain_plans"]), (None, "new RAM going in", True))
+        try:
+            # An hour away: a job of a few seconds fits before it, on either machine.
+            jobs = [self.submit() for _ in range(2)]
+            done = [self.wait_for(j["id"], ("done", "failed")) for j in jobs]
+            self.assertEqual(sorted(d["worker"] for d in done), ["gpu-a", "gpu-b"], [d.get("error") for d in done])
+            # A new plan takes the place of the first: in a moment, for a few seconds.
+            t = time.time()
+            farm._request("POST", "/api/v1/workers/gpu-b/drain", {"drain": True, "start": t + 2, "until": t + 14})
+            w = until("was drained at its time", lambda w: w["drained"] is not None)
+            self.assertEqual((w["drained"]["until"], w["drain_planned"]), (t + 14, None))
+            jobs = [self.submit() for _ in range(2)]
+            done = [self.wait_for(j["id"], ("done", "failed")) for j in jobs]
+            self.assertEqual([(d["status"], d["worker"]) for d in done], [("done", "gpu-a")] * 2,
+                             [d.get("error") for d in done])
+            w = until("took jobs again at its end", lambda w: w["drained"] is None)
+            self.assertGreaterEqual(time.time(), t + 14)
+        finally:
+            farm._request("POST", "/api/v1/workers/gpu-b/drain", {"drain": False})
+        self.assertEqual((worker("gpu-b")["drained"], worker("gpu-b")["drain_planned"]), (None, None))
+        days = worker("gpu-a")["reliability"]
+        self.assertGreaterEqual(days["jobs"], 3)                    # the jobs above, and the suite's before them
+        self.assertTrue(0 <= days["success"] <= 1, days)
 
     def test_07_agents_need_the_token(self):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/v1/agent/hello", method="POST",
