@@ -8,7 +8,9 @@ The rules, each off at 0 (or false) in config.yaml's alerts:
 - health_minutes: a machine whose health check has failed that long (0363), so it has taken
   no new job since. A drained machine is left out, as above.
 - job_waiting_minutes: jobs queued that long without a machine. One alert for them all.
-- failures_in_a_row: a machine whose last that many jobs, done or failed, all failed.
+- failures_in_a_row: a machine whose last that many jobs, done or failed, all failed; or whose
+  last that many runs failed for reasons its agent said were the machine's (0365), which the
+  jobs' own outcomes no longer show once they run again elsewhere.
 - sweep_problems: the retention sweeper's latest report lists problems (0041).
 - rollout_problems: a rollout stopped at a machine (0031), or a sync stopped at a machine it
   left drained (0033): each waits for a person.
@@ -142,6 +144,16 @@ class Alerts:
                     f"The last {len(runs)} jobs on {m} failed ({', '.join(labels)}). The latest, "
                     f"{runs[0]['job_id'][:8]}{said}. Look at them on the Queue tab; if the machine is the "
                     f"problem, drain it on the Machines tab."))
+            # Failures that were the machine's own, as its agent said (decision 0365). A job queued
+            # again for another machine leaves no failed job behind, so these are counted as they come.
+            for a in sorted(self.desk.agents.values(), key=lambda a: a.name):
+                if a.faults < c.failures_in_a_row or f"failures:{a.name}" in out or a.name in self.desk.drained:
+                    continue
+                last = a.last_fault or {}
+                out[f"failures:{a.name}"] = ("failures", a.name, (
+                    f"The last {a.faults} jobs on {a.name} failed for reasons that were the machine's. The latest, "
+                    f"{str(last.get('job') or '?')[:8]}: {last.get('why') or 'its agent gave no reason'}. It still "
+                    f"takes jobs: drain it on the Machines tab and look at it."))
         if c.sweep_problems:
             latest = self.farm.sweeper.reports()[:1]
             if latest and latest[0].get("problems"):

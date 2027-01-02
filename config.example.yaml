@@ -306,6 +306,9 @@ auth:
 
 farm:
   max_attempts: 2          # runs of a job before it fails, when a worker loses it (crash, restart)
+  retry_elsewhere: false   # true: a job that failed for a reason its agent says was the machine's (GPU out of
+                           # memory, a CUDA error, ComfyUI silent, a failed health check) runs once more, on
+                           # another machine, when another can run it
   lost_after_seconds: 300  # an agent that stops checking in this long has its jobs queued again
   strict_preflight: true   # fail jobs no worker can run (missing node pack, input or model) at once
   # standalone agents only (agent.yaml has its own):

@@ -66,7 +66,10 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              carry `submitted`: what the runner handed its backend, which the manager
              keeps for people to look at. For a job that costs money, `failed` and
              `cancelled` carry it too, and the ledger reads what reached the provider
-             from it (decision 0060).
+             from it (decision 0060). `failed` may carry `machine`: why the failure was
+             the machine's doing and not the job's (its GPU out of memory, a CUDA error,
+             a failed health check). With farm.retry_elsewhere the manager then queues
+             the job once more, for another machine (decision 0365).
   bill       the gateway, as asked: one provider's bill for {since, until} (decision
              0061): `provider`, `account`, `events` (each charge: request_id, endpoint,
              at, quantity, unit, unit_price, cost in US dollars), `balance` ({amount,

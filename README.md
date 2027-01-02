@@ -2896,7 +2896,9 @@ alerts:
     them all, naming the oldest and, when the farm knows, why it waits (no machine that can
     run it is taking jobs, or no valid policy).
   - **Failures in a row:** a machine's last `failures_in_a_row` jobs, done or failed, all
-    failed. Cancelled jobs don't count. It names the latest and its error.
+    failed. Cancelled jobs don't count. It names the latest and its error. Also a machine
+    whose last that many failures in a row were its own doing, as its agent said (see *A
+    failure that was the machine's*): those jobs may have run again elsewhere and be done.
   - **Sweep problems:** the retention sweeper's latest report lists problems.
   - **A rollout or sync stopped:** a rollout stopped at a machine, or a ComfyUI sync stopped at
     a machine it left drained. Each waits for a person: roll back or cancel, or look and
@@ -3029,12 +3031,63 @@ comfyui_limits:                # in a machine's agent.yaml
   - *Restart ComfyUI* on the Machines page frees it, when the agent starts its ComfyUI
     (`comfyui_launch`); otherwise restart ComfyUI on the machine. It takes jobs again by itself
     once ComfyUI no longer has the run, also when the run stops after all.
-- **What it doesn't do:** restart a stuck ComfyUI by itself, or run the stopped job again on
-  another machine (both are the plan's next step), and it has no limit for a run still waiting
-  in ComfyUI's queue. An agent restarted while its ComfyUI is stuck doesn't know of the stuck
-  run any more: restart ComfyUI too.
+- **With the next section's settings** a stuck ComfyUI is restarted by its agent
+  (`comfyui_launch.restart_on_fault`), and a job stopped for a stall runs once more on another
+  machine (`farm.retry_elsewhere`). A job over its time limit is not run again.
+- **What it doesn't do:** it has no limit for a run still waiting in ComfyUI's queue. An agent
+  restarted while its ComfyUI is stuck doesn't know of the stuck run any more: restart ComfyUI
+  too.
 - `limits.max_minutes` takes effect as soon as a workflow has it, with nothing to switch on:
   no workflow has one today. The machine's settings need the agent restarted.
+
+### A failure that was the machine's
+
+Some failures are the machine's doing and not the job's. The agent says so when it reports
+one, and two settings act on it, both off until set (decision 0365):
+
+```yaml
+farm:
+  retry_elsewhere: true        # the manager's config.yaml
+```
+
+```yaml
+comfyui_launch:
+  restart_on_fault: true       # a machine's agent.yaml, where the agent starts its ComfyUI
+```
+
+- **What counts as the machine's:**
+  - its GPU ran out of memory (the job was placed there for its size);
+  - a CUDA error (`CUDA error: …`, cuDNN, NVML, "GPU is lost");
+  - ComfyUI went silent on the run (a stall, see *A run's limits in ComfyUI*);
+  - the machine failed its health check right after the job failed (see *Health checks*).
+  - Anything else is the job's own: a node's error, a missing input, a run over its time limit.
+- **`farm.retry_elsewhere`:** such a job is queued once more instead of failing, and kept off
+  the machine it failed on.
+  - Only when another machine that takes jobs can run its workflow at that moment. Otherwise
+    it fails as before.
+  - Once a job. If it fails again it fails, whatever the reason.
+  - Never an eval (it is about its machine) nor a job that costs money at an outside provider.
+  - It waits for another machine while one can run it. If none is left (drained, offline), the
+    first machine may take it after all.
+  - The job keeps what happened: a warning ("Failed on gpu1: … That was the machine's doing
+    (its GPU ran out of memory), so the job runs once more on another machine."), a *requeued*
+    line on its timeline, and `info.retried` in the API.
+  - A set's batch that a person retries with *Retry failed* starts afresh.
+- **`comfyui_launch.restart_on_fault`:** after a CUDA error, or a run ComfyUI didn't stop, the
+  agent restarts its ComfyUI without being asked.
+  - It waits until the farm has no run in that ComfyUI, and takes no new job meanwhile. The
+    Machines page shows *restarting ComfyUI when idle (after a fault)*.
+  - It goes through the same door as *Restart ComfyUI*, so the same refusals hold (a prompt
+    queued by hand, a sync). It is tried once; a restart that is refused says why under the
+    machine and is left to a person.
+  - Out of memory restarts nothing: ComfyUI unloads its models and carries on.
+- **A machine's own failures are counted** as they are reported, `faults` in
+  `GET /api/v1/workers`, and start again at 0 when it finishes a job. The *Failures in a row*
+  alert reads the count too: a job that ran again elsewhere leaves no failed job to count.
+- **What it doesn't do:** hold the machine. A machine that keeps failing for its own reasons
+  keeps taking jobs until someone drains it, its health check fails or the alert is acted on.
+  Out of memory can also be the job asking for too much: it then fails on the second machine
+  too, one run later.
 
 ### Evals
 
@@ -5559,7 +5612,9 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   job in it (drain it first), ComfyUI has no prompt queued by hand, no sync is updating it, and
   the agent started that ComfyUI itself (`comfyui_launch` in its `agent.yaml`). A job prepared
   ahead that isn't in ComfyUI yet is not in the way (it is sent once ComfyUI is back), nor is a
-  run ComfyUI was asked to stop and didn't (see *A run's limits in ComfyUI*). The machine
+  run ComfyUI was asked to stop and didn't (see *A run's limits in ComfyUI*). With
+  `comfyui_launch.restart_on_fault` the agent does this by itself after such a run or a CUDA
+  error (see *A failure that was the machine's*). The machine
   shows *restarting* and takes no jobs until ComfyUI is back; when it couldn't, a line under the
   machine says why (decision 0338).
 - **GPU probe:** set `gpu_probe: {enabled: true}` in an agent's `agent.yaml` to have it read
@@ -5583,6 +5638,8 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   - Manager restarts mid-job: agents carry on, and report what finished meanwhile when it's back.
   - Agent (or `standalone`) restarts mid-job: it reads its ComfyUI's queue and history and finishes the job.
   - ComfyUI crashes mid-job: the job is requeued once (`farm.max_attempts`), with a warning on the job.
+  - A job fails for a reason that was its machine's: with `farm.retry_elsewhere` it runs once
+    more on another machine (see *A failure that was the machine's*).
   - An agent loses a job before it reaches ComfyUI (it fails as it takes it, or restarts while
     converting): that counts as an attempt too, so the job fails after `farm.max_attempts`
     instead of going between queued and preparing for ever. The error names the agent's log.

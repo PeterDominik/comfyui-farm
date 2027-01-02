@@ -16,6 +16,11 @@ agent.yaml has comfyui_limits.default_minutes, and it may not go silent for long
 comfyui_limits.stall_minutes (decision 0364). Past either it is interrupted and fails saying
 why. A ComfyUI that doesn't stop it is stuck: the job fails anyway, and the machine takes no
 new jobs until ComfyUI is rid of the run.
+
+A failure that is the machine's doing and not the job's says so (decision 0365): the GPU out
+of memory, a CUDA error, a run ComfyUI went silent on. The manager may then run the job once
+more on another machine. After a fault ComfyUI doesn't get over by itself (a CUDA error, a
+run it didn't stop) the runner restarts it, with comfyui_launch.restart_on_fault.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -68,6 +74,7 @@ class Runtime:
     heard: float = field(default_factory=now)   # ComfyUI's last event about it (or since we follow it)
     stopping: str | None = None         # why it was asked to stop, for its error (its limit, a stall)
     stop_at: float = 0.0                # when it was asked
+    stop_machine: str | None = None     # why that was the machine's doing, when it was (a stall; decision 0365)
 
     def progress(self) -> float:
         return min((len(self.done) + self.frac) / max(self.expected, 1), 0.99)
@@ -77,16 +84,33 @@ class Runtime:
         return len(self.done | ({self.current} if self.current else set())) or None
 
 
-def _history_failure(hist: dict) -> tuple[str, bool, str | None]:
-    """(message, interrupted, traceback) from a failed ComfyUI history entry."""
+OUT_OF_MEMORY = re.compile(r"out of memory|OutOfMemoryError|Allocation on device", re.I)
+CUDA_ERROR = re.compile(r"CUDA error|cuDNN error|CUDNN_STATUS_|CUBLAS_STATUS_|NVML|GPU is lost", re.I)
+
+
+def machine_fault(data: dict) -> tuple[str | None, bool]:
+    """Whether a node's error (ComfyUI's execution_error) is the machine's doing and not the
+    job's: (why, or None; whether ComfyUI needs a restart to get over it). Out of memory on a
+    card the manager placed the job on for its size is the card's state, which ComfyUI mends by
+    unloading. After a CUDA error its process can't be trusted with the next job."""
+    said = f"{data.get('exception_type') or ''} {data.get('exception_message') or ''}"
+    if OUT_OF_MEMORY.search(said):
+        return "its GPU ran out of memory", False
+    if CUDA_ERROR.search(said):
+        return "a CUDA error, which is the GPU's or its driver's", True
+    return None, False
+
+
+def _history_failure(hist: dict) -> tuple[str, bool, str | None, dict]:
+    """(message, interrupted, traceback, the error as ComfyUI gave it) from a failed ComfyUI history entry."""
     for name, data in (hist.get("status") or {}).get("messages") or []:
         if name == "execution_interrupted":
-            return "Interrupted on the farm machine.", True, None
+            return "Interrupted on the farm machine.", True, None, {}
         if name == "execution_error":
             tb = "".join(data.get("traceback") or []) or None
             return (f"{data.get('node_type')} (node {data.get('node_id')}): "
-                    f"{data.get('exception_message', '').strip()}"), False, tb
-    return "ComfyUI reported an error.", False, None
+                    f"{data.get('exception_message', '').strip()}"), False, tb, data
+    return "ComfyUI reported an error.", False, None, {}
 
 
 def _titles(prompt: dict) -> dict:
@@ -131,6 +155,9 @@ class ComfyUIRunner:
         # Those of them ComfyUI didn't stop when asked, and still runs: the job each was. While
         # there is one, ComfyUI takes no run and the manager is told why (_not_taking).
         self.stuck: dict[str, str] = {}
+        # Why ComfyUI is about to be restarted without being asked (restart_on_fault, decision
+        # 0365): it takes no run until that is done or has been refused.
+        self.fault: str | None = None
         self._registry: WorkflowRegistry | None = None   # this checkout's workflows, read when first needed
         self._reconcile_lock = asyncio.Lock()
 
@@ -151,7 +178,7 @@ class ComfyUIRunner:
     def ready(self) -> bool:
         # Not while it is stuck on a run it didn't stop (decision 0364): a run sent now would wait
         # behind that one for ever. A job prepared ahead waits here, as it does while ComfyUI is down.
-        return bool(self.online and self.ws_connected and self.checked and not self.stuck)
+        return bool(self.online and self.ws_connected and self.checked and not self.stuck and not self.fault)
 
     def status(self) -> dict:
         return {"online": self.online, "connected": self.ws_connected, "stats": self.stats,
@@ -323,11 +350,11 @@ class ComfyUIRunner:
         if status.get("status_str") == "success" or (status.get("completed") and status.get("status_str") != "error"):
             await self.host.run_succeeded(h, hist)
             return
-        message, interrupted, tb = _history_failure(hist)
+        message, interrupted, tb, error = _history_failure(hist)
         if interrupted:
             await self._interrupted(h)
         else:
-            await self.host.run_failed(h, message, traceback=tb)
+            await self._node_failed(h, message, tb, error)
         self.host.spawn(self.forget(h.pid))
 
     async def result(self, h) -> dict | None:
@@ -489,18 +516,27 @@ class ComfyUIRunner:
             title = rt.titles.get(str(data.get("node_id")), "") if rt else ""
             message = (f"{data.get('node_type')} (node {data.get('node_id')}"
                        f"{' ' + repr(title) if title else ''}): {str(data.get('exception_message', '')).strip()}")
-            await host.run_failed(h, message, traceback="".join(data.get("traceback") or []) or None)
+            await self._node_failed(h, message, "".join(data.get("traceback") or []) or None, data)
             host.spawn(self.forget(pid))
         elif kind == "execution_interrupted":
             await self._interrupted(h)
             host.spawn(self.forget(pid))
+
+    async def _node_failed(self, h, message: str, traceback: str | None, error: dict) -> None:
+        """A node raised. The job fails with what it said; when that was the machine's doing the
+        failure says so, and after one ComfyUI doesn't get over it is restarted (decision 0365)."""
+        why, restart = machine_fault(error)
+        job = h.id
+        await self.host.run_failed(h, message, traceback=traceback, machine=why)
+        if restart:
+            self._faulted(f"job {job[:8]} failed there with {why}")
 
     async def _interrupted(self, h) -> None:
         """ComfyUI stopped the run: because it was over its limit or stalled (it fails, saying
         so), or as the agent's cancel or somebody's interrupt (the agent knows which)."""
         why = h.rt.stopping if h.rt else None
         if why and not h.cancelling:
-            await self.host.run_failed(h, why)
+            await self.host.run_failed(h, why, machine=h.rt.stop_machine)
         else:
             await self.host.run_interrupted(h)
 
@@ -515,21 +551,23 @@ class ComfyUIRunner:
             minutes = self.cfg.comfyui_limits.default_minutes    # it sets none (or one that can't be read)
         return float(minutes) * 60
 
-    def _over(self, h, t: float) -> str | None:
-        """Why the run should be stopped now, for its error; None while it is within its limits."""
+    def _over(self, h, t: float) -> tuple[str, str | None] | None:
+        """Why the run should be stopped now, for its error, and why that is the machine's doing
+        when it is (a stall; a job over its time limit is its own); None while it is within its limits."""
         name = h.job.get("workflow")
         limit = self.limit_seconds(h)
         if limit and h.started_at and t - h.started_at >= limit:
             return (f"{name} was stopped after {limit / 60:g} minutes in ComfyUI, its time limit "
                     f"(limits.max_minutes in its definition, or comfyui_limits.default_minutes in {self.name}'s "
-                    f"agent.yaml). Give it less to do, or raise the limit in a reviewed change.")
+                    f"agent.yaml). Give it less to do, or raise the limit in a reviewed change."), None
         stall = self.cfg.comfyui_limits.stall_minutes * 60
         # Counted from its start at the earliest: what it waited in ComfyUI's queue isn't silence.
         if stall and self.ws_connected and t - max(h.rt.heard, h.started_at or 0) >= stall:
             at = h.rt.titles.get(h.rt.current, h.rt.current) if h.rt.current else None
             return (f"{name} was stopped: ComfyUI on {self.name} said nothing about it for "
                     f"{stall / 60:g} minutes{f', at {at}' if at else ''} (comfyui_limits.stall_minutes in its "
-                    f"agent.yaml). Run it again; if it stops there again, the node may need longer than that.")
+                    f"agent.yaml). Run it again; if it stops there again, the node may need longer than that."
+                    ), f"ComfyUI on {self.name} went silent on it"
         return None
 
     async def _watch_loop(self) -> None:
@@ -551,15 +589,15 @@ class ComfyUIRunner:
             if rt is None or h.status != "running" or h.cancelling or not host.holds(h):
                 continue                # waiting in ComfyUI's queue, being cancelled, or over
             if rt.stopping is None:
-                why = self._over(h, t)
-                if why:
-                    await self._stop(h, why)
+                over = self._over(h, t)
+                if over:
+                    await self._stop(h, *over)
             elif t - rt.stop_at >= self.cfg.comfyui_limits.stop_seconds:
                 await self._didnt_stop(h)
 
-    async def _stop(self, h, why: str) -> None:
+    async def _stop(self, h, why: str, machine: str | None = None) -> None:
         """Interrupt a run that is over its limit or stalled. It fails when ComfyUI says it stopped."""
-        h.rt.stopping, h.rt.stop_at = why, now()
+        h.rt.stopping, h.rt.stop_at, h.rt.stop_machine = why, now(), machine
         log.warning("agent %s: stopping job %s: %s", self.name, h.id[:8], why)
         try:
             running, _pending = await self.client.queue()
@@ -586,15 +624,46 @@ class ComfyUIRunner:
         self.abandoned.add(pid)         # interrupted again at every reconcile; its late events are ignored
         self.stuck[pid] = h.id
         log.warning("agent %s takes no new jobs: %s", self.name, self._stuck_message())
-        await self.host.run_failed(h, f"{h.rt.stopping} ComfyUI on {self.name} didn't stop it within {wait:g} s, so "
+        rt = h.rt
+        await self.host.run_failed(h, f"{rt.stopping} ComfyUI on {self.name} didn't stop it within {wait:g} s, so "
                                       f"{self.name} takes no new jobs until ComfyUI is restarted (Restart ComfyUI "
-                                      f"on the Machines tab).")
+                                      f"on the Machines tab).", machine=rt.stop_machine)
         for other in [x for x in self._mine() if x is not h and x.status in ON_WORKER]:
             await self.host.run_lost(other, f"ComfyUI on {self.name} is stuck on another job's run ({h.id[:8]}) "
                                             f"that it didn't stop, so this job went back to the queue.")
         if self.host.registered:
             await self.host.send_status()
         self.host.spawn(self._reconcile())      # takes the runs handed back out of ComfyUI's queue
+        self._faulted(f"it didn't stop job {h.id[:8]}'s run")
+
+    # ================================================================ ComfyUI: a restart after a fault (0365)
+    def _faulted(self, why: str) -> None:
+        """ComfyUI won't get over this by itself. With comfyui_launch.restart_on_fault, and when
+        this agent starts its ComfyUI, restart it once the farm has no run in it."""
+        if not (self.cfg.comfyui_launch.restart_on_fault and self.launcher.enabled) or self.fault:
+            return
+        self.fault = why
+        log.warning("agent %s takes no new jobs: ComfyUI is restarted once its runs are over, because %s",
+                    self.name, why)
+        self.host.spawn(self._restart_after_fault())
+
+    async def _restart_after_fault(self) -> None:
+        """Wait for the farm's runs in ComfyUI to end (none is sent meanwhile: not ready), then
+        restart it through the agent, which keeps a run from starting while it goes. Tried once:
+        a restart that is refused is left to a person, and says why on the Machines tab."""
+        try:
+            if self.host.registered:
+                await self.host.send_status()
+            while any(h.status in ON_WORKER or getattr(h, "submitting", False) for h in self._mine()):
+                await asyncio.sleep(1.0)
+            result = await self.host.restart_runner(why=self.fault)
+            if not result.get("ok"):
+                log.warning("agent %s: ComfyUI wasn't restarted after its fault (%s): %s", self.name, self.fault,
+                            result.get("error"))
+        finally:
+            self.fault = None
+        if self.host.registered:
+            await self.host.send_status()
 
     def _stuck_message(self) -> str:
         jobs = ", ".join(j[:8] for j in self.stuck.values())
@@ -605,7 +674,12 @@ class ComfyUIRunner:
         """Why this ComfyUI takes no new jobs for now, for the manager and the Machines tab: the
         farm nodes' state, or the run it is stuck on (a restart or an update under way says so
         first: it is what ends it)."""
-        if self.stuck and (self.farm_nodes or {}).get("state") not in ("restarting", "syncing"):
+        if (self.farm_nodes or {}).get("state") in ("restarting", "syncing"):
+            return self.farm_nodes
+        if self.fault:
+            return {"state": "fault", "message": f"ComfyUI is restarted once the farm's runs in it are over, "
+                                                 f"because {self.fault}. It takes no new jobs until it is back."}
+        if self.stuck:
             return {"state": "stuck", "message": self._stuck_message()}
         return self.farm_nodes
 
@@ -822,7 +896,9 @@ class ComfyUIRunner:
                                               f"that the farm didn't send: restart it once they're done"}
         was = self.farm_nodes
         self._restarting = True
-        self.farm_nodes = {"state": "restarting", "message": "Restarting ComfyUI, as asked on the Machines tab."}
+        self.farm_nodes = {"state": "restarting",
+                           "message": (f"Restarting ComfyUI, because {self.fault}." if self.fault
+                                       else "Restarting ComfyUI, as asked on the Machines tab.")}
         if self.host.registered:
             await self.host.send_status()
         try:

@@ -2597,6 +2597,7 @@ class AgentTests(unittest.TestCase):
     def test_the_machines_tab_says_a_comfyui_is_stuck(self):
         html = (REPO / "comfyfarm/manager/static/index.html").read_text(encoding="utf-8")
         self.assertIn('stuck: "ComfyUI stuck on a run: restart it"', html)
+        self.assertIn('fault: "restarting ComfyUI when idle (after a fault)"', html)
         stuck = 'if (w.farm_nodes?.state === "stuck") return [FARM_NODES.stuck, "err"];'
         self.assertIn(stuck, html)
         # Before "offline": a ComfyUI that hangs on the run doesn't answer either, and this says what to do.
@@ -2606,6 +2607,219 @@ class AgentTests(unittest.TestCase):
                       html)
         self.assertIn('${w.farm_nodes ? `<tr><td></td><td></td><td colspan="9" class="problems">'
                       "${esc(w.farm_nodes.message)}</td></tr>` : \"\"}", html)
+
+    # ------------------------------------------------------------ the machine's own failures (decision 0365)
+    OOM = {"node_id": "3", "node_type": "KSampler", "exception_type": "torch.OutOfMemoryError",
+           "exception_message": "Allocation on device 0 would exceed allowed memory. (out of memory)\n",
+           "traceback": ["Traceback: oom\n"]}
+    CUDA = {"node_id": "3", "node_type": "KSampler", "exception_type": "RuntimeError",
+            "exception_message": "CUDA error: unspecified launch failure\n", "traceback": ["Traceback: cuda\n"]}
+    OWN = {"node_id": "9104", "node_type": "ComfyFarmLoadImages", "exception_type": "ValueError",
+           "exception_message": "No images", "traceback": ["Traceback: boom\n"]}
+
+    def fails(self, a, error, job=None):
+        """A job of `a`'s that a node of ComfyUI's fails with `error`; as the farm has it once that is reported."""
+        jid, pid, h = self.on_the_gpu(a, job)
+        a.runner.client.running.discard(pid)
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.msg(a, "execution_error", prompt_id=pid, **error)
+            self.until(lambda: self.job(jid)["prompt_id"] != pid or self.job(jid)["status"] == "failed",
+                       what="the failure reported")
+        return self.job(jid)
+
+    def test_a_failure_says_when_it_was_the_machines_doing(self):
+        a = self.ready(self.agent(comfyui_limits={"stall_minutes": 5, "default_minutes": 60}))
+        gpu1 = self.desk.agents["gpu1"]
+        job = self.fails(a, self.OWN)                                    # the job's own: nothing said
+        self.assertEqual((job["status"], gpu1.faults, gpu1.last_fault), ("failed", 0, None))
+        job = self.fails(a, self.OOM)
+        self.assertEqual(job["status"], "failed")                       # queued again only when the farm says so
+        self.assertIn("KSampler (node 3", job["error"])
+        self.assertEqual(job["info"]["traceback"], "Traceback: oom\n")
+        self.assertEqual((gpu1.faults, gpu1.last_fault["why"], gpu1.last_fault["job"]),
+                         (1, "its GPU ran out of memory", job["id"]))
+        self.fails(a, self.CUDA)
+        self.assertEqual((gpu1.faults, gpu1.last_fault["why"]), (2, "a CUDA error, which is the GPU's or its driver's"))
+        jid, pid, h = self.on_the_gpu(a)                                 # a run ComfyUI goes silent on
+        h.started_at -= 400
+        h.rt.heard -= 301
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+            self.stopped(a, pid)
+            self.until(lambda: self.job(jid)["status"] == "failed")
+        self.assertEqual((gpu1.faults, gpu1.last_fault["why"]), (3, "ComfyUI on gpu1 went silent on it"))
+        w = self.desk.summaries()[0]
+        self.assertEqual((w["faults"], w["last_fault"]["job"]), (3, jid))
+        jid, pid, h = self.on_the_gpu(a)                                 # over its time limit: the job's own
+        h.started_at -= 3601
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.watched(a)
+            self.stopped(a, pid)
+            self.until(lambda: self.job(jid)["status"] == "failed")
+        self.assertEqual(gpu1.faults, 3)
+        self.assertEqual(self.finish(a, *self.on_the_gpu(a)[:2])["status"], "done")
+        self.assertEqual(gpu1.faults, 0)                                 # it finished one: the count starts again
+
+    def test_a_machine_that_fails_its_health_check_right_after_says_so_too(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        self.finds(a, "Storage /rdo/shows isn't reachable from this machine")
+        job = self.fails(a, self.OWN)
+        self.assertEqual(job["status"], "failed")
+        self.assertEqual(self.desk.agents["gpu1"].last_fault["why"], "gpu1 failed its health check right after")
+
+    def retrying(self, *names, **settings):
+        """The farm runs a job once more elsewhere after a failure that was its machine's; these machines, ready."""
+        self.any_gpu()
+        self.cfg.farm.retry_elsewhere = True
+        return [self.ready(self.agent(n, **settings)) for n in names]
+
+    def test_a_job_that_failed_for_its_machines_reasons_runs_once_more_on_another_machine(self):
+        a, b = self.retrying("gpu1", "gpu2")
+        job = self.fails(a, self.OOM)
+        self.assertEqual((job["status"], job["worker"], job["stage"], job["attempts"]), ("queued", None, "requeued", 1))
+        self.assertIsNone(job["error"])
+        self.assertEqual(job["info"]["avoid"], ["gpu1"])
+        self.assertEqual((job["info"]["retried"]["worker"], job["info"]["retried"]["why"]),
+                         ("gpu1", "its GPU ran out of memory"))
+        self.assertEqual(job["info"]["retried"]["traceback"], "Traceback: oom\n")    # kept for whoever looks
+        self.assertEqual(job["warnings"][-1],
+                         "Failed on gpu1: KSampler (node 3): Allocation on device 0 would exceed allowed memory. "
+                         "(out of memory) That was the machine's doing (its GPU ran out of memory), so the job runs "
+                         "once more on another machine.")
+        self.assertEqual(a.held, {})
+        self.beat(a)
+        self.assertEqual(self.job(job["id"])["status"], "queued")       # not to the machine it failed on
+        pid = self.dispatched(b, job)
+        done = self.finish(b, job["id"], pid)
+        self.assertEqual((done["status"], done["worker"], done["attempts"]), ("done", "gpu2", 2))
+        self.assertIn("Failed on gpu1", done["warnings"][0])            # and it still says what happened
+        events = [e["event"] for e in self.store.events(job["id"])]
+        self.assertEqual(events.count("requeued"), 1)
+
+    def test_it_runs_once_more_and_no_more(self):
+        a, b = self.retrying("gpu1", "gpu2")
+        job = self.fails(a, self.OOM)
+        again = self.fails(b, self.CUDA, job)
+        self.assertEqual((again["status"], again["worker"]), ("failed", "gpu2"))
+        self.assertIn("CUDA error: unspecified launch failure", again["error"])
+        self.assertEqual(again["info"]["traceback"], "Traceback: cuda\n")
+        self.assertEqual(self.desk.agents["gpu2"].faults, 1)
+
+    def test_what_isnt_run_again(self):
+        a, b = self.retrying("gpu1", "gpu2")
+        self.assertEqual(self.fails(a, self.OWN)["status"], "failed")              # the job's own error
+        self.assertEqual(self.fails(a, self.OOM, self.an_eval([]))["status"], "failed")    # an eval is about gpu1
+        self.desk.set_drained("gpu2", True, by="peter")
+        self.assertEqual(self.fails(a, self.OOM)["status"], "failed")              # nowhere else to run it now
+        self.desk.set_drained("gpu2", False, by="peter")
+        # A job that costs money may have been paid for, and one being cancelled is over.
+        gpu1, job = self.desk.agents["gpu1"], {"workflow": "ltx25_alpha_gen", "info": {}}
+        self.assertTrue(self.desk._elsewhere(job, gpu1))
+        self.assertFalse(self.desk._elsewhere({**job, "info": {"cost": {"estimate": 0.4}}}, gpu1))
+        self.assertFalse(self.desk._elsewhere({**job, "cancel_requested": 1}, gpu1))
+        self.cfg.farm.retry_elsewhere = False
+        self.assertFalse(self.desk._elsewhere(job, gpu1))
+        self.assertEqual(self.fails(a, self.OOM)["status"], "failed")              # and not unless the farm says so
+
+    def test_it_waits_for_the_other_machine_and_goes_back_only_when_there_is_none(self):
+        a, b = self.retrying("gpu1", "gpu2", max_inflight=1)
+        self.desk.set_drained("gpu2", True, by="peter")
+        full = [self.submit(), self.submit()]                            # gpu1: one on its GPU, one prepared ahead
+        self.beat(a)
+        self.until(lambda: [self.job(j["id"])["worker"] for j in full] == ["gpu1", "gpu1"], what="gpu1 full")
+        self.desk.set_drained("gpu2", False, by="peter")
+        job = self.fails(b, self.OOM)                                    # on gpu2
+        self.assertEqual((job["status"], job["info"]["avoid"]), ("queued", ["gpu2"]))
+        self.beat(b)
+        self.beat(a)
+        self.assertEqual(self.job(job["id"])["status"], "queued")       # gpu2 is free, and it waits for gpu1
+        self.desk.set_drained("gpu1", True, by="peter")
+        self.beat(b)                                                     # no other machine takes jobs: gpu2 again
+        self.assertEqual(self.job(job["id"])["worker"], "gpu2")
+
+    def restarting(self, then=INSTALLED, **settings):
+        """An agent that restarts its ComfyUI by itself after a fault (comfyui_launch.restart_on_fault)."""
+        a = self.ready(self.agent(comfyui_launch={"restart_on_fault": True}, **settings))
+        a.runner.launcher = FakeLauncher(a.runner.client, then=then)
+        return a
+
+    def test_a_stuck_comfyui_is_restarted_by_its_agent(self):
+        a = self.restarting(comfyui_limits={"default_minutes": 10})
+        with self.assertLogs("comfyfarm", "WARNING") as logs:
+            jid, pid = self.stuck(a)
+            self.until(lambda: a.runner.launcher.restarts == 1, what="ComfyUI restarted")
+            self.until(lambda: a.runner.fault is None, what="the restart over")
+        self.assertIn(f"worker gpu1 takes no new jobs: Restarting ComfyUI, because it didn't stop job {jid[:8]}'s "
+                      f"run.", "\n".join(logs.output))
+        a.runner.client.running.clear()                                  # a new ComfyUI
+        self.assertEqual(a.runner.stuck, {})
+        w = self.desk.summaries()[0]
+        self.assertEqual((w["restarted"]["ok"], w["restarted"]["why"]), (True, f"it didn't stop job {jid[:8]}'s run"))
+        self.assertEqual(w["farm_nodes"]["state"], "restarting")         # until it is back
+        self.wait(a.runner.refresh_object_info())
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])
+        self.assertEqual(self.finish(a, *self.on_the_gpu(a)[:2])["status"], "done")
+
+    def test_comfyui_is_restarted_after_a_cuda_error_once_its_other_run_is_over(self):
+        a = self.restarting(max_inflight=2)
+        first, second = self.submit(), self.submit()
+        self.beat(a)
+        self.until(lambda: [self.job(j["id"])["status"] for j in (first, second)] == ["dispatched"] * 2,
+                   what="both in ComfyUI")
+        failed = self.fails(a, self.CUDA, first)
+        self.assertEqual(failed["status"], "failed")
+        w = self.desk.summaries()[0]
+        self.assertEqual(w["farm_nodes"], {
+            "state": "fault", "message": f"ComfyUI is restarted once the farm's runs in it are over, because job "
+                                         f"{first['id'][:8]} failed there with a CUDA error, which is the GPU's or "
+                                         f"its driver's. It takes no new jobs until it is back."})
+        self.assertFalse(a.runner.ready)
+        nxt = self.submit()
+        self.beat(a)
+        self.assertEqual(self.job(nxt["id"])["status"], "queued")       # nothing new meanwhile
+        self.wait(asyncio.sleep(1.2))
+        self.assertEqual(a.runner.launcher.restarts, 0)                  # the second job is still in ComfyUI
+        pid = self.job(second["id"])["prompt_id"]
+        a.runner.client.pending.discard(pid)
+        a.runner.client.running.add(pid)
+        self.assertEqual(self.finish(a, second["id"], pid)["status"], "done")
+        a.runner.client.running.clear()
+        self.until(lambda: a.runner.launcher.restarts == 1, what="ComfyUI restarted")
+        self.until(lambda: a.runner.fault is None, what="the restart over")
+        self.wait(a.runner.refresh_object_info())
+        self.beat(a)
+        self.assertEqual(self.job(nxt["id"])["worker"], "gpu1")
+
+    def test_out_of_memory_restarts_nothing(self):
+        a = self.restarting()
+        self.fails(a, self.OOM)                                          # ComfyUI unloads and carries on
+        self.fails(a, self.OWN)
+        self.assertEqual((a.runner.fault, a.runner.launcher.restarts), (None, 0))
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])
+
+    def test_a_machine_not_told_to_restarts_nothing(self):
+        a = self.ready(self.agent(comfyui_limits={"default_minutes": 10}))   # comfyui_launch.restart_on_fault not set
+        a.runner.launcher = FakeLauncher(a.runner.client, then=INSTALLED)
+        self.fails(a, self.CUDA)
+        self.assertEqual((a.runner.fault, a.runner.launcher.restarts), (None, 0))
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])
+        self.stuck(a)
+        self.wait(asyncio.sleep(0.3))
+        self.assertEqual((a.runner.fault, a.runner.launcher.restarts), (None, 0))
+        self.assertEqual(self.desk.summaries()[0]["farm_nodes"]["state"], "stuck")     # as before: for a person
+
+    def test_a_restart_after_a_fault_that_cant_be_done_is_left_to_a_person(self):
+        a = self.restarting(then="not ours")                             # a ComfyUI this agent didn't start
+        self.fails(a, self.CUDA)
+        with self.assertLogs("comfyfarm", "WARNING"):
+            self.until(lambda: a.runner.launcher.restarts == 1 and a.runner.fault is None, what="the restart tried")
+            self.until(lambda: self.desk.summaries()[0]["restarted"] is not None, what="it reported")
+        w = self.desk.summaries()[0]
+        self.assertEqual(w["restarted"]["ok"], False)
+        self.assertIn("No ComfyUI this agent started runs on gpu1", w["restarted"]["error"])
+        self.wait(a.send_status())
+        self.assertIsNone(self.desk.summaries()[0]["farm_nodes"])        # tried once; it takes jobs as before
 
     def test_the_agent_says_what_it_can_run_and_sends_no_node_definitions(self):
         sent = []

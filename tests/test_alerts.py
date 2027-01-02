@@ -158,6 +158,26 @@ class Rules(unittest.TestCase):
         self.ran("wrk1125l-3090", "done", 10)
         self.assertEqual([x["key"] for x in self.check(60)[1]], ["failures:wrk1125l-3090"])
 
+    def test_a_machines_own_failures_in_a_row(self):
+        """Failures its agent said were the machine's (decision 0365). A job that ran again elsewhere
+        leaves no failed job behind, so the desk counts them as they are reported."""
+        self.machine("wrk1125l-3090", 5)
+        self.machine("tor-flame02-a6000", 5)
+        a, b = self.desk.agents["wrk1125l-3090"], self.desk.agents["tor-flame02-a6000"]
+        a.faults, a.last_fault = 2, {"at": self.t, "job": "job00001abcdef", "error": "…", "why": "a CUDA error"}
+        b.faults, b.last_fault = 5, {"at": self.t, "job": "job00002abcdef", "error": "…", "why": "a CUDA error"}
+        self.desk.drained["tor-flame02-a6000"] = {"by": "peter", "since": self.t}      # being looked at already
+        self.assertEqual(self.check(), ([], []))
+        a.faults, a.last_fault = 3, {"at": self.t, "job": "job00003abcdef", "error": "…",
+                                     "why": "its GPU ran out of memory"}
+        [alert], _ = self.check(60)
+        self.assertEqual((alert["key"], alert["kind"]), ("failures:wrk1125l-3090", "failures"))
+        self.assertEqual(alert["message"], "The last 3 jobs on wrk1125l-3090 failed for reasons that were the "
+                                           "machine's. The latest, job00003: its GPU ran out of memory. It still "
+                                           "takes jobs: drain it on the Machines tab and look at it.")
+        a.faults = 0                                                       # it finished a job
+        self.assertEqual([x["key"] for x in self.check(120)[1]], ["failures:wrk1125l-3090"])
+
     # ------------------------------------------------------------ the sweeper, rollouts, syncs
     def test_a_sweep_with_problems(self):
         d = self.farm.sweeper.dir
