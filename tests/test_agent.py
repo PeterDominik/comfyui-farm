@@ -37,7 +37,7 @@ from test_gpus import FAKE as FAKE_NVIDIA_SMI
 
 from comfyfarm import adapters
 from comfyfarm.comfyenv import spec as ES
-from comfyfarm.config import AgentConfig, Config
+from comfyfarm.config import AgentConfig, Config, HealthConfig
 from comfyfarm.fileio import farmnodes
 from comfyfarm.fileio import inputs as I
 from comfyfarm.fileio import stamp as ST
@@ -2055,6 +2055,297 @@ class AgentTests(unittest.TestCase):
         self.assertIsNone(a.gpus)
         self.assertEqual([t.get_name() for t in a._tasks if t.get_name().startswith("gpus-")], [])
         self.assertIsNone(self.desk.summary(self.desk.agents["gpu1"])["gpus"])
+
+    # ------------------------------------------------------------ its health check (decision 0363)
+    def health_on(self, **settings):
+        """The farm's health checks on. This suite's machines have no GPU to read and little disk,
+        so those two are left out unless a test asks."""
+        self.cfg.health = HealthConfig(**{"enabled": True, "gpu": False, "scratch_free_gb": 0, **settings})
+
+    def finds(self, a, *problems):
+        """From now on its health check finds this wrong (nothing: it passes)."""
+        a._checker.run = lambda *args, **kw: list(problems)
+
+    def checked(self, a, why="timer"):
+        """Its health check run now, and the manager told."""
+        async def go():
+            await a.check_health(why)
+            await a.send_status()
+        self.wait(go())
+        return self.desk.summary(self.desk.agents[a.name])["health"]
+
+    def test_without_health_checks_nothing_is_checked_or_said(self):
+        sent = []
+        a = self.agent()
+        status, hello = a.link.status, a.link.hello
+
+        async def spy(msg):
+            sent.append(msg)
+            return await status(msg)
+
+        async def greeted(msg):
+            reply = await hello(msg)
+            self.assertNotIn("health", reply)
+            self.assertNotIn("storage", reply)
+            return reply
+        a.link.status, a.link.hello = spy, greeted
+        self.finds(a, "never asked")
+        self.ready(a)
+        self.assertIsNone(self.wait(a.check_health("timer")))
+        self.assertNotIn("health", sent[-1])
+        w = self.desk.summaries()[0]
+        self.assertIsNone(w["health"])
+        job = self.submit()
+        self.beat(a)
+        self.assertEqual(self.job(job["id"])["worker"], "gpu1")
+
+    def test_a_machine_is_checked_when_its_agent_starts_and_takes_jobs_when_it_passes(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        self.assertEqual(a.health_cfg, self.cfg.health.settings("gpu1"))
+        self.assertEqual(a.storage_roots, ["/rdo/shows"])                 # the manager's, as jobs name them
+        health = self.desk.summaries()[0]["health"]
+        self.assertEqual((health["ok"], health["problems"], health["why"], health["fails"]), (True, [], "start", 0))
+        self.assertAlmostEqual(health["next"] - health["at"], 300.0)
+        self.assertEqual(os.listdir(f"{self.root}/scratch-gpu1"), [])     # the check left nothing in its scratch
+        job = self.submit()
+        self.beat(a)
+        self.assertEqual(self.job(job["id"])["worker"], "gpu1")
+
+    def test_a_machine_that_cant_see_the_storage_is_held_from_its_first_check(self):
+        """The real checks, through the agent's own mapping: storage this machine doesn't mount."""
+        self.health_on()
+        gone = f"{self.root}/not-mounted"
+        bad = self.ready(self.agent("bad", mappings=[{"posix": "/rdo/shows", "windows": gone}]))
+        w = self.desk.summaries()[0]
+        self.assertFalse(w["health"]["ok"])
+        self.assertEqual(w["health"]["problems"], [f"Storage /rdo/shows ({gone} here) isn't reachable from this "
+                                                   f"machine: a mount or a network drive is missing"])
+        self.assertEqual(self.farm.online_workers(), 0)
+        job = self.submit()
+        self.assertIn("The machines that can run it (bad) are failing their health check", job["stage"])
+        self.beat(bad)
+        self.assertEqual(self.job(job["id"])["status"], "queued")          # it waits, it doesn't fail
+        good = self.ready(self.agent("good"))
+        self.beat(bad)
+        self.beat(good)
+        self.assertEqual(self.job(job["id"])["worker"], "good")
+        os.makedirs(gone)                                                  # mounted again
+        self.assertTrue(self.checked(bad)["ok"])
+        self.assertEqual(self.farm.online_workers(), 2)
+
+    def test_the_gpu_is_read_when_the_farm_asks(self):
+        self.health_on(gpu=True)
+        with mock.patch.dict(os.environ, {"FAKE_NVIDIA_SMI": json.dumps({"exit": 9, "err": "no driver\n"})}):
+            a = self.ready(self.agent(gpu_probe={"command": FAKE_NVIDIA_SMI}))   # the probe's command, probe off
+        health = self.desk.summaries()[0]["health"]
+        self.assertFalse(health["ok"])
+        self.assertIn("Its GPU can't be read: ", health["problems"][0])
+        self.assertIn("failed: no driver", health["problems"][0])
+        line = "0, GPU-1, NVIDIA GeForce RTX 5090, 32607, 24500, 7614, 97, 610.47\n"
+        with mock.patch.dict(os.environ, {"FAKE_NVIDIA_SMI": json.dumps({"out": line})}):
+            self.assertTrue(self.checked(a)["ok"])
+
+    def test_a_machine_that_fails_finishes_what_it_holds_and_takes_nothing_new(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        first = self.submit()
+        pid = self.dispatched(a, first)
+        self.finds(a, "Storage /rdo/shows isn't reachable from this machine: a mount or a network drive is missing")
+        with self.assertLogs("comfyfarm", "WARNING") as logs:
+            health = self.checked(a)
+        self.assertTrue(any("agent gpu1 failed its health check (timer): Storage /rdo/shows" in m
+                            for m in logs.output), logs.output)
+        self.assertTrue(any("worker gpu1 takes no new jobs: it failed its health check: Storage /rdo/shows" in m
+                            for m in logs.output), logs.output)
+        self.assertEqual((health["ok"], health["fails"]), (False, 1))
+        self.assertAlmostEqual(health["next"] - health["at"], 30.0)        # sooner than a machine that passes
+        w = self.desk.summaries()[0]
+        self.assertEqual((w["held"], w["drained"]), (1, None))             # not a drain: nobody has to resume it
+        nxt = self.submit()
+        self.beat(a)
+        self.assertEqual(self.job(nxt["id"])["status"], "queued")
+        self.assertEqual(self.farm.online_workers(), 0)
+        self.assertNotIn(nxt["id"], {j for j, f in self.desk.forecast().items() if f.get("worker") == "gpu1"})
+        self.assertEqual(self.finish(a, first["id"], pid)["status"], "done")
+        self.assertEqual(self.checked(a)["fails"], 2)
+        self.finds(a)
+        self.assertTrue(self.checked(a)["ok"])
+        self.beat(a)
+        self.assertEqual(self.job(nxt["id"])["worker"], "gpu1")            # by itself, once a check passes
+
+    def test_a_failed_job_checks_the_machine_before_the_manager_hears_of_it(self):
+        """The machine is held by the time its failed job frees it: the next job isn't sent there
+        to fail the same way, and the artist reads why."""
+        self.health_on()
+        a = self.ready(self.agent())
+        other = self.ready(self.agent("gpu2"))
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        nxt = self.submit()
+        self.finds(a, "Its scratch folder /scratch has 2 GB free, and the farm asks for 20")
+        self.msg(a, "execution_start", prompt_id=pid)
+        self.msg(a, "execution_error", prompt_id=pid, node_id="9104", node_type="ComfyFarmLoadImages",
+                 exception_message="No images", traceback=["Traceback: boom\n"])
+        self.until(lambda: self.job(job["id"])["status"] == "failed")
+        failed = self.job(job["id"])
+        self.assertIn("ComfyFarmLoadImages (node 9104", failed["error"])
+        self.assertIn("(gpu1 then failed its health check: Its scratch folder /scratch has 2 GB free, and the farm "
+                      "asks for 20. It takes no new jobs until a check passes; retry the job once that is fixed, or "
+                      "now for another machine)", failed["error"])
+        self.assertEqual(a.health["why"], "failed job")
+        self.assertFalse(self.desk.summary(self.desk.agents["gpu1"])["health"]["ok"])
+        self.beat(a)
+        self.assertEqual(self.job(nxt["id"])["status"], "queued")          # not to the machine that just failed
+        self.beat(other)
+        self.assertEqual(self.job(nxt["id"])["worker"], "gpu2")
+
+    def test_a_failed_job_on_a_machine_that_passes_says_nothing_of_it(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        asked = []
+        a._checker.run = lambda *args, **kw: asked.append(1) or []
+        for n in (1, 2):
+            job = self.submit()
+            pid = self.dispatched(a, job)
+            self.msg(a, "execution_start", prompt_id=pid)
+            self.msg(a, "execution_error", prompt_id=pid, node_id="9104", node_type="ComfyFarmLoadImages",
+                     exception_message="No images", traceback=["Traceback: boom\n"])
+            self.until(lambda: self.job(job["id"])["status"] == "failed")
+            self.assertNotIn("health check", self.job(job["id"])["error"])
+            self.assertEqual(len(asked), n)                                # each failure checks the machine
+        self.assertTrue(self.desk.summaries()[0]["health"]["ok"])
+        self.assertEqual(a.health["why"], "failed job")
+
+    def test_jobs_that_fail_together_share_one_check(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        asked = []
+
+        def slow(*args, **kw):
+            asked.append(1)
+            time.sleep(0.05)
+            return ["Storage /rdo/shows isn't reachable"]
+        a._checker.run = slow
+
+        async def together():
+            return await asyncio.gather(*(a._health_after_failure() for _ in range(3)))
+        notes = self.wait(together())
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(len(set(notes)), 1)
+        self.assertIn("gpu1 then failed its health check: Storage /rdo/shows isn't reachable.", notes[0])
+        self.assertEqual(a.health["fails"], 1)
+
+    def test_a_job_cancelled_while_the_machine_is_checked_isnt_reported_failed(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        job = self.submit()
+        pid = self.dispatched(a, job)
+        h = a.held[job["id"]]
+        reports = []
+        report = a._report
+
+        async def spy(held, event, **kw):
+            reports.append(event)
+            return await report(held, event, **kw)
+        a._report = spy
+
+        async def go():
+            first = asyncio.ensure_future(a.run_failed(h, "boom"))
+            await asyncio.sleep(0)                  # it waits for the health check...
+            await a.run_failed(h, "boom again")     # ...a second call reports nothing
+            await a._cancelled(h)                   # ...and the job is cancelled meanwhile
+            await first
+        self.wait(go())
+        self.assertEqual(reports, ["cancelled"])
+        self.assertEqual(a._in_comfy, 0)
+        self.assertTrue(pid)
+
+    def test_check_now_from_the_machines_tab(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        self.finds(a, "Storage /rdo/shows isn't reachable")
+        self.assertFalse(self.checked(a)["ok"])
+        self.finds(a)
+        self.assertEqual(self.desk.request_health("gpu1", by="peter"), {"worker": "gpu1", "asked": True})
+        self.beat(a)
+        self.until(lambda: self.desk.summaries()[0]["health"]["ok"], what="its check to pass")
+        self.assertEqual(self.desk.summaries()[0]["health"]["why"], "asked")
+        self.assertFalse(self.desk.agents["gpu1"].want_health)             # asked once
+
+    def test_the_agent_checks_again_by_itself_when_its_next_check_is_due(self):
+        self.health_on(retry_seconds=5)
+        a = self.ready(self.agent())
+        a.HEALTH_TICK_SECONDS = 0.01
+        self.finds(a, "Storage /rdo/shows isn't reachable")
+        self.assertFalse(self.checked(a)["ok"])
+        self.finds(a)
+        a.registered = True
+
+        async def go():
+            loop = asyncio.ensure_future(a._health_loop())
+            try:
+                await asyncio.sleep(0.1)
+                self.assertFalse(a.health["ok"])                           # not due yet: 5 s after it failed
+                a.health["next"] = time.time() - 1
+                end = time.time() + 10
+                while not a.health["ok"] and time.time() < end:
+                    await asyncio.sleep(0.01)
+            finally:
+                loop.cancel()
+                await asyncio.gather(loop, return_exceptions=True)
+        self.wait(go())
+        self.assertEqual((a.health["ok"], a.health["why"]), (True, "timer"))
+        self.assertTrue(self.desk.summaries()[0]["health"]["ok"])           # and the manager was told
+
+    def test_a_result_the_manager_didnt_hear_is_sent_when_it_is_back(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        a.HEALTH_TICK_SECONDS = 0.01
+        a.link.down = True
+        self.finds(a, "Storage /rdo/shows isn't reachable")
+        self.wait(a.check_health("timer"))
+        self.wait(a.send_status())                                          # lost: the manager is away
+        self.assertTrue(self.desk.summaries()[0]["health"]["ok"])
+        a.link.down = False
+
+        async def go():
+            loop = asyncio.ensure_future(a._health_loop())
+            try:
+                end = time.time() + 10
+                while self.desk.agents["gpu1"].health["ok"] and time.time() < end:
+                    await asyncio.sleep(0.01)
+            finally:
+                loop.cancel()
+                await asyncio.gather(loop, return_exceptions=True)
+        self.wait(go())
+        self.assertFalse(self.desk.summaries()[0]["health"]["ok"])
+
+    def test_health_checks_turned_off_let_a_held_machine_take_jobs_again(self):
+        self.health_on()
+        a = self.ready(self.agent())
+        self.finds(a, "Storage /rdo/shows isn't reachable")
+        self.assertFalse(self.checked(a)["ok"])
+        job = self.submit()
+        self.beat(a)
+        self.assertEqual(self.job(job["id"])["status"], "queued")
+        self.cfg.health = HealthConfig()                                    # config.yaml, and a manager restart
+        self.start_manager()
+        self.beat(a)                                                        # told to say hello again
+        self.ready(a)
+        self.assertIsNone(a.health_cfg)
+        self.assertIsNone(self.desk.summaries()[0]["health"])
+        self.beat(a)
+        self.assertEqual(self.job(job["id"])["worker"], "gpu1")
+
+    def test_only_the_machines_named_check(self):
+        self.health_on(machines=["gpu2"])
+        a, b = self.ready(self.agent("gpu1")), self.ready(self.agent("gpu2"))
+        self.assertIsNone(a.health_cfg)
+        self.assertIsNotNone(b.health_cfg)
+        shown = {w["name"]: w["health"] for w in self.desk.summaries()}
+        self.assertIsNone(shown["gpu1"])
+        self.assertTrue(shown["gpu2"]["ok"])
 
     def test_the_agent_says_what_it_can_run_and_sends_no_node_definitions(self):
         sent = []

@@ -6,7 +6,10 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
   hello      an agent starts: its name, its ComfyUI, how many jobs it takes at once, the
              jobs it holds. The reply lists jobs the manager has on it that it didn't
              mention (after a restart): it picks them up again from ComfyUI, or reports
-             them lost.
+             them lost. With health checks on for the machine (decision 0363) the reply
+             carries `health`, the farm's settings for them (seconds, retry_seconds,
+             retry_max_seconds, timeout_seconds, scratch_free_gb, storage, gpu), and
+             `storage`, the storage roots jobs arrive on. Without them it checks nothing.
   status     its ComfyUI's state: reachable, connected, GPU, queue (on change, and every
              few seconds for the dashboard). With gpu_probe on, also `gpus`: each card
              as nvidia-smi reads it (index, uuid, name, memory total, used and free,
@@ -26,6 +29,12 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              for goes (decision 0033): its id, state (checking, stopping, applying,
              starting, done, failed), the step it is at, each step done and how, what
              still differs after it, what is left by hand, and why it failed.
+             `health`: the machine's last health check (agent/health.py, decision 0363):
+             ok, problems (each a sentence), at, why it ran (start, timer, failed job,
+             asked: `check_health` in a check-in reply), fails (checks failed in a row),
+             since (the first of them), next
+             (when it checks again). While ok is false the manager gives the machine no
+             new job. An agent that wasn't sent the settings sends none.
   nodes      what it can run, when its ComfyUI connects (`processes`): each workflow of
              the agent's checkout with its fingerprint, what its ComfyUI lacks for it,
              what is wrong with how the definition wires the graph (`broken`, which
@@ -50,6 +59,7 @@ ComfyUI and reports back. Agents only ever call the manager (they need no open p
              drained): each saves what it resumes from and stops. An agent lists such a job
              with `preempting` until it ends. `restart_runner`: true, restart the
              runner's backend (ComfyUI) once the farm has no run in it (decision 0338).
+             `check_health`: true, run the machine's health check now (decision 0363).
   report     one step of one job's run: preparing progress, dispatched, running,
              progress, postprocessing, done, failed, cancelled, lost, preempted (a batch
              job stopped as asked, `why` echoed: the manager queues it again to resume). `dispatched` may

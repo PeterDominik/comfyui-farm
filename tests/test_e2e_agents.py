@@ -75,6 +75,7 @@ paths:
   mappings: [{{posix: /rdo/shows, windows: "{root}/shows"}}]
   output_root: "{root}/shows/{{show}}/_project_ref/_cg/comfyui/renders"
 farm: {{lost_after_seconds: {LEASE}}}
+health: {{enabled: true, seconds: 1, gpu: false, scratch_free_gb: 0}}
 ocio: {{config: "{root}/ocio/config.ocio"}}
 convert: {{scratch_dir: {root}/manager/scratch, tools: {{oiiotool: {oiiotool}}}}}
 """)
@@ -365,6 +366,50 @@ delete_comfy_history: false{launch[name]}
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("ltx25_alpha_gen", r.stdout)
         self.assertTrue((share / "client/nuke/install_for_me.py").is_file())
+
+    def test_11_a_machine_that_loses_its_storage_is_held_until_it_is_back(self):
+        """Health checks (decision 0363) with real agents over HTTP, on for this whole suite: gpu-b's
+        storage goes away, its own check finds out, the manager gives it nothing new, and it takes
+        jobs again once a check passes."""
+        def health(name, ok, timeout=40):
+            end = time.time() + timeout
+            while time.time() < end:
+                h = {w["name"]: w for w in farm.workers()}[name]["health"]
+                if h is not None and h["ok"] == ok:
+                    return h
+                time.sleep(0.2)
+            self.fail(f"{name}'s health check never said ok={ok}: {farm.workers()}")
+
+        def move(src, dst):                 # Windows refuses while a check is looking at it: once more
+            for _ in range(50):
+                try:
+                    return os.rename(self.tmp / src, self.tmp / dst)
+                except PermissionError:
+                    time.sleep(0.1)
+            os.rename(self.tmp / src, self.tmp / dst)
+
+        for name in AGENTS:
+            self.assertEqual(health(name, True)["problems"], [])
+        move("mnt", "mnt-away")                                     # gpu-b's view of the storage is gone
+        try:
+            failing = health("gpu-b", False)
+            self.assertEqual(len(failing["problems"]), 1)
+            self.assertIn("Storage /rdo/shows (", failing["problems"][0])
+            self.assertIn("isn't reachable from this machine", failing["problems"][0])
+            jobs = [self.submit() for _ in range(3)]
+            done = [self.wait_for(j["id"], ("done", "failed")) for j in jobs]
+            self.assertEqual([(d["status"], d["worker"]) for d in done], [("done", "gpu-a")] * 3,
+                             [d.get("error") for d in done])
+        finally:
+            move("mnt-away", "mnt")
+        self.assertEqual(farm._request("POST", "/api/v1/workers/gpu-b/check-health"),
+                         {"worker": "gpu-b", "asked": True})
+        self.assertTrue(health("gpu-b", True)["ok"])
+        self.wait_agents_ready()
+        job = self.submit()                                         # and gpu-a is busy: gpu-b's turn comes
+        busy = self.submit()
+        done = [self.wait_for(j["id"], ("done", "failed")) for j in (job, busy)]
+        self.assertEqual([d["status"] for d in done], ["done", "done"], [d.get("error") for d in done])
 
     def test_07_agents_need_the_token(self):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/v1/agent/hello", method="POST",

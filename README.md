@@ -991,6 +991,9 @@ And with an artist's job, on two machines (drain the others):
 - **Drain:** *Drain* on the dashboard's Machines page lets a machine finish what it holds
   and take no new jobs (before working on it, or restarting it) until *Resume*. It lasts
   across manager restarts.
+- **Health checks:** with `health.enabled`, each agent checks its own machine (scratch
+  folder, storage, GPU), and one that fails takes no new jobs until a check passes (see
+  *Health checks*).
 - **ETAs:** every finished run is timed per workflow and GPU type (an RTX 5090, whichever
   machine it's in), with its size: the frames it read, or a texture batch's tiles. Its
   time includes converting its inputs. From the recent runs the manager fits an overhead
@@ -2794,7 +2797,9 @@ holds, and nothing needs switching on:
     `comfyfarm_job_frames_sum{workflow,gpu}`: seconds a frame is the one over the other;
   - `comfyfarm_job_wait_seconds_sum`/`_count{workflow,outcome}`;
 - **machines:** `comfyfarm_machine_up`, `_runner_up`, `_drained`, `_jobs` and
-  `_info{agent,gpu}`, each by `machine`;
+  `_info{agent,gpu}`, each by `machine`; `comfyfarm_machine_health_ok`, 1 while the machine's
+  last health check passed and 0 while it failed, for machines that run one (see *Health
+  checks*);
 - **GPUs:** `comfyfarm_gpu_utilization_ratio` and `comfyfarm_gpu_memory_used_bytes`/`_total_bytes`
   `{machine,gpu,name}`. Use and memory come from `gpu_probe` (nvidia-smi); with the probe
   off, memory comes from ComfyUI's report;
@@ -2870,6 +2875,7 @@ switched on, in the manager's `config.yaml`:
 alerts:
   enabled: true
   machine_silent_minutes: 10   # 0 turns a rule off
+  health_minutes: 10
   job_waiting_minutes: 60
   failures_in_a_row: 3
   sweep_problems: true
@@ -2883,6 +2889,9 @@ alerts:
   - **A machine silent:** it hasn't checked in for `machine_silent_minutes`. A drained machine
     is left out: drain a machine before working on it. A machine that hasn't checked in since
     the manager restarted is known from its GPU history (see *GPU history*).
+  - **Health check failing:** a machine has failed its health check for `health_minutes`, so
+    it has taken no new job since (see *Health checks*). It names what the check found. A
+    drained machine is left out, and one that stopped checking in is the rule above's.
   - **Jobs waiting:** jobs queued for `job_waiting_minutes` without a machine. One alert for
     them all, naming the oldest and, when the farm knows, why it waits (no machine that can
     run it is taking jobs, or no valid policy).
@@ -2918,6 +2927,67 @@ alerts:
   - A post that fails is logged and shown on the Alerts page. The alert still holds there.
 - **`GET /api/v1/alerts`** gives the rules, what holds and the latest cleared, as JSON.
 - **Cleared alerts are kept** `keep_days` (30) in the manager's database.
+
+### Health checks
+
+Each agent checks its own machine, and a machine that fails its check takes no new job until
+a check passes (decision 0363). It is off until switched on, in the manager's `config.yaml`:
+
+```yaml
+health:
+  enabled: true
+  machines: []             # only these agents check, e.g. one machine first; empty = every machine
+  seconds: 300             # a machine that passes checks again this often; 0 = not by the clock
+  retry_seconds: 30        # the first wait of a machine that fails, doubled each time...
+  retry_max_seconds: 600   # ...up to this
+  timeout_seconds: 15      # a check with no answer by then has failed
+  scratch_free_gb: 20
+  storage: true
+  gpu: true
+```
+
+- **The checks:**
+  - **Scratch:** the agent's scratch folder (`convert.scratch_dir`) can be written to, and its
+    disk has `scratch_free_gb` free. The gateway is asked for 5 GB at most: its scratch holds
+    no plates. At 0 only writing is checked.
+  - **Storage:** each storage root jobs arrive on (the manager's `paths.mappings`), seen
+    through the machine's own mappings, is a folder there.
+  - **GPU:** `nvidia-smi` reads at least one GPU. It is the agent's `gpu_probe.command`, used
+    whether or not `gpu_probe` is on. The gateway has no GPU and is never asked.
+  - A check that hasn't answered within `timeout_seconds` has failed: a mount that hangs
+    fails the check, and is not asked again while it still hangs.
+- **When a machine is checked:**
+  - when its agent starts, before it is given its first job;
+  - after each job of its that fails, before the manager hears of the failure;
+  - every `seconds` while it passes;
+  - when someone presses *Check now* under it on the Machines page.
+- **A machine that fails:**
+  - takes no new job. It finishes what it holds, as a drained machine does, and an eval
+    pinned to it still runs there.
+  - checks again after `retry_seconds`, then twice as long each time, up to
+    `retry_max_seconds`. It takes jobs again by itself as soon as a check passes: nobody has
+    to resume it.
+  - Jobs that only it can run wait for it. They don't fail.
+  - The job that failed just before says so after its own error: "(gpu1 then failed its
+    health check: Storage /rdo/shows isn't reachable from this machine...)".
+- **Where it shows:**
+  - The Machines page: the machine's state reads *health check failed: no new jobs*, and a
+    line under it says what is wrong, for how long, and when it checks again, with *Check
+    now*. It isn't counted among the machines taking jobs.
+  - The alert *Health check failing*, once it has failed for `alerts.health_minutes` (see
+    *Alerts*).
+  - `comfyfarm_machine_health_ok` in `/metrics`, and each machine's `health` in
+    `GET /api/v1/workers`: `ok`, `problems`, when it was checked and why, how many checks in a
+    row failed, and when the next is due.
+  - The agent's log and the manager's, when a machine starts failing and when it passes again.
+- **The settings are the manager's.** An agent is sent them when it checks in, and nothing
+  goes into `agent.yaml`. Restart the manager after changing them; the agents follow by
+  themselves. `machines` switches it on for one machine first. An agent whose code is older
+  than this checks nothing and is never held.
+- **What it doesn't check:** that the GPU computes (a driver that answers `nvidia-smi` and
+  fails in CUDA), the machine's RAM, and the tools (oiiotool, ffmpeg). `comfyfarm agent
+  --check` on the machine still checks the tools by hand. A job already prepared ahead on a
+  machine when it starts failing still runs there.
 
 ### Evals
 
@@ -3044,6 +3114,7 @@ retention:
 | GET | `/api/v1/jobs/{id}/preview` | The job's preview movie (MP4); `?key=` instead of the header, for players |
 | GET | `/api/v1/workers` | Online state, GPU, free VRAM, slots, preflight problems |
 | GET | `/api/v1/workers/{name}/gpu-history?hours=` | A machine's GPU use and memory over the last hours (GPU history) |
+| POST | `/api/v1/workers/{name}/check-health` | Ask a machine's agent to run its health check now (Health checks); admins only once API keys exist |
 | GET | `/api/v1/workflows/{name}/publish` | What it can be published with: `templates` (and `unusable` ones, with why), `steps`, the default `step` and `description`; `why` when it can't be; `graph` where the farm's own publish graph publishes it (`shows`, `flow`, the name's `tokens`, `dry_run`), and then no template is needed there |
 | POST | `/api/v1/jobs/{id}/publish` | Publish a finished job `{step?, show?, shot?, template?, description?, tokens?, dry_run?, wait?}` → the publish (`state`: `queued`, `dispatching`, `dispatched` with `tractor_id`, `dry_run`, `failed` with `error`; by the farm's publish graph, `road` `graph`, also `publishing` and `published`, with `published` `[{output, type, name, version, path, files}]`). `tokens`: parts of the name of a publish by the graph, `{variant, name}`; `daily: true`: a raw daily of the published frames (decision 0314), the publish's `daily` then `{state, tractor_id, error}`; `dispatch_template: {graph, step, variant?, options?, frame_range?, ...}`: a published template dispatched after it (decision 0317), the publish's `dispatch_template` then `{state, asked, tractor_id, error}` |
 | GET | `/api/v1/jobs/{id}/publishes` | Its publishes, the latest first, with the command run and dispatchGraph's output |

@@ -725,6 +725,17 @@ convert:
         with self.assertRaisesRegex(farm.FarmError, "No machine called nobody has checked in"):
             farm._request("POST", "/api/v1/workers/nobody/restart")
 
+    def test_0498d_no_health_check_is_asked_of_a_farm_that_runs_none(self):
+        """Health checks are off here (decision 0363): a machine reports none, and Check now says why not."""
+        w = {x["name"]: x for x in farm._request("GET", "/api/v1/workers")["workers"]}["mock"]
+        self.assertIsNone(w["health"])
+        with self.assertRaisesRegex(farm.FarmError, "mock runs no health check: health.enabled is off"):
+            farm._request("POST", "/api/v1/workers/mock/check-health")
+        with self.assertRaisesRegex(farm.FarmError, "No machine called nobody has checked in"):
+            farm._request("POST", "/api/v1/workers/nobody/check-health")
+        self.assertIn("function healthLine", farm._request("GET", "/health.js", raw=True))
+        self.assertIn('<script src="/health.js"></script>', farm._request("GET", "/", raw=True))
+
     def test_0499_run_times(self):
         """Finished runs are timed per workflow and GPU type, and queued jobs get an ETA and
         the machine expected to take them."""

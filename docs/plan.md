@@ -53,6 +53,7 @@ Every phase keeps Nuke to ComfyUI to publish working and ends at a gate.
 | **Pilot review by the pipeline team** | | |
 | **Stage 4: new runners first, then scale out** | | |
 | 11 New runners and providers | Eleven steps (below): the catalogue and menus; the gateway and lanes; off-site rules; the ledger and caps; the fal.ai pilot on rnd; the batch class with preemption and resume; LoRA training; Griptape; more fal.ai models; Higgsfield; ComfyUI Cloud | A fal.ai job runs from Nuke on rnd within its cap; training is preempted and resumes; Griptape needs no core change |
+| 15 Machine health and cold starts | Thirteen steps (below), from the comparison with RunPod: health checks that hold a bad machine out; a time limit for ComfyUI runs; a machine-caused failure retried elsewhere; a trial before a machine takes artists' jobs; cold starts measured and placed by; model cache, VRAM and packing; logs, reliability and cost per machine | A machine that can't run jobs takes none, and a job it broke runs elsewhere, with no person involved |
 | 9 Agent self-update | Agent code as a release; launcher with current and previous build | A bad agent build is replaced with no visit to the machine |
 | 10 Workstation windows | Timed availability; window-fit placement; grace, then requeue; busy guard | A workstation serves overnight and holds no VRAM by 06:00 plus grace |
 | **Stage 5: join the studio** | | |
@@ -434,6 +435,53 @@ place of Peter's (a key swap on the gateway). Until then a cap rests on a show n
 client types. Decision records follow the steps from 0054.
 
 Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Cloud (the definition carries a $0.20 a second placeholder), Griptape's limit on jobs at once (the gateway has 2 lanes), and whether the proxy itself holds the 15 MB inline limit or only Griptape's nodes do.
+
+## Phase 15: machine health and cold starts
+
+From the project's document "RunPod compared with the AI Farm" (25 December), which read how
+RunPod manages its GPUs against this repo and listed what is worth building here. On
+1 January Peter asked to start building them. They are taken in the document's order, one
+pull request each, each off by default.
+
+A machine that fails is kept from failing more jobs:
+
+1. **Health checks.** Each agent checks its machine (scratch folder, storage, GPU) when it
+   starts, after a failed job and every few minutes; while a check fails the manager gives it
+   nothing new, and it checks again with a growing wait. Gate: a machine that loses its
+   storage takes no job, and takes jobs again by itself once it is back.
+2. **A time limit and stall detection for ComfyUI runs.** The process runner has
+   `limits.max_minutes`; a ComfyUI run has none. Gate: a ComfyUI run that hangs is stopped
+   and fails with the reason, and its GPU is free again.
+3. **A machine-caused failure runs once more, elsewhere.** A failure that is the machine's
+   (ComfyUI crashed, out of memory on a card that should fit it, a failed health check) is
+   queued again for another machine, and ComfyUI restarted. Gate: such a job finishes on
+   another machine with no resubmit; an artist's own error is not retried.
+4. **A trial before a machine takes artists' jobs.** A new machine, or one back from a
+   failure, passes its health check and its evals first. Gate: a machine whose eval fails
+   never gets an artist's job.
+
+Cold starts are measured, then placed by:
+
+5. **Cold and warm runs timed apart,** and wait percentiles in `/metrics`. Gate: the Run
+   times tab shows both for each workflow and GPU type.
+6. **Placement counts load time and recent failures:** a warm machine ahead of
+   `agents.order`. Gate: the ETA of a job on a cold machine includes its load.
+7. **A local model cache the manager knows of,** only if step 5 shows the bank is slow.
+8. **Models load while inputs convert.** To test first: whether it gains time on the pilot.
+
+GPUs are used fuller:
+
+9. **Peak VRAM measured per workflow,** beside the manifest's `requires.vram_gb`.
+10. **MIG slices or VRAM packing** on the coming RTX 6000 cards, once their model is known.
+
+The farm is easier to run:
+
+11. **A machine's log tail on the Machines tab.**
+12. **Reliability per machine over 30 days,** and a drain with an end time.
+13. **Cost per GPU hour on the Usage tab.**
+
+Apart from these: RunPod as an outside provider for overflow on `rnd`, against step 11 of
+phase 11 (ComfyUI Cloud). Not planned until Peter asks for it.
 
 ## Progress
 
@@ -923,3 +971,11 @@ Still open (step 8): Rodeo's real rate for LTX alpha generation at Griptape Clou
   time), and Peter keeps all four outputs. Before it is finished, files that are not images get
   their design (above; decision 0263), agreed with Peter on 6 December from the questions the
   design asked him: what Rodeo publishes for geometry, the unit, and which client comes first.
+- Phase 15: started on 1 January. Step 1 is in (decision 0363), off by default
+  (`health.enabled` in the manager's `config.yaml`): an agent checks its machine's scratch
+  folder, storage roots and GPU when it starts, after a failed job, every five minutes and
+  when *Check now* is pressed; a machine that fails takes nothing new and checks again after
+  30 seconds, then less often, until a check passes. The Machines tab, an alert,
+  `comfyfarm_machine_health_ok` and the failed job's error say so. Left for later steps: a
+  check that the GPU computes, and handing back a job prepared ahead on a machine that then
+  fails. Not yet switched on for the pilot's machines.

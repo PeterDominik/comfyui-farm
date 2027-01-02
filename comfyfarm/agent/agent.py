@@ -53,6 +53,7 @@ from ..runners import make_runners
 from ..runners.base import Runner, RunRejected, RunState
 from . import evals as EV
 from . import gpus as G
+from . import health as H
 from . import provenance as PR
 from .envman import EnvManager
 
@@ -76,6 +77,7 @@ class Held:
     preempting: bool = False        # a batch job asked to stop for another job (decision 0063)
     preempt_why: str | None = None  # why, as the manager said: echoed when it is reported preempted
     finished: bool = False          # its last report is on its way; forgotten once delivered
+    failing: bool = False           # it failed: the machine is checked, then the failure reported (decision 0363)
     dropped: bool = False           # the manager moved on: stop, report nothing
     dispatched_at: float | None = None
     started_at: float | None = None
@@ -91,6 +93,7 @@ class Held:
 class Agent:
     CLAIM_RETRY_SECONDS = 10.0          # between asking the card's last runner to free it (the GPU claim)
     ENVS_SECONDS = 30.0                 # what it has built is read again this often (status `environments`)
+    HEALTH_TICK_SECONDS = 2.0           # how often it looks whether its next health check is due
 
     def __init__(self, cfg: AgentConfig, link, runner: Runner | None = None, runners: list | None = None):
         self.cfg = cfg
@@ -137,6 +140,15 @@ class Agent:
         self._restarting = False
         self.synced: dict | None = None         # the last sync of its runner the manager asked for (decision 0033)
         self._syncing = False
+        # This machine's health check (agent/health.py, decision 0363). The settings and the
+        # storage roots come from the manager when the agent checks in; without them it checks
+        # nothing, so a machine is never held on a guess.
+        self.health_cfg: dict | None = None
+        self.storage_roots: list[str] = []
+        self.health: dict | None = None         # the last check (health.record), sent with the status
+        self._health_told: dict | None = None   # the one the manager has heard
+        self._health_lock: asyncio.Lock | None = None
+        self._checker = H.Checker()
 
     # ================================================================ lifecycle
     def _ensure_sync(self) -> None:
@@ -144,6 +156,7 @@ class Agent:
             self._slots = asyncio.Condition()
             self._claim_lock = asyncio.Lock()
             self._convert_sem = asyncio.Semaphore(max(1, self.cfg.convert.max_parallel_jobs))
+            self._health_lock = asyncio.Lock()
 
     def start(self) -> None:
         self._ensure_sync()
@@ -153,6 +166,7 @@ class Agent:
             self._tasks.append(asyncio.create_task(self._gpu_loop(), name=f"gpus-{self.name}"))
         self._tasks.append(asyncio.create_task(self._envs_loop(), name=f"envs-{self.name}"))
         self._tasks.append(asyncio.create_task(self.envman.loop(), name=f"envman-{self.name}"))
+        self._tasks.append(asyncio.create_task(self._health_loop(), name=f"health-{self.name}"))
         manager = getattr(self.link, "shown", None) or getattr(self.link, "url", "in this process")
         if self.lanes:
             log.info("gateway %s started: lanes %s, manager %s", self.name,
@@ -262,6 +276,14 @@ class Agent:
             await self._drop(d["job"], d["attempt"])
         for p in reply.get("adopt") or []:
             self._adopt(p)
+        # The farm's health checks, as this manager has them now. The machine is checked before
+        # its first status, so one that fails is held before it is given a job.
+        settings = reply.get("health") if isinstance(reply.get("health"), dict) else None
+        self.storage_roots = [str(r) for r in reply.get("storage") or []]
+        if settings != self.health_cfg:
+            self.health_cfg, self.health = settings, None
+        if self.health_cfg and self.health is None:
+            await self.check_health("start")
         await self.send_status()
         if self._knows_nodes():
             await self.send_nodes()
@@ -299,6 +321,8 @@ class Agent:
             self.spawn(self.release_vram())
         if reply.get("restart_runner") and not self._restarting:
             self.spawn(self.restart_runner())
+        if reply.get("check_health") and self.health_cfg:
+            self.spawn(self._health_asked())
         if isinstance(reply.get("environments"), dict):
             self.envman.want(reply["environments"])
         if isinstance(reply.get("sync"), dict):
@@ -480,12 +504,93 @@ class Agent:
             msg["restarted"] = self.restarted
         if self.synced is not None:
             msg["sync"] = self.synced
+        health = self.health
+        if health is not None:
+            msg["health"] = health
         try:
             reply = await self.link.status(msg)
             if reply.get("hello"):
                 self.registered = False
+            else:
+                self._health_told = health
         except LinkError:
             pass                        # sent again with the next one, or after hello
+
+    # ---------------------------------------------------------------- the machine's health (decision 0363)
+    async def check_health(self, why: str, after: float | None = None) -> dict | None:
+        """Check this machine (agent/health.py): its scratch folder, the storage jobs arrive on
+        and its GPU, as the manager's settings say. Off the event loop, and one at a time.
+        `after`: a check that ended since then will do (jobs that fail together share one).
+        None: the farm has no health check for this machine."""
+        settings = self.health_cfg
+        if not settings:
+            return None
+        self._ensure_sync()
+        async with self._health_lock:
+            if self.health_cfg is not settings:
+                return self.health      # the settings changed while it waited: checked again after hello
+            if after is not None and self.health is not None and self.health["at"] >= after:
+                return self.health
+            storage = [(root, P.to_farm(root, self.cfg.paths.mappings)) for root in self.storage_roots]
+            try:
+                problems = await asyncio.to_thread(self._checker.run, settings, self.scratch_root, storage,
+                                                   list(self.cfg.gpu_probe.command), self.cfg.gateway.enabled)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - a check that couldn't run says nothing about the machine
+                log.exception("agent %s: its health check couldn't run", self.name)
+                return self.health
+            if self.health_cfg is not settings:
+                return self.health
+            before, self.health = self.health, H.record(settings, problems, why, now(), self.health)
+            was_ok = before is None or before["ok"]
+            if problems and (was_ok or before["problems"] != problems):
+                log.warning("agent %s failed its health check (%s): %s. It takes no new jobs until a check passes; "
+                            "the next is in %.0f s", self.name, why, "; ".join(problems),
+                            self.health["next"] - self.health["at"])
+            elif not problems and not was_ok:
+                log.info("agent %s passes its health check again (%s): it takes jobs", self.name, why)
+            return self.health
+
+    async def _health_asked(self) -> None:
+        await self.check_health("asked")
+        await self.send_status()
+
+    async def _health_loop(self) -> None:
+        """Checks the machine again when its next check is due (sooner while it fails), and
+        tells the manager a result it hasn't heard yet (it was away)."""
+        while True:
+            await asyncio.sleep(self.HEALTH_TICK_SECONDS)
+            try:
+                last = self.health
+                if self.health_cfg and last is not None and last["next"] is not None and now() >= last["next"]:
+                    await self.check_health("timer")
+                if self.registered and not self.manager_down and self.health is not self._health_told:
+                    await self.send_status()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("agent %s: its health check failed to run", self.name)
+
+    async def _health_after_failure(self) -> str | None:
+        """A job failed here: was it the machine? It is checked, and the manager told before it
+        hears of the failure, so a machine that fails is held before it is given the next job.
+        What the job's error should add, or None."""
+        if not self.health_cfg:
+            return None
+        try:
+            result = await self.check_health("failed job", after=now())
+            if result is None or result["ok"]:
+                return None
+            if result is not self._health_told:
+                await self.send_status()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("agent %s: its health check after a failed job failed to run", self.name)
+            return None
+        return (f"{self.name} then failed its health check: {'; '.join(result['problems'][:3])}. It takes no new "
+                f"jobs until a check passes; retry the job once that is fixed, or now for another machine")
 
     async def send_nodes(self) -> None:
         try:
@@ -771,13 +876,19 @@ class Agent:
 
     # ---------------------------------------------------------------- endings
     async def run_failed(self, h: Held, message: str, traceback: str | None = None) -> None:
-        if h.finished or h.dropped:
+        if h.finished or h.dropped or h.failing:
             return
+        h.failing = True                # the check below waits: a second call reports nothing
         if h.notes:
             message = f"{message} ({'; '.join(h.notes)})"     # e.g. the card it had to share
         self._release(h)
         if not self.cfg.convert.keep_failed:
             S.cleanup(h.job, self.scratch_root)
+        note = await self._health_after_failure()             # decision 0363
+        if h.finished or h.dropped:
+            return                      # cancelled or dropped while the machine was checked
+        if note:
+            message = f"{message} ({note})"
         await self._report(h, "failed", error=message, traceback=traceback, **self._told(h))
 
     async def _cancelled(self, h: Held) -> None:

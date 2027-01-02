@@ -195,6 +195,21 @@ class AnEval(Manager):
         self.assertEqual(self.claimed(A6000), [art["id"]])
         self.assertEqual(self.desk.forecast()[art["id"]]["worker"], A6000)
 
+    def test_a_machine_failing_its_health_check_takes_its_eval_and_nothing_else(self):
+        """Held by its health check (decision 0363) as a drained machine is: an eval pinned to it still
+        goes there, so a machine can be proven before it takes artists' jobs again."""
+        self.desk.status({"name": A6000, "online": True, "connected": True,
+                          "health": {"ok": False, "problems": ["Storage /rdo/shows isn't reachable"], "fails": 1}})
+        art = self.farm.submit("gpu_test", {"input": str(REPO / "workflows/gpu_test/eval/input.png"),
+                                            "output_path": str(self.tmp / "shows")}, "ann")
+        ev = self.desk.evals.start("gpu_test", A6000, "peter", "comfyfarm eval")
+        self.assertEqual(self.claimed(A6000), [ev["id"]])
+        self.assertEqual(self.store.get(art["id"])["status"], "queued")
+        self.ends(ev["id"], "done")
+        self.assertEqual(self.claimed(A6000), [])
+        self.desk.status({"name": A6000, "online": True, "connected": True, "health": {"ok": True, "problems": []}})
+        self.assertEqual(self.claimed(A6000), [art["id"]])
+
     def test_one_its_machine_cant_run_fails(self):
         self.up(A6000, problems={"gpu_test": ["its environment gpu-test isn't built"]})
         job = self.desk.evals.start("gpu_test", A6000, "peter", "comfyfarm eval")

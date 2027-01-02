@@ -152,6 +152,13 @@ class Numbers(unittest.TestCase):
                          [1, 1, 0])
         self.assertEqual(value(m, "comfyfarm_machine_runner_up", machine=comfy.name), 0)
         self.assertEqual(value(m, "comfyfarm_machine_drained", machine=comfy.name), 1)
+        # Its health check (decision 0363): absent for a machine that runs none, or that isn't checking in.
+        self.assertIsNone(value(m, "comfyfarm_machine_health_ok", machine=probed.name))
+        probed.health = {"ok": True, "problems": []}
+        comfy.health = gone.health = {"ok": False, "problems": ["Storage /rdo/shows isn't reachable"]}
+        checked = self.render()
+        self.assertEqual([value(checked, "comfyfarm_machine_health_ok", machine=n)
+                          for n in (probed.name, comfy.name, gone.name)], [1, 0, None])
         self.assertEqual(value(m, "comfyfarm_machine_jobs", machine=probed.name), 1)
         self.assertEqual(value(m, "comfyfarm_machine_info", machine=probed.name, agent="0.9.0+abc",
                                gpu="NVIDIA GeForce RTX 3090"), 1)
