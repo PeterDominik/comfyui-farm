@@ -10,6 +10,12 @@ environment file when the manager says (decision 0033).
 ComfyUI loads the farm's own nodes (comfyui_nodes/) only at startup. When it runs other
 ones than this checkout has (after a `git pull`), the agent takes no new jobs, and once
 it holds none this runner restarts ComfyUI, if it started it (comfyui_launch).
+
+A run has a time limit when its definition has limits.max_minutes or this machine's
+agent.yaml has comfyui_limits.default_minutes, and it may not go silent for longer than
+comfyui_limits.stall_minutes (decision 0364). Past either it is interrupted and fails saying
+why. A ComfyUI that doesn't stop it is stuck: the job fails anyway, and the machine takes no
+new jobs until ComfyUI is rid of the run.
 """
 
 from __future__ import annotations
@@ -59,6 +65,9 @@ class Runtime:
     current: str | None = None
     frac: float = 0.0
     last_push: float = 0.0
+    heard: float = field(default_factory=now)   # ComfyUI's last event about it (or since we follow it)
+    stopping: str | None = None         # why it was asked to stop, for its error (its limit, a stall)
+    stop_at: float = 0.0                # when it was asked
 
     def progress(self) -> float:
         return min((len(self.done) + self.frac) / max(self.expected, 1), 0.99)
@@ -87,6 +96,7 @@ def _titles(prompt: dict) -> dict:
 class ComfyUIRunner:
     label = "ComfyUI"
     max_runs = None                     # agent.yaml's max_inflight: ComfyUI queues them itself
+    WATCH_SECONDS = 5.0                 # how often its runs are held against their limits
 
     def __init__(self, cfg: AgentConfig, client: ComfyClient | None = None):
         self.cfg = cfg
@@ -105,7 +115,7 @@ class ComfyUIRunner:
         self.queue_remaining: int | None = None
         self.error: str | None = None
         # ComfyUI runs other farm nodes than this checkout has: {"state": waiting | restarting
-        # | manual, "message": why}; None while they're the checkout's.
+        # | manual, "message": why}; None while they're the checkout's. Also syncing: an update.
         self.farm_nodes: dict | None = None
         # This machine's ComfyUI environment (comfyenv), sent to the manager: read when
         # ComfyUI (re)connects and every environment_seconds.
@@ -118,6 +128,9 @@ class ComfyUIRunner:
         self._restarting = False
         self._cant_restart = False               # its ComfyUI wasn't started by this agent
         self.abandoned: set[str] = set()         # prompt ids given up on: cancelled if seen again
+        # Those of them ComfyUI didn't stop when asked, and still runs: the job each was. While
+        # there is one, ComfyUI takes no run and the manager is told why (_not_taking).
+        self.stuck: dict[str, str] = {}
         self._registry: WorkflowRegistry | None = None   # this checkout's workflows, read when first needed
         self._reconcile_lock = asyncio.Lock()
 
@@ -128,18 +141,21 @@ class ComfyUIRunner:
     def start(self) -> list:
         return [asyncio.create_task(self._health_loop(), name=f"health-{self.name}"),
                 asyncio.create_task(self._ws_loop(), name=f"ws-{self.name}"),
-                asyncio.create_task(self._reconcile_loop(), name=f"reconcile-{self.name}")]
+                asyncio.create_task(self._reconcile_loop(), name=f"reconcile-{self.name}"),
+                asyncio.create_task(self._watch_loop(), name=f"limits-{self.name}")]
 
     async def close(self) -> None:
         await self.client.close()
 
     @property
     def ready(self) -> bool:
-        return bool(self.online and self.ws_connected and self.checked)
+        # Not while it is stuck on a run it didn't stop (decision 0364): a run sent now would wait
+        # behind that one for ever. A job prepared ahead waits here, as it does while ComfyUI is down.
+        return bool(self.online and self.ws_connected and self.checked and not self.stuck)
 
     def status(self) -> dict:
         return {"online": self.online, "connected": self.ws_connected, "stats": self.stats,
-                "queue_remaining": self.queue_remaining, "error": self.error, "farm_nodes": self.farm_nodes}
+                "queue_remaining": self.queue_remaining, "error": self.error, "farm_nodes": self._not_taking()}
 
     def _runtime(self, h) -> Runtime:
         try:
@@ -309,7 +325,7 @@ class ComfyUIRunner:
             return
         message, interrupted, tb = _history_failure(hist)
         if interrupted:
-            await self.host.run_interrupted(h)
+            await self._interrupted(h)
         else:
             await self.host.run_failed(h, message, traceback=tb)
         self.host.spawn(self.forget(h.pid))
@@ -394,6 +410,9 @@ class ComfyUIRunner:
                     self.ws_connected = True
                     backoff = 1.0
                     log.info("connected to %s events", self.name)
+                    for h in self._mine():      # nothing was heard while it was away: not a stall
+                        if h.rt is not None:
+                            h.rt.heard = now()
                     # A reconnect usually means ComfyUI restarted, maybe after node packs
                     # or models changed: check the workflows again before taking work.
                     self.checked = False
@@ -435,6 +454,8 @@ class ComfyUIRunner:
         if h is None or h.status not in ON_WORKER:
             return
         rt = h.rt
+        if rt:
+            rt.heard = now()            # ComfyUI is saying something about it: it hasn't stalled
         if kind == "execution_start":
             await host.run_started(h)
         elif kind == "execution_cached" and rt:
@@ -471,8 +492,133 @@ class ComfyUIRunner:
             await host.run_failed(h, message, traceback="".join(data.get("traceback") or []) or None)
             host.spawn(self.forget(pid))
         elif kind == "execution_interrupted":
-            await host.run_interrupted(h)
+            await self._interrupted(h)
             host.spawn(self.forget(pid))
+
+    async def _interrupted(self, h) -> None:
+        """ComfyUI stopped the run: because it was over its limit or stalled (it fails, saying
+        so), or as the agent's cancel or somebody's interrupt (the agent knows which)."""
+        why = h.rt.stopping if h.rt else None
+        if why and not h.cancelling:
+            await self.host.run_failed(h, why)
+        else:
+            await self.host.run_interrupted(h)
+
+    # ================================================================ ComfyUI: a run's limits (decision 0364)
+    def limit_seconds(self, h) -> float:
+        """The run's time limit: its definition's limits.max_minutes, or this machine's
+        comfyui_limits.default_minutes. 0: none."""
+        wf = self._workflows().get(h.job.get("workflow"))
+        limits = getattr(wf, "limits", None)
+        minutes = limits.get("max_minutes") if isinstance(limits, dict) else None
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or minutes <= 0:
+            minutes = self.cfg.comfyui_limits.default_minutes    # it sets none (or one that can't be read)
+        return float(minutes) * 60
+
+    def _over(self, h, t: float) -> str | None:
+        """Why the run should be stopped now, for its error; None while it is within its limits."""
+        name = h.job.get("workflow")
+        limit = self.limit_seconds(h)
+        if limit and h.started_at and t - h.started_at >= limit:
+            return (f"{name} was stopped after {limit / 60:g} minutes in ComfyUI, its time limit "
+                    f"(limits.max_minutes in its definition, or comfyui_limits.default_minutes in {self.name}'s "
+                    f"agent.yaml). Give it less to do, or raise the limit in a reviewed change.")
+        stall = self.cfg.comfyui_limits.stall_minutes * 60
+        # Counted from its start at the earliest: what it waited in ComfyUI's queue isn't silence.
+        if stall and self.ws_connected and t - max(h.rt.heard, h.started_at or 0) >= stall:
+            at = h.rt.titles.get(h.rt.current, h.rt.current) if h.rt.current else None
+            return (f"{name} was stopped: ComfyUI on {self.name} said nothing about it for "
+                    f"{stall / 60:g} minutes{f', at {at}' if at else ''} (comfyui_limits.stall_minutes in its "
+                    f"agent.yaml). Run it again; if it stops there again, the node may need longer than that.")
+        return None
+
+    async def _watch_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self.WATCH_SECONDS)
+            try:
+                await self._watch()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("checking the time limits of %s's runs failed", self.name)
+
+    async def _watch(self) -> None:
+        """Hold each run on the GPU against its limits: ask ComfyUI to stop one that is over, and
+        give up on one it didn't stop in comfyui_limits.stop_seconds."""
+        host, t = self.host, now()
+        for h in self._mine():
+            rt = h.rt
+            if rt is None or h.status != "running" or h.cancelling or not host.holds(h):
+                continue                # waiting in ComfyUI's queue, being cancelled, or over
+            if rt.stopping is None:
+                why = self._over(h, t)
+                if why:
+                    await self._stop(h, why)
+            elif t - rt.stop_at >= self.cfg.comfyui_limits.stop_seconds:
+                await self._didnt_stop(h)
+
+    async def _stop(self, h, why: str) -> None:
+        """Interrupt a run that is over its limit or stalled. It fails when ComfyUI says it stopped."""
+        h.rt.stopping, h.rt.stop_at = why, now()
+        log.warning("agent %s: stopping job %s: %s", self.name, h.id[:8], why)
+        try:
+            running, _pending = await self.client.queue()
+            if h.pid in running:        # only what is running: older ComfyUI builds stop whichever job is
+                await self.client.interrupt(h.pid)
+        except httpx.HTTPError as e:
+            log.warning("agent %s: ComfyUI didn't take the interrupt of job %s (%s)", self.name, h.id[:8], e)
+
+    async def _didnt_stop(self, h) -> None:
+        """ComfyUI was asked to stop the run and hasn't: a node that never yields, or a ComfyUI
+        that hangs. The job fails now. Its prompt still holds the GPU, so ComfyUI takes no run
+        until it is rid of it: the machine says so, and the runs waiting behind it in ComfyUI's
+        queue go back to the farm's for another machine."""
+        pid, wait = h.pid, self.cfg.comfyui_limits.stop_seconds
+        try:
+            running, _pending = await self.client.queue()
+        except Exception:  # noqa: BLE001
+            running = {pid}             # it doesn't answer either: it hangs
+        if not self.host.holds(h) or h.status != "running" or h.cancelling:
+            return                      # it ended while we asked
+        if pid not in running:          # it did stop, and we didn't hear: its history says how it ended
+            await self._reconcile()
+            return
+        self.abandoned.add(pid)         # interrupted again at every reconcile; its late events are ignored
+        self.stuck[pid] = h.id
+        log.warning("agent %s takes no new jobs: %s", self.name, self._stuck_message())
+        await self.host.run_failed(h, f"{h.rt.stopping} ComfyUI on {self.name} didn't stop it within {wait:g} s, so "
+                                      f"{self.name} takes no new jobs until ComfyUI is restarted (Restart ComfyUI "
+                                      f"on the Machines tab).")
+        for other in [x for x in self._mine() if x is not h and x.status in ON_WORKER]:
+            await self.host.run_lost(other, f"ComfyUI on {self.name} is stuck on another job's run ({h.id[:8]}) "
+                                            f"that it didn't stop, so this job went back to the queue.")
+        if self.host.registered:
+            await self.host.send_status()
+        self.host.spawn(self._reconcile())      # takes the runs handed back out of ComfyUI's queue
+
+    def _stuck_message(self) -> str:
+        jobs = ", ".join(j[:8] for j in self.stuck.values())
+        return (f"ComfyUI is stuck on a run it was asked to stop and didn't (job {jobs}): it still holds the GPU. "
+                f"Restart ComfyUI to free it.")
+
+    def _not_taking(self) -> dict | None:
+        """Why this ComfyUI takes no new jobs for now, for the manager and the Machines tab: the
+        farm nodes' state, or the run it is stuck on (a restart or an update under way says so
+        first: it is what ends it)."""
+        if self.stuck and (self.farm_nodes or {}).get("state") not in ("restarting", "syncing"):
+            return {"state": "stuck", "message": self._stuck_message()}
+        return self.farm_nodes
+
+    def _unstuck(self, pid: str | None = None) -> None:
+        """ComfyUI is rid of a run it hadn't stopped (of them all, after a restart)."""
+        if not self.stuck:
+            return
+        if pid is None:
+            self.stuck.clear()
+        else:
+            self.stuck.pop(pid, None)
+        if not self.stuck:
+            log.info("ComfyUI on %s is rid of the run it didn't stop", self.name)
 
     # ================================================================ ComfyUI: reconcile
     async def _reconcile_loop(self) -> None:
@@ -516,6 +662,10 @@ class ComfyUIRunner:
                 continue
             if pid not in running:
                 self.abandoned.discard(pid)
+                if pid in self.stuck:           # it stopped after all, or ComfyUI was restarted
+                    self._unstuck(pid)
+                    if host.registered:
+                        host.spawn(host.send_status())
         for h in runs:
             if not host.holds(h) or h.status not in ON_WORKER:
                 continue                # dropped or finished meanwhile
@@ -645,6 +795,7 @@ class ComfyUIRunner:
             self._check_farm_nodes()
             return
         self._cant_restart = False
+        self._unstuck()                 # a new ComfyUI: the run it didn't stop went with the old one
         self.object_info = None         # read again when it's back (its websocket reconnects)
 
     async def restart(self) -> dict:
@@ -665,8 +816,9 @@ class ComfyUIRunner:
                 running, pending = await self.client.queue()
             except Exception:  # noqa: BLE001
                 running, pending = set(), set()     # it doesn't answer: nothing to wait for
-            if running or pending:
-                return {"ok": False, "error": f"ComfyUI has {len(running | pending)} prompt(s) running or queued "
+            theirs = (running | pending) - self.abandoned   # not a run the farm gave up on: it is why we restart
+            if theirs:
+                return {"ok": False, "error": f"ComfyUI has {len(theirs)} prompt(s) running or queued "
                                               f"that the farm didn't send: restart it once they're done"}
         was = self.farm_nodes
         self._restarting = True
@@ -681,6 +833,7 @@ class ComfyUIRunner:
             self.farm_nodes = was
             return {"ok": False, "error": f"No ComfyUI this agent started runs on {self.name}, so it can't restart "
                                           f"it: restart ComfyUI there by hand"}
+        self._unstuck()                 # a new ComfyUI: the run it didn't stop went with the old one
         self.object_info = None         # read again when it's back (its websocket reconnects)
         return {"ok": True, "error": None}
 

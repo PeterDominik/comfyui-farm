@@ -979,3 +979,13 @@ phase 11 (ComfyUI Cloud). Not planned until Peter asks for it.
   `comfyfarm_machine_health_ok` and the failed job's error say so. Left for later steps: a
   check that the GPU computes, and handing back a job prepared ahead on a machine that then
   fails. Not yet switched on for the pilot's machines.
+
+  Step 2 is in (decision 0364), off until set: a ComfyUI run is stopped once it is over its
+  workflow's `limits.max_minutes` (or the machine's `comfyui_limits.default_minutes` in
+  `agent.yaml`), or when ComfyUI has said nothing about it for `comfyui_limits.stall_minutes`,
+  and fails saying which. Its gate holds for a run ComfyUI stops when asked. A ComfyUI that
+  doesn't stop it within a minute is shown as stuck: the job fails anyway, the runs behind it
+  in ComfyUI's queue go back to the farm's, and the machine takes nothing new until ComfyUI is
+  restarted, which the Machines tab's *Restart ComfyUI* now does with the stuck run still there.
+  Left for step 3: restarting a stuck ComfyUI without a person, and running the stopped job
+  again elsewhere. No workflow has a `limits.max_minutes` yet, and no machine has the settings.

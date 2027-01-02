@@ -853,6 +853,20 @@ class ComfyUILaunchConfig(BaseModel):
     startup_seconds: float = 300.0     # a start gets this long to answer before it's tried again
 
 
+class ComfyUILimitsConfig(BaseModel):
+    """How long a run may take in ComfyUI on this machine (runners/comfyui.py, decision 0364). A run
+    over its time limit, or one ComfyUI says nothing about for stall_minutes, is interrupted and
+    fails saying why. Both are off at 0, and a definition's own limits.max_minutes always counts."""
+    default_minutes: float = Field(0.0, ge=0)   # the time limit of a definition without limits.max_minutes; 0: none
+    # A run ComfyUI sends no event about for this long (a node started, a step done) is stopped. A
+    # node that reports nothing while it works (a big model loading from the bank) looks the same,
+    # so leave room for the slowest one. 0: never.
+    stall_minutes: float = Field(0.0, ge=0)
+    # How long ComfyUI gets to stop a run it was asked to. After that the job fails anyway, and the
+    # machine takes no new jobs until ComfyUI is rid of the run (a restart does it).
+    stop_seconds: float = Field(60.0, gt=0)
+
+
 class GatewayProviderConfig(BaseModel):
     """One outside provider on the gateway (decision 0056). Its keys stay on this machine:
     the files are read when the gateway starts, and what they hold goes only to the provider."""
@@ -898,6 +912,7 @@ class AgentConfig(BaseModel):
     comfyui_python: str = ""
     environment_seconds: float = 900.0  # the environment is checked this often (and when ComfyUI starts)
     gpu_probe: GpuProbeConfig = Field(default_factory=GpuProbeConfig)
+    comfyui_limits: ComfyUILimitsConfig = Field(default_factory=ComfyUILimitsConfig)
     envs: EnvsConfig = Field(default_factory=EnvsConfig)
     process_runner: ProcessRunnerConfig = Field(default_factory=ProcessRunnerConfig)
     # The GPU claim (decision 0026): how long a run waits for the runner that used the card
