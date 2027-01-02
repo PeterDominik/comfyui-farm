@@ -235,3 +235,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0362](0362-h3-vanish-anything-the-plates-length-and-framing-kept.md) | H3 Vanish Anything: the plate's length and framing kept around the author's graph | accepted |
 | [0363](0363-a-machine-that-fails-its-health-check-takes-no-new-job.md) | A machine that fails its own health check takes no new job until a check passes | accepted |
 | [0366](0366-cold-runs-and-warm-ones-are-timed-apart.md) | Cold runs and warm ones are timed apart, and the waits for a GPU are given as percentiles | accepted |
+| [0368](0368-the-peak-vram-of-a-run-is-read-and-kept.md) | The most memory a run's card had in use is read while it runs, and kept per job | accepted |
