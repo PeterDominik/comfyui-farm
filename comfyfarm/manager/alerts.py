@@ -11,6 +11,8 @@ The rules, each off at 0 (or false) in config.yaml's alerts:
 - failures_in_a_row: a machine whose last that many jobs, done or failed, all failed; or whose
   last that many runs failed for reasons its agent said were the machine's (0365), which the
   jobs' own outcomes no longer show once they run again elsewhere.
+- trial_failed: a machine that failed its trial (0367), so it takes no jobs until a person
+  tries again or lets it through. A drained machine is left out.
 - sweep_problems: the retention sweeper's latest report lists problems (0041).
 - rollout_problems: a rollout stopped at a machine (0031), or a sync stopped at a machine it
   left drained (0033): each waits for a person.
@@ -46,7 +48,7 @@ __all__ = ["Alerts", "post_google_chat", "KINDS"]
 
 # Each rule's name on the dashboard.
 KINDS = {"machine_silent": "Machine silent", "health": "Health check failing", "job_waiting": "Jobs waiting",
-         "failures": "Failures in a row",
+         "failures": "Failures in a row", "trial": "Trial failed",
          "sweep": "Sweep problems", "rollout": "Rollout stopped", "sync": "Sync stopped", "budget": "Budget",
          "bill": "Bill not read", "balance": "Balance low"}
 
@@ -154,6 +156,13 @@ class Alerts:
                     f"The last {a.faults} jobs on {a.name} failed for reasons that were the machine's. The latest, "
                     f"{str(last.get('job') or '?')[:8]}: {last.get('why') or 'its agent gave no reason'}. It still "
                     f"takes jobs: drain it on the Machines tab and look at it."))
+        if c.trial_failed:
+            for m, r in sorted(self.desk.trials.rows.items()):
+                if r["state"] != "failed" or not self.desk.trials.out(m) or m in self.desk.drained:
+                    continue
+                out[f"trial:{m}"] = ("trial", m, (
+                    f"{m} failed its trial ({r.get('why') or 'no reason kept'}) and takes no jobs: {r.get('error')}. "
+                    f"Once that is fixed, Try again on the Machines tab, or Take jobs anyway."))
         if c.sweep_problems:
             latest = self.farm.sweeper.reports()[:1]
             if latest and latest[0].get("problems"):
@@ -262,6 +271,7 @@ class Alerts:
         out = {"enabled": c.enabled, "check_seconds": c.check_seconds, "checked_at": self.checked_at,
                "rules": {"machine_silent_minutes": c.machine_silent_minutes, "health_minutes": c.health_minutes,
                          "job_waiting_minutes": c.job_waiting_minutes, "failures_in_a_row": c.failures_in_a_row,
+                         "trial_failed": c.trial_failed,
                          "sweep_problems": c.sweep_problems, "rollout_problems": c.rollout_problems,
                          "budgets": c.budgets, "bills": c.bills},
                "google_chat": bool(c.google_chat), "posted_at": self.posted_at, "post_error": self.post_error,

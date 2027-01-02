@@ -170,6 +170,18 @@ class Numbers(unittest.TestCase):
         self.assertIsNone(value(m, "comfyfarm_gpu_utilization_ratio", **at))
         self.assertFalse([k for k in m if k[0].startswith("comfyfarm_gpu") and dict(k[1])["machine"] == gone.name])
 
+    def test_a_machine_on_trial(self):
+        """Decision 0367: 1 while a machine is on trial or failed it, 0 once it passed, absent before."""
+        self.desk.cfg.trial.enabled = True
+        for name in ("wrk77001l-5090", "tor-flame02-a6000"):
+            self.desk.agents[name] = AgentState(name=name, last_seen=now(), online=True)
+        self.desk.trials.put("wrk77001l-5090", "it is new to the farm")
+        m = self.render()
+        self.assertEqual(value(m, "comfyfarm_machine_on_trial", machine="wrk77001l-5090"), 1)
+        self.assertIsNone(value(m, "comfyfarm_machine_on_trial", machine="tor-flame02-a6000"))
+        self.desk.trials.let("wrk77001l-5090", by="peter")
+        self.assertEqual(value(self.render(), "comfyfarm_machine_on_trial", machine="wrk77001l-5090"), 0)
+
     def test_policy_and_the_sweeper(self):
         m = self.render()
         self.assertEqual(value(m, "comfyfarm_policy_enabled"), 0)

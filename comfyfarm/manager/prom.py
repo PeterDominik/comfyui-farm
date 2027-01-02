@@ -108,6 +108,8 @@ def _machines(x: Exposition, desk) -> None:
     x.gauge("comfyfarm_machine_drained", "1 while the machine is drained: it finishes what it holds, takes nothing new")
     x.gauge("comfyfarm_machine_health_ok", "1 while the machine's last health check passed, 0 while it failed and "
                                            "the machine takes nothing new; absent for a machine that runs none")
+    x.gauge("comfyfarm_machine_on_trial", "1 while the machine is on trial or failed its trial, and takes nothing new "
+                                          "but its evals; 0 once it passed; absent for one that never stood trial")
     x.gauge("comfyfarm_machine_jobs", "Jobs the machine holds (preparing, on its GPU, collecting outputs)")
     x.gauge("comfyfarm_machine_info", "The machine's agent build and GPU type, as labels (always 1)")
     x.gauge("comfyfarm_gpu_utilization_ratio", "A GPU's use, 0 to 1, as nvidia-smi reads it (gpu_probe)")
@@ -120,6 +122,8 @@ def _machines(x: Exposition, desk) -> None:
         x.gauge("comfyfarm_machine_drained", "", a.name in desk.drained, machine=a.name)
         x.gauge("comfyfarm_machine_jobs", "", len(desk.store.held_by(a.name)), machine=a.name)
         x.gauge("comfyfarm_machine_info", "", 1, machine=a.name, agent=a.version or "", gpu=desk.gpu_type(a))
+        if desk.trials.view(a.name) is not None:
+            x.gauge("comfyfarm_machine_on_trial", "", desk.trials.out(a.name), machine=a.name)
         if not alive:
             continue
         if a.health is not None:

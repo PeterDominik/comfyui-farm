@@ -422,6 +422,11 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         """The Machines tab's health check of a machine: its state and its line (static/health.js)."""
         return FileResponse(HERE / "static" / "health.js", media_type="text/javascript", headers=FRESH)
 
+    @app.get("/trial.js", include_in_schema=False)
+    def trial_js():
+        """The Machines tab's trial of a machine: its state and its line (static/trial.js)."""
+        return FileResponse(HERE / "static" / "trial.js", media_type="text/javascript", headers=FRESH)
+
     @app.get("/spend.js", include_in_schema=False)
     def spend_js():
         """What jobs at outside providers cost, on the Queue and Policy tabs (static/spend.js)."""
@@ -1250,6 +1255,29 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
             raise HTTPException(400, f"{name} runs no health check: health.enabled is off in the manager's "
                                      f"config.yaml, or health.machines doesn't list it.")
         return desk.request_health(name, by=ident.user)
+
+    @app.post("/api/v1/workers/{name}/trial")
+    def trial(name: str, action: str = "start", ident: Identity = Depends(identity)):
+        """Put a machine on trial (`action=start`: its evals run before it takes artists' jobs again,
+        e.g. once what failed its last trial is fixed), or end its trial by hand (`action=pass`: it
+        takes jobs anyway). Decision 0367; the machine's `trial` says how it goes."""
+        if cfg.auth.api_keys and not ident.admin:
+            raise HTTPException(403, "Admins only.")
+        if name not in desk.agents:
+            raise HTTPException(404, f"No machine called {name} has checked in.")
+        if action not in ("start", "pass"):
+            raise HTTPException(400, "action is start (its evals run again) or pass (it takes jobs anyway).")
+        if not desk.trials.covers(name) or desk.agents[name].lanes:
+            raise HTTPException(400, f"{name} stands no trial: trial.enabled is off in the manager's config.yaml, "
+                                     f"trial.machines doesn't list it, or it is a gateway.")
+        if action == "pass":
+            r = desk.trials.let(name, by=ident.user)
+            if r is None:
+                raise HTTPException(400, f"{name} isn't on trial: it takes jobs already.")
+        else:
+            r = desk.trials.put(name, f"{ident.user or 'someone'} asked on the Machines tab", by=ident.user)
+        desk._publish(desk.agents[name])
+        return {"worker": name, "trial": desk.trials.view(name)}
 
     @app.post("/api/v1/workers/check")
     async def check_workers(ident: Identity = Depends(identity)):

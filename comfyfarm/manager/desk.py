@@ -56,6 +56,7 @@ from .evals import Evals
 from .farm import Farm
 from .rollouts import Rollouts
 from .syncs import Syncs
+from .trials import Trials
 
 log = logging.getLogger("comfyfarm")
 
@@ -126,6 +127,7 @@ class AgentState:
     lanes: dict[str, int] = field(default_factory=dict)   # a gateway's: its jobs at once per provider (0055)
     health: dict | None = None          # its last health check, as its agent says (decision 0363); None: none run
     unfit_since: float | None = None    # since when it fails it, by the manager's clock (the health alert)
+    was_unfit: bool = False             # it failed it and none has passed since: it stands trial when one does (0367)
     # Its jobs in a row that failed for a reason its agent said was the machine's (decision 0365),
     # and the last of them {at, job, error, why}. A job it finishes starts the count again.
     faults: int = 0
@@ -183,6 +185,7 @@ class Desk:
         self.syncs = Syncs(self)            # a runner's environment synced on them in turn (decision 0033)
         self.alerts = Alerts(self)          # what needs a person (decision 0052)
         self.evals = Evals(self)            # a definition's reference job on one machine (decision 0053)
+        self.trials = Trials(self)          # a machine proved by its evals before artists' jobs (decision 0367)
         self.bills = Bills(self)            # the providers' bills, read into the ledger (decision 0061)
 
     @property
@@ -199,6 +202,8 @@ class Desk:
         self._tasks.append(asyncio.create_task(self._lease_loop(), name="leases"))
         self._tasks.append(asyncio.create_task(self.rollouts.loop(), name="rollouts"))
         self._tasks.append(asyncio.create_task(self.syncs.loop(), name="syncs"))
+        if self.cfg.trial.enabled:
+            self._tasks.append(asyncio.create_task(self.trials.loop(), name="trials"))
         if self.cfg.gpu_history.days > 0:
             self._tasks.append(asyncio.create_task(self._gpu_loop(), name="gpu history"))
         if self.cfg.alerts.enabled:
@@ -273,9 +278,9 @@ class Desk:
         return a.health is not None and not a.health.get("ok", True)
 
     def held_out(self, a: AgentState) -> bool:
-        """Drained (by a person, a rollout or a sync) or failing its health check: it finishes
-        what it holds and takes nothing new."""
-        return a.name in self.drained or self.unfit(a)
+        """Drained (by a person, a rollout or a sync), failing its health check, or on trial
+        (decision 0367): it finishes what it holds and takes nothing new but its evals."""
+        return a.name in self.drained or self.unfit(a) or self.trials.out(a.name)
 
     def accepting(self, a: AgentState) -> bool:
         """Usable, not drained and not failing its health check: it may take jobs."""
@@ -453,6 +458,7 @@ class Desk:
             "checked": a.checked,       # its node definitions read since ComfyUI (re)connected
             "farm_nodes": a.farm_nodes if alive else None,
             "faults": a.faults, "last_fault": a.last_fault,     # its own failures in a row (decision 0365)
+            "trial": self.trials.view(a.name),                  # its latest trial (decision 0367)
             "rank": (ranks or self.ranks()).get(a.name),   # the order machines get jobs in
             "tags": a.tags,
             # Drained from the dashboard: finishes what it holds, takes nothing new.
@@ -563,6 +569,7 @@ class Desk:
                    else f"ComfyUI {a.url or '?'}")
         log.info("agent %s checked in (%s, %s)%s", name, a.version or "?", backend,
                  f": {len(adopt)} job(s) to pick up again" if adopt else "")
+        self.trials.met(a)              # a machine new to the farm stands trial before its first job (0367)
         self._publish(a)
         reply = {"manager": build(), "lease_seconds": self.lease_seconds, "adopt": adopt, "drop": drop,
                  # The agent says what it can run (`processes`) and keeps its backend's node
@@ -585,7 +592,11 @@ class Desk:
         if isinstance(msg.get("released"), dict):
             a.released = msg["released"]
         if isinstance(msg.get("restarted"), dict):
-            a.restarted = msg["restarted"]
+            again = msg["restarted"]
+            if again.get("ok") and again.get("why") and again.get("at") != (a.restarted or {}).get("at"):
+                # Its agent restarted ComfyUI after a fault (decision 0365): proven before it takes jobs again.
+                self.trials.put(a.name, f"its ComfyUI was restarted because {again['why']}")
+            a.restarted = again
         if isinstance(msg.get("environments"), dict):  # what it has built (decision 0029)
             a.envs = {str(k): v for k, v in msg["environments"].items() if isinstance(v, dict)}
         if "env_wanted" in msg:         # an agent with an environment manager (decision 0030)
@@ -605,6 +616,13 @@ class Desk:
                         "; ".join(str(p) for p in a.health.get("problems") or []) or "no reason given")
         elif unfit_before and not self.unfit(a):
             log.info("worker %s passes its health check again: it takes jobs", a.name)
+        if self.unfit(a):
+            a.was_unfit = True
+        elif a.was_unfit and a.health is not None:
+            # It failed and a check passes again, its agent restarted between or not: what the check
+            # can't see (that its GPU computes, that a job's files arrive) its evals do (decision 0367).
+            a.was_unfit = False
+            self.trials.put(a.name, "its health check failed and passes again")
         a.unfit_since = (a.unfit_since or now()) if self.unfit(a) else None
         if a.farm_nodes and (nodes_were or {}).get("state") != a.farm_nodes.get("state"):
             log.warning("worker %s takes no new jobs: %s", a.name, a.farm_nodes.get("message"))
@@ -1230,6 +1248,10 @@ class Desk:
                 a.last_fault = {"at": now(), "job": jid, "error": error[:500], "why": why}
                 if self._elsewhere(job, a):
                     j = F.retry_elsewhere(job, a.name, error, why, d.get("traceback"))
+                after = self.cfg.trial.after_faults
+                if after and a.faults >= after:     # out until its evals pass there (decision 0367)
+                    self.trials.put(a.name, f"{a.faults} of its jobs in a row failed for reasons that were "
+                                            f"the machine's, the last: {why}")
             if j is None:
                 j = F._fail(jid, error, HELD, traceback=d.get("traceback"), only_prompt=attempt)
         elif ev == "cancelled":

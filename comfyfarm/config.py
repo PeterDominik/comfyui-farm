@@ -270,6 +270,18 @@ class HealthConfig(BaseModel):
         return self.model_dump(exclude={"enabled", "machines"})
 
 
+class TrialConfig(BaseModel):
+    """A machine's trial (manager/trials.py, decision 0367): a machine that is new, that failed its
+    health check and passes again, or that was at fault takes no artists' jobs until its evals
+    pass on it. Off until enabled. The evals are given evals.minutes."""
+    enabled: bool = False
+    machines: list[str] = []                    # only these machines stand trial (a canary first); empty = every one
+    definitions: list[str] = []                 # the evals of a trial; empty = every definition with an eval
+    # This many of a machine's jobs in a row failing for reasons that were the machine's
+    # (decision 0365) put it on trial; 0 = never for that.
+    after_faults: int = Field(2, ge=0)
+
+
 class GpuHistoryConfig(BaseModel):
     """Each machine's GPU use and memory, kept by the manager for the dashboard (decision 0049):
     sampled from what its agent last reported, every sample_seconds, kept `days`. 0 days:
@@ -289,6 +301,7 @@ class AlertsConfig(BaseModel):
     health_minutes: float = Field(10.0, ge=0)           # a machine held by its health check this long (0363)
     job_waiting_minutes: float = Field(60.0, ge=0)      # a job queued this long without a machine
     failures_in_a_row: int = Field(3, ge=0)             # a machine's last this many jobs all failed
+    trial_failed: bool = True                           # a machine that failed its trial and waits for a person (0367)
     sweep_problems: bool = True                         # the retention sweeper's latest report lists problems
     rollout_problems: bool = True                       # a rollout or a sync stopped, waiting for a person
     budgets: bool = True                                # a show past its budget's warn_at, or at its cap (0060)
@@ -774,6 +787,7 @@ class Config(BaseModel):
     gpu_history: GpuHistoryConfig = Field(default_factory=GpuHistoryConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
+    trial: TrialConfig = Field(default_factory=TrialConfig)
     evals: EvalsConfig = Field(default_factory=EvalsConfig)
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
     ledger: LedgerConfig = Field(default_factory=LedgerConfig)
