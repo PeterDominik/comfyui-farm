@@ -2713,7 +2713,13 @@ class AgentTests(unittest.TestCase):
         self.desk.set_drained("gpu2", True, by="peter")
         self.assertEqual(self.fails(a, self.OOM)["status"], "failed")              # nowhere else to run it now
         self.desk.set_drained("gpu2", False, by="peter")
+        # A job that costs money may have been paid for, and one being cancelled is over.
+        gpu1, job = self.desk.agents["gpu1"], {"workflow": "ltx25_alpha_gen", "info": {}}
+        self.assertTrue(self.desk._elsewhere(job, gpu1))
+        self.assertFalse(self.desk._elsewhere({**job, "info": {"cost": {"estimate": 0.4}}}, gpu1))
+        self.assertFalse(self.desk._elsewhere({**job, "cancel_requested": 1}, gpu1))
         self.cfg.farm.retry_elsewhere = False
+        self.assertFalse(self.desk._elsewhere(job, gpu1))
         self.assertEqual(self.fails(a, self.OOM)["status"], "failed")              # and not unless the farm says so
 
     def test_it_waits_for_the_other_machine_and_goes_back_only_when_there_is_none(self):
