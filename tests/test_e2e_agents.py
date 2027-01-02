@@ -78,6 +78,7 @@ farm: {{lost_after_seconds: {LEASE}}}
 health: {{enabled: true, seconds: 1, gpu: false, scratch_free_gb: 0}}
 ocio: {{config: "{root}/ocio/config.ocio"}}
 convert: {{scratch_dir: {root}/manager/scratch, tools: {{oiiotool: {oiiotool}}}}}
+usage: {{gpu_hour_rates: {{"rtx 5090": 3600}}, currency: "CA$"}}
 """)
         mock = [Path(sys.executable).as_posix(), (REPO / "tools/mock_comfyui.py").as_posix()]
         manager = {"gpu-a": f"http://127.0.0.1:{cls.port}", "gpu-b": f"{root}/share/manager.json"}
@@ -410,6 +411,24 @@ delete_comfy_history: false{launch[name]}
         busy = self.submit()
         done = [self.wait_for(j["id"], ("done", "failed")) for j in (job, busy)]
         self.assertEqual([d["status"] for d in done], ["done", "done"], [d.get("error") for d in done])
+
+    def test_14_what_the_gpu_hours_cost(self):
+        """The Usage tab's cost (decision NNNN) from runs real agents reported: the mock ComfyUI's GPU
+        is a "Mock RTX 5090", and at 3600 an hour a second on it costs 1."""
+        u = farm._request("GET", "/api/v1/usage?days=1&by=machine")
+        self.assertEqual((u["cost"]["currency"], u["cost"]["rates"]), ("CA$", [{"gpu": "rtx 5090", "rate": 3600.0}]))
+        self.assertGreater(u["total"]["gpu_seconds"], 0)
+        for r in [u["total"], *u["rows"]]:
+            priced = r["gpu_seconds"] - r["unpriced_seconds"]
+            self.assertAlmostEqual(r["cost"] or 0, priced, delta=0.11, msg=r)
+            self.assertFalse(r["outside"])
+        self.assertGreater(u["total"]["cost"], 0)
+        rows = farm._request("GET", "/api/v1/job-metrics")["jobs"]
+        ran = [r for r in rows if r["outcome"] == "done" and r["gpu"] == "Mock RTX 5090" and r["run_seconds"]]
+        self.assertTrue(ran, rows)
+        self.assertAlmostEqual(ran[0]["cost"], ran[0]["run_seconds"], delta=0.06)     # run_seconds is rounded
+        head = farm._request("GET", "/api/v1/job-metrics?format=csv", raw=True).splitlines()[0]
+        self.assertTrue(head.endswith(",cost"), head)
 
     def test_07_agents_need_the_token(self):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/v1/agent/hello", method="POST",

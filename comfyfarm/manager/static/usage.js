@@ -8,16 +8,24 @@
 // From GET /api/v1/usage: when the tab opens, when a choice changes, then every 60 s while
 // it is open.
 //
+// Cost (decision NNNN): where the manager's config gives a rate per GPU hour for GPU types, a
+// Cost column says what each row's GPU hours cost at the rate of the GPU type each job ran on,
+// and a line above the table says the rates. With no rate there is neither.
+//
 // Loaded after the dashboard's own script, whose helpers it uses ($, esc, api, store). Its
 // entry point: usageShown() when the tab opens. usageLabel(), usageHours(), usageHoursTip(),
-// usageFailed(), usageWait(), usageBar(), usageTotal() and usageQuery() touch no page, so a
-// test runs them alone (tests/test_dashboard_usage.py).
+// usageFailed(), usageWait(), usageBar(), usageTotal(), usageQuery(), usageMoney(),
+// usageCostTip(), usageUnpriced(), usageRates() and usageSum() touch no page, so a test runs
+// them alone (tests/test_dashboard_usage.py).
 "use strict";
 
 const USAGE_SECONDS = 60;                           // between reads while the tab is open
 const USAGE_COLUMN = { day: "Day", show: "Show", workflow: "Definition", machine: "Machine" };
 const USAGE_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const USAGE_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const USAGE_OUTSIDE = "Outside providers: what they charged is on Spend";
+const USAGE_COST = "Each job's GPU hours at the rate of the GPU type it ran on, whatever its outcome: a failed " +
+  "run held the GPU too. What outside providers charged is on Spend.";
 let usageAt = 0, usageData = null, usageError = "", usageLoading = false;
 const usageChoice = { days: 30, by: "day", show: null, workflow: null };
 
@@ -67,8 +75,9 @@ function usageTotal(u) {
   const scope = [u.show == null ? "" : `show ${u.show || "(none)"}`, u.workflow == null ? "" : label]
     .filter(Boolean).join(", ");
   const frames = t.frames.toLocaleString("en-US");
+  const cost = u.cost && t.cost != null ? ` (${usageMoney(t.cost, u.cost.currency)})` : "";
   return `${scope ? scope + ": " : ""}${t.jobs} job${t.jobs === 1 ? "" : "s"}, ` +
-         `${usageHours(t.gpu_seconds)} GPU hours, ` +
+         `${usageHours(t.gpu_seconds)} GPU hours${cost}, ` +
          `${usageFailed(t)} failed, ${t.cancelled} cancelled, ${frames} frames done, ` +
          `since ${usageLabel({ key: u.since }, "day")}`;
 }
@@ -79,6 +88,46 @@ function usageQuery(c) {
   if (c.show != null) q += `&show=${encodeURIComponent(c.show)}`;
   if (c.workflow != null) q += `&workflow=${encodeURIComponent(c.workflow)}`;
   return q;
+}
+
+// An amount as people read it: $246.17, $1,204.00, <$0.01; — where there is none.
+function usageMoney(amount, currency) {
+  if (amount == null) return "—";
+  if (amount > 0 && amount < 0.01) return `<${currency}0.01`;
+  return currency + amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// The Cost cell's tooltip: what it is, and the GPU hours it leaves out for want of a rate.
+function usageCostTip(row) {
+  if (row.outside) return USAGE_OUTSIDE;
+  const bare = row.unpriced_seconds ? `${usageHours(row.unpriced_seconds)} GPU hours on a GPU type with no rate` : "";
+  if (row.cost == null) return bare ? `No cost: ${bare}` : "No GPU hours";
+  return `GPU hours at the rate of the GPU type each job ran on` + (bare ? `, without ${bare}` : "");
+}
+
+// What the line above the table warns of: the GPU hours of these days that are in no cost,
+// and the GPU types they ran on. "" when every hour has a rate.
+function usageUnpriced(u) {
+  const seconds = u.total.unpriced_seconds, hours = `${usageHours(seconds)} GPU hours`;
+  if (!seconds) return "";
+  return u.cost.unpriced.length ? `No rate for ${u.cost.unpriced.join(", ")}: ${hours} are in no cost.`
+                                : `${hours} ran on a GPU whose type wasn't recorded: they are in no cost.`;
+}
+
+// The line above the table: each rate, and the hours that have none.
+function usageRates(u, esc) {
+  const c = u.cost, per = r => `${esc(r.gpu)} · ${esc(usageMoney(r.rate, c.currency))}`;
+  const bare = usageUnpriced(u);
+  return `<span class="lbl" title="${esc(USAGE_COST)}">Rate per GPU hour</span>` +
+         c.rates.map(r => `<span class="chip">${per(r)}</span>`).join("") +
+         (bare ? `<span class="warn">${esc(bare)}</span>` : "");
+}
+
+// The table's last row, every row added up: its cells after the first, as the rows have them.
+function usageSum(u) {
+  const t = u.total, cost = u.cost ? [usageMoney(t.cost, u.cost.currency)] : [];
+  return [String(t.jobs), String(t.done), usageFailed(t), String(t.cancelled), usageHours(t.gpu_seconds), "", ...cost,
+          t.frames.toLocaleString("en-US"), usageWait(t.wait_seconds)];
 }
 
 // ------------------------------------------------------------- the page
@@ -105,19 +154,30 @@ function renderUsage() {
   $("#usageNote").className = "envhelp" + (usageError ? " err" : "");
   $("#usageCsv").href = u ? `/api/v1/job-metrics?format=csv&since=${u.since}` : "/api/v1/job-metrics?format=csv";
   $("#usageHead").textContent = USAGE_COLUMN[u?.by || c.by];
+  const priced = !!u?.cost, money = priced ? u.cost.currency : "";     // the Cost column, where the farm has rates
+  $("#usageCostHead").hidden = !priced;
+  $("#usageCostHead").title = USAGE_COST;
+  $("#usageRates").hidden = !priced;
+  $("#usageRates").innerHTML = priced ? usageRates(u, esc) : "";
   const rows = u?.rows || [], by = u?.by || c.by, opens = by === "show" || by === "workflow";
   const empty = u ? "No jobs finished in these days." : usageError ? "" : "Loading…";
+  // With a cost the table ends in a row that adds it up: the line above says the rest already.
+  const sum = priced ? `<tr class="sum"><td>${u.days} days</td>` +
+                       `${usageSum(u).map(x => `<td class="num">${esc(x)}</td>`).join("")}</tr>` : "";
   $("#usageRows").innerHTML = rows.length ? rows.map((r, n) => {
     const name = esc(usageLabel(r, by)), tip = esc(usageHoursTip(r));
     const key = by === "workflow" && r.label !== r.key ? ` <span class="muted mono">${esc(r.key)}</span>` : "";
     const cls = `${opens ? "row" : ""}${r.jobs ? "" : " muted"}`, title = opens ? ` title="${name} per day"` : "";
+    const outside = priced && r.outside ? `<span class="sub">${esc(USAGE_OUTSIDE)}</span>` : "";
+    const cost = priced ? `<td class="num${r.cost == null ? " muted" : ""}" title="${esc(usageCostTip(r))}">` +
+                          `${esc(usageMoney(r.cost, money))}</td>` : "";
     return `<tr class="${cls}" data-n="${n}"${title}>
-      <td>${name}${key}</td><td class="num">${r.jobs}</td><td class="num">${r.done}</td>
+      <td>${name}${key}${outside}</td><td class="num">${r.jobs}</td><td class="num">${r.done}</td>
       <td class="num${r.failed ? " err" : ""}">${usageFailed(r)}</td><td class="num">${r.cancelled}</td>
       <td class="num" title="${tip}">${usageHours(r.gpu_seconds)}</td>
-      <td title="${tip}"><div class="ubar"><i style="width:${usageBar(r, rows)}%"></i></div></td>
+      <td title="${tip}"><div class="ubar"><i style="width:${usageBar(r, rows)}%"></i></div></td>${cost}
       <td class="num">${r.frames.toLocaleString("en-US")}</td><td class="num">${usageWait(r.wait_seconds)}</td></tr>`;
-  }).join("") : `<tr><td colspan="9" class="empty">${empty}</td></tr>`;
+  }).join("") + sum : `<tr><td colspan="${priced ? 10 : 9}" class="empty">${empty}</td></tr>`;
 }
 
 async function loadUsage() {

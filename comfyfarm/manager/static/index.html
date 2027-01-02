@@ -334,6 +334,11 @@
   .ubar { height: 8px; }
   .ubar i { display: block; height: 100%; background: var(--ok); border-radius: 0 4px 4px 0; min-width: 0; }
   #usageTable tr.muted td { color: var(--muted); }
+  /* Cost (decision NNNN): the rates above the table, a provider's line under its machine, the row that adds up */
+  .urates { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+  .urates[hidden] { display: none; }
+  #usageTable .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: normal; }
+  #usageTable tr.sum td { font-weight: 700; border-top: 2px solid var(--line2); }
   #tab-usage .sechead select { max-width: 220px; }
   #tab-usage { min-width: 0; }   /* a grid item: the table scrolls inside it on a narrow screen, not the page */
   .uwrap { overflow-x: auto; }
@@ -1317,9 +1322,11 @@
       set counts each of its batches. GPU hours run from a job's start on the GPU until it finished, outputs
       collected, whatever its outcome; a retried job counts its last attempt. Days are the manager's. Click a show
       or a definition to see it per day.</div>
+    <div class="envhelp urates" id="usageRates" hidden></div>
     <div class="uwrap"><table id="usageTable">
       <thead><tr><th id="usageHead">Day</th><th class="num">Jobs</th><th class="num">Done</th>
         <th class="num">Failed</th><th class="num">Cancelled</th><th class="num">GPU hours</th><th class="barcol"></th>
+        <th class="num" id="usageCostHead" hidden>Cost</th>
         <th class="num">Frames done</th>
         <th class="num" title="Submitted until given to a machine, on average">Wait</th></tr></thead>
       <tbody id="usageRows"></tbody>

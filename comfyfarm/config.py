@@ -270,6 +270,29 @@ class HealthConfig(BaseModel):
         return self.model_dump(exclude={"enabled", "machines"})
 
 
+class UsageConfig(BaseModel):
+    """The Usage tab's Cost column (manager/usage.py, decision NNNN): what an hour on each type of
+    GPU costs the studio. A run's GPU hours times the rate of the GPU type it ran on, whatever its
+    outcome. With no rate there is no column. Jobs at outside providers are never priced here:
+    what they were charged is on the Spend tab."""
+    # GPU type -> what an hour on it costs. The type as Admin › Run times names it ("NVIDIA GeForce
+    # RTX 5090"), or a part of that name ("RTX 5090"), upper or lower case; of several parts that
+    # fit, the longest. A type with no rate shows no cost.
+    gpu_hour_rates: dict[str, float] = {}
+    currency: str = "$"                         # written before each amount
+
+    @field_validator("gpu_hour_rates")
+    @classmethod
+    def _rates(cls, v: dict) -> dict:
+        for name, rate in v.items():
+            if not str(name).strip():
+                raise ValueError("usage.gpu_hour_rates: a rate has no GPU type. Name the type as Admin › Run "
+                                 "times shows it, e.g. \"NVIDIA GeForce RTX 5090\": 0.90")
+            if rate < 0:
+                raise ValueError(f"usage.gpu_hour_rates: the rate of {name} is {rate}. A rate is 0 or more.")
+        return v
+
+
 class GpuHistoryConfig(BaseModel):
     """Each machine's GPU use and memory, kept by the manager for the dashboard (decision 0049):
     sampled from what its agent last reported, every sample_seconds, kept `days`. 0 days:
@@ -770,6 +793,7 @@ class Config(BaseModel):
     gpu_history: GpuHistoryConfig = Field(default_factory=GpuHistoryConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
+    usage: UsageConfig = Field(default_factory=UsageConfig)
     evals: EvalsConfig = Field(default_factory=EvalsConfig)
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
     ledger: LedgerConfig = Field(default_factory=LedgerConfig)

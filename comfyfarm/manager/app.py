@@ -1085,11 +1085,12 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         if format not in ("json", "csv"):
             raise HTTPException(400, "format is json or csv.")
         try:
-            table = MX.rows(store.job_metrics(MX.parse_time(since), MX.parse_time(until), limit))
+            rates = cfg.usage.gpu_hour_rates        # with rates, each run's cost too (decision NNNN)
+            table = MX.rows(store.job_metrics(MX.parse_time(since), MX.parse_time(until), limit), rates)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         if format == "csv":
-            return Response(MX.to_csv(table), media_type="text/csv; charset=utf-8",
+            return Response(MX.to_csv(table, cost=bool(rates)), media_type="text/csv; charset=utf-8",
                             headers={"Content-Disposition": 'attachment; filename="comfyfarm-job-metrics.csv"'})
         return {"jobs": table}
 
@@ -1100,7 +1101,8 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         (decision 0050): per day, show, workflow or machine (`by`), for one show or definition
         (`show`, `workflow`) or all."""
         try:
-            return US.report(store, registry, days, by, show, workflow)
+            return US.report(store, registry, days, by, show, workflow, rates=cfg.usage.gpu_hour_rates,
+                             currency=cfg.usage.currency)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
 
