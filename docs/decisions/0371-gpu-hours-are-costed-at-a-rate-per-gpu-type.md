@@ -39,11 +39,13 @@ adds up, and the gateway's row pointing at Spend. Rodeo's own rates are not know
   the line above the table names the types and their hours. A row with no priced hour shows a
   dash.
 - **Jobs at outside providers are never priced here,** even where a rate's name would fit: what
-  they were charged is the ledger's, on Spend. The gateway's row says so under its name.
+  they were charged is the ledger's, on Spend. The gateway's row says so under its name, and
+  the tooltip of a row that holds some of their time says how much its cost leaves out.
 - **Where it shows:**
-  - `GET /api/v1/usage`: each row and the total gain `cost`, `unpriced_seconds` and `outside`,
-    and the report's `cost` gives the currency, the rates and the GPU types with hours and no
-    rate. With no rate, `cost` is null and the rows are as they were.
+  - `GET /api/v1/usage`: each row and the total gain `cost`, `unpriced_seconds`,
+    `outside_seconds` and `outside`, and the report's `cost` gives the currency, the rates and
+    the GPU types with hours and no rate. With no rate, `cost` is null and the rows are as
+    they were.
   - The Usage tab: the Cost column after the bar, the rates above the table, the cost in the
     line of totals, and a last row that adds the table up.
   - `GET /api/v1/job-metrics`, JSON and CSV: each run's `cost`, as the last column. A set has

@@ -97,12 +97,16 @@ function usageMoney(amount, currency) {
   return currency + amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-// The Cost cell's tooltip: what it is, and the GPU hours it leaves out for want of a rate.
+// The Cost cell's tooltip: what it is, and the GPU hours it leaves out: those on a GPU type
+// with no rate, and those at outside providers, whose charge is on Spend.
 function usageCostTip(row) {
   if (row.outside) return USAGE_OUTSIDE;
-  const bare = row.unpriced_seconds ? `${usageHours(row.unpriced_seconds)} GPU hours on a GPU type with no rate` : "";
-  if (row.cost == null) return bare ? `No cost: ${bare}` : "No GPU hours";
-  return `GPU hours at the rate of the GPU type each job ran on` + (bare ? `, without ${bare}` : "");
+  const left = [];
+  if (row.unpriced_seconds) left.push(`${usageHours(row.unpriced_seconds)} GPU hours on a GPU type with no rate`);
+  if (row.outside_seconds) left.push(`${usageHours(row.outside_seconds)} at outside providers (on Spend)`);
+  if (row.cost == null) return left.length ? `No cost: ${left.join(", and ")}` : "No GPU hours";
+  const without = left.length ? `, without ${left.join(" and ")}` : "";
+  return `GPU hours at the rate of the GPU type each job ran on${without}`;
 }
 
 // What the line above the table warns of: the GPU hours of these days that are in no cost,

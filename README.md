@@ -2894,13 +2894,15 @@ usage:
   above the table names the type and its hours, and a cell's tooltip says how many hours its
   cost leaves out.
 - **Jobs at outside providers are never priced here:** what they were charged is on Admin ›
-  Spend. The gateway's row says so.
+  Spend. The gateway's row says so, and a cell's tooltip how much of their time its cost
+  leaves out.
 - **It is what the hours on jobs are worth, not a bill:** a machine standing idle is in no
   row, and nothing acts on the cost (no cap, no alert).
 - **In the API:** each row and the total of `/api/v1/usage` gain `cost`, `unpriced_seconds`
-  (GPU time with no rate) and `outside`, and the report's `cost` gives the currency, the rates
-  and the GPU types with no rate (`null` with no rates). Each row of `/api/v1/job-metrics`,
-  JSON and CSV, gains the run's `cost` as its last column.
+  (GPU time with no rate), `outside_seconds` (time at outside providers) and `outside` (all of
+  it was there), and the report's `cost` gives the currency, the rates and the GPU types with
+  no rate (`null` with no rates). Each row of `/api/v1/job-metrics`, JSON and CSV, gains the
+  run's `cost` as its last column.
 
 ### Alerts
 

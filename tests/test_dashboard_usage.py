@@ -81,7 +81,7 @@ class Says(unittest.TestCase):
                 "cost": {"currency": "$", "unpriced": [],
                          "rates": [{"gpu": "RTX 5090", "rate": 0.9}, {"gpu": "RTX A6000", "rate": 0.5}]},
                 "total": {**row(jobs=412, failed=9, gpu=373.8 * 3600), "cancelled": 2, "frames": 18204,
-                          "cost": 246.17, "unpriced_seconds": 0, "outside": False, **total}}
+                          "cost": 246.17, "unpriced_seconds": 0, "outside_seconds": 0, "outside": False, **total}}
 
     def test_an_amount(self):
         said = self.run_js(*(["usageMoney", [x, "$"]] for x in (246.17, 1204, 0.5, 0.004, 0, None)),
@@ -89,15 +89,20 @@ class Says(unittest.TestCase):
         self.assertEqual(said, ["$246.17", "$1,204.00", "$0.50", "<$0.01", "$0.00", "—", "CA$12.50", "€ 3.00"])
 
     def test_the_cost_cells_tooltip(self):
-        cost = dict(cost=12.5, unpriced_seconds=0, outside=False)
+        cost = dict(cost=12.5, unpriced_seconds=0, outside_seconds=0, outside=False)
+        none = dict(cost, cost=None)
         said = self.run_js(["usageCostTip", [row(**cost)]],
                            ["usageCostTip", [row(**{**cost, "unpriced_seconds": 5400})]],
-                           ["usageCostTip", [row(cost=None, unpriced_seconds=5400, outside=False)]],
-                           ["usageCostTip", [row(cost=None, unpriced_seconds=0, outside=False)]],
-                           ["usageCostTip", [row(cost=None, unpriced_seconds=0, outside=True)]])
-        self.assertEqual(said, ["GPU hours at the rate of the GPU type each job ran on",
-                                "GPU hours at the rate of the GPU type each job ran on, without 1.5 GPU hours "
-                                "on a GPU type with no rate",
+                           ["usageCostTip", [row(**{**cost, "unpriced_seconds": 5400, "outside_seconds": 1800})]],
+                           ["usageCostTip", [row(**{**cost, "outside_seconds": 1800})]],
+                           ["usageCostTip", [row(**{**none, "unpriced_seconds": 5400})]],
+                           ["usageCostTip", [row(**none)]],
+                           ["usageCostTip", [row(**{**none, "outside_seconds": 1800, "outside": True})]])
+        priced = "GPU hours at the rate of the GPU type each job ran on"
+        self.assertEqual(said, [priced, priced + ", without 1.5 GPU hours on a GPU type with no rate",
+                                priced + ", without 1.5 GPU hours on a GPU type with no rate and 0.5 at outside "
+                                         "providers (on Spend)",
+                                priced + ", without 0.5 at outside providers (on Spend)",
                                 "No cost: 1.5 GPU hours on a GPU type with no rate", "No GPU hours",
                                 "Outside providers: what they charged is on Spend"])
 

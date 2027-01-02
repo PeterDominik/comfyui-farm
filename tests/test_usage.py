@@ -141,11 +141,14 @@ class Usage(unittest.TestCase):
         self.assertEqual(rows["tor-flame02-a6000"]["cost"], 1.0)
         self.assertEqual((rows["wrk1125l-3090"]["cost"], rows["wrk1125l-3090"]["unpriced_seconds"],
                           rows["wrk1125l-3090"]["outside"]), (None, 3600, False))
-        self.assertEqual((rows["gateway"]["cost"], rows["gateway"]["unpriced_seconds"], rows["gateway"]["outside"]),
-                         (None, 0, True))                           # what it was charged is on Spend
+        self.assertEqual((rows["wrk59467w-5090"]["outside_seconds"], rows["wrk59467w-5090"]["outside"]), (0, False))
+        gateway = rows["gateway"]                                   # what it was charged is on Spend
+        self.assertEqual((gateway["cost"], gateway["unpriced_seconds"], gateway["outside_seconds"], gateway["outside"]),
+                         (None, 0, 90, True))
         self.assertEqual((rows[""]["cost"], rows[""]["outside"]), (None, False))
-        self.assertEqual((r["total"]["cost"], r["total"]["unpriced_seconds"], r["total"]["outside"]),
-                         (2.35, 3600, False))
+        total = r["total"]
+        self.assertEqual((total["cost"], total["unpriced_seconds"], total["outside_seconds"], total["outside"]),
+                         (2.35, 3600, 90, False))
         self.assertEqual(r["cost"], {"currency": "CA$", "unpriced": [self.R3090],
                                      "rates": [{"gpu": "NVIDIA GeForce RTX 5090", "rate": 0.9},
                                                {"gpu": "rtx a6000", "rate": 0.5}]})
@@ -164,6 +167,17 @@ class Usage(unittest.TestCase):
         self.assertEqual(days[2]["unpriced_seconds"], 3600)                  # part of that day has no rate
         one = self.report(by="workflow", show="unlp", rates=self.RATES)
         self.assertEqual((one["total"]["cost"], one["cost"]["unpriced"]), (1.4, []))
+
+    def test_a_row_whose_gpu_time_was_all_at_a_provider_says_so(self):
+        self.ran(0, gpu="gateway", worker="gateway", show="unlp", run=120)
+        self.ran(0, "cancelled", started=False, worker=None, show="unlp")       # it never reached a GPU
+        self.ran(0, gpu="gateway", worker="gateway", show="xyz", run=60)
+        self.ran(0, gpu=self.R5090, show="xyz", run=3600)
+        rows = {x["key"]: x for x in self.report(by="show", days=1, rates=self.RATES)["rows"]}
+        self.assertEqual((rows["unlp"]["cost"], rows["unlp"]["outside_seconds"], rows["unlp"]["outside"]),
+                         (None, 120, True))
+        self.assertEqual((rows["xyz"]["cost"], rows["xyz"]["outside_seconds"], rows["xyz"]["outside"]),
+                         (0.9, 60, False))                          # its own hours have a cost, the rest is on Spend
 
     def test_the_span(self):
         self.ran(1)

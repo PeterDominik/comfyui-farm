@@ -45,21 +45,22 @@ def cost_of(seconds: float | None, gpu: str | None, rates: dict[str, float]) -> 
 
 def _costs(parts: list[dict], rates: dict[str, float]) -> dict:
     """A row's cost from its seconds per GPU type: `cost` (None when none of its GPU time has a
-    rate), `unpriced_seconds` on types with no rate, and `outside`, all of it at a provider."""
-    cost, priced, unpriced, outside, own = 0.0, False, 0.0, 0, 0
+    rate), `unpriced_seconds` on types with no rate, `outside_seconds` at outside providers
+    (never priced here), and `outside`: all of its time was there."""
+    cost, priced, unpriced, outside, own = 0.0, False, 0.0, 0.0, 0.0
     for p in parts:
-        seconds = float(p.get("gpu_seconds") or 0.0)
+        seconds = max(float(p.get("gpu_seconds") or 0.0), 0.0)
         if (p.get("gpu") or "").strip().lower() == OUTSIDE:
-            outside += 1
+            outside += seconds
             continue
-        own += 1
+        own += seconds
         c = cost_of(seconds, p.get("gpu"), rates)
         if c is None:
             unpriced += seconds
         else:
             cost, priced = cost + c, True
     return {"cost": round(cost, 2) if priced else None, "unpriced_seconds": round(unpriced, 1),
-            "outside": bool(outside) and not own}
+            "outside_seconds": round(outside, 1), "outside": outside > 0 and not own}
 
 
 def _label(registry, workflow: str) -> str:
