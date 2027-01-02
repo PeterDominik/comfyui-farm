@@ -51,7 +51,9 @@ failing for its own reasons.
 - **While its health check fails during its evals** they are cancelled and the trial waits for
   a check that passes. While the machine is away its evals' minutes don't run.
 - **One trial at a time per machine.** A reason that comes up during a trial doesn't start a
-  second one; the first keeps its reason.
+  second one; the first keeps its reason. A reason that comes up after a trial failed starts a
+  new one: something changed on the machine (its health check passes again), so its evals may
+  pass now.
 - **Trials outlive the manager** (table `trials`, a row per machine). What doesn't: the count
   of faults (0365), so a restart of the manager starts it at 0.
 - **The gateway stands none:** it runs nothing of its own.

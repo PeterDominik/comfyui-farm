@@ -3200,7 +3200,8 @@ trial:
   - Its health check failing during its evals cancels them; the trial waits for a check that
     passes and starts over.
   - While the machine is offline its evals' minutes don't run.
-  - A second reason during a trial starts no second trial.
+  - A second reason during a trial starts no second trial. After a failed trial it starts a
+    new one: a machine whose health check failed and passes again runs its evals anew.
   - Jobs only it can run wait, and say so: "The machines that can run it (…) are on trial".
 - **Where it shows:**
   - The Machines page: the machine's state reads *on trial: waiting to start*, *on trial: its
@@ -3218,9 +3219,9 @@ trial:
   `curl -X POST http://<manager>:9090/api/v1/workers/<machine>/trial`.
 - **Switching it off** gives every machine on trial its jobs back. Each machine's latest trial
   stays in the manager's database and holds again if it is switched back on.
-- **What it doesn't do:** try a failed trial again by itself; put a machine on trial that was
-  only offline; keep past trials (the latest is kept); survive the manager's restart with its
-  count of faults (the trials themselves do).
+- **What it doesn't do:** try a failed trial again by the clock; put a machine on trial that
+  was only offline; keep past trials (the latest is kept); survive the manager's restart with
+  its count of faults (the trials themselves do).
 
 ### Retention
 

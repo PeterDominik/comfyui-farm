@@ -214,6 +214,26 @@ class Trial(Manager):
         self.passes(A6000)
         self.assertEqual(self.claimed(A6000), [art["id"]])
 
+    def test_a_failed_trial_is_stood_again_when_a_new_reason_comes_up(self):
+        """Its storage was gone: the eval failed, then its health check did. Once the mount is back and a
+        check passes, its evals run anew without anyone pressing Try again."""
+        self.up(NEW)
+        self.trials.tick()
+        first = self.evals(NEW)
+        self.ends(first[0], "failed", "The eval's input can't be read.")
+        self.trials.tick()
+        self.assertEqual(self.state(NEW), "failed")
+        self.status(NEW, health=FAILING)
+        self.trials.tick()
+        self.assertEqual(self.state(NEW), "failed")                     # a failing check changes nothing
+        self.status(NEW, health=OK)
+        self.assertEqual((self.state(NEW), self.trials.rows[NEW]["why"]),
+                         ("waiting", "its health check failed and passes again"))
+        self.trials.tick()
+        self.assertTrue(self.evals(NEW) and set(self.evals(NEW)).isdisjoint(first))
+        self.passes(NEW)
+        self.assertEqual(self.state(NEW), "passed")
+
     def test_though_its_agent_restarted_between(self):
         self.status(W5090, health=FAILING)
         self.up(W5090)                                                  # its agent starts again: its check follows
