@@ -994,6 +994,9 @@ And with an artist's job, on two machines (drain the others):
 - **Health checks:** with `health.enabled`, each agent checks its own machine (scratch
   folder, storage, GPU), and one that fails takes no new jobs until a check passes (see
   *Health checks*).
+- **Trials:** with `trial.enabled`, a machine that is new, that failed its health check and
+  passes again, or that was at fault runs its evals before it takes artists' jobs (see *A
+  machine's trial*).
 - **ETAs:** every finished run is timed per workflow and GPU type (an RTX 5090, whichever
   machine it's in), with its size: the frames it read, or a texture batch's tiles. Its
   time includes converting its inputs. From the recent runs the manager fits an overhead
@@ -2799,7 +2802,8 @@ holds, and nothing needs switching on:
 - **machines:** `comfyfarm_machine_up`, `_runner_up`, `_drained`, `_jobs` and
   `_info{agent,gpu}`, each by `machine`; `comfyfarm_machine_health_ok`, 1 while the machine's
   last health check passed and 0 while it failed, for machines that run one (see *Health
-  checks*);
+  checks*); `comfyfarm_machine_on_trial`, 1 while the machine is on trial or failed its trial
+  and 0 once it passed, for machines that stood one (see *A machine's trial*);
 - **GPUs:** `comfyfarm_gpu_utilization_ratio` and `comfyfarm_gpu_memory_used_bytes`/`_total_bytes`
   `{machine,gpu,name}`. Use and memory come from `gpu_probe` (nvidia-smi); with the probe
   off, memory comes from ComfyUI's report;
@@ -2878,6 +2882,7 @@ alerts:
   health_minutes: 10
   job_waiting_minutes: 60
   failures_in_a_row: 3
+  trial_failed: true
   sweep_problems: true
   rollout_problems: true
   budgets: true
@@ -2899,6 +2904,9 @@ alerts:
     failed. Cancelled jobs don't count. It names the latest and its error. Also a machine
     whose last that many failures in a row were its own doing, as its agent said (see *A
     failure that was the machine's*): those jobs may have run again elsewhere and be done.
+  - **Trial failed:** a machine failed its trial, so it takes no jobs until someone tries
+    again or lets it through (see *A machine's trial*). It names why it stood trial and what
+    failed. A drained machine is left out.
   - **Sweep problems:** the retention sweeper's latest report lists problems.
   - **A rollout or sync stopped:** a rollout stopped at a machine, or a ComfyUI sync stopped at
     a machine it left drained. Each waits for a person: roll back or cancel, or look and
@@ -2989,7 +2997,9 @@ health:
 - **What it doesn't check:** that the GPU computes (a driver that answers `nvidia-smi` and
   fails in CUDA), the machine's RAM, and the tools (oiiotool, ffmpeg). `comfyfarm agent
   --check` on the machine still checks the tools by hand. A job already prepared ahead on a
-  machine when it starts failing still runs there.
+  machine when it starts failing still runs there. With `trial.enabled`, a machine whose
+  check passes again runs its evals, `gpu_test`'s among them, before it takes artists' jobs
+  (see *A machine's trial*).
 
 ### A run's limits in ComfyUI
 
@@ -3086,6 +3096,8 @@ comfyui_launch:
   alert reads the count too: a job that ran again elsewhere leaves no failed job to count.
 - **What it doesn't do:** hold the machine. A machine that keeps failing for its own reasons
   keeps taking jobs until someone drains it, its health check fails or the alert is acted on.
+  With `trial.enabled` it is put on trial instead, after `trial.after_faults` such failures in
+  a row or a restart of its ComfyUI (see *A machine's trial*).
   Out of memory can also be the job asking for too much: it then fails on the second machine
   too, one run later.
 
@@ -3094,7 +3106,8 @@ comfyui_launch:
 A definition's eval is its reference job: an input kept in its own folder, its params, and
 checks on what it writes (decision 0053). `comfyfarm eval` runs it on the machines. With
 `evals.gate` on, rollouts and ComfyUI syncs run the evals on each machine before they go on,
-and a failed eval stops them there.
+and a failed eval stops them there. With `trial.enabled`, a machine new to the farm or back
+from a failure runs them before it takes artists' jobs (see *A machine's trial*).
 
 ```yaml
 eval:                                   # in the definition's process.yaml
@@ -3148,6 +3161,66 @@ eval:                                   # in the definition's process.yaml
      check for each, by pull request.
   4. Run `comfyfarm eval` on every machine. Each prints the mean error it measured: set
      `max_error` a little above the largest, since GPUs of different types differ slightly.
+
+### A machine's trial
+
+A machine proves itself with its evals before it takes artists' jobs (decision 0367). It is
+off until switched on, in the manager's `config.yaml`:
+
+```yaml
+trial:
+  enabled: true
+  machines: []             # only these machines stand trial, e.g. one first; empty = every machine
+  definitions: []          # the evals of a trial, e.g. [gpu_test]; empty = every definition with an eval
+  after_faults: 2          # this many machine-caused failures in a row put a machine on trial; 0 = never
+```
+
+- **A machine goes on trial when:**
+  - it is new: it checks in, no job ever finished on it and it never stood trial;
+  - its health check failed and a check passes again (see *Health checks*);
+  - its agent restarted ComfyUI after a fault (`comfyui_launch.restart_on_fault`, see *A
+    failure that was the machine's*);
+  - `after_faults` of its jobs in a row failed for reasons that were the machine's;
+  - someone presses *Try again* under it on the Machines page.
+- **On trial it takes no new job but its evals.** It finishes what it holds, as a drained
+  machine does.
+  1. It waits until its runner is up, its definitions are checked and its health check passes.
+  2. The manager queues its evals: `definitions`, or every definition with an eval, and of
+     those the ones the machine can run. They are on the Queue tab as "eval on <machine>".
+  3. When they have all passed it takes jobs, and its count of faults starts again at 0.
+- **A machine with no eval it can run passes** as soon as it is ready. The trial proves what
+  the evals check: `gpu_test`'s that the GPU computes an exact result, `chord_pbr`'s that
+  CHORD loads and writes its maps.
+- **A trial fails** when an eval fails or can't start, or they aren't all over within
+  `evals.minutes` (30). The machine then stays out until a person acts, under it on the
+  Machines page:
+  - *Try again* runs its evals anew, once what failed is fixed.
+  - *Take jobs anyway* ends the trial by hand. The trial keeps who did.
+- **Meanwhile:**
+  - Its health check failing during its evals cancels them; the trial waits for a check that
+    passes and starts over.
+  - While the machine is offline its evals' minutes don't run.
+  - A second reason during a trial starts no second trial.
+  - Jobs only it can run wait, and say so: "The machines that can run it (…) are on trial".
+- **Where it shows:**
+  - The Machines page: the machine's state reads *on trial: waiting to start*, *on trial: its
+    evals run* or *failed its trial: no jobs*, and a line under it says why it stands trial and
+    how it goes. It isn't counted among the machines taking jobs.
+  - The alert *Trial failed* (see *Alerts*).
+  - `comfyfarm_machine_on_trial` in `/metrics`, and each machine's `trial` in
+    `GET /api/v1/workers`: `state`, `why`, `since`, `ended_at`, `error`, `definitions`, `by`.
+  - The manager's log, when a trial starts and how it ends.
+- **`POST /api/v1/workers/{name}/trial`** is the two buttons: `?action=start` (the default)
+  and `?action=pass`. Admins only once API keys exist.
+- **Switching it on:** the machines that have finished a job on the farm are taken as known,
+  so none of them stops. `machines: [one]` tries it on one machine first. A machine that
+  takes jobs has no button, so ask for that one's trial by hand, and watch its row:
+  `curl -X POST http://<manager>:9090/api/v1/workers/<machine>/trial`.
+- **Switching it off** gives every machine on trial its jobs back. Each machine's latest trial
+  stays in the manager's database and holds again if it is switched back on.
+- **What it doesn't do:** try a failed trial again by itself; put a machine on trial that was
+  only offline; keep past trials (the latest is kept); survive the manager's restart with its
+  count of faults (the trials themselves do).
 
 ### Retention
 
@@ -3215,6 +3288,7 @@ retention:
 | GET | `/api/v1/workers` | Online state, GPU, free VRAM, slots, preflight problems |
 | GET | `/api/v1/workers/{name}/gpu-history?hours=` | A machine's GPU use and memory over the last hours (GPU history) |
 | POST | `/api/v1/workers/{name}/check-health` | Ask a machine's agent to run its health check now (Health checks); admins only once API keys exist |
+| POST | `/api/v1/workers/{name}/trial?action=` | `start`: put a machine on trial, its evals run before it takes artists' jobs again; `pass`: end its trial by hand (A machine's trial); admins only once API keys exist |
 | GET | `/api/v1/workflows/{name}/publish` | What it can be published with: `templates` (and `unusable` ones, with why), `steps`, the default `step` and `description`; `why` when it can't be; `graph` where the farm's own publish graph publishes it (`shows`, `flow`, the name's `tokens`, `dry_run`), and then no template is needed there |
 | POST | `/api/v1/jobs/{id}/publish` | Publish a finished job `{step?, show?, shot?, template?, description?, tokens?, dry_run?, wait?}` → the publish (`state`: `queued`, `dispatching`, `dispatched` with `tractor_id`, `dry_run`, `failed` with `error`; by the farm's publish graph, `road` `graph`, also `publishing` and `published`, with `published` `[{output, type, name, version, path, files}]`). `tokens`: parts of the name of a publish by the graph, `{variant, name}`; `daily: true`: a raw daily of the published frames (decision 0314), the publish's `daily` then `{state, tractor_id, error}`; `dispatch_template: {graph, step, variant?, options?, frame_range?, ...}`: a published template dispatched after it (decision 0317), the publish's `dispatch_template` then `{state, asked, tractor_id, error}` |
 | GET | `/api/v1/jobs/{id}/publishes` | Its publishes, the latest first, with the command run and dispatchGraph's output |

@@ -236,3 +236,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0363](0363-a-machine-that-fails-its-health-check-takes-no-new-job.md) | A machine that fails its own health check takes no new job until a check passes | accepted |
 | [0364](0364-a-comfyui-run-has-a-time-limit-and-may-not-go-silent.md) | A ComfyUI run has a time limit and may not go silent; a ComfyUI that won't stop it takes no more | accepted |
 | [0365](0365-a-failure-that-was-the-machines-runs-once-more-elsewhere.md) | A failure that was the machine's runs once more on another machine, and a ComfyUI at fault is restarted | accepted |
+| [0367](0367-a-machine-stands-trial-before-it-takes-artists-jobs.md) | A machine stands trial, its evals passing on it, before it takes artists' jobs | accepted |

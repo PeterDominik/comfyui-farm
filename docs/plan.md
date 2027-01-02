@@ -458,7 +458,8 @@ A machine that fails is kept from failing more jobs:
    another machine with no resubmit; an artist's own error is not retried.
 4. **A trial before a machine takes artists' jobs.** A new machine, or one back from a
    failure, passes its health check and its evals first. Gate: a machine whose eval fails
-   never gets an artist's job.
+   never gets an artist's job. Built (decision 0367): `trial.enabled` in the manager's
+   `config.yaml`.
 
 Cold starts are measured, then placed by:
 
@@ -1000,3 +1001,13 @@ phase 11 (ComfyUI Cloud). Not planned until Peter asks for it.
   ComfyUI that crashed mid-run is still queued again for any machine (`farm.max_attempts`), a
   job prepared ahead on a machine that starts failing its health check still runs there, and
   nothing holds a machine that keeps failing for its own reasons (step 4's trial will).
+
+  Step 4 is in (decision 0367), off by default (`trial.enabled`, `trial.machines` for one
+  machine first). A machine that is new to the farm, whose health check failed and passes
+  again, whose agent restarted ComfyUI after a fault, or with `trial.after_faults` failures of
+  its own in a row takes no new job until the evals it can run have passed on it. One whose
+  trial fails stays out for a person: *Try again* or *Take jobs anyway* under it on the
+  Machines tab, and the alert *Trial failed*. Its gate holds in the tests, with machines that
+  check in by hand. Not done: a failed trial tried again by itself, a trial for a machine that
+  was only offline, and more evals than `gpu_test`'s and `chord_pbr`'s, which are all a trial
+  proves. No trial has run on a real machine.

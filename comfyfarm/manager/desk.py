@@ -283,7 +283,7 @@ class Desk:
         return a.name in self.drained or self.unfit(a) or self.trials.out(a.name)
 
     def accepting(self, a: AgentState) -> bool:
-        """Usable, not drained and not failing its health check: it may take jobs."""
+        """Usable, not drained, not failing its health check and not on trial: it may take jobs."""
         return self.usable(a) and not self.held_out(a)
 
     def _provider_of(self, workflow: str) -> str | None:
@@ -348,10 +348,12 @@ class Desk:
             return f"No machine on the farm can take it now: it {why}. The job waits until one checks in."
         if not any(self.accepting(a) for a in fit):
             names = ", ".join(a.name for a in fit)
+            unfit, trial = [self.unfit(a) for a in fit], [self.trials.out(a.name) for a in fit]
+            some = (["offline", "drained"] + ["failing their health check"] * any(unfit) + ["on trial"] * any(trial))
             state = ("drained" if all(a.name in self.drained for a in fit)
-                     else "failing their health check" if all(self.unfit(a) for a in fit)
-                     else "offline, drained or failing their health check" if any(self.unfit(a) for a in fit)
-                     else "offline or drained")
+                     else "failing their health check" if all(unfit)
+                     else "on trial" if all(trial)
+                     else f"{', '.join(some[:-1])} or {some[-1]}")
             return f"The machines that can run it ({names}) are {state}: the job waits until one takes jobs."
         return None
 

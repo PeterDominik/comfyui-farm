@@ -62,6 +62,7 @@ alerts:
   health_minutes: 10           # a machine (not drained) whose health check has failed this long (health:, below)
   job_waiting_minutes: 60      # jobs queued this long without a machine
   failures_in_a_row: 3         # a machine whose last 3 jobs all failed
+  trial_failed: true           # a machine that failed its trial and waits for a person (trial:, below)
   sweep_problems: true         # the retention sweeper's latest report lists problems
   rollout_problems: true       # a rollout or a ComfyUI sync stopped, waiting for a person
   budgets: true                # a show past its budget's warn_at, or at its cap (policy.yaml, decision 0060)
@@ -84,6 +85,17 @@ health:
                                # 0 = only that the folder can be written to
   storage: true                # each storage root of paths.mappings is reachable from the machine
   gpu: true                    # nvidia-smi reads at least one GPU (never asked of the gateway)
+
+# A machine's trial (README, A machine's trial; decision 0367): a machine that is new to the
+# farm, whose health check failed and passes again, whose agent restarted ComfyUI after a fault,
+# or with after_faults machine-caused failures in a row takes no new job until the evals it can
+# run have passed on it (they get evals.minutes). One whose trial fails stays out until someone
+# presses Try again or Take jobs anyway under it on the Machines tab.
+trial:
+  enabled: false
+  machines: []                 # only these machines stand trial (their agent.yaml `name`), e.g. one first; empty = all
+  definitions: []              # the evals of a trial, e.g. [gpu_test]; empty = every definition with an eval
+  after_faults: 2              # this many machine-caused failures in a row put a machine on trial; 0 = never
 
 # The spend ledger read against the providers' bills (README, The providers' bills; decision
 # 0061). The gateway reads each bill with its billing key when asked: each night at `at` with

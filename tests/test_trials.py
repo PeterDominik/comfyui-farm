@@ -74,6 +74,7 @@ class Trial(Manager):
         self.assertEqual((self.state(NEW), self.trials.rows[NEW]["why"]), ("waiting", "it is new to the farm"))
         self.assertTrue(self.desk.held_out(a))
         art = self.art()
+        self.assertIn("are offline, drained or on trial: the job waits until one takes jobs.", art["stage"])
         self.assertEqual(self.claimed(NEW), [])                         # not even before its evals are queued
         self.trials.tick()
         self.assertEqual(self.state(NEW), "evaluating")
@@ -179,7 +180,7 @@ class Trial(Manager):
     def test_it_waits_for_a_machine_that_isnt_ready(self):
         self.desk.hello({"name": NEW, "comfyui": "x", "max_inflight": 1, "jobs": []})
         self.trials.tick()
-        self.assertEqual(self.state(NEW), "waiting")                    # its ComfyUI isn't up, its definitions unchecked
+        self.assertEqual(self.state(NEW), "waiting")            # its ComfyUI isn't up, its definitions unchecked
         self.up(NEW)
         self.status(NEW, health=FAILING)
         self.trials.tick()
@@ -300,6 +301,13 @@ class Trial(Manager):
         self.trials.tick()
         self.assertEqual(self.trials.rows[NEW]["definitions"], ["gpu_test"])
         self.assertEqual(len(self.evals(NEW)), 1)
+
+    def test_a_waiting_job_says_its_machines_are_on_trial(self):
+        for m in ORDER:
+            self.trials.put(m, "peter asked on the Machines tab", by="peter")
+        stage = self.art()["stage"]
+        self.assertIn(f"The machines that can run it ({', '.join(self.desk.agents)}) are on trial: the job waits",
+                      stage)
 
     def test_a_gateway_stands_no_trial(self):
         self.desk.hello({"name": "gateway", "max_inflight": 1, "jobs": [], "lanes": {"fal": 4}})
