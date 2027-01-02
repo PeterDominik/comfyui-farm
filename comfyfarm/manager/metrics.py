@@ -50,7 +50,7 @@ def rows(stored: list[dict], rates: dict[str, float] | None = None) -> list[dict
     """Each stored row with local times and how long each part took:
     wait (submitted -> given to a machine), prepare (-> handed to the runner, inputs ready),
     gpu_wait (-> running on the GPU), run (-> finished, outputs collected) and total. With
-    `rates` (usage.gpu_hour_rates, decision NNNN) each run also carries its `cost`, as the Usage
+    `rates` (usage.gpu_hour_rates, decision 0371) each run also carries its `cost`, as the Usage
     tab adds them up: its run seconds at the rate of its GPU type, none for a set (its batches
     carry theirs), a GPU type with no rate or a job at an outside provider."""
     out = []

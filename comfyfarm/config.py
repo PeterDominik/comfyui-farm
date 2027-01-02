@@ -271,7 +271,7 @@ class HealthConfig(BaseModel):
 
 
 class UsageConfig(BaseModel):
-    """The Usage tab's Cost column (manager/usage.py, decision NNNN): what an hour on each type of
+    """The Usage tab's Cost column (manager/usage.py, decision 0371): what an hour on each type of
     GPU costs the studio. A run's GPU hours times the rate of the GPU type it ran on, whatever its
     outcome. With no rate there is no column. Jobs at outside providers are never priced here:
     what they were charged is on the Spend tab."""

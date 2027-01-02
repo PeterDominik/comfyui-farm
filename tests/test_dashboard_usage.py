@@ -74,7 +74,7 @@ class Says(unittest.TestCase):
         self.assertTrue(one.startswith("show unlp, CHORD PBR: 412 jobs"), one)
         self.assertTrue(none.startswith("show (none): "), none)
 
-    # ------------------------------------------------------------ cost (decision NNNN)
+    # ------------------------------------------------------------ cost (decision 0371)
     def priced(self, **total):
         """A report of a farm with rates, as GET /api/v1/usage gives it."""
         return {"since": "2026-12-04", "days": 30, "show": None, "workflow": None, "workflows": [],

@@ -1085,7 +1085,7 @@ def create_app(cfg: Config, local_agents: bool = True) -> FastAPI:
         if format not in ("json", "csv"):
             raise HTTPException(400, "format is json or csv.")
         try:
-            rates = cfg.usage.gpu_hour_rates        # with rates, each run's cost too (decision NNNN)
+            rates = cfg.usage.gpu_hour_rates        # with rates, each run's cost too (decision 0371)
             table = MX.rows(store.job_metrics(MX.parse_time(since), MX.parse_time(until), limit), rates)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None

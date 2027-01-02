@@ -8,7 +8,7 @@
 // From GET /api/v1/usage: when the tab opens, when a choice changes, then every 60 s while
 // it is open.
 //
-// Cost (decision NNNN): where the manager's config gives a rate per GPU hour for GPU types, a
+// Cost (decision 0371): where the manager's config gives a rate per GPU hour for GPU types, a
 // Cost column says what each row's GPU hours cost at the rate of the GPU type each job ran on,
 // and a line above the table says the rates. With no rate there is neither.
 //

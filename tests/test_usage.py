@@ -102,7 +102,7 @@ class Usage(unittest.TestCase):
         self.assertEqual(r["shows"], ["", "unlp", "xyz"])                   # what the filters offer: all of them
         self.assertEqual([w["name"] for w in r["workflows"]], ["chord_pbr", "ltx25_alpha_gen"])
 
-    # ------------------------------------------------------------ cost (decision NNNN)
+    # ------------------------------------------------------------ cost (decision 0371)
     RATES = {"NVIDIA GeForce RTX 5090": 0.90, "rtx a6000": 0.50}
     R5090, A6000, R3090 = "NVIDIA GeForce RTX 5090", "NVIDIA RTX A6000", "NVIDIA GeForce RTX 3090"
 
@@ -176,7 +176,7 @@ class Usage(unittest.TestCase):
 
 
 class Rates(unittest.TestCase):
-    """usage.gpu_hour_rates in the manager's config.yaml (decision NNNN)."""
+    """usage.gpu_hour_rates in the manager's config.yaml (decision 0371)."""
 
     def test_no_rates_unless_the_config_gives_them(self):
         from comfyfarm.config import Config, UsageConfig

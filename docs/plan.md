@@ -478,7 +478,9 @@ The farm is easier to run:
 
 11. **A machine's log tail on the Machines tab.**
 12. **Reliability per machine over 30 days,** and a drain with an end time.
-13. **Cost per GPU hour on the Usage tab.**
+13. **Cost per GPU hour on the Usage tab:** a rate per GPU type in the config, and what each
+    row's GPU hours cost at the rate of the type each job ran on. Gate: a show's row says what
+    its GPU hours cost, and a farm with no rate shows no cost.
 
 Apart from these: RunPod as an outside provider for overflow on `rnd`, against step 11 of
 phase 11 (ComfyUI Cloud). Not planned until Peter asks for it.
@@ -978,4 +980,7 @@ phase 11 (ComfyUI Cloud). Not planned until Peter asks for it.
   30 seconds, then less often, until a check passes. The Machines tab, an alert,
   `comfyfarm_machine_health_ok` and the failed job's error say so. Left for later steps: a
   check that the GPU computes, and handing back a job prepared ahead on a machine that then
-  fails. Not yet switched on for the pilot's machines.
+  fails. Not yet switched on for the pilot's machines. Step 13 is in (decision 0371): with
+  `usage.gpu_hour_rates` in the manager's `config.yaml` the Usage tab, its API and the job
+  metrics say what GPU hours cost at the rate of the GPU type each job ran on. No rate is
+  set: Rodeo's figures are still to come.

@@ -413,7 +413,7 @@ delete_comfy_history: false{launch[name]}
         self.assertEqual([d["status"] for d in done], ["done", "done"], [d.get("error") for d in done])
 
     def test_14_what_the_gpu_hours_cost(self):
-        """The Usage tab's cost (decision NNNN) from runs real agents reported: the mock ComfyUI's GPU
+        """The Usage tab's cost (decision 0371) from runs real agents reported: the mock ComfyUI's GPU
         is a "Mock RTX 5090", and at 3600 an hour a second on it costs 1."""
         u = farm._request("GET", "/api/v1/usage?days=1&by=machine")
         self.assertEqual((u["cost"]["currency"], u["cost"]["rates"]), ("CA$", [{"gpu": "rtx 5090", "rate": 3600.0}]))

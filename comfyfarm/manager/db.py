@@ -829,7 +829,7 @@ class JobStore:
 
     def usage_gpus(self, since: float, by: str, show: str | None = None, workflow: str | None = None) -> list[dict]:
         """The same runs as usage(), their seconds on a GPU summed per `by` and GPU type: what the
-        Usage tab's cost is worked out from (decision NNNN)."""
+        Usage tab's cost is worked out from (decision 0371)."""
         on_gpu = "started_at IS NOT NULL AND finished_at > started_at"
         where, args = ["kind != 'set'", "finished_at >= ?"], [since]
         if show is not None:

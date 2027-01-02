@@ -8,7 +8,7 @@ collected, whatever its outcome: a failed run held the GPU too. job_metrics keep
 last attempt only, so the earlier attempts of a retried job aren't counted. Days are the
 manager's local days.
 
-Cost (decision NNNN): where the config gives a rate per GPU hour for GPU types
+Cost (decision 0371): where the config gives a rate per GPU hour for GPU types
 (usage.gpu_hour_rates), a run costs its GPU hours at the rate of the type it ran on. The
 seconds on a type with no rate are said apart, so a sum that leaves some out says so. Runs at
 outside providers (GPU type "gateway") are never priced: what they were charged is the
@@ -117,7 +117,7 @@ def report(store, registry, days: int = 30, by: str = "day", show: str | None = 
            "shows": values["shows"],
            "workflows": [{"name": w, "label": _label(registry, w)} for w in values["workflows"]],
            "cost": None}
-    if rates:                           # the Cost column (decision NNNN)
+    if rates:                           # the Cost column (decision 0371)
         parts: dict[str, list[dict]] = {}
         for p in store.usage_gpus(start, by, show, workflow):
             parts.setdefault(p["key"], []).append(p)
