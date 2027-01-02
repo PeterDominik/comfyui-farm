@@ -50,6 +50,9 @@ class LocalLink:
     async def bill(self, msg: dict) -> dict:
         return _copy(self.desk.bill(_copy(msg)))
 
+    async def log(self, msg: dict) -> dict:
+        return _copy(self.desk.log_tail(_copy(msg)))
+
     async def close(self) -> None:
         pass
 
@@ -134,6 +137,9 @@ class HttpLink:
 
     async def bill(self, msg: dict) -> dict:
         return await self._post("/bill", msg, timeout=120.0)
+
+    async def log(self, msg: dict) -> dict:
+        return await self._post("/log", msg)
 
     async def close(self) -> None:
         if self.http is not None:

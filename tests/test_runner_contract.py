@@ -68,6 +68,23 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(len(inspect.signature(have).parameters), len(inspect.signature(want).parameters), name)
             self.assertFalse(hasattr(ComfyUIRunner, name) or hasattr(ApiRunner, name), name)
 
+    def test_only_comfyui_keeps_a_log_the_manager_can_ask_for(self):
+        """Its output's file, when its agent starts it (decision 0369). The process runner's runs
+        keep their own logs with the job, and the gateway's runs are the provider's."""
+        for name in sorted(members(base.Logged)):
+            want, have = getattr(base.Logged, name), getattr(ComfyUIRunner, name, None)
+            self.assertIsNotNone(have, name)
+            self.assertEqual(inspect.iscoroutinefunction(have), inspect.iscoroutinefunction(want), name)
+            self.assertEqual(list(inspect.signature(have).parameters), list(inspect.signature(want).parameters), name)
+            self.assertFalse(hasattr(ProcessRunner, name) or hasattr(ApiRunner, name), name)
+        by_hand = ComfyUIRunner(AgentConfig(name="gpu1", comfyui="http://gpu1:8188"))
+        self.assertEqual(list(by_hand.backend_log()), ["error"])
+        self.assertIn("This agent doesn't start ComfyUI", by_hand.backend_log()["error"])
+        started = ComfyUIRunner(AgentConfig(name="gpu1", comfyui="http://gpu1:8188", log_dir="logs",
+                                            comfyui_launch={"command": ["python", "main.py"]}))
+        self.assertEqual(started.backend_log(), {"path": str(started.launcher.log_file)})
+        self.assertEqual(started.launcher.log_file.name, "comfyui-gpu1.log")
+
     def test_the_comfyui_runner_says_what_ran_a_job(self):
         """For its provenance (decision 0038): ComfyUI's version and commit, Python, torch, and
         how the machine differed from the farm's environment file when last checked."""

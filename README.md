@@ -2989,6 +2989,46 @@ health:
   --check` on the machine still checks the tools by hand. A job already prepared ahead on a
   machine when it starts failing still runs there.
 
+### A machine's log
+
+The end of a machine's log can be read on the dashboard's Machines page and from the manager's
+API, without logging in to the machine (decision 0369). It is off until switched on, in the
+manager's `config.yaml`:
+
+```yaml
+machine_logs:
+  enabled: true
+  lines: 200               # how many lines, when the ask names no number (2000 at most)
+  wait_seconds: 15         # how long an ask waits for the machine's answer
+```
+
+```bash
+curl "http://<manager>:9090/api/v1/workers/<machine>/log"                        # its agent's log
+curl "http://<manager>:9090/api/v1/workers/<machine>/log?which=runner&lines=500"  # its ComfyUI's output
+```
+
+- **Two logs, by name:** `which=agent` is the agent's text log (`logs/agent-<name>.log`).
+  `which=runner` is ComfyUI's output (`logs/comfyui-<name>.log`), which exists only where the
+  agent starts ComfyUI (`comfyui_launch` in its `agent.yaml`). The manager names a log and
+  never a file: nothing else on the machine can be read this way.
+- **What comes back:** `lines`, the last 200 (or `lines=`, 2,000 at most) as a terminal would
+  show them: a progress bar is one line, colour codes are dropped, a very long line is cut.
+  `more` says the file holds lines before these, `file` is its name, `at` when it was read.
+- **How it is read:** the manager asks the agent in its next check-in, the agent reads its
+  own file and answers once, and the request waits for that: a moment on a machine that
+  checks in. The manager keeps none of it. Its own log says who read which log.
+- **When it can't be:** the answer says why. The machine's agent isn't checking in (read the
+  file on the machine); the agent didn't start ComfyUI, so it knows no file of its output; the
+  machine didn't answer within `wait_seconds` (its agent's code may be older than this).
+- **Who may read:** with `auth.api_keys`, admins only. Without keys, anyone who reaches the
+  manager, so switch it on knowing what your logs say. Provider keys are never logged, and an
+  agent strikes its own token out; ComfyUI's output is whatever its nodes print.
+- **On the dashboard:** *Log* on a machine's row of Admin › Machines opens the end of its
+  agent's log under the row. *ComfyUI* switches to its ComfyUI's output, *Refresh* reads it
+  again, *Close* puts it away; one machine's log is open at a time. Warnings are drawn in gold
+  and errors in red. The button is there only with `machine_logs.enabled`, on machines whose
+  agent checks in (each machine in `GET /api/v1/workers` says `logs: true`).
+
 ### Evals
 
 A definition's eval is its reference job: an input kept in its own folder, its params, and
@@ -3115,6 +3155,7 @@ retention:
 | GET | `/api/v1/workers` | Online state, GPU, free VRAM, slots, preflight problems |
 | GET | `/api/v1/workers/{name}/gpu-history?hours=` | A machine's GPU use and memory over the last hours (GPU history) |
 | POST | `/api/v1/workers/{name}/check-health` | Ask a machine's agent to run its health check now (Health checks); admins only once API keys exist |
+| GET | `/api/v1/workers/{name}/log?which=&lines=` | The end of a machine's log, read by its agent now: `which` is `agent` or `runner` (A machine's log); off until `machine_logs.enabled`; admins only once API keys exist |
 | GET | `/api/v1/workflows/{name}/publish` | What it can be published with: `templates` (and `unusable` ones, with why), `steps`, the default `step` and `description`; `why` when it can't be; `graph` where the farm's own publish graph publishes it (`shows`, `flow`, the name's `tokens`, `dry_run`), and then no template is needed there |
 | POST | `/api/v1/jobs/{id}/publish` | Publish a finished job `{step?, show?, shot?, template?, description?, tokens?, dry_run?, wait?}` → the publish (`state`: `queued`, `dispatching`, `dispatched` with `tractor_id`, `dry_run`, `failed` with `error`; by the farm's publish graph, `road` `graph`, also `publishing` and `published`, with `published` `[{output, type, name, version, path, files}]`). `tokens`: parts of the name of a publish by the graph, `{variant, name}`; `daily: true`: a raw daily of the published frames (decision 0314), the publish's `daily` then `{state, tractor_id, error}`; `dispatch_template: {graph, step, variant?, options?, frame_range?, ...}`: a published template dispatched after it (decision 0317), the publish's `dispatch_template` then `{state, asked, tractor_id, error}` |
 | GET | `/api/v1/jobs/{id}/publishes` | Its publishes, the latest first, with the command run and dispatchGraph's output |
@@ -5500,6 +5541,8 @@ that can't run a workflow), follow `docs/runbook.md`: it starts from what you se
   agent on another machine logs to `logs/agent-<name>.log` there, and ComfyUI, when its agent
   starts it, to `logs/comfyui-<name>.log`. `farmctl.sh` keeps console output in
   `logs/manager.out` and `logs/agent.out`.
+- **Log:** with `machine_logs.enabled`, *Log* on the Machines page shows the end of a machine's
+  agent log, or of its ComfyUI's output, read from the machine when asked (*A machine's log*).
 - **Free VRAM:** *Free VRAM* on the dashboard's Machines page asks that machine's ComfyUI to
   unload its models and empty its cache, when the farm has no job on it (drain it first) and
   ComfyUI has no prompt queued. The memory cell's tooltip then says what ComfyUI held

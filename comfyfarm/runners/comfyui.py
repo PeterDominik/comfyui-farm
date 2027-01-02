@@ -647,6 +647,14 @@ class ComfyUIRunner:
         self._cant_restart = False
         self.object_info = None         # read again when it's back (its websocket reconnects)
 
+    def backend_log(self) -> dict:
+        """The file ComfyUI's output goes to, for the Machines tab's Log (decision 0369): the
+        launcher's, so only a ComfyUI this agent starts has one the agent knows."""
+        if not self.launcher.enabled:
+            return {"error": f"This agent doesn't start ComfyUI (comfyui_launch in its agent.yaml is empty), so "
+                             f"ComfyUI's output is wherever it was started: look on {self.name}"}
+        return {"path": str(self.launcher.log_file)}
+
     async def restart(self) -> dict:
         """Restart ComfyUI because a person asked (the Machines tab, decision 0338); the agent
         has made sure the farm has no run in it. Also while ComfyUI doesn't answer: a hung
