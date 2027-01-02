@@ -311,6 +311,10 @@ class AlertsConfig(BaseModel):
 
 class FarmConfig(BaseModel):
     max_attempts: int = 2            # resubmits when a worker loses a job (crash/restart)
+    # A job that failed for a reason its agent says was the machine's (its health check failed
+    # right after, its GPU ran out of memory, a CUDA error, ComfyUI went silent) is queued once
+    # more, for another machine, when another can run it (decision 0365). Off: it fails, as before.
+    retry_elsewhere: bool = False
     reconcile_seconds: float = 20.0  # cross-check job state against ComfyUI this often
     health_seconds: float = 5.0
     # An agent that hasn't checked in for this long has its jobs queued again (its lease);
@@ -851,6 +855,10 @@ class ComfyUILaunchConfig(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)  # extra environment, e.g. CUDA_VISIBLE_DEVICES
     restart_after: float = 30.0        # unreachable this long, and not running: started again
     startup_seconds: float = 300.0     # a start gets this long to answer before it's tried again
+    # Restart ComfyUI without being asked after a fault it doesn't get over by itself: a run it
+    # didn't stop (comfyui_limits) or a CUDA error. Once the farm has no run in it; it takes no
+    # new job meanwhile (decision 0365).
+    restart_on_fault: bool = False
 
 
 class ComfyUILimitsConfig(BaseModel):

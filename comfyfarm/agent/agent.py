@@ -401,11 +401,12 @@ class Agent:
         await self._record_release(self.runner, result)
         return self.released
 
-    async def restart_runner(self) -> dict:
-        """The manager asked (the Machines tab's Restart ComfyUI, decision 0338): the runner
-        restarts its backend, when the farm has nothing running in it. Reported with the status
-        (`restarted`). The claim lock keeps a run from starting while it goes; once the backend
-        is back, the runner takes runs again."""
+    async def restart_runner(self, why: str | None = None) -> dict:
+        """The manager asked (the Machines tab's Restart ComfyUI, decision 0338), or the runner
+        itself after a fault (`why`, decision 0365): the runner restarts its backend, when the
+        farm has nothing running in it. Reported with the status (`restarted`). The claim lock
+        keeps a run from starting while it goes; once the backend is back, the runner takes runs
+        again."""
         self._ensure_sync()
         self._restarting = True
         try:
@@ -431,9 +432,11 @@ class Agent:
             result = {"ok": False, "error": f"Restarting {self.runner.label} failed: {e}"}
         finally:
             self._restarting = False
-        self.restarted = {"at": now(), "ok": bool(result.get("ok")), "error": result.get("error")}
+        self.restarted = {"at": now(), "ok": bool(result.get("ok")), "error": result.get("error"),
+                          **({"why": why} if why else {})}
         if self.restarted["ok"]:
-            log.info("agent %s: %s restarted, as asked", self.name, self.runner.label)
+            log.info("agent %s: %s restarted, %s", self.name, self.runner.label,
+                     f"because {why}" if why else "as asked")
         else:
             log.warning("agent %s: %s not restarted: %s", self.name, self.runner.label, self.restarted["error"])
         await self.send_status()
@@ -879,7 +882,11 @@ class Agent:
             await self._ask_preempt(h)
 
     # ---------------------------------------------------------------- endings
-    async def run_failed(self, h: Held, message: str, traceback: str | None = None) -> None:
+    async def run_failed(self, h: Held, message: str, traceback: str | None = None,
+                         machine: str | None = None) -> None:
+        """The run failed. `machine` is why that was the machine's doing and not the job's, when
+        its runner can tell; a machine that fails its health check right after says so too. The
+        manager may then run the job once more on another machine (decision 0365)."""
         if h.finished or h.dropped or h.failing:
             return
         h.failing = True                # the check below waits: a second call reports nothing
@@ -893,7 +900,9 @@ class Agent:
             return                      # cancelled or dropped while the machine was checked
         if note:
             message = f"{message} ({note})"
-        await self._report(h, "failed", error=message, traceback=traceback, **self._told(h))
+            machine = machine or f"{self.name} failed its health check right after"
+        await self._report(h, "failed", error=message, traceback=traceback, **self._told(h),
+                           **({"machine": machine} if machine else {}))
 
     async def _cancelled(self, h: Held) -> None:
         if h.finished or h.dropped:

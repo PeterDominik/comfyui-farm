@@ -126,6 +126,10 @@ class AgentState:
     lanes: dict[str, int] = field(default_factory=dict)   # a gateway's: its jobs at once per provider (0055)
     health: dict | None = None          # its last health check, as its agent says (decision 0363); None: none run
     unfit_since: float | None = None    # since when it fails it, by the manager's clock (the health alert)
+    # Its jobs in a row that failed for a reason its agent said was the machine's (decision 0365),
+    # and the last of them {at, job, error, why}. A job it finishes starts the count again.
+    faults: int = 0
+    last_fault: dict | None = None
     want_health: bool = False           # ask it to check its machine now (the Machines tab's Check now)
 
 
@@ -244,6 +248,24 @@ class Desk:
         """Alive, with its ComfyUI up, running its checkout's farm nodes, and its node
         definitions checked."""
         return self.alive(a.name) and a.online and a.connected and a.checked and not a.farm_nodes
+
+    def _elsewhere(self, job: dict, a: AgentState) -> bool:
+        """Whether a job that failed on `a` for a reason that was the machine's runs once more on
+        another machine (farm.retry_elsewhere, decision 0365): once a job; never an eval, which
+        is about its machine, nor a job that costs money, which may have been paid for; and only
+        when another machine that takes jobs can run its workflow now."""
+        info = job.get("info") or {}
+        if not self.cfg.farm.retry_elsewhere or info.get("retried") or info.get("eval") or L.paid(job) \
+                or job.get("cancel_requested"):
+            return False
+        return self._another(job["workflow"], {a.name})
+
+    def _another(self, workflow: str, avoid: set[str]) -> bool:
+        """A machine that takes jobs and can run the workflow, other than those."""
+        strict = self.cfg.farm.strict_preflight
+        return any(x.name not in avoid and self.usable(x) and not self.held_out(x)
+                   and self.unmet(x, workflow) is None and not (strict and x.problems.get(workflow))
+                   for x in self.agents.values())
 
     @staticmethod
     def unfit(a: AgentState) -> bool:
@@ -430,6 +452,7 @@ class Desk:
             "problems": a.problems, "agent_version": a.version,
             "checked": a.checked,       # its node definitions read since ComfyUI (re)connected
             "farm_nodes": a.farm_nodes if alive else None,
+            "faults": a.faults, "last_fault": a.last_fault,     # its own failures in a row (decision 0365)
             "rank": (ranks or self.ranks()).get(a.name),   # the order machines get jobs in
             "tags": a.tags,
             # Drained from the dashboard: finishes what it holds, takes nothing new.
@@ -869,6 +892,12 @@ class Desk:
                   and slots[k][2] in (None, prov)
                   and not (slots[k][0] and batch(job))      # a batch job takes only a free GPU (0063)
                   and (slots[k][1].name == to if to else not self.held_out(slots[k][1]))]
+            # A job that failed on a machine for a reason that was the machine's runs elsewhere
+            # (decision 0365), and waits for another machine that can run it while there is one.
+            # With none left (it went offline, was drained), the same machine is better than never.
+            avoid = set((job.get("info") or {}).get("avoid") or ())
+            if avoid and not to and self._another(wf, avoid):
+                ks = [k for k in ks if slots[k][1].name not in avoid]
             if not ks:
                 return None
             if stats is None:
@@ -1182,6 +1211,7 @@ class Desk:
                                       progress=1.0, stage="done", finished_at=now(), outputs=outputs,
                                       warnings=job["warnings"] + list(d.get("warnings") or []), lease_until=None)
             if j:
+                a.faults = 0            # it finished one: what failed before it wasn't the machine's state
                 if j["kind"] != "batch" and d.get("seconds") is not None:   # a set's ETA comes from its batches
                     F.record_run(j["workflow"], float(d["seconds"]), d.get("nodes") or None)
                 if d.get("seconds") is not None:    # per GPU type and size, for ETAs (manager.eta)
@@ -1193,8 +1223,15 @@ class Desk:
                     F.publisher.wake()              # published, as asked at submit
             F._emit(j)
         elif ev == "failed":
-            j = F._fail(jid, d.get("error") or f"Failed on {a.name}.", HELD, traceback=d.get("traceback"),
-                        only_prompt=attempt)
+            error = d.get("error") or f"Failed on {a.name}."
+            why = str(d["machine"]).strip()[:300] if d.get("machine") else None
+            if why:                     # the machine's doing, its agent says (decision 0365)
+                a.faults += 1
+                a.last_fault = {"at": now(), "job": jid, "error": error[:500], "why": why}
+                if self._elsewhere(job, a):
+                    j = F.retry_elsewhere(job, a.name, error, why)
+            if j is None:
+                j = F._fail(jid, error, HELD, traceback=d.get("traceback"), only_prompt=attempt)
         elif ev == "cancelled":
             j = F._finish_cancel(jid, only_prompt=attempt)
             j = j if j and j["status"] == "cancelled" else None

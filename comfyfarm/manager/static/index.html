@@ -1626,7 +1626,8 @@ function gpuMemory(w) {
 // a run that was over its time limit or had stalled (decision 0364), and holds the GPU until it is restarted.
 const FARM_NODES = {waiting: "new farm nodes: restarting ComfyUI when idle", restarting: "restarting ComfyUI (new farm nodes)",
                     manual: "farm nodes out of date", syncing: "updating ComfyUI (sync)",
-                    stuck: "ComfyUI stuck on a run: restart it"};
+                    stuck: "ComfyUI stuck on a run: restart it",
+                    fault: "restarting ComfyUI when idle (after a fault)"};    // its agent does, decision 0365
 function machineState(w) {
   if (["restarting", "syncing"].includes(w.farm_nodes?.state)) return [FARM_NODES[w.farm_nodes.state], "warn"];
   if (w.farm_nodes?.state === "stuck") return [FARM_NODES.stuck, "err"];   // before offline: a ComfyUI that hangs is both
