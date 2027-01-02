@@ -97,6 +97,14 @@ trial:
   definitions: []              # the evals of a trial, e.g. [gpu_test]; empty = every definition with an eval
   after_faults: 2              # this many machine-caused failures in a row put a machine on trial; 0 = never
 
+# A drain for a time (README, A drain for a time; decision 0370): Drain on the Machines tab asks
+# when, now or from a date and time, and whether the machine takes jobs again by itself at
+# another. Until a planned drain starts its machine takes only jobs the farm expects to be done
+# by then. Off: Drain works as it always did, at once and until someone resumes the machine.
+planned_drain:
+  enabled: false
+  unknown_minutes: 120         # a job whose workflow has no run times yet is taken to need this long
+
 # The spend ledger read against the providers' bills (README, The providers' bills; decision
 # 0061). The gateway reads each bill with its billing key when asked: each night at `at` with
 # nightly, or on this host with `python -m comfyfarm spend reconcile`.

@@ -43,6 +43,7 @@ import logging
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from ..fileio import paths as P
 from ..fileio import wire as W
@@ -54,6 +55,7 @@ from .alerts import Alerts
 from .bills import Bills
 from .evals import Evals
 from .farm import Farm
+from .reliability import Reliability
 from .rollouts import Rollouts
 from .syncs import Syncs
 from .trials import Trials
@@ -135,6 +137,12 @@ class AgentState:
     want_health: bool = False           # ask it to check its machine now (the Machines tab's Check now)
 
 
+def _clock(t: float) -> str:
+    """A time as the farm's people read it, in the manager's local time: Sat 2 Jan 08:00."""
+    d = datetime.fromtimestamp(t)
+    return f"{d:%a} {d.day} {d:%b %H:%M}"
+
+
 def wanted_hash(wanted: dict) -> str | None:
     """A short name for one version of what a machine should have (None: nothing)."""
     if not wanted:
@@ -176,8 +184,13 @@ class Desk:
         self._preempting: dict[str, dict] = {}
         self._unmoved: dict[str, str] = {}      # attempt -> batch job id: asked, and didn't stop
         self._order: tuple[str, ...] = ()
-        # Machines drained from the dashboard (kept in the database): name -> {by, since}.
+        # Machines drained from the dashboard (kept in the database): name -> {by, since}, and
+        # the `until` and `why` of one drained for a time (decision 0370).
         self.drained: dict[str, dict] = self.store.drained()
+        # Drains planned for a time and not started yet (kept there too): name -> {by, start,
+        # until, why, made}. Until its start a machine takes only jobs expected to be done by then.
+        self.planned: dict[str, dict] = self.store.drain_plans()
+        self.reliability = Reliability(self.store)      # each machine's last 30 days (decision 0370)
         self._changed: asyncio.Event | None = None
         self._tasks: list[asyncio.Task] = []
         self.view = W.View(mappings=self.cfg.paths.mappings, scratch=farm.scratch_root, repo=P.normalize(str(REPO)))
@@ -216,6 +229,7 @@ class Desk:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        self.reliability.flush()        # the seconds counted since it last wrote them
 
     def wake(self) -> None:
         """Re-evaluate the check-ins that are waiting (new jobs, cancels). Thread-safe."""
@@ -322,9 +336,10 @@ class Desk:
             return f"needs the tag{'s' if len(missing) > 1 else ''} {', '.join(missing)} (agent.yaml tags)"
         return None
 
-    def requires_note(self, workflow: str) -> str | None:
+    def requires_note(self, workflow: str, job: dict | None = None) -> str | None:
         """For the plan: when no machine the farm knows may run the workflow now (requires,
-        drained, offline), the job will wait; say so."""
+        drained, offline), the job will wait; say so. So does a job (`job`, for its size) that
+        the machines taking jobs won't start before their planned drains (decision 0370)."""
         if not self.agents:
             return None
         wf = self.farm.registry.workflows.get(workflow)
@@ -338,7 +353,7 @@ class Desk:
                     return (f"The gateway ({', '.join(a.name for a in fit)}) is failing its health check: the job "
                             f"waits until it passes.")
                 return f"The gateway ({', '.join(a.name for a in fit)}) is offline or drained: the job waits."
-            return None
+            return self._planned_note(fit, job or {"workflow": workflow})
         machines = [a for a in self.agents.values() if wf is None or self.serves(a, wf)]
         if not machines:
             return None
@@ -355,7 +370,24 @@ class Desk:
                      else "on trial" if all(trial)
                      else f"{', '.join(some[:-1])} or {some[-1]}")
             return f"The machines that can run it ({names}) are {state}: the job waits until one takes jobs."
-        return None
+        return self._planned_note(fit, job or {"workflow": workflow})
+
+    def _planned_note(self, fit: list[AgentState], job: dict) -> str | None:
+        """When every machine that takes the job's workflow has a drain planned and the job
+        isn't expected to be done before any of them starts: it waits, and why."""
+        taking = [a for a in fit if self.accepting(a)]
+        if not taking or not all(a.name in self.planned for a in taking):
+            return None
+        stats, t = self.store.run_stats(), now()
+        if any(self._fits(a, job, [], stats, t) for a in taking):
+            return None
+        last = _clock(max(self.planned[a.name]["start"] for a in taking))
+        if len(taking) == 1:
+            return (f"{taking[0].name} drains from {last} and until then takes only jobs the farm expects to be "
+                    f"done by then: this one waits until it takes jobs again.")
+        return (f"The machines that can run it ({', '.join(a.name for a in taking)}) have drains planned, the last "
+                f"from {last}, and until then take only jobs the farm expects to be done before theirs: this one "
+                f"waits until one takes jobs again.")
 
     def request_release(self, name: str, by: str | None = None) -> dict:
         """Ask a machine's runner to free its VRAM; its agent does so when the farm has nothing
@@ -384,22 +416,108 @@ class Desk:
         self.wake()
         return {"worker": name, "asked": True}
 
-    def set_drained(self, name: str, on: bool, by: str | None = None) -> dict:
+    def set_drained(self, name: str, on: bool, by: str | None = None, until: float | None = None,
+                    why: str | None = None) -> dict:
         """Drain a machine (it finishes what it holds and takes nothing new) or resume it.
-        Kept in the database, so it lasts across manager restarts."""
-        self.store.set_drained(name, by, on)
+        Kept in the database, so it lasts across manager restarts. With `until` it takes jobs
+        again by itself then (decision 0370); `why` is for the others who look at it."""
+        self.store.set_drained(name, by, on, until, why)
         if on:
-            self.drained[name] = {"by": by, "since": now()}
-            log.info("worker %s drained by %s: no new jobs%s", name, by or "?",
+            self.drained[name] = {"by": by, "since": now(), **({"until": until} if until else {}),
+                                  **({"why": why} if why else {})}
+            log.info("worker %s drained by %s%s: no new jobs%s", name, by or "?",
+                     f" until {_clock(until)}" if until else "",
                      "; its batch jobs are preempted" if self.cfg.batch.preempt else "")
         else:
             self.drained.pop(name, None)
             log.info("worker %s resumed by %s", name, by or "?")
+            self._drains_due(now())     # a planned drain that waited for this one to end starts now
         self.wake()                     # its check-in hears it: new jobs, or its batch jobs to preempt
         a = self.agents.get(name)
         if a is not None:
             self._publish(a)
-        return {"worker": name, "drained": on}
+        return {"worker": name, "drained": name in self.drained}
+
+    # ---------------------------------------------------------------- a drain planned for a time (decision 0370)
+    def drain(self, name: str, by: str | None = None, start: float | None = None, until: float | None = None,
+              why: str | None = None) -> dict:
+        """A person's drain: now, or from `start`; with `until` the machine takes jobs again by
+        itself then. It takes the place of the machine's planned drain, if it had one. Until a
+        planned drain starts the machine takes only jobs expected to be done by then (_fits)."""
+        t = now()
+        why = (why or "").strip()[:200] or None
+        self._unplan(name)
+        if start is not None and start > t:
+            plan = {"by": by, "start": float(start), "until": until, "why": why, "made": t}
+            self.store.plan_drain(name, plan)
+            self.planned[name] = plan
+            log.info("worker %s: %s planned a drain from %s%s", name, by or "?", _clock(start),
+                     f" until {_clock(until)}" if until else "")
+            self.wake()                 # a job that no longer fits before it isn't handed out
+            a = self.agents.get(name)
+            if a is not None:
+                self._publish(a)
+            return {"worker": name, "drained": name in self.drained, "planned": plan}
+        return self.set_drained(name, True, by, until, why)
+
+    def resume(self, name: str, by: str | None = None) -> dict:
+        """A person's resume: the machine takes jobs again, and its planned drain is forgotten."""
+        self._unplan(name)
+        return self.set_drained(name, False, by)
+
+    def _unplan(self, name: str) -> None:
+        if self.planned.pop(name, None) is not None:
+            self.store.plan_drain(name, None)
+
+    def keep_drained(self, name: str, by: str) -> None:
+        """A rollout or a sync reached a machine that is drained for a time and counts on it
+        staying drained while it works there, and after it fails: the drain no longer ends by
+        itself, and the machine waits for a person to resume it."""
+        d = self.drained.get(name)
+        if d and d.get("until"):
+            log.warning("worker %s: its drain no longer ends by itself at %s, %s reached it: resume it "
+                        "on the Machines tab when that is over", name, _clock(d["until"]), by)
+            self.store.set_drained(name, d.get("by"), True, None, d.get("why"))
+            self.drained[name] = {k: v for k, v in d.items() if k != "until"}
+            a = self.agents.get(name)
+            if a is not None:
+                self._publish(a)
+
+    def _drains_due(self, t: float) -> None:
+        """Start the planned drains whose time has come, and end those whose time is over."""
+        for name, p in list(self.planned.items()):
+            if p.get("until") and t >= p["until"]:
+                # Its whole time passed while the machine was drained for something else.
+                log.info("worker %s: the drain planned by %s for %s is dropped, its time is over", name,
+                         p.get("by") or "?", _clock(p["start"]))
+                self._unplan(name)
+            elif t >= p["start"] and name not in self.drained:
+                self._unplan(name)
+                self.set_drained(name, True, p.get("by"), p.get("until"), p.get("why"))
+        for name in list(self.drained):
+            d = self.drained.get(name)          # as it is now: ending one may have started another
+            if d and d.get("until") and t >= d["until"]:
+                self.set_drained(name, False, "the end of its drain")
+
+    def expected_seconds(self, a: AgentState, job: dict, stats: dict) -> float:
+        """Seconds the job should run on this machine, for a planned drain: from its GPU type's
+        runs of the workflow, else every GPU type's, else the workflow's average, else what the
+        farm takes a job it knows nothing of to need (planned_drain.unknown_minutes)."""
+        wf = job["workflow"]
+        row = stats.get((wf, self.gpu_type(a))) or E.combine([r for (w, _), r in stats.items() if w == wf])
+        est = E.estimate(row, E.units(job))
+        if est is None:
+            est = self.store.stats(wf)["avg_seconds"]
+        return float(est) if est else self.cfg.planned_drain.unknown_minutes * 60
+
+    def _fits(self, a: AgentState, job: dict, ahead: list[dict], stats: dict, t: float) -> bool:
+        """Whether the job should be done on this machine before its planned drain starts: after
+        the jobs `ahead` of it there, each taken to need its whole time. A batch job that stops
+        and goes on elsewhere when its machine is drained (batch.preempt) always fits."""
+        plan = self.planned.get(a.name)
+        if plan is None or (batch(job) and self.cfg.batch.preempt):
+            return True
+        return t + sum(self.expected_seconds(a, j, stats) for j in [*ahead, job]) <= plan["start"]
 
     def online_count(self) -> int:
         return sum(1 for a in self.agents.values() if self.accepting(a))
@@ -465,6 +583,9 @@ class Desk:
             "tags": a.tags,
             # Drained from the dashboard: finishes what it holds, takes nothing new.
             "drained": self.drained.get(a.name),
+            # A drain planned for a time and not started (decision 0370), and whether one can be.
+            "drain_planned": self.planned.get(a.name), "drain_plans": self.cfg.planned_drain.enabled,
+            "reliability": self.reliability.view(a.name),       # its last 30 days (decision 0370)
             # Its last health check (decision 0363): while ok is false it takes nothing new either.
             "health": a.health if alive else None,
             "held": len(self.store.held_by(a.name)),
@@ -899,10 +1020,18 @@ class Desk:
         def able(x: AgentState, wf: str) -> bool:
             return allowed(x, wf) and not (strict and x.problems.get(wf))
 
-        stats: dict | None = None               # run times, read once there's a job to place
+        # Run times, read once there's a job to place: at once where a machine's drain is planned.
+        stats: dict | None = self.store.run_stats() if any(x.name in self.planned for x in usable) else None
 
         def pin(job: dict) -> str | None:
             return ((job.get("info") or {}).get("eval") or {}).get("machine")
+
+        given: dict[str, list[dict]] = {}       # the jobs this pass has placed on each machine
+
+        def ahead(x: AgentState) -> list[dict]:
+            """The jobs a new one would run behind on the machine: those on its GPU, or about
+            to be, and those placed there a moment ago."""
+            return [j for j in held_of[x.name] if j["status"] in GPU_BUSY] + given.get(x.name, [])
 
         def best(job: dict, among) -> int | None:
             nonlocal stats
@@ -911,7 +1040,9 @@ class Desk:
             ks = [k for k in among if not used[k] and able(slots[k][1], wf)
                   and slots[k][2] in (None, prov)
                   and not (slots[k][0] and batch(job))      # a batch job takes only a free GPU (0063)
-                  and (slots[k][1].name == to if to else not self.held_out(slots[k][1]))]
+                  and (slots[k][1].name == to if to else not self.held_out(slots[k][1]))
+                  # Before its planned drain a machine takes only what should be done by then (0370).
+                  and (to or self._fits(slots[k][1], job, ahead(slots[k][1]), stats or {}, t))]
             # A job that failed on a machine for a reason that was the machine's runs elsewhere
             # (decision 0365), and waits for another machine that can run it while there is one.
             # With none left (it went offline, was drained), the same machine is better than never.
@@ -962,6 +1093,7 @@ class Desk:
                 i = best(job, range(len(slots)))
                 if i is not None:
                     used[i] = True
+                    given.setdefault(slots[i][1].name, []).append(job)
                     if slots[i][1] is a:
                         mine.append(job)
                 continue
@@ -990,6 +1122,7 @@ class Desk:
                                  target.name, a.name)
                         i = k
             used[i] = True
+            given.setdefault(slots[i][1].name, []).append(job)
             if slots[i][1] is a:
                 mine.append(job)
         out = []
@@ -1022,9 +1155,12 @@ class Desk:
         if defn is None or defn.runner_type == "api":
             return False
         ways = []
+        times = self.store.run_stats() if self.planned else {}
         for x in usable:
             if x.lanes or self.held_out(x) or not able(x, wf):
                 continue
+            if not self._fits(x, job, [], times, t):
+                continue                # nothing stops for a job it wouldn't take before its planned drain (0370)
             busy = [j for j in held_of.get(x.name) or [] if j["status"] in GPU_BUSY]
             if busy and all(batch(j) and not j["cancel_requested"] and j["id"] not in self._preempting
                             and j["prompt_id"] not in self._unmoved for j in busy):
@@ -1232,6 +1368,7 @@ class Desk:
                                       warnings=job["warnings"] + list(d.get("warnings") or []), lease_until=None)
             if j:
                 a.faults = 0            # it finished one: what failed before it wasn't the machine's state
+                self.reliability.ended(a.name, failed=False)
                 if j["kind"] != "batch" and d.get("seconds") is not None:   # a set's ETA comes from its batches
                     F.record_run(j["workflow"], float(d["seconds"]), d.get("nodes") or None)
                 if d.get("seconds") is not None:    # per GPU type and size, for ETAs (manager.eta)
@@ -1256,6 +1393,8 @@ class Desk:
                                             f"the machine's, the last: {why}")
             if j is None:
                 j = F._fail(jid, error, HELD, traceback=d.get("traceback"), only_prompt=attempt)
+            if j:                       # its run ended here, failed: the machine's own doing or not (0370)
+                self.reliability.ended(a.name, failed=True, own=bool(why))
         elif ev == "cancelled":
             j = F._finish_cancel(jid, only_prompt=attempt)
             j = j if j and j["status"] == "cancelled" else None
@@ -1354,6 +1493,8 @@ class Desk:
         """Jobs of agents that stopped checking in go back to the queue; and the dashboard
         hears about agents going quiet or coming back."""
         t = now() if t is None else t
+        self._drains_due(t)
+        self.reliability.tick(t, {a.name: self.alive(a.name) for a in self.agents.values()}, self.drained)
         for j in self.store.lease_expired(t):
             self._offered.pop(j["id"], None)
             self.farm.lost(j, f"{j['worker'] or 'Its worker'} stopped checking in for over "

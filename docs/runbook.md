@@ -43,6 +43,11 @@ again. The README says how each part works; this says what to do.
      error says which ("The agent hasn't checked in for 312 s.").
    - `ComfyUI connecting`, `checking nodes`: it is starting; give it a minute.
    - `drained: no new jobs`: someone (or a rollout or sync, named in the tooltip) took it out.
+     `drained until 12:00` takes jobs again by itself then. *drains 08:00 to 12:00* under a
+     state is a drain planned for later: until 08:00 the machine takes only jobs that should
+     be done by then.
+   - *Uptime* and *Job success* are its last 30 days, not its state: a figure in the warning
+     colour (under 98%) is a machine to look at when there is time, not an alarm.
    - `health check failed: no new jobs`: its agent checked the machine and found something
      wrong, named under the row (see *A machine fails its health check*).
    - `on trial: …`: it runs its evals before it takes artists' jobs; nothing to do.
@@ -61,7 +66,10 @@ You see: the machine `offline` on the Machines tab ("The agent hasn't checked in
 5090 and the A6000 both down they wait.
 
 1. **Take it out while you work on it.** On the Machines tab, *Drain* the machine. Nothing
-   new goes to it, and the *Machine silent* alert stops for it.
+   new goes to it, and the *Machine silent* alert stops for it. For work you know of ahead
+   (where `planned_drain.enabled`): *Drain*, *From* the time you will start, *Take jobs again
+   at* the time you expect to be done, and why. The machine then takes only jobs that should
+   be done by your start, and the time it is drained doesn't count against its uptime.
 2. **Is the machine up?** Log in to it (ssh, or remote desktop for the 5090). If it is off
    or asleep, start it: the agent comes back by itself (cron within a minute on Linux; on
    Windows, at logon or within 5 minutes with `-Always`).

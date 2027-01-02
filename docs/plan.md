@@ -478,7 +478,11 @@ GPUs are used fuller:
 The farm is easier to run:
 
 11. **A machine's log tail on the Machines tab.**
-12. **Reliability per machine over 30 days,** and a drain with an end time.
+12. **Reliability per machine over 30 days,** and a drain with an end time. Built (decision
+    0370): the Machines tab's *Uptime* and *Job success* columns, from a row per machine and
+    day, and with `planned_drain.enabled` a drain from a time, until which the machine takes
+    only jobs expected to be done by then, and optionally to a time. Left: switch it on for
+    the pilot; the ETAs don't know of a planned drain.
 13. **Cost per GPU hour on the Usage tab.**
 
 Apart from these: RunPod as an outside provider for overflow on `rnd`, against step 11 of

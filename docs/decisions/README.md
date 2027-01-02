@@ -237,3 +237,4 @@ that adds it, so there are gaps: open the pull request first, then name the reco
 | [0364](0364-a-comfyui-run-has-a-time-limit-and-may-not-go-silent.md) | A ComfyUI run has a time limit and may not go silent; a ComfyUI that won't stop it takes no more | accepted |
 | [0365](0365-a-failure-that-was-the-machines-runs-once-more-elsewhere.md) | A failure that was the machine's runs once more on another machine, and a ComfyUI at fault is restarted | accepted |
 | [0367](0367-a-machine-stands-trial-before-it-takes-artists-jobs.md) | A machine stands trial, its evals passing on it, before it takes artists' jobs | accepted |
+| [0370](0370-a-machines-thirty-days-are-recorded-and-a-drain-can-be-planned-for-a-time.md) | A machine's thirty days are recorded, and a drain can be planned for a time | accepted |

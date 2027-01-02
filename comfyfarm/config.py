@@ -282,6 +282,17 @@ class TrialConfig(BaseModel):
     after_faults: int = Field(2, ge=0)
 
 
+class PlannedDrainConfig(BaseModel):
+    """A drain planned for a time (decision 0370): Drain on the Machines tab asks when, now or from
+    a time, and optionally when the machine takes jobs again by itself. Until a planned drain
+    starts its machine takes only jobs the farm expects to be done by then. Off until enabled:
+    Drain then works as it always did, at once and until someone resumes the machine."""
+    enabled: bool = False
+    # A job whose workflow has no run times yet is taken to need this long: a machine takes one
+    # only while its planned drain is further away than that.
+    unknown_minutes: float = Field(120.0, gt=0)
+
+
 class GpuHistoryConfig(BaseModel):
     """Each machine's GPU use and memory, kept by the manager for the dashboard (decision 0049):
     sampled from what its agent last reported, every sample_seconds, kept `days`. 0 days:
@@ -788,6 +799,7 @@ class Config(BaseModel):
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
     trial: TrialConfig = Field(default_factory=TrialConfig)
+    planned_drain: PlannedDrainConfig = Field(default_factory=PlannedDrainConfig)
     evals: EvalsConfig = Field(default_factory=EvalsConfig)
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
     ledger: LedgerConfig = Field(default_factory=LedgerConfig)

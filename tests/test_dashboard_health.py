@@ -96,11 +96,11 @@ class ThePage(unittest.TestCase):
         self.assertLess(html.index('<script src="/health.js"></script>'), html.index("function renderWorkers"))
         self.assertIn("if (healthFailed(w)) return healthState(w);", html)
         # A drained machine says drained first: that is a person's doing, and it is theirs to undo.
-        self.assertLess(html.index("if (w.drained) return ["),
+        self.assertLess(html.index("if (w.drained) return drainState("),
                         html.index("if (healthFailed(w)) return healthState(w);"))
         # Not counted as taking jobs.
         self.assertIn("&& !healthFailed(w) && !trialOut(w)).length;   // taking jobs", html)
-        self.assertIn('${healthFailed(w) ? `<tr><td></td><td></td><td colspan="9" class="err">'
+        self.assertIn('${healthFailed(w) ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="err">'
                       "${esc(healthLine(w, Date.now() / 1000))}", html)
         self.assertIn('data-check-health="${esc(w.name)}" title="${CHECK_HEALTH}">Check now</button>', html)
         self.assertIn("/api/v1/workers/${encodeURIComponent(check)}/check-health", html)

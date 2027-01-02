@@ -2605,7 +2605,7 @@ class AgentTests(unittest.TestCase):
         # Its Restart ComfyUI button stays, and the line under the machine names the job.
         self.assertIn('w.farm_nodes?.state !== "restarting" ? `<button class="small" type="button" data-restart=',
                       html)
-        self.assertIn('${w.farm_nodes ? `<tr><td></td><td></td><td colspan="9" class="problems">'
+        self.assertIn('${w.farm_nodes ? `<tr><td></td><td></td><td colspan="${MACHINE_SPAN}" class="problems">'
                       "${esc(w.farm_nodes.message)}</td></tr>` : \"\"}", html)
 
     # ------------------------------------------------------------ the machine's own failures (decision 0365)
